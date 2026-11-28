@@ -564,6 +564,25 @@ void Solver::initializeSettings()
         "How to extract quadratic terms from nonlinear expressions", enumQuadExtractStrategy, 0);
     enumQuadExtractStrategy.clear();
 
+    // Reformulations for the arguments of nonlinear expressions
+
+    VectorString enumArgumentExtraction;
+    enumArgumentExtraction.push_back("Do not extract");
+    enumArgumentExtraction.push_back("Arguments with at least two variables");
+    enumArgumentExtraction.push_back("Also product factors and numerators");
+    enumArgumentExtraction.push_back("Also arguments with one variable");
+
+    env->settings->createSetting("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments",
+        static_cast<int>(ES_NonlinearArgumentExtraction::Arguments),
+        "Which linear arguments of nonlinear expressions to extract to an auxiliary variable and a linear equality "
+        "constraint",
+        enumArgumentExtraction, 0);
+    enumArgumentExtraction.clear();
+
+    env->settings->createSetting("Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments", true,
+        "Extract quadratic arguments of nonlinear expressions to an auxiliary variable and a quadratic equality "
+        "constraint if the MIP solver supports nonconvex quadratic constraints");
+
     VectorString enumQPStrategy;
     enumQPStrategy.push_back("All nonlinear");
     enumQPStrategy.push_back("Use quadratic objective");

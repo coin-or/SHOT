@@ -76,6 +76,322 @@ static std::string getStructuralKey(const NonlinearExpression* expression)
     return (key + ")");
 }
 
+// A polynomial of at most degree two, by the indexes of its variables, with the quadratic terms keyed by the ordered
+// pair of indexes
+struct PolynomialParts
+{
+    double constant = 0.0;
+    std::map<int, double> linear;
+    std::map<std::pair<int, int>, double> quadratic;
+
+    int degree() const { return (!quadratic.empty() ? 2 : (!linear.empty() ? 1 : 0)); }
+
+    void scale(double factor)
+    {
+        constant *= factor;
+
+        for(auto& [index, coefficient] : linear)
+            coefficient *= factor;
+
+        for(auto& [indexes, coefficient] : quadratic)
+            coefficient *= factor;
+    }
+
+    void add(const PolynomialParts& other)
+    {
+        constant += other.constant;
+
+        for(auto& [index, coefficient] : other.linear)
+            linear[index] += coefficient;
+
+        for(auto& [indexes, coefficient] : other.quadratic)
+            quadratic[indexes] += coefficient;
+    }
+
+    void removeZeros()
+    {
+        for(auto it = linear.begin(); it != linear.end();)
+            it = (it->second == 0.0) ? linear.erase(it) : std::next(it);
+
+        for(auto it = quadratic.begin(); it != quadratic.end();)
+            it = (it->second == 0.0) ? quadratic.erase(it) : std::next(it);
+    }
+};
+
+static std::optional<PolynomialParts> multiplyPolynomials(const PolynomialParts& first, const PolynomialParts& second)
+{
+    if(first.degree() + second.degree() > 2)
+        return (std::nullopt);
+
+    PolynomialParts result;
+    result.constant = first.constant * second.constant;
+
+    for(auto& [index, coefficient] : first.linear)
+        result.linear[index] += coefficient * second.constant;
+
+    for(auto& [index, coefficient] : second.linear)
+        result.linear[index] += coefficient * first.constant;
+
+    for(auto& [indexes, coefficient] : first.quadratic)
+        result.quadratic[indexes] += coefficient * second.constant;
+
+    for(auto& [indexes, coefficient] : second.quadratic)
+        result.quadratic[indexes] += coefficient * first.constant;
+
+    for(auto& [firstIndex, firstCoefficient] : first.linear)
+    {
+        for(auto& [secondIndex, secondCoefficient] : second.linear)
+        {
+            auto indexes = std::minmax(firstIndex, secondIndex);
+            result.quadratic[{ indexes.first, indexes.second }] += firstCoefficient * secondCoefficient;
+        }
+    }
+
+    return (result);
+}
+
+// The expression as a polynomial of at most degree two, if it is one
+static std::optional<PolynomialParts> getPolynomialParts(const NonlinearExpression* expression)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+    {
+        PolynomialParts parts;
+        parts.constant = static_cast<const ExpressionConstant*>(expression)->constant;
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        PolynomialParts parts;
+        parts.linear[static_cast<const ExpressionVariable*>(expression)->variable->getIndex()] = 1.0;
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Negate:
+    {
+        auto parts = getPolynomialParts(static_cast<const ExpressionNegate*>(expression)->child.get());
+
+        if(parts)
+            parts->scale(-1.0);
+
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Square:
+    {
+        auto parts = getPolynomialParts(static_cast<const ExpressionSquare*>(expression)->child.get());
+
+        if(!parts)
+            return (std::nullopt);
+
+        return (multiplyPolynomials(parts.value(), parts.value()));
+    }
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = static_cast<const ExpressionPower*>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double exponent = static_cast<const ExpressionConstant*>(power->secondChild.get())->constant;
+        auto parts = getPolynomialParts(power->firstChild.get());
+
+        if(!parts)
+            return (std::nullopt);
+
+        if(exponent == 0.0)
+        {
+            PolynomialParts one;
+            one.constant = 1.0;
+            return (one);
+        }
+        else if(exponent == 1.0)
+        {
+            return (parts);
+        }
+        else if(exponent == 2.0)
+        {
+            return (multiplyPolynomials(parts.value(), parts.value()));
+        }
+
+        return (std::nullopt);
+    }
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto division = static_cast<const ExpressionDivide*>(expression);
+
+        if(division->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double divisor = static_cast<const ExpressionConstant*>(division->secondChild.get())->constant;
+
+        if(divisor == 0.0)
+            return (std::nullopt);
+
+        auto parts = getPolynomialParts(division->firstChild.get());
+
+        if(parts)
+            parts->scale(1.0 / divisor);
+
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        PolynomialParts result;
+
+        for(auto& C : static_cast<const ExpressionSum*>(expression)->children)
+        {
+            auto parts = getPolynomialParts(C.get());
+
+            if(!parts)
+                return (std::nullopt);
+
+            result.add(parts.value());
+        }
+
+        return (result);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        PolynomialParts result;
+        result.constant = 1.0;
+
+        for(auto& C : static_cast<const ExpressionProduct*>(expression)->children)
+        {
+            auto parts = getPolynomialParts(C.get());
+
+            if(!parts)
+                return (std::nullopt);
+
+            auto product = multiplyPolynomials(result, parts.value());
+
+            if(!product)
+                return (std::nullopt);
+
+            result = std::move(product.value());
+        }
+
+        return (result);
+    }
+    default:
+        return (std::nullopt);
+    }
+}
+
+// The degree of the expression as a polynomial of at most degree two, from its structure and without expanding it, if
+// it is one. Terms that cancel each other are not detected, so the degree can be higher than that of its expansion.
+static std::optional<int> getPolynomialDegree(const NonlinearExpression* expression)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+        return (0);
+    case E_NonlinearExpressionTypes::Variable:
+        return (1);
+    case E_NonlinearExpressionTypes::Negate:
+        return (getPolynomialDegree(static_cast<const ExpressionNegate*>(expression)->child.get()));
+    case E_NonlinearExpressionTypes::Square:
+    {
+        auto degree = getPolynomialDegree(static_cast<const ExpressionSquare*>(expression)->child.get());
+
+        if(!degree || 2 * degree.value() > 2)
+            return (std::nullopt);
+
+        return (2 * degree.value());
+    }
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = static_cast<const ExpressionPower*>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double exponent = static_cast<const ExpressionConstant*>(power->secondChild.get())->constant;
+        auto degree = getPolynomialDegree(power->firstChild.get());
+
+        if(!degree)
+            return (std::nullopt);
+
+        if(exponent == 0.0)
+            return (0);
+        else if(exponent == 1.0)
+            return (degree);
+        else if(exponent == 2.0 && 2 * degree.value() <= 2)
+            return (2 * degree.value());
+
+        return (std::nullopt);
+    }
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto division = static_cast<const ExpressionDivide*>(expression);
+
+        if(division->secondChild->getType() != E_NonlinearExpressionTypes::Constant
+            || static_cast<const ExpressionConstant*>(division->secondChild.get())->constant == 0.0)
+            return (std::nullopt);
+
+        return (getPolynomialDegree(division->firstChild.get()));
+    }
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        int result = 0;
+
+        for(auto& C : static_cast<const ExpressionSum*>(expression)->children)
+        {
+            auto degree = getPolynomialDegree(C.get());
+
+            if(!degree)
+                return (std::nullopt);
+
+            result = std::max(result, degree.value());
+        }
+
+        return (result);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        int result = 0;
+
+        for(auto& C : static_cast<const ExpressionProduct*>(expression)->children)
+        {
+            auto degree = getPolynomialDegree(C.get());
+
+            if(!degree)
+                return (std::nullopt);
+
+            result += degree.value();
+
+            if(result > 2)
+                return (std::nullopt);
+        }
+
+        return (result);
+    }
+    default:
+        return (std::nullopt);
+    }
+}
+
+// A key identifying a polynomial by the exact values of its coefficients and the indexes of its variables
+static std::string getPolynomialKey(const PolynomialParts& parts)
+{
+    // The hexadecimal format is exact, unlike the default output format with six significant digits
+    auto format = [](double value)
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%a", value);
+        return (std::string(text));
+    };
+
+    std::string key = format(parts.constant);
+
+    for(auto& [index, coefficient] : parts.linear)
+        key += ";" + std::to_string(index) + ":" + format(coefficient);
+
+    for(auto& [indexes, coefficient] : parts.quadratic)
+        key += ";" + std::to_string(indexes.first) + "*" + std::to_string(indexes.second) + ":" + format(coefficient);
+
+    return (key);
+}
+
 // The objective function is minimized in the reformulated problem, so a maximized one has its terms negated
 static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool reversedSign, ProblemPtr destination)
 {
@@ -146,6 +462,14 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
 
     maxBilinearIntegerReformulationDomain
         = env->settings->getSetting<int>("Model.Reformulation.Bilinear.IntegerFormulation.MaxDomain");
+
+    argumentExtraction = static_cast<ES_NonlinearArgumentExtraction>(
+        env->settings->getSetting<int>("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments"));
+
+    // The equality constraint of a quadratic argument is nonconvex
+    extractQuadraticArguments
+        = env->settings->getSetting<bool>("Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments")
+        && useNonconvexQuadraticConstraints;
 
     auxVariableCounter = env->problem->properties.numberOfVariables;
     auxConstraintCounter = env->problem->properties.numberOfNumericConstraints;
@@ -672,7 +996,6 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     // Objective is to be regarded as nonlinear
 
     bool copyOriginalLinearTerms = false;
-    bool copyOriginalNonlinearExpression = false;
 
     // These will be added to the new constraint, and their signs have been altered
     LinearTerms destinationLinearTerms;
@@ -790,6 +1113,10 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         }
     }
 
+    // The nonlinear expression is reformulated, and the linear and quadratic terms it simplifies to, e.g., from
+    // extracted arguments, are moved out of it, before the rest is partitioned or kept in the objective function
+    NonlinearExpressionPtr destinationNonlinearExpression;
+
     if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
     {
         auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
@@ -797,49 +1124,54 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto objectivePartitionQuadraticTermsStrategy = static_cast<ES_PartitionNonlinearSums>(
             env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms"));
 
-        if(static_cast<ES_PartitionNonlinearSums>(
-               env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"))
-                == ES_PartitionNonlinearSums::Always
-            && sourceObjective->nonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum)
+        auto expression = copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem);
+
+        // The signs are reversed before reformulating, so that the reformulations are made for minimization
+        if(isSignReversed)
+            expression = simplify(std::make_shared<ExpressionNegate>(expression));
+
+        expression = simplify(reformulateNonlinearExpression(expression));
+
+        auto [tmpLinearTerms, tmpQuadraticTerms, tmpMonomialTerms, tmpSignomialTerms, tmpNonlinearExpression,
+            tmpConstant] = extractTermsAndConstant(expression, false, false, true, true, true);
+
+        destinationLinearTerms.add(tmpLinearTerms);
+        quadraticConstant += tmpConstant;
+
+        if(tmpQuadraticTerms.size() > 0)
         {
-            auto tmpLinearTerms
-                = partitionNonlinearSum(std::dynamic_pointer_cast<ExpressionSum>(sourceObjective->nonlinearExpression),
-                    isSignReversed, objectivePartitionQuadraticTermsStrategy, true);
-            destinationLinearTerms.add(tmpLinearTerms);
+            auto [tmpLinearTerms2, tmpQuadraticTerms2, tmpConstant2] = reformulateAndPartitionQuadraticSum(
+                tmpQuadraticTerms, false, objectivePartitionQuadraticTermsStrategy, true);
+
+            destinationLinearTerms.add(tmpLinearTerms2);
+            destinationQuadraticTerms.add(tmpQuadraticTerms2);
+            quadraticConstant += tmpConstant2;
         }
-        else if(static_cast<ES_PartitionNonlinearSums>(
-                    env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"))
-                == ES_PartitionNonlinearSums::IfConvex
-            && sourceObjective->nonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum)
+
+        auto partitionStrategy = static_cast<ES_PartitionNonlinearSums>(
+            env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"));
+
+        // The remaining nonlinear expression is nullptr if it has been fully extracted
+        if(tmpNonlinearExpression && tmpNonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum
+            && (partitionStrategy == ES_PartitionNonlinearSums::Always
+                || (partitionStrategy == ES_PartitionNonlinearSums::IfConvex
+                    && std::dynamic_pointer_cast<ExpressionSum>(tmpNonlinearExpression)
+                        ->checkAllForConvexityType(E_Convexity::Convex))))
         {
-            auto sum = std::dynamic_pointer_cast<ExpressionSum>(sourceObjective->nonlinearExpression);
-            bool areAllConvex = false;
-
-            if(!isSignReversed && sum->checkAllForConvexityType(E_Convexity::Convex))
-                areAllConvex = true;
-            else if(isSignReversed && sum->checkAllForConvexityType(E_Convexity::Concave))
-                areAllConvex = true;
-
-            if(areAllConvex)
-            {
-                auto tmpLinearTerms
-                    = partitionNonlinearSum(sum, isSignReversed, objectivePartitionQuadraticTermsStrategy, true);
-                destinationLinearTerms.add(tmpLinearTerms);
-            }
-            else
-            {
-                copyOriginalNonlinearExpression = true;
-            }
+            // The signs have already been reversed
+            destinationLinearTerms.add(
+                partitionNonlinearSum(std::dynamic_pointer_cast<ExpressionSum>(tmpNonlinearExpression), false,
+                    objectivePartitionQuadraticTermsStrategy, true));
         }
         else
         {
-            copyOriginalNonlinearExpression = true;
+            destinationNonlinearExpression = tmpNonlinearExpression;
         }
     }
 
     ObjectiveFunctionPtr objective;
 
-    if(copyOriginalNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
+    if(destinationNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
     {
         objective = std::make_shared<NonlinearObjectiveFunction>();
     }
@@ -877,23 +1209,10 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     if(destinationSignomialTerms.size() > 0)
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(destinationSignomialTerms);
 
-    if(copyOriginalNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
-    {
-        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+    if(destinationNonlinearExpression)
+        std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(destinationNonlinearExpression);
 
-        if(sourceObjective->properties.hasNonlinearExpression)
-        {
-            if(isSignReversed)
-                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(
-                    reformulateNonlinearExpression(simplify(std::make_shared<ExpressionNegate>(
-                        copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)))));
-            else
-                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(reformulateNonlinearExpression(
-                    copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)));
-        }
-    }
-
-    if(copyOriginalNonlinearExpression)
+    if(destinationNonlinearExpression)
     {
         reformulatedProblem->add(std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective));
     }
@@ -3189,6 +3508,10 @@ NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(No
             return (reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionArcTan>(source)));
             break;*/
     case E_NonlinearExpressionTypes::Negate:
+        // The negation of a linear expression is linear, so its argument is not extracted
+        std::dynamic_pointer_cast<ExpressionNegate>(source)->child
+            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionNegate>(source)->child);
+        break;
     case E_NonlinearExpressionTypes::Invert:
     case E_NonlinearExpressionTypes::SquareRoot:
     case E_NonlinearExpressionTypes::Log:
@@ -3204,39 +3527,294 @@ NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(No
     case E_NonlinearExpressionTypes::Cosh:
     case E_NonlinearExpressionTypes::Tanh:
     case E_NonlinearExpressionTypes::SignPower:
-        std::dynamic_pointer_cast<ExpressionUnary>(source)->child
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionUnary>(source)->child);
+    {
+        auto unary = std::dynamic_pointer_cast<ExpressionUnary>(source);
+        bool allowExtraction = allowsArgumentExtraction(source, unary->child);
+        unary->child = extractArgument(reformulateNonlinearExpression(unary->child), false, allowExtraction);
         break;
+    }
     case E_NonlinearExpressionTypes::Square:
+    {
+        // The square (a^T x + b)^2 becomes w^2, which is a quadratic term, and is better approximated by the cuts
+        auto square = std::dynamic_pointer_cast<ExpressionSquare>(source);
+        bool allowExtraction = allowsArgumentExtraction(source, square->child);
+        square->child = extractArgument(reformulateNonlinearExpression(square->child), false, allowExtraction);
+
         // Extract quadratics
-        source = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionSquare>(source));
+        source = reformulateNonlinearExpression(square);
         break;
+    }
     case E_NonlinearExpressionTypes::Abs:
         return (reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionAbs>(source)));
         break;
     case E_NonlinearExpressionTypes::Divide:
-        std::dynamic_pointer_cast<ExpressionDivide>(source)->firstChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionDivide>(source)->firstChild);
-        std::dynamic_pointer_cast<ExpressionDivide>(source)->secondChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionDivide>(source)->secondChild);
+    {
+        auto division = std::dynamic_pointer_cast<ExpressionDivide>(source);
+        bool allowNumerator = allowsArgumentExtraction(source, division->firstChild);
+        bool allowDivisor = allowsArgumentExtraction(source, division->secondChild);
+        division->firstChild
+            = extractArgument(reformulateNonlinearExpression(division->firstChild), true, allowNumerator);
+        division->secondChild
+            = extractArgument(reformulateNonlinearExpression(division->secondChild), false, allowDivisor);
         break;
+    }
     case E_NonlinearExpressionTypes::Power:
-        std::dynamic_pointer_cast<ExpressionPower>(source)->firstChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionPower>(source)->firstChild);
-        std::dynamic_pointer_cast<ExpressionPower>(source)->secondChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionPower>(source)->secondChild);
+    {
+        auto power = std::dynamic_pointer_cast<ExpressionPower>(source);
+        bool allowBase = allowsArgumentExtraction(source, power->firstChild);
+        bool allowExponent = allowsArgumentExtraction(source, power->secondChild);
+        power->firstChild = extractArgument(reformulateNonlinearExpression(power->firstChild), false, allowBase);
+        power->secondChild = extractArgument(reformulateNonlinearExpression(power->secondChild), false, allowExponent);
         break;
+    }
     case E_NonlinearExpressionTypes::Sum:
         for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(source)->children)
             C = reformulateNonlinearExpression(C);
         break;
     case E_NonlinearExpressionTypes::Product:
         // Extract quadratics
-        source = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionProduct>(source));
+        source = extractProductFactors(
+            reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionProduct>(source)));
         break;
     }
 
     return (source);
+}
+
+NonlinearExpressionPtr TaskReformulateProblem::extractProductFactors(NonlinearExpressionPtr source)
+{
+    if(argumentExtraction < ES_NonlinearArgumentExtraction::ArgumentsAndProductFactors
+        || source->getType() != E_NonlinearExpressionTypes::Product)
+        return (source);
+
+    // A linear product, e.g., a constant times a sum, gives nothing to approximate
+    if(auto degree = getPolynomialDegree(source.get()); degree && degree.value() <= 1)
+        return (source);
+
+    auto product = std::dynamic_pointer_cast<ExpressionProduct>(source);
+
+    for(auto& C : product->children)
+        C = extractArgument(C, true, allowsArgumentExtraction(source, C));
+
+    return (simplify(product));
+}
+
+bool TaskReformulateProblem::allowsArgumentExtraction(
+    const NonlinearExpressionPtr& expression, const NonlinearExpressionPtr& argument)
+{
+    if(argumentExtraction == ES_NonlinearArgumentExtraction::None)
+        return (false);
+
+    auto degree = getPolynomialDegree(argument.get());
+
+    // Other arguments are not extracted, or replaced by a constant
+    if(!degree || degree.value() == 0)
+        return (true);
+
+    if(degree.value() == 2 && !extractQuadraticArguments)
+        return (false);
+
+    // A linear argument keeps the convexity of a function of only this argument, e.g., exp(w) with w = x1 + x2, but
+    // not if its variables are also in another operand, e.g., the concave x/(1 + x) would become x/w
+    if(degree.value() == 1)
+    {
+        NonlinearExpressions otherOperands;
+
+        switch(expression->getType())
+        {
+        case E_NonlinearExpressionTypes::Divide:
+        {
+            auto division = std::dynamic_pointer_cast<ExpressionDivide>(expression);
+            otherOperands.add(division->firstChild == argument ? division->secondChild : division->firstChild);
+            break;
+        }
+        case E_NonlinearExpressionTypes::Power:
+        {
+            auto power = std::dynamic_pointer_cast<ExpressionPower>(expression);
+            otherOperands.add(power->firstChild == argument ? power->secondChild : power->firstChild);
+            break;
+        }
+        case E_NonlinearExpressionTypes::Product:
+            for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+            {
+                if(C != argument)
+                    otherOperands.add(C);
+            }
+
+            break;
+        default:
+            break;
+        }
+
+        Variables argumentVariables;
+        argument->appendNonlinearVariables(argumentVariables);
+
+        Variables otherVariables;
+
+        for(auto& C : otherOperands)
+            C->appendNonlinearVariables(otherVariables);
+
+        bool sharesVariables = std::any_of(argumentVariables.begin(), argumentVariables.end(), [&](const VariablePtr& V)
+            { return (std::find(otherVariables.begin(), otherVariables.end(), V) != otherVariables.end()); });
+
+        if(!sharesVariables)
+            return (true);
+    }
+
+    // The equality constraint of a quadratic argument is nonconvex, e.g., the convex sqrt((x1 + x2)^2 + x3^2) would
+    // become the concave sqrt(w)
+    auto convexity = expression->getConvexity();
+
+    return (convexity != E_Convexity::Linear && convexity != E_Convexity::Convex && convexity != E_Convexity::Concave);
+}
+
+NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
+    NonlinearExpressionPtr argument, bool isProductFactor, bool allowExtraction)
+{
+    if(!allowExtraction || argumentExtraction == ES_NonlinearArgumentExtraction::None
+        || argument->getType() == E_NonlinearExpressionTypes::Constant
+        || argument->getType() == E_NonlinearExpressionTypes::Variable)
+        return (argument);
+
+    if(isProductFactor && argumentExtraction < ES_NonlinearArgumentExtraction::ArgumentsAndProductFactors)
+        return (argument);
+
+    // The degree is found from the structure first, so that an argument that is not extracted is not expanded
+    auto degree = getPolynomialDegree(argument.get());
+
+    if(!degree || (degree.value() == 2 && !extractQuadraticArguments))
+        return (argument);
+
+    auto parts = getPolynomialParts(argument.get());
+
+    if(!parts)
+        return (argument);
+
+    parts->removeZeros();
+
+    bool isQuadratic = (parts->degree() == 2);
+
+    if(parts->degree() == 0)
+        return (std::make_shared<ExpressionConstant>(parts->constant));
+
+    if(!isQuadratic && parts->linear.size() == 1)
+    {
+        auto& [index, coefficient] = *parts->linear.begin();
+
+        if(parts->constant == 0.0 && coefficient == 1.0)
+            return (std::make_shared<ExpressionVariable>(reformulatedProblem->getVariable(index)));
+
+        if(argumentExtraction < ES_NonlinearArgumentExtraction::AllAffineArguments)
+            return (argument);
+    }
+
+    // A variable with an artificial bound is unbounded in the problem. The bounds of w, also from bound tightening,
+    // would come from its artificial bound, so that w would keep the variable there after its artificial bound is
+    // removed when a solution is found at it.
+    auto hasArtificialBound = [&](int index)
+    {
+        // An auxiliary variable of the reformulated problem, e.g., of the epigraph, has no artificial bounds
+        if(index >= static_cast<int>(env->problem->allVariables.size()))
+            return (false);
+
+        auto& properties = env->problem->getVariable(index)->properties;
+        return (properties.hasArtificialLowerBound || properties.hasArtificialUpperBound);
+    };
+
+    for(auto& [index, coefficient] : parts->linear)
+    {
+        if(hasArtificialBound(index))
+            return (argument);
+    }
+
+    for(auto& [indexes, coefficient] : parts->quadratic)
+    {
+        if(hasArtificialBound(indexes.first) || hasArtificialBound(indexes.second))
+            return (argument);
+    }
+
+    // Equal arguments share the auxiliary variable
+    auto key = getPolynomialKey(parts.value());
+
+    if(auto iterator = argumentAuxVariables.find(key); iterator != argumentAuxVariables.end())
+        return (std::make_shared<ExpressionVariable>(iterator->second));
+
+    Interval bounds;
+
+    try
+    {
+        bounds = argument->getBounds();
+    }
+    catch(IntervalError&)
+    {
+        bounds = Interval(env->settings->getSetting<double>("Model.Variables.Continuous.MinimumLowerBound"),
+            env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound"));
+    }
+
+    auto auxVariableType
+        = isQuadratic ? E_AuxiliaryVariableType::QuadraticArgument : E_AuxiliaryVariableType::LinearArgument;
+
+    auto auxVariable = std::make_shared<AuxiliaryVariable>("s_arg_" + std::to_string(auxVariableCounter + 1),
+        E_VariableType::Real, std::max(bounds.l(), SHOT_DBL_MIN), std::min(bounds.u(), SHOT_DBL_MAX));
+    auxVariable->properties.auxiliaryType = auxVariableType;
+    auxVariableCounter++;
+    env->results->increaseAuxiliaryVariableCounter(auxVariableType);
+
+    // The value of the auxiliary variable is the value of the argument. The terms are unique, since they come from
+    // maps, so they are appended without searching for existing terms.
+    auxVariable->constant = parts->constant;
+    auxVariable->linearTerms.reserve(parts->linear.size());
+    auxVariable->quadraticTerms.reserve(parts->quadratic.size());
+
+    for(auto& [index, coefficient] : parts->linear)
+        auxVariable->linearTerms.push_back(
+            std::make_shared<LinearTerm>(coefficient, reformulatedProblem->getVariable(index)));
+
+    for(auto& [indexes, coefficient] : parts->quadratic)
+        auxVariable->quadraticTerms.push_back(std::make_shared<QuadraticTerm>(coefficient,
+            reformulatedProblem->getVariable(indexes.first), reformulatedProblem->getVariable(indexes.second)));
+
+    argumentAuxVariables.emplace(key, auxVariable);
+    reformulatedProblem->add(auxVariable);
+
+    // The equality constraint a^T x - w = -b, or q(x) - w = -b. Like the constraint of a bilinear term with nonconvex
+    // quadratic constraints, it is added as it is and not reformulated further.
+    std::string name = "s_arg_" + std::to_string(auxConstraintCounter);
+    auxConstraintCounter++;
+
+    double valueRHS = (parts->constant == 0.0) ? 0.0 : -parts->constant;
+
+    // The constraint gets copies of the terms, which are added all at once
+    LinearTerms constraintLinearTerms;
+    constraintLinearTerms.reserve(auxVariable->linearTerms.size() + 1);
+
+    for(auto& T : auxVariable->linearTerms)
+        constraintLinearTerms.push_back(std::make_shared<LinearTerm>(T->coefficient, T->variable));
+
+    constraintLinearTerms.push_back(std::make_shared<LinearTerm>(-1.0, auxVariable));
+
+    if(isQuadratic)
+    {
+        QuadraticTerms constraintQuadraticTerms;
+        constraintQuadraticTerms.reserve(auxVariable->quadraticTerms.size());
+
+        for(auto& T : auxVariable->quadraticTerms)
+            constraintQuadraticTerms.push_back(
+                std::make_shared<QuadraticTerm>(T->coefficient, T->firstVariable, T->secondVariable));
+
+        auto auxConstraint = std::make_shared<QuadraticConstraint>(name, valueRHS, valueRHS);
+        auxConstraint->add(constraintLinearTerms);
+        auxConstraint->add(constraintQuadraticTerms);
+        reformulatedProblem->add(std::move(auxConstraint));
+    }
+    else
+    {
+        auto auxConstraint = std::make_shared<LinearConstraint>(name, valueRHS, valueRHS);
+        auxConstraint->add(constraintLinearTerms);
+        reformulatedProblem->add(std::move(auxConstraint));
+    }
+
+    return (std::make_shared<ExpressionVariable>(auxVariable));
 }
 
 NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(std::shared_ptr<ExpressionAbs> source)

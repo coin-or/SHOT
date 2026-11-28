@@ -33,6 +33,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `2 ** x` ([#337]).
 - SHOTpy has the inverse hyperbolic functions `asinh`, `acosh` and `atanh`,
   which SHOT already read from AMPL and OSiL files ([#341]).
+- The reformulation replaces linear arguments of nonlinear functions, e.g.,
+  `x1 + 2*x2` in `exp(x1 + 2*x2)` and `(x1 + x2)^2`, by an auxiliary variable
+  with a linear equality constraint. Equal arguments share the variable, and a
+  square of a sum becomes a quadratic term. Which arguments are extracted is
+  set by `Model.Reformulation.NonlinearExpressions.ExtractLinearArguments`.
+  With a MIP solver given nonconvex quadratic constraints, quadratic arguments
+  are extracted to quadratic equality constraints, unless the expression is
+  convex or concave
+  (`Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments`)
+  ([#346]).
 - SCIP can be used as MIP solver, with the CMake option `HAS_SCIP` (off by
   default) and `SCIP_DIR`, and selected with `--mip=scip` or
   `Dual.MIP.Solver=4`. It supports quadratic objective functions and
@@ -51,6 +61,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ccache also caches files compiled with them, and SHOTpy is linked without
   link-time optimization, so that it is relinked in seconds after a change in
   SHOT ([#339]).
+- The convexity detection recognizes a perspective `s * f(x/s)` whose factor
+  `s` is a variable, e.g., an auxiliary variable of an extracted argument, and
+  a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`
+  ([#346]).
 
 ### Fixed
 
@@ -73,6 +87,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   after Gurobi reported it as infeasible or unbounded, e.g., the minimax
   problem for finding an interior point, since presolve was still on
   ([#345]).
+- A nonlinear objective function whose nonlinear sum was partitioned also kept
+  the sum itself when it had monomial or signomial terms, so the partitioned
+  terms were counted twice in the reformulated problem ([#346]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -492,6 +509,7 @@ Changes since SHOT 1.1.
 [#343]: https://github.com/coin-or/SHOT/pull/343
 [#344]: https://github.com/coin-or/SHOT/pull/344
 [#345]: https://github.com/coin-or/SHOT/pull/345
+[#346]: https://github.com/coin-or/SHOT/pull/346
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

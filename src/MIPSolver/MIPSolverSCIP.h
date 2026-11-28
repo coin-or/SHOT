@@ -290,6 +290,9 @@ private:
 
     // Whether SCIP's presolving is switched off, when a problem reported as infeasible is solved again
     bool disablePresolve = false;
+
+    // Whether a feasible point of an unbounded dual problem is searched for, without SCIP's symmetry handling
+    bool isSearchingFeasiblePoint = false;
     double timeLimit = 1e20;
     double cutOff = 1e20;
     bool cutOffDefined = false;

@@ -63,6 +63,13 @@ private:
 
     int maxBilinearIntegerReformulationDomain = 2;
 
+    // Model.Reformulation.NonlinearExpressions.ExtractLinearArguments
+    ES_NonlinearArgumentExtraction argumentExtraction = ES_NonlinearArgumentExtraction::None;
+
+    // Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments, if the MIP solver supports nonconvex
+    // quadratic constraints
+    bool extractQuadraticArguments = false;
+
     // Whether an integer variable in a bilinear term can be discretized: it must have bounds, not the artificial ones
     // from Model.Variables.Integer, and their difference must be less than
     // Model.Reformulation.Bilinear.IntegerFormulation.MaxDomain
@@ -165,6 +172,25 @@ private:
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionAbs> source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionSquare> source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionProduct> source);
+
+    // Replaces a linear argument a^T x + b of a nonlinear operator by an auxiliary variable w and adds the equality
+    // constraint w = a^T x + b, or a quadratic argument q(x) by w and w = q(x) if extractQuadraticArguments is set.
+    // An argument that is not extracted is returned as it is. isProductFactor is set for the factors of a product
+    // and the numerator of a division. The argument is not extracted if allowExtraction is not set.
+    NonlinearExpressionPtr extractArgument(
+        NonlinearExpressionPtr argument, bool isProductFactor, bool allowExtraction = true);
+
+    // Whether an argument of the expression may be extracted without losing the convexity or concavity of the
+    // expression. A quadratic argument may not, since the quadratic equality constraint of its auxiliary variable is
+    // nonconvex, and neither may a linear argument whose variables are also in another operand, e.g., x in x/(1 + x).
+    // Called before the argument is reformulated.
+    bool allowsArgumentExtraction(const NonlinearExpressionPtr& expression, const NonlinearExpressionPtr& argument);
+
+    // Applies extractArgument to the factors of a product, unless the product is linear
+    NonlinearExpressionPtr extractProductFactors(NonlinearExpressionPtr source);
+
+    // The auxiliary variables w of the extracted arguments, found by a key of the polynomial
+    std::map<std::string, AuxiliaryVariablePtr> argumentAuxVariables;
 
     std::pair<AuxiliaryVariablePtr, bool> getSquareAuxiliaryVariable(
         VariablePtr firstVariable, double coefficient, E_AuxiliaryVariableType auxVariableType);

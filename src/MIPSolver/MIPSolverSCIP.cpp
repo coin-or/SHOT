@@ -731,7 +731,10 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
     if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPAllowRestart"))
         SCIP_CHECK(SCIPsetIntParam(scip, "presolving/maxrestarts", 0));
 
-    if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPDetectSymmetry"))
+    // A feasible point of an unbounded problem does not need the symmetry handling, which can add very many
+    // constraints when the objective variable is fixed at its bound, and the sub-NLP heuristic can then get stuck in
+    // a factorization of Ipopt past the time limit
+    if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPDetectSymmetry") || isSearchingFeasiblePoint)
         SCIP_CHECK(SCIPsetIntParam(scip, "misc/usesymmetry", 0));
 
     // Dual reductions can make SCIP report a problem as infeasible or unbounded without telling which
@@ -1037,7 +1040,9 @@ void MIPSolverSCIP::setSolveLimitsAndStarts(SCIPInstance& scipInstance)
     // The solution limit only applies to discrete problems, as in the other MIP solvers. SCIP solves also a
     // continuous problem with branch and bound, where it would stop at the first solution found.
     bool isDiscrete = discreteVariablesActivated && (isProblemDiscrete || !specialOrderedSets.empty());
-    long limit = std::max(1L, solutionLimit) + numberOfStarts;
+
+    // In 64 bits, since a long has 32 bits with MSVC, and the default limit plus a start would otherwise overflow
+    long long limit = std::max(1LL, static_cast<long long>(solutionLimit)) + numberOfStarts;
 
     SCIP_CHECK(SCIPsetIntParam(scip, "limits/solutions",
         (!isDiscrete || limit >= std::numeric_limits<int>::max()) ? -1 : static_cast<int>(limit)));
@@ -1377,7 +1382,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
 
             if(problemUpdated)
             {
+                isSearchingFeasiblePoint = true;
                 MIPSolutionStatus = solveInstance();
+                isSearchingFeasiblePoint = false;
 
                 // Might not have iterations if we are using the minimax solver
                 if(env->results->iterations.size() > 0)
@@ -1389,6 +1396,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
     {
         env->output->outputError("        Error when solving MIP/LP problem with SCIP", e.what());
         MIPSolutionStatus = E_ProblemSolutionStatus::Error;
+        isSearchingFeasiblePoint = false;
     }
 
     // A partial start is only used in the next solve
@@ -1586,7 +1594,9 @@ void MIPSolverSCIP::activateDiscreteVariables(bool activate)
 
 int MIPSolverSCIP::increaseSolutionLimit(int increment)
 {
-    solutionLimit += increment;
+    // A long has 32 bits with MSVC, so the default limit plus the increment would overflow
+    solutionLimit = static_cast<long>(
+        std::min<long long>(static_cast<long long>(solutionLimit) + increment, std::numeric_limits<long>::max()));
 
     return (static_cast<int>(std::min<long>(solutionLimit, std::numeric_limits<int>::max())));
 }

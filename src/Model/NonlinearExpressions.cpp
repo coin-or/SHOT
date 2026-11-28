@@ -95,11 +95,7 @@ namespace
                     && std::dynamic_pointer_cast<ExpressionProduct>(nominator)->isLinearTerm()))
                 return (false);
 
-            if(denominator->getType() != E_NonlinearExpressionTypes::Sum)
-                return (false);
-
-            auto linearTermAndConstant
-                = std::dynamic_pointer_cast<ExpressionSum>(denominator)->getAsLinearTermPlusConstant();
+            auto linearTermAndConstant = getAsLinearTermPlusConstant(denominator);
 
             return (linearTermAndConstant && std::get<0>(*linearTermAndConstant) == linearCoefficient
                 && std::get<1>(*linearTermAndConstant) == linearVariable
@@ -218,9 +214,21 @@ namespace
     }
 } // namespace
 
-bool checkPerspectiveConvexity(
-    NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable, double constant)
+bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable,
+    double constant, double sign)
 {
-    return (isPerspectiveConvex(expression, 1.0, linearCoefficient, linearVariable, constant));
+    return (isPerspectiveConvex(expression, sign, linearCoefficient, linearVariable, constant));
+}
+
+std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
+    const NonlinearExpressionPtr& expression)
+{
+    if(expression->getType() == E_NonlinearExpressionTypes::Variable)
+        return (std::make_tuple(1.0, std::dynamic_pointer_cast<ExpressionVariable>(expression)->variable, 0.0));
+
+    if(expression->getType() == E_NonlinearExpressionTypes::Sum)
+        return (std::dynamic_pointer_cast<ExpressionSum>(expression)->getAsLinearTermPlusConstant());
+
+    return (std::nullopt);
 }
 } // namespace SHOT
