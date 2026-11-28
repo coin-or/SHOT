@@ -41,7 +41,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   With a MIP solver given nonconvex quadratic constraints, quadratic arguments
   are extracted to quadratic equality constraints, unless the expression is
   convex or concave
-  (`Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments`).
+  (`Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments`)
+  ([#346]).
 - SCIP can be used as MIP solver, with the CMake option `HAS_SCIP` (off by
   default) and `SCIP_DIR`, and selected with `--mip=scip` or
   `Dual.MIP.Solver=4`. It supports quadratic objective functions and
@@ -61,7 +62,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   SHOT ([#339]).
 - The convexity detection recognizes a perspective `s * f(x/s)` whose factor
   `s` is a variable, e.g., an auxiliary variable of an extracted argument, and
-  a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`.
+  a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`
+  ([#346]).
 
 ### Fixed
 
@@ -80,7 +82,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   problem for finding an interior point, since presolve was still on.
 - A nonlinear objective function whose nonlinear sum was partitioned also kept
   the sum itself when it had monomial or signomial terms, so the partitioned
-  terms were counted twice in the reformulated problem.
+  terms were counted twice in the reformulated problem ([#346]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -498,6 +500,7 @@ Changes since SHOT 1.1.
 [#341]: https://github.com/coin-or/SHOT/pull/341
 [#342]: https://github.com/coin-or/SHOT/pull/342
 [#343]: https://github.com/coin-or/SHOT/pull/343
+[#346]: https://github.com/coin-or/SHOT/pull/346
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
