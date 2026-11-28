@@ -913,6 +913,14 @@ void Report::outputProblemInstanceReport()
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LDLDecomposition); value > 0)
             env->output->outputInfo(fmt::format(" {:56s}{:d}", " - quadratic LDL decomposition:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LinearArgument); value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - linear arguments of nonlinear expressions:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::QuadraticArgument);
+            value > 0)
+            env->output->outputInfo(
+                fmt::format(" {:56s}{:d}", " - quadratic arguments of nonlinear expressions:", value));
     }
 }
 

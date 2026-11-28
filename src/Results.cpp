@@ -960,6 +960,24 @@ std::string Results::getResultsOSrL()
         otherResultsNode->InsertEndChild(otherNode);
     }
 
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LinearArgument); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfLinearArgumentReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Linear arguments of nonlinear expressions reformulated");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::QuadraticArgument); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfQuadraticArgumentReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Quadratic arguments of nonlinear expressions reformulated");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
     generalNode->InsertFirstChild(otherResultsNode);
 
     osrlNode->InsertFirstChild(generalNode);

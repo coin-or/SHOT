@@ -93,6 +93,7 @@ bool ModelTestObjectiveEpigraphStrategy();
 bool ModelTestAntiEpigraphReformulation();
 bool ModelTestAntiEpigraphEligibility();
 bool ModelTestAntiEpigraphReconstruction();
+bool ModelTestArgumentExtraction();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -558,6 +559,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 76:
         passed = ModelTestAntiEpigraphReconstruction();
+        break;
+    case 77:
+        passed = ModelTestArgumentExtraction();
         break;
     default:
         passed = false;
@@ -13027,6 +13031,190 @@ bool ModelTestAntiEpigraphReconstruction()
                     }
                 }
             }
+        }
+    }
+
+    return passed;
+}
+
+bool ModelTestArgumentExtraction()
+{
+    // Linear arguments of nonlinear expressions are replaced by auxiliary variables w = a^T x + b. Equal arguments, in
+    // different functions and constraints, share the variable. The convex problem
+    //
+    // minimize x1 + x2 + x3 + exp(0.5*x1 + x2)
+    // s.t. exp(x1 + 2*x2) + exp(x1 + x3) <= 30
+    //      -log(x1 + 2*x2) - log(2*x3 + 1) <= -1.5
+    //      (x1 + x2)^2 + (x1 + x2 + x3)^2 <= 10
+    //
+    // has the arguments 0.5*x1 + x2, x1 + 2*x2 (twice), x1 + x3, x1 + x2 and x1 + x2 + x3 with at least two variables,
+    // and 2*x3 + 1 with one. Its optimum must not depend on the extraction.
+
+    auto makeVariable = [](const VariablePtr& variable) { return (std::make_shared<ExpressionVariable>(variable)); };
+
+    auto makeLinear = [&](std::vector<std::pair<double, VariablePtr>> terms, double constant)
+    {
+        auto sum = std::make_shared<ExpressionSum>();
+
+        for(auto& [coefficient, variable] : terms)
+        {
+            if(coefficient == 1.0)
+                sum->children.push_back(makeVariable(variable));
+            else
+                sum->children.push_back(std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(coefficient), makeVariable(variable)));
+        }
+
+        if(constant != 0.0)
+            sum->children.push_back(std::make_shared<ExpressionConstant>(constant));
+
+        return (sum);
+    };
+
+    auto solve = [&](int level, double& objectiveValue, int& numberOfArguments) -> bool
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments", level);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+
+        auto problem = std::make_shared<Problem>(env);
+
+        auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.1, 3.0);
+        auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.1, 3.0);
+        auto x3 = std::make_shared<Variable>("x3", E_VariableType::Real, 0.1, 3.0);
+        problem->add({ x1, x2, x3 });
+
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x1));
+        objective->add(std::make_shared<LinearTerm>(1.0, x2));
+        objective->add(std::make_shared<LinearTerm>(1.0, x3));
+        objective->add(std::make_shared<ExpressionExp>(makeLinear({ { 0.5, x1 }, { 1.0, x2 } }, 0.0)));
+        problem->add(objective);
+
+        auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 30.0);
+        c1->add(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionExp>(makeLinear({ { 1.0, x1 }, { 2.0, x2 } }, 0.0)),
+            std::make_shared<ExpressionExp>(makeLinear({ { 1.0, x1 }, { 1.0, x3 } }, 0.0))));
+        problem->add(c1);
+
+        auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, -1.5);
+        c2->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionNegate>(std::make_shared<ExpressionLog>(
+                                                    makeLinear({ { 1.0, x1 }, { 2.0, x2 } }, 0.0))),
+            std::make_shared<ExpressionNegate>(std::make_shared<ExpressionLog>(makeLinear({ { 2.0, x3 } }, 1.0)))));
+        problem->add(c2);
+
+        auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 10.0);
+        c3->add(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionSquare>(makeLinear({ { 1.0, x1 }, { 1.0, x2 } }, 0.0)),
+            std::make_shared<ExpressionSquare>(makeLinear({ { 1.0, x1 }, { 1.0, x2 }, { 1.0, x3 } }, 0.0))));
+        problem->add(c3);
+
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAILED (level " << level << "): the problem could not be set.\n";
+            return (false);
+        }
+
+        numberOfArguments = 0;
+        bool passed = true;
+
+        // The value of an auxiliary variable is that of its argument
+        VectorDouble point { 0.7, 1.3, 2.1 };
+        env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+
+        for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+        {
+            if(V->properties.auxiliaryType != E_AuxiliaryVariableType::LinearArgument)
+                continue;
+
+            numberOfArguments++;
+
+            double value = V->constant;
+
+            for(auto& T : V->linearTerms)
+                value += T->coefficient * point[T->variable->getIndex()];
+
+            if(std::abs(point[V->getIndex()] - value) > 1e-10)
+            {
+                std::cout << "  FAILED (level " << level << "): " << V->name << " = " << point[V->getIndex()]
+                          << ", but its argument is " << value << ".\n";
+                passed = false;
+            }
+        }
+
+        // The equality constraints of the arguments are fulfilled by the auxiliary variable values
+        for(auto& C : env->reformulatedProblem->linearConstraints)
+        {
+            if(C->name.rfind("s_arg_", 0) == 0 && C->calculateNumericValue(point).error > 1e-10)
+            {
+                std::cout << "  FAILED (level " << level << "): the constraint " << C->name
+                          << " is not fulfilled by the values of the auxiliary variables.\n";
+                passed = false;
+            }
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  FAILED (level " << level << "): no solution.\n";
+            return (false);
+        }
+
+        objectiveValue = solver->getPrimalBound();
+
+        // The solution is accepted within the tolerance for nonlinear constraints
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+        auto maxError
+            = env->problem
+                  ->getMaxNumericConstraintValue(solver->getPrimalSolution().point, env->problem->numericConstraints)
+                  .error;
+
+        if(maxError > tolerance)
+        {
+            std::cout << "  FAILED (level " << level << "): the solution is not feasible, max error " << maxError
+                      << ".\n";
+            passed = false;
+        }
+
+        return (passed);
+    };
+
+    bool passed = true;
+    double reference = 0.0;
+
+    // The number of extracted arguments of each level
+    const std::array<int, 4> expectedArguments { 0, 5, 5, 6 };
+
+    for(int level = 0; level <= 3; level++)
+    {
+        double objectiveValue = 0.0;
+        int numberOfArguments = 0;
+
+        if(!solve(level, objectiveValue, numberOfArguments))
+        {
+            passed = false;
+            continue;
+        }
+
+        if(numberOfArguments != expectedArguments[level])
+        {
+            std::cout << "  FAILED (level " << level << "): " << numberOfArguments << " arguments extracted, expected "
+                      << expectedArguments[level] << ".\n";
+            passed = false;
+        }
+
+        if(level == 0)
+            reference = objectiveValue;
+        else if(std::abs(objectiveValue - reference) > 1e-4 * std::max(1.0, std::abs(reference)))
+        {
+            std::cout << "  FAILED (level " << level << "): objective " << objectiveValue << ", but " << reference
+                      << " without extraction.\n";
+            passed = false;
         }
     }
 

@@ -31,7 +31,9 @@ enum class E_AuxiliaryVariableType
     AntiEpigraph, // For rewriting an epigraph formulation as objective
     EigenvalueDecomposition, // From performing an eigenvalue decomposition on quadratic sums
     LDLDecomposition, // From performing an LDL decomposition on quadratic sums
-    IntegerDiscretization // One-hot binary for an integer value; constant + linearTerms gives the offset from it
+    IntegerDiscretization, // One-hot binary for an integer value; constant + linearTerms gives the offset from it
+    LinearArgument, // From extracting a linear argument of a nonlinear expression to an equality constraint
+    QuadraticArgument // From extracting a quadratic argument of a nonlinear expression to an equality constraint
 };
 
 enum class E_Convexity
@@ -476,6 +478,16 @@ enum class ES_QuadraticTermsExtractStrategy
                                             // expression
     ExtractToEqualityConstraintAlways // Extract terms at all levels (at reformulation step) to a new equality
                                       // expression
+};
+
+// Which linear arguments of nonlinear expressions are replaced by an auxiliary variable w and the equality constraint
+// w = a^T x + b. Each level includes the previous ones.
+enum class ES_NonlinearArgumentExtraction
+{
+    None,
+    Arguments, // Arguments with at least two variables, e.g., exp(x1 + x2) and (x1 + x2)^2
+    ArgumentsAndProductFactors, // Also factors of products and numerators, e.g., (x1 + x2) * exp(x3)
+    AllAffineArguments // Also arguments with one variable, e.g., exp(2 * x1 + 1)
 };
 
 enum class ES_TreeStrategy

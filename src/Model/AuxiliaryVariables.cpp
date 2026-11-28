@@ -218,6 +218,14 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
         auxtype << "LDL decomp. ref.";
         break;
 
+    case E_AuxiliaryVariableType::LinearArgument:
+        auxtype << "linear argument ref.";
+        break;
+
+    case E_AuxiliaryVariableType::QuadraticArgument:
+        auxtype << "quadratic argument ref.";
+        break;
+
     default:
         auxtype << "unspecified aux. var.";
         break;

@@ -30,6 +30,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `2 ** x` ([#337]).
 - SHOTpy has the inverse hyperbolic functions `asinh`, `acosh` and `atanh`,
   which SHOT already read from AMPL and OSiL files ([#341]).
+- The reformulation replaces linear arguments of nonlinear functions, e.g.,
+  `x1 + 2*x2` in `exp(x1 + 2*x2)` and `(x1 + x2)^2`, by an auxiliary variable
+  with a linear equality constraint. Equal arguments share the variable, and a
+  square of a sum becomes a quadratic term. Which arguments are extracted is
+  set by `Model.Reformulation.NonlinearExpressions.ExtractLinearArguments`.
+  With a MIP solver given nonconvex quadratic constraints, quadratic arguments
+  are extracted to quadratic equality constraints, unless the expression is
+  convex or concave
+  (`Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments`).
 
 ### Changed
 
@@ -56,6 +65,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Gurobi could report a bounded problem as unbounded when SHOT solved it again
   after Gurobi reported it as infeasible or unbounded, e.g., the minimax
   problem for finding an interior point, since presolve was still on.
+- A nonlinear objective function whose nonlinear sum was partitioned also kept
+  the sum itself when it had monomial or signomial terms, so the partitioned
+  terms were counted twice in the reformulated problem.
 
 ## 2.0.0 — 2026-11-11
 
