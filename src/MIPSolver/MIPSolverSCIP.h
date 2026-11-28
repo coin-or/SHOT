@@ -267,6 +267,9 @@ private:
 
     // Whether SCIP's numerics emphasis is used, when a problem is solved again after numerical trouble
     bool useNumericsEmphasis = false;
+
+    // Whether a feasible point of an unbounded dual problem is searched for, without SCIP's symmetry handling
+    bool isSearchingFeasiblePoint = false;
     double timeLimit = 1e20;
     double cutOff = 1e20;
     bool cutOffDefined = false;

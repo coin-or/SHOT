@@ -602,7 +602,10 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPAllowRestart"))
         SCIP_CHECK(SCIPsetIntParam(scip, "presolving/maxrestarts", 0));
 
-    if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPDetectSymmetry"))
+    // A feasible point of an unbounded problem does not need the symmetry handling, which can add very many
+    // constraints when the objective variable is fixed at its bound, and the sub-NLP heuristic can then get stuck in
+    // a factorization of Ipopt past the time limit
+    if(!env->settings->getSetting<bool>("Subsolver.SCIP.MIPDetectSymmetry") || isSearchingFeasiblePoint)
         SCIP_CHECK(SCIPsetIntParam(scip, "misc/usesymmetry", 0));
 
     // Dual reductions can make SCIP report a problem as infeasible or unbounded without telling which
@@ -1080,7 +1083,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
 
             if(problemUpdated)
             {
+                isSearchingFeasiblePoint = true;
                 MIPSolutionStatus = solveInstance();
+                isSearchingFeasiblePoint = false;
 
                 // Might not have iterations if we are using the minimax solver
                 if(env->results->iterations.size() > 0)
@@ -1092,6 +1097,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
     {
         env->output->outputError("        Error when solving MIP/LP problem with SCIP", e.what());
         MIPSolutionStatus = E_ProblemSolutionStatus::Error;
+        isSearchingFeasiblePoint = false;
     }
 
     // A partial start is only used in the next solve
