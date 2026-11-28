@@ -93,9 +93,9 @@ whether the interior-point search failed.
 
 Linear mixed-integer problems, including linear reformulations of nonlinear models, are solved directly by the
 MIP backend. Registering a `HyperplaneSelection` callback, even after `setProblem()`, instead selects
-`Dual.TreeStrategy`: multi-tree for Cbc and HiGHS, and the requested multi-tree or single-tree strategy for
+`Dual.TreeStrategy`: multi-tree for Cbc, HiGHS and SCIP, and the requested multi-tree or single-tree strategy for
 CPLEX and Gurobi. Continuous linear problems use the continuous (NLP) strategy. The direct MIQCQP strategy is
-reserved for quadratic problems supported by CPLEX or Gurobi and enabled by
+reserved for quadratic problems supported by the MIP solver, e.g., CPLEX, Gurobi or SCIP, and enabled by
 `Model.Reformulation.Quadratics.Strategy`; `HyperplaneSelection` is unavailable in that direct strategy.
 Removing the last `HyperplaneSelection` callback before `solveProblem()` restores direct MILP solving.
 

@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "scip/type_cons.h"
 #include "scip/type_scip.h"
 #include "scip/type_var.h"
 
@@ -33,10 +34,10 @@ public:
     bool checkTermination() { return checkUserTermination(); }
 };
 
-// SCIP keeps the solutions it has found when the problem is changed after a solve, and they count towards the solution
-// limit of the next solve, which then stops at once. The model is therefore kept here, and a new SCIP instance is
-// created from it for every solve. The instance is kept until the next solve, so that the status, the dual bound and
-// the number of nodes can be obtained.
+// The model is kept here, and one SCIP instance is created from it and reused for the solves. Before a solve, the
+// transformed problem of the previous solve is freed and the changes of the model, e.g., new cuts and bounds, are made
+// in the original problem of the instance. The transformed problem is kept until then, so that the status, the dual
+// bound and the number of nodes can be obtained.
 class MIPSolverSCIP : public IMIPSolver, public MIPSolverBase
 {
 public:
@@ -233,16 +234,32 @@ private:
         VectorDouble weights;
     };
 
-    // The SCIP instance created for a solve, and its variables in the order of the variables in SHOT
+    // A SCIP instance of the model, with its variables in the order of the variables in SHOT, its linear constraints
+    // in the order of the rows, and the number of the other parts of the model that it contains. The problem keeps the
+    // variables and constraints, so they stay valid until they are deleted or the instance is freed.
     struct SCIPInstance
     {
         SCIP* scip = nullptr;
         std::vector<SCIP_VAR*> variables;
+        std::vector<SCIP_CONS*> rows;
+
+        // The constraint x <= 0 or x >= semiBound of a semi-variable, or nullptr when there is none, and its semi
+        // bound
+        std::vector<SCIP_CONS*> semiConstraints;
+        VectorDouble semiBounds;
+
+        size_t numberOfQuadraticRows = 0;
+        size_t numberOfSpecialOrderedSets = 0;
+        bool hasQuadraticObjective = false;
 
         ~SCIPInstance();
     };
 
+    // The instance used for the solves, which is created at the first solve and then updated
     std::unique_ptr<SCIPInstance> instance;
+
+    // Whether the instance must be created again, since a part of the model was changed that is not updated in it
+    bool rebuildInstance = false;
 
     VectorDouble currentLowerBounds;
     VectorDouble currentUpperBounds;
@@ -267,6 +284,9 @@ private:
 
     // Whether SCIP's numerics emphasis is used, when a problem is solved again after numerical trouble
     bool useNumericsEmphasis = false;
+
+    // Whether SCIP's presolving is switched off, when a problem reported as infeasible is solved again
+    bool disablePresolve = false;
     double timeLimit = 1e20;
     double cutOff = 1e20;
     bool cutOffDefined = false;
@@ -288,8 +308,33 @@ private:
     std::unique_ptr<SCIPInstance> createInstance(bool allowDualReductions = true,
         const std::map<int, double>* repairPenalties = nullptr, std::map<int, SCIP_VAR*>* repairSlacks = nullptr);
 
-    // Solves the current model with a new instance and stores its solutions
+    // Sets SCIP's parameters for a solve, starting from SCIP's defaults
+    void setParameters(SCIP* scip, bool allowDualReductions, bool isRepair);
+
+    // Adds the parts of the model that are not in the instance and changes those that differ from the model, in the
+    // original problem of the instance
+    void updateModel(SCIPInstance& scipInstance, const std::map<int, double>* repairPenalties = nullptr,
+        std::map<int, SCIP_VAR*>* repairSlacks = nullptr);
+
+    // Updates the variable with the given index in the instance, or adds it if it is not in the instance
+    void updateVariable(SCIPInstance& scipInstance, int index, bool isRepair);
+
+    // Sets the objective limit, the starting points and the solution limit for the next solve
+    void setSolveLimitsAndStarts(SCIPInstance& scipInstance);
+
+    // Creates the instance at the first solve, and otherwise frees the transformed problem of the previous solve and
+    // updates the instance with the changes of the model
+    void prepareInstance(bool allowDualReductions);
+
+    // Solves the current model with the instance and stores its solutions
     E_ProblemSolutionStatus solveInstance(bool allowDualReductions = true);
+
+    // Solves a problem that SCIP reports as infeasible again, first with numerics emphasis and then without presolving,
+    // and returns the status of the last solve
+    E_ProblemSolutionStatus solveInfeasibleAgain();
+
+    // Whether the instance has been solved, so that its status, dual bound and number of nodes can be obtained
+    bool isInstanceSolved();
 
     E_ProblemSolutionStatus getSolutionStatus(SCIP* scip);
 

@@ -439,6 +439,145 @@ bool SCIPQuadraticTest()
     return (true);
 }
 
+// The SCIP instance is reused for the solves and updated with the changes of the model. Maximizes x + 2y + 3b + s,
+// where x and y are integers in [0, 10], b is binary and s is semicontinuous, zero or in [2, 5], with x + y <= 7.5,
+// and checks the optimum after each change.
+bool SCIPModelUpdateTest()
+{
+    Solver solver;
+    auto env = solver.getEnvironment();
+    auto mip = createMIPSolver(env);
+
+    mip->addVariable("x", E_VariableType::Integer, 0.0, 10.0, 0.0);
+    mip->addVariable("y", E_VariableType::Integer, 0.0, 10.0, 0.0);
+    mip->addVariable("b", E_VariableType::Binary, 0.0, 1.0, 0.0);
+    mip->addVariable("s", E_VariableType::Semicontinuous, 0.0, 5.0, 2.0);
+    mip->initializeObjective();
+    mip->addLinearTermToObjective(1.0, 0);
+    mip->addLinearTermToObjective(2.0, 1);
+    mip->addLinearTermToObjective(3.0, 2);
+    mip->addLinearTermToObjective(1.0, 3);
+    mip->finalizeObjective(false);
+    mip->addLinearConstraint({ { 0, 1.0 }, { 1, 1.0 } }, -7.5, "sum", false, false);
+    mip->finalizeProblem();
+    mip->setSolutionLimit(2100000000);
+    mip->setTimeLimit(10.0);
+
+    auto check = [&](const std::string& change, double expected)
+    {
+        if(auto status = mip->solveProblem(); status != E_ProblemSolutionStatus::Optimal)
+        {
+            std::cout << "The problem " << change << " is not solved to optimality, status " << static_cast<int>(status)
+                      << ".\n";
+            return (false);
+        }
+
+        if(std::abs(mip->getObjectiveValue(0) - expected) > 1e-6
+            || std::abs(mip->getDualObjectiveValue() - expected) > 1e-6)
+        {
+            std::cout << "The optimum of the problem " << change << " is " << mip->getObjectiveValue(0)
+                      << " with the bound " << mip->getDualObjectiveValue() << " and not " << expected << ".\n";
+            return (false);
+        }
+
+        return (true);
+    };
+
+    // x = 0, y = 7, b = 1 and s = 5
+    if(!check("at first", 22.0))
+        return (false);
+
+    // The new constraint s <= 1.5 makes s zero
+    mip->addLinearConstraint({ { 3, 1.0 } }, -1.5, "semi", false, false);
+
+    if(!check("with s <= 1.5", 17.0))
+        return (false);
+
+    // In the relaxation, y = 7.5 and s = 1.5
+    mip->activateDiscreteVariables(false);
+
+    if(!check("as a relaxation", 19.5))
+        return (false);
+
+    mip->activateDiscreteVariables(true);
+
+    if(!check("with discrete variables again", 17.0))
+        return (false);
+
+    // y = 3 and x = 4
+    mip->updateVariableUpperBound(1, 3.0);
+
+    if(!check("with y <= 3", 13.0))
+        return (false);
+
+    // x + y <= 9.5, so x = 6
+    mip->setConstraintUpperBound(0, 9.5);
+
+    if(!check("with x + y <= 9.5", 15.0))
+        return (false);
+
+    // b is an integer in [0, 2], and then binary again
+    mip->updateVariableBound(2, 0.0, 2.0);
+
+    if(!check("with b in [0, 2]", 18.0))
+        return (false);
+
+    mip->updateVariableBound(2, 0.0, 1.0);
+
+    if(!check("with b in [0, 1]", 15.0))
+        return (false);
+
+    // A cut x <= 2
+    mip->addLinearConstraint({ { 0, 1.0 } }, -2.0, "cut", false, true);
+
+    if(!check("with x <= 2", 11.0))
+        return (false);
+
+    return (true);
+}
+
+// SCIP keeps the partial starts of a solve that stops before it completes them, e.g., at the solution limit, and has
+// room for a limited number of them. Repeated solves with a partial start must not fill it.
+bool SCIPRepeatedPartialStartsTest()
+{
+    Solver solver;
+    auto env = solver.getEnvironment();
+    auto mip = createKnapsackProblem(env, 30);
+
+    for(int i = 0; i < 20; i++)
+    {
+        mip->addPartialMIPStart({ i % 30 }, { 1.0 });
+        mip->setSolutionLimit(1);
+
+        if(auto status = mip->solveProblem(); status == E_ProblemSolutionStatus::Error)
+        {
+            std::cout << "Solve " << i + 1 << " with a partial start failed.\n";
+            return (false);
+        }
+
+        if(mip->getNumberOfSolutions() == 0)
+        {
+            std::cout << "No solution was found in solve " << i + 1 << ".\n";
+            return (false);
+        }
+
+        // The cut that removes the solution found
+        auto solution = mip->getVariableSolution(0);
+        std::map<int, double> terms;
+        double numberOfOnes = 0.0;
+
+        for(size_t j = 0; j < solution.size(); j++)
+        {
+            terms[static_cast<int>(j)] = (solution[j] > 0.5) ? 1.0 : -1.0;
+            numberOfOnes += (solution[j] > 0.5) ? 1.0 : 0.0;
+        }
+
+        mip->addLinearConstraint(terms, -(numberOfOnes - 1.0), "cut" + std::to_string(i), false, false);
+    }
+
+    return (true);
+}
+
 int SCIPTest(int argc, char* argv[])
 {
     int choice = 1;
@@ -527,6 +666,14 @@ int SCIPTest(int argc, char* argv[])
     case 18:
         std::cout << "Solving a convex MIQCQP problem directly with SCIP.\n";
         passed = SCIPSolveTest("data/instances/MIQCQP-convex/nvs10.osil", -310.8);
+        break;
+    case 19:
+        std::cout << "Testing that the reused SCIP instance is updated with the changes of the model.\n";
+        passed = SCIPModelUpdateTest();
+        break;
+    case 20:
+        std::cout << "Testing repeated SCIP solves with partial starts.\n";
+        passed = SCIPRepeatedPartialStartsTest();
         break;
     default:
         passed = false;

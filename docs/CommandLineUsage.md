@@ -74,7 +74,7 @@ Options on the command line take precedence over those in `shot_options`.
 | `--debug` / `--debug=<directory>` | Enables debug-output mode; see [DebuggingSHOT.md](DebuggingSHOT.md) |
 | `--mip=<cbc\|highs\|cplex\|gurobi\|scip>` | Selects the MIP (dual) solver — only the ones the build was compiled with are available |
 | `--nlp=<ipopt\|gams\|shot\|uno\|conopt>` | Selects the primal NLP solver |
-| `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc and HiGHS are always forced to multi-tree |
+| `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc, HiGHS and SCIP are always forced to multi-tree |
 | `--threads=<n>` | Maximum number of threads (`Dual.MIP.NumberOfThreads`) |
 | `--absgap=<value>` | Absolute objective gap termination tolerance (`Termination.ObjectiveGap.Absolute`) |
 | `--relgap=<value>` | Relative objective gap termination tolerance (`Termination.ObjectiveGap.Relative`) |

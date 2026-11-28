@@ -426,9 +426,9 @@ with another Ipopt version, e.g., Ubuntu's Ipopt 3.11, in the same build;
 configure such a build with `-DHAS_IPOPT=off` or use Ipopt 3.14. It also
 needs `dgemmt_` from OpenBLAS, so on Ubuntu install `libopenblas-dev`, since
 `-lblas` otherwise links the reference BLAS. SCIP is then selected with `--mip=scip` or
-`Dual.MIP.Solver=4`. SHOT creates a new SCIP problem for every MIP solve, since
-SCIP keeps the solutions of a changed problem, which would count towards the
-solution limit of the next solve. SCIP runs with one thread. Quadratic
+`Dual.MIP.Solver=4`. SHOT creates the SCIP problem once and changes it between
+the MIP solves; SCIP does not keep the solutions of a solve for the next one,
+where they would count towards its solution limit. SCIP runs with one thread. Quadratic
 objective functions and constraints, also nonconvex ones, are passed to SCIP,
 which solves them to global optimality; the quadratic terms of the objective
 function are given by an auxiliary variable, since SCIP's objective function
