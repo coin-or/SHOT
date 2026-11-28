@@ -649,8 +649,24 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
     // The parameters of an earlier solve, e.g., the numerics emphasis, are not kept
     SCIP_CHECK(SCIPresetParams(scip));
 
-    // Set after SCIP's numerical trouble, before SHOT's parameters, so that SHOT's tolerances are kept
-    if(useNumericsEmphasis)
+    // The emphases are set before SHOT's parameters, so that SHOT's tolerances are kept and the presolving and
+    // heuristics settings override those of the emphases when they are not the default
+    switch(env->settings->getSetting<int>("Subsolver.SCIP.MIPEmphasis"))
+    {
+    case 1:
+        SCIP_CHECK(SCIPsetEmphasis(scip, SCIP_PARAMEMPHASIS_FEASIBILITY, TRUE));
+        break;
+    case 2:
+        SCIP_CHECK(SCIPsetEmphasis(scip, SCIP_PARAMEMPHASIS_OPTIMALITY, TRUE));
+        break;
+    case 3:
+        SCIP_CHECK(SCIPsetEmphasis(scip, SCIP_PARAMEMPHASIS_HARDLP, TRUE));
+        break;
+    default:
+        break;
+    }
+
+    if(useNumericsEmphasis || env->settings->getSetting<bool>("Subsolver.SCIP.NumericFocus"))
         SCIP_CHECK(SCIPsetEmphasis(scip, SCIP_PARAMEMPHASIS_NUMERICS, TRUE));
 
     bool showOutput = !isRepair && env->settings->getSetting<bool>("Output.Console.DualSolver.Show");
@@ -692,6 +708,21 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
         break;
     case 3:
         SCIP_CHECK(SCIPsetPresolving(scip, SCIP_PARAMSETTING_AGGRESSIVE, TRUE));
+        break;
+    default:
+        break;
+    }
+
+    switch(env->settings->getSetting<int>("Subsolver.SCIP.Heuristics"))
+    {
+    case 0:
+        SCIP_CHECK(SCIPsetHeuristics(scip, SCIP_PARAMSETTING_OFF, TRUE));
+        break;
+    case 1:
+        SCIP_CHECK(SCIPsetHeuristics(scip, SCIP_PARAMSETTING_FAST, TRUE));
+        break;
+    case 3:
+        SCIP_CHECK(SCIPsetHeuristics(scip, SCIP_PARAMSETTING_AGGRESSIVE, TRUE));
         break;
     default:
         break;
@@ -1165,8 +1196,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
         prepareInstance(allowDualReductions);
 
         // SCIP gives up on an LP with unresolved numerical trouble, and the problem is then solved once more with
-        // SCIP's numerics emphasis, in the time left
-        if(auto returnCode = SCIPsolve(instance->scip.get()); returnCode == SCIP_LPERROR && !useNumericsEmphasis)
+        // SCIP's numerics emphasis, in the time left, unless it was already used
+        if(auto returnCode = SCIPsolve(instance->scip.get()); returnCode == SCIP_LPERROR && !useNumericsEmphasis
+            && !env->settings->getSetting<bool>("Subsolver.SCIP.NumericFocus"))
         {
             env->output->outputDebug("        Numerical trouble in SCIP, so the problem is solved again with numerics "
                                      "emphasis.");
@@ -1261,7 +1293,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInfeasibleAgain()
 
     // As for Gurobi, a problem that is wrongly reported as infeasible, e.g., after numerical trouble or reductions in
     // presolving, is solved with SCIP's numerics emphasis and then without presolving
-    solveAgain(useNumericsEmphasis, "with numerics emphasis.");
+    if(!env->settings->getSetting<bool>("Subsolver.SCIP.NumericFocus"))
+        solveAgain(useNumericsEmphasis, "with numerics emphasis.");
+
     solveAgain(disablePresolve, "without presolving.");
 
     timeLimit = originalTimeLimit;

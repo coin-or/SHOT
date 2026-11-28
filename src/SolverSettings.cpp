@@ -1122,9 +1122,30 @@ void Solver::initializeSettings()
 
     env->settings->createSettingGroup("Subsolver", "SCIP", "SCIP", "Requires SHOT compiled with SCIP.");
 
+    VectorString enumSCIPHeuristics;
+    enumSCIPHeuristics.push_back("off");
+    enumSCIPHeuristics.push_back("fast");
+    enumSCIPHeuristics.push_back("default");
+    enumSCIPHeuristics.push_back("aggressive");
+    env->settings->createSetting(
+        "Subsolver.SCIP.Heuristics", 2, "Effort spent in MIP heuristics", enumSCIPHeuristics, 0);
+    enumSCIPHeuristics.clear();
+
     env->settings->createSetting("Subsolver.SCIP.MIPAllowRestart", true, "Whether MIP restart is permitted");
 
     env->settings->createSetting("Subsolver.SCIP.MIPDetectSymmetry", true, "Whether MIP symmetry should be detected");
+
+    VectorString enumSCIPMIPEmphasis;
+    enumSCIPMIPEmphasis.push_back("Default");
+    enumSCIPMIPEmphasis.push_back("Feasibility");
+    enumSCIPMIPEmphasis.push_back("Optimality");
+    enumSCIPMIPEmphasis.push_back("Hard LP");
+    env->settings->createSetting("Subsolver.SCIP.MIPEmphasis", 0, "MIP emphasis", enumSCIPMIPEmphasis, 0);
+    enumSCIPMIPEmphasis.clear();
+
+    env->settings->createSetting("Subsolver.SCIP.NumericFocus", false,
+        "Use SCIP's numerics emphasis, which is otherwise only used when solving a problem again after numerical "
+        "trouble");
 
     VectorString enumSCIPPresolve;
     enumSCIPPresolve.push_back("off");

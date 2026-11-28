@@ -250,6 +250,7 @@ if(HAS_SCIP)
         18
         19
         20
+        21
     )
     set(cpptests ${cpptests} SCIP)
 endif()
