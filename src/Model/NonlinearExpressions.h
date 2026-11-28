@@ -174,8 +174,14 @@ inline std::ostream& operator<<(std::ostream& stream, NonlinearExpressionPtr exp
     return stream;
 }
 
-bool checkPerspectiveConvexity(
-    NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable, double constant);
+// Whether sign * s * expression is convex, where s = linearCoefficient * linearVariable + constant is positive
+bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable,
+    double constant, double sign = 1.0);
+
+// The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
+// e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
+std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
+    const NonlinearExpressionPtr& expression);
 
 class NonlinearExpressions : private std::vector<NonlinearExpressionPtr>
 {
@@ -3311,7 +3317,20 @@ public:
 
         // Identify convex hull reformulation
 
-        if(children.size() == 2)
+        // Constant factors, e.g., in c * s * f(x / s), multiply the perspective
+        double constantFactor = 1.0;
+        int numberOfConstantFactors = 0;
+
+        for(auto& C : children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+            {
+                constantFactor *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+                numberOfConstantFactors++;
+            }
+        }
+
+        if(static_cast<int>(children.size()) - numberOfConstantFactors == 2 && constantFactor != 0.0)
         {
             bool isConvex = false;
             bool isLinearProduct = true;
@@ -3326,11 +3345,13 @@ public:
             // Check for and get linear factor and other factor
             for(auto& C : children)
             {
-                if(C->getType() == E_NonlinearExpressionTypes::Sum && C->getNumberOfChildren() == 2)
+                if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                    continue;
+
+                if((C->getType() == E_NonlinearExpressionTypes::Sum && C->getNumberOfChildren() == 2)
+                    || C->getType() == E_NonlinearExpressionTypes::Variable)
                 {
-                    if(auto linearTermAndConstant
-                        = std::dynamic_pointer_cast<ExpressionSum>(C)->getAsLinearTermPlusConstant();
-                        linearTermAndConstant)
+                    if(auto linearTermAndConstant = getAsLinearTermPlusConstant(C); linearTermAndConstant)
                     {
                         if(linearFactor) // Double linear factor found
                         {
@@ -3371,8 +3392,9 @@ public:
 
                 for(auto& T : terms)
                 {
-                    isConvex
-                        = isConvex && checkPerspectiveConvexity(T, linearCoefficient, linearVariable, linearConstant);
+                    isConvex = isConvex
+                        && checkPerspectiveConvexity(
+                            T, linearCoefficient, linearVariable, linearConstant, constantFactor > 0 ? 1.0 : -1.0);
 
                     if(!isConvex)
                         break;

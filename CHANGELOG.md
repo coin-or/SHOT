@@ -59,6 +59,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ccache also caches files compiled with them, and SHOTpy is linked without
   link-time optimization, so that it is relinked in seconds after a change in
   SHOT ([#339]).
+- The convexity detection recognizes a perspective `s * f(x/s)` whose factor
+  `s` is a variable, e.g., an auxiliary variable of an extracted argument, and
+  a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`.
 
 ### Fixed
 

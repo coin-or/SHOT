@@ -6737,8 +6737,10 @@ bool ModelTestPerspectiveConvexity()
     // Convex hull reformulations write a convex function f as s * f(x/s), where s = 0.001 + 0.999 * b is positive.
     // The perspective is convex, but the expression must be recognised as such for the problem to be treated as convex.
     // The terms may appear in any order, e.g. log(x/s + 1), and the scaled function may contain constants and squared
-    // affine expressions. Concave scaled functions, a linear factor that can be zero and a linear factor with a
-    // nonlinear term must not be classified as convex.
+    // affine expressions. The linear factor can also be a variable, e.g., an auxiliary variable w = s from the
+    // extraction of arguments, and the product can have a constant factor, e.g., -1.2 * w * log(y/w + 1). Concave
+    // scaled functions, a linear factor that can be zero and a linear factor with a nonlinear term must not be
+    // classified as convex.
 
     bool passed = true;
 
@@ -6746,6 +6748,8 @@ bool ModelTestPerspectiveConvexity()
     auto c = std::make_shared<SHOT::Variable>("c", SHOT::E_VariableType::Real, 1.0, 2.0);
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
     auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 10.0);
+    auto w = std::make_shared<SHOT::Variable>("w", SHOT::E_VariableType::Real, 0.001, 1.0);
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, 0.0, 1.0);
 
     auto number = [](double value) { return std::make_shared<ExpressionConstant>(value); };
     auto variable = [](VariablePtr v) { return std::make_shared<ExpressionVariable>(v); };
@@ -6759,6 +6763,13 @@ bool ModelTestPerspectiveConvexity()
 
     auto s = [&]() { return linearFactor(0.001, 0.999); };
     auto scaled = [&](VariablePtr v) { return std::make_shared<ExpressionDivide>(variable(v), s()); };
+
+    // log(v/denominator + 1)
+    auto logOfScaled = [&](VariablePtr v, VariablePtr denominator)
+    {
+        return std::make_shared<ExpressionLog>(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionDivide>(variable(v), variable(denominator)), number(1.0)));
+    };
 
     struct Case
     {
@@ -6826,6 +6837,25 @@ bool ModelTestPerspectiveConvexity()
                             std::make_shared<ExpressionSum>(
                                 variable(c), std::make_shared<ExpressionSquare>(variable(x)))))))),
             false },
+        { "w * (x/w - log(y/w + 1)) (variable factor)",
+            std::make_shared<ExpressionProduct>(variable(w),
+                std::make_shared<ExpressionSum>(std::make_shared<ExpressionDivide>(variable(x), variable(w)),
+                    std::make_shared<ExpressionNegate>(logOfScaled(y, w)))),
+            true },
+        { "-1.2 * w * log(y/w + 1) (constant factor)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.2), variable(w), logOfScaled(y, w) })),
+            true },
+        { "1.2 * w * log(y/w + 1) (concave logarithm)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(1.2), variable(w), logOfScaled(y, w) })),
+            false },
+        { "-z * log(y/z + 1) (variable factor can be zero)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.0), variable(z), logOfScaled(y, z) })),
+            false },
+        { "-w * log(y/c + 1) (different denominator)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.0), variable(w), logOfScaled(y, c) })),
+            false },
+        { "w * exp(x) (not a perspective)",
+            std::make_shared<ExpressionProduct>(variable(w), std::make_shared<ExpressionExp>(variable(x))), false },
     };
 
     for(auto& C : cases)
