@@ -801,7 +801,10 @@ class TestArgumentExtraction:
     """Linear and quadratic arguments of nonlinear expressions are replaced by shared auxiliary variables."""
 
     LEVELS = {"None": 0, "Arguments": 1, "ProductFactors": 2, "AllAffine": 3}
-    MIP_SOLVERS = {"Gurobi": 1, "Highs": 3}
+    MIP_SOLVERS = {"Gurobi": 1, "Highs": 3, "Scip": 4}
+
+    # The MIP solvers that are given nonconvex quadratic constraints
+    NONCONVEX_QUADRATIC_SOLVERS = ("Gurobi", "Scip")
 
     def make_solver(self, level, mipSolver="Highs", settings=None):
         import SHOTpy
@@ -891,8 +894,8 @@ class TestArgumentExtraction:
         reformulated = solver.getReformulatedProblem()
         quadratic = [C.name for C in reformulated.quadraticConstraints if C.name.startswith("s_arg_")]
 
-        # x1*x2 + x3^2 and x1*x2 + x3^2 + x2 with Gurobi, and none with HiGHS
-        assert len(quadratic) == (2 if mipSolver == "Gurobi" else 0), str(reformulated)
+        # x1*x2 + x3^2 and x1*x2 + x3^2 + x2 with Gurobi and SCIP, and none with HiGHS
+        assert len(quadratic) == (2 if mipSolver in self.NONCONVEX_QUADRATIC_SOLVERS else 0), str(reformulated)
 
         solver = self.make_solver(
             3,
@@ -940,8 +943,9 @@ class TestArgumentExtraction:
         problem.finalize()
         return problem
 
+    @pytest.mark.parametrize("mipSolver", NONCONVEX_QUADRATIC_SOLVERS)
     @pytest.mark.parametrize("level", LEVELS.values(), ids=LEVELS.keys())
-    def test_convex_quadratic_arguments(self, level):
+    def test_convex_quadratic_arguments(self, level, mipSolver):
         """A quadratic equality constraint is nonconvex, so the quadratic argument of a convex expression was made
         nonconvex by its extraction, and the problem was no longer solved to global optimality."""
         import SHOTpy
@@ -949,7 +953,7 @@ class TestArgumentExtraction:
         values = []
 
         for extraction in (0, level):
-            solver = self.make_solver(extraction, "Gurobi", {"Model.Reformulation.Quadratics.Strategy": 3})
+            solver = self.make_solver(extraction, mipSolver, {"Model.Reformulation.Quadratics.Strategy": 3})
             assert solver.setProblem(self.make_norm_problem(solver))
 
             reformulated = solver.getReformulatedProblem()
