@@ -58,6 +58,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   right-hand side. When the bounds of the two variables had opposite signs,
   the row cut off feasible solutions, and bound tightening could then remove
   the optimum.
+- Gurobi could report a bounded problem as unbounded when SHOT solved it again
+  after Gurobi reported it as infeasible or unbounded, e.g., the minimax
+  problem for finding an interior point, since presolve was still on
+  ([#345]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -474,6 +478,7 @@ Changes since SHOT 1.1.
 [#339]: https://github.com/coin-or/SHOT/pull/339
 [#341]: https://github.com/coin-or/SHOT/pull/341
 [#343]: https://github.com/coin-or/SHOT/pull/343
+[#345]: https://github.com/coin-or/SHOT/pull/345
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
