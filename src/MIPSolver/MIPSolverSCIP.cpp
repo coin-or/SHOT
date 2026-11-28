@@ -24,6 +24,8 @@
 #include "scip/cons_nonlinear.h"
 #include "scip/scip.h"
 #include "scip/scipdefplugins.h"
+#include "scip/struct_primal.h"
+#include "scip/struct_scip.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,16 +33,17 @@
 #include <stdexcept>
 #include <utility>
 
-// The data of SHOT's event and message handlers in SCIP, which SCIP declares but leaves to be defined
+// The data of SHOT's event and message handlers in SCIP, which SCIP declares but leaves to be defined. They refer to
+// the solver, which owns the SCIP instance, and not to the environment, which would then be kept by its own dual
+// solver.
 struct SCIP_EventhdlrData
 {
     SHOT::MIPSolverSCIP* solver;
-    SHOT::EnvironmentPtr env;
 };
 
 struct SCIP_MessagehdlrData
 {
-    SHOT::EnvironmentPtr env;
+    SHOT::MIPSolverSCIP* solver;
 };
 
 namespace SHOT
@@ -57,6 +60,11 @@ namespace
 
 #define SCIP_CHECK(x) scipCall((x), #x)
 
+    // The events at which SHOT's termination is checked, also during presolving and the LPs of a node, as the other MIP
+    // solvers do in their callbacks
+#define SHOT_EVENTTYPES                                                                                                \
+    (SCIP_EVENTTYPE_NODESOLVED | SCIP_EVENTTYPE_BESTSOLFOUND | SCIP_EVENTTYPE_LPSOLVED | SCIP_EVENTTYPE_PRESOLVEROUND)
+
     // Interrupts the solve when SHOT terminates, e.g., through a callback, and records the number of nodes
     SCIP_DECL_EVENTEXEC(eventExecSHOT)
     {
@@ -65,16 +73,16 @@ namespace
 
         auto data = SCIPeventhdlrGetData(eventhdlr);
 
-        if(data->env->results->getNumberOfIterations() > 0)
+        if(data->solver->env->results->getNumberOfIterations() > 0)
         {
-            auto currentIteration = data->env->results->getCurrentIteration();
+            auto currentIteration = data->solver->env->results->getCurrentIteration();
             currentIteration->numberOfExploredNodes = static_cast<int>(SCIPgetNNodes(scip));
             currentIteration->numberOfOpenNodes = SCIPgetNNodesLeft(scip);
         }
 
         if(data->solver->terminationHelper && data->solver->terminationHelper->checkTermination())
         {
-            data->env->output->outputDebug("        Terminated by user.");
+            data->solver->env->output->outputDebug("        Terminated by user.");
             SCIP_CALL(SCIPinterruptSolve(scip));
         }
 
@@ -83,15 +91,14 @@ namespace
 
     SCIP_DECL_EVENTINIT(eventInitSHOT)
     {
-        SCIP_CALL(
-            SCIPcatchEvent(scip, SCIP_EVENTTYPE_NODESOLVED | SCIP_EVENTTYPE_BESTSOLFOUND, eventhdlr, nullptr, nullptr));
+        SCIP_CALL(SCIPcatchEvent(scip, SHOT_EVENTTYPES, eventhdlr, nullptr, nullptr));
 
         return (SCIP_OKAY);
     }
 
     SCIP_DECL_EVENTEXIT(eventExitSHOT)
     {
-        SCIP_CALL(SCIPdropEvent(scip, SCIP_EVENTTYPE_NODESOLVED | SCIP_EVENTTYPE_BESTSOLFOUND, eventhdlr, nullptr, -1));
+        SCIP_CALL(SCIPdropEvent(scip, SHOT_EVENTTYPES, eventhdlr, nullptr, -1));
 
         return (SCIP_OKAY);
     }
@@ -130,9 +137,9 @@ namespace
                 continue;
 
             if(isWarning)
-                data->env->output->outputDebug(fmt::format("      | {} ", line));
+                data->solver->env->output->outputDebug(fmt::format("      | {} ", line));
             else
-                data->env->output->outputInfo(fmt::format("      | {} ", line));
+                data->solver->env->output->outputInfo(fmt::format("      | {} ", line));
         }
     }
 
@@ -206,13 +213,27 @@ namespace
 
         return (value);
     }
+
+    // The number of partial solutions that SCIP keeps for the next solve. SCIPgetNPartialSols() is declared in
+    // SCIP 10.1, but not exported from its library, so the number is read from SCIP's data structure.
+    int getNumberOfPartialSolutions(SCIP* scip) { return (scip->origprimal->npartialsols); }
+
+    // How restrictive a variable type is, where a binary variable is the most restrictive
+    int getTypeRestrictiveness(SCIP_VARTYPE type)
+    {
+        switch(type)
+        {
+        case SCIP_VARTYPE_BINARY:
+            return (2);
+        case SCIP_VARTYPE_CONTINUOUS:
+            return (0);
+        default:
+            return (1);
+        }
+    }
 } // namespace
 
-MIPSolverSCIP::SCIPInstance::~SCIPInstance()
-{
-    if(scip != nullptr)
-        SCIPfree(&scip);
-}
+void MIPSolverSCIP::SCIPInstance::SCIPDeleter::operator()(SCIP* scip) const { SCIPfree(&scip); }
 
 MIPSolverSCIP::MIPSolverSCIP(EnvironmentPtr envPtr)
 {
@@ -282,6 +303,9 @@ bool MIPSolverSCIP::initializeObjective()
     std::fill(objectiveCoefficients.begin(), objectiveCoefficients.end(), 0.0);
     objectiveQuadraticTerms.clear();
     objectiveConstant = 0.0;
+
+    // The quadratic terms of the objective function are not changed in an instance
+    rebuildInstance = true;
 
     return (true);
 }
@@ -394,8 +418,13 @@ bool MIPSolverSCIP::finalizeProblem()
     return (true);
 }
 
-// The settings are given to SCIP when an instance is created for a solve
-void MIPSolverSCIP::initializeSolverSettings() { }
+// The settings are given to SCIP before every solve
+void MIPSolverSCIP::initializeSolverSettings()
+{
+    if(env->settings->getSetting<int>("Dual.MIP.NumberOfThreads") > 1)
+        env->output->outputWarning(" SCIP solves the MIP problems with one thread, so Dual.MIP.NumberOfThreads is "
+                                   "ignored.");
+}
 
 int MIPSolverSCIP::addRow(const std::string& name, VectorInteger variableIndexes, VectorDouble coefficients, double lhs,
     double rhs, bool allowRepair)
@@ -535,31 +564,96 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     auto result = std::make_unique<SCIPInstance>();
     bool isRepair = (repairPenalties != nullptr);
 
-    SCIP_CHECK(SCIPcreate(&result->scip));
-    SCIP* scip = result->scip;
+    SCIP* scip = nullptr;
+    SCIP_CHECK(SCIPcreate(&scip));
+    result->scip.reset(scip);
 
     // The output is written to SHOT's log, or not at all
     bool showOutput = !isRepair && env->settings->getSetting<bool>("Output.Console.DualSolver.Show");
 
+    // The data of the handlers is owned here until SCIP frees it through their free callbacks
+    auto messageData = std::make_unique<SCIP_MessagehdlrData>(SCIP_MessagehdlrData { this });
     SCIP_MESSAGEHDLR* messageHandler = nullptr;
     SCIP_CHECK(SCIPmessagehdlrCreate(&messageHandler, TRUE, nullptr, !showOutput, messageWarningSHOT, messageDialogSHOT,
-        messageInfoSHOT, messageFreeSHOT, new SCIP_MessagehdlrData { env }));
+        messageInfoSHOT, messageFreeSHOT, messageData.get()));
+    static_cast<void>(messageData.release());
+
+    // The instance keeps a reference to the handler, which is released here also when setting it fails
+    std::unique_ptr<SCIP_MESSAGEHDLR, void (*)(SCIP_MESSAGEHDLR*)> messageHandlerReference(
+        messageHandler, [](SCIP_MESSAGEHDLR* handler) { SCIPmessagehdlrRelease(&handler); });
     SCIP_CHECK(SCIPsetMessagehdlr(scip, messageHandler));
-    SCIP_CHECK(SCIPmessagehdlrRelease(&messageHandler));
+    messageHandlerReference.reset();
 
     SCIP_CHECK(SCIPincludeDefaultPlugins(scip));
+
+    auto eventData = std::make_unique<SCIP_EventhdlrData>(SCIP_EventhdlrData { this });
+    SCIP_EVENTHDLR* eventHandler = nullptr;
+    SCIP_CHECK(SCIPincludeEventhdlrBasic(
+        scip, &eventHandler, "shot", "Termination and node counts of SHOT", eventExecSHOT, eventData.get()));
+    SCIP_CHECK(SCIPsetEventhdlrFree(scip, eventHandler, eventFreeSHOT));
+    static_cast<void>(eventData.release());
+
+    SCIP_CHECK(SCIPsetEventhdlrInit(scip, eventHandler, eventInitSHOT));
+    SCIP_CHECK(SCIPsetEventhdlrExit(scip, eventHandler, eventExitSHOT));
+
+    setParameters(scip, allowDualReductions, isRepair);
+
+    SCIP_CHECK(SCIPcreateProbBasic(scip, "SHOT"));
+
+    updateModel(*result, repairPenalties, repairSlacks);
+
+    bool hasCutOff = cutOffDefined && std::abs(cutOff) < getUnboundedVariableBoundValue();
+
+    // The repair must find a solution that is better than the cutoff, or it finds that no constraint needs to be
+    // relaxed. Without a cutoff constraint in the model, the objective function is bounded by a constraint.
+    if(isRepair && hasCutOff && !cutOffConstraintDefined)
+    {
+        std::vector<SCIP_VAR*> constraintVariables;
+        VectorInteger indexes;
+        VectorDouble coefficients;
+
+        for(int i = 0; i < numberOfVariables; i++)
+        {
+            if(objectiveCoefficients[i] == 0.0)
+                continue;
+
+            constraintVariables.push_back(result->variables[i]);
+            indexes.push_back(i);
+            coefficients.push_back(objectiveCoefficients[i]);
+        }
+
+        double bound = cutOff - objectiveConstant;
+
+        if(objectiveQuadraticTerms.empty())
+        {
+            SCIP_CONS* constraint = nullptr;
+            SCIP_CHECK(SCIPcreateConsBasicLinear(scip, &constraint, "CUTOFF_REPAIR",
+                static_cast<int>(constraintVariables.size()), constraintVariables.data(), coefficients.data(),
+                isMinimizationProblem ? -SCIPinfinity(scip) : bound,
+                isMinimizationProblem ? bound : SCIPinfinity(scip)));
+            SCIP_CHECK(SCIPaddCons(scip, constraint));
+            SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
+        }
+        else
+        {
+            addQuadraticConstraint(scip, result->variables, "CUTOFF_REPAIR", indexes, coefficients,
+                objectiveQuadraticTerms, isMinimizationProblem ? -1e20 : bound, isMinimizationProblem ? bound : 1e20);
+        }
+    }
+
+    return (result);
+}
+
+void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isRepair)
+{
+    // The parameters of an earlier solve, e.g., the numerics emphasis, are not kept
+    SCIP_CHECK(SCIPresetParams(scip));
 
     // Set after SCIP's numerical trouble, before SHOT's parameters, so that SHOT's tolerances are kept
     if(useNumericsEmphasis)
         SCIP_CHECK(SCIPsetEmphasis(scip, SCIP_PARAMEMPHASIS_NUMERICS, TRUE));
 
-    SCIP_EVENTHDLR* eventHandler = nullptr;
-    SCIP_CHECK(SCIPincludeEventhdlrBasic(scip, &eventHandler, "shot", "Termination and node counts of SHOT",
-        eventExecSHOT, new SCIP_EventhdlrData { this, env }));
-    SCIP_CHECK(SCIPsetEventhdlrInit(scip, eventHandler, eventInitSHOT));
-    SCIP_CHECK(SCIPsetEventhdlrExit(scip, eventHandler, eventExitSHOT));
-    SCIP_CHECK(SCIPsetEventhdlrFree(scip, eventHandler, eventFreeSHOT));
-
+    bool showOutput = !isRepair && env->settings->getSetting<bool>("Output.Console.DualSolver.Show");
     SCIP_CHECK(SCIPsetIntParam(scip, "display/verblevel", showOutput ? SCIP_VERBLEVEL_NORMAL : SCIP_VERBLEVEL_NONE));
 
     // Limits and tolerances
@@ -577,6 +671,10 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     SCIP_CHECK(SCIPsetRealParam(scip, "numerics/dualfeastol",
         getToleranceForSolver("Dual.MIP.OptimalityTolerance", 1e-17, 1e-3, "numerics/dualfeastol")));
 
+    // The number of solutions SCIP keeps, which are the solutions given to SHOT
+    SCIP_CHECK(SCIPsetIntParam(
+        scip, "limits/maxsol", std::max(1, env->settings->getSetting<int>("Dual.MIP.SolutionPool.Capacity"))));
+
     if(int nodeLimit = env->settings->getSetting<int>("Dual.MIP.NodeLimit"); nodeLimit > 0)
         SCIP_CHECK(SCIPsetLongintParam(scip, "limits/totalnodes", static_cast<SCIP_Longint>(nodeLimit)));
 
@@ -584,7 +682,7 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     if(int randomSeed = env->settings->getSetting<int>("Dual.MIP.RandomSeed"); randomSeed > 0)
         SCIP_CHECK(SCIPsetIntParam(scip, "randomization/randomseedshift", randomSeed));
 
-    switch(env->settings->getSetting<int>("Subsolver.SCIP.Presolve"))
+    switch(disablePresolve ? 0 : env->settings->getSetting<int>("Subsolver.SCIP.Presolve"))
     {
     case 0:
         SCIP_CHECK(SCIPsetPresolving(scip, SCIP_PARAMSETTING_OFF, TRUE));
@@ -614,9 +712,117 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
         SCIP_CHECK(SCIPsetBoolParam(scip, "misc/allowstrongdualreds", FALSE));
         SCIP_CHECK(SCIPsetBoolParam(scip, "misc/allowweakdualreds", FALSE));
     }
+}
 
-    // The problem
-    SCIP_CHECK(SCIPcreateProbBasic(scip, "SHOT"));
+void MIPSolverSCIP::updateVariable(SCIPInstance& scipInstance, int index, bool isRepair)
+{
+    SCIP* scip = scipInstance.scip.get();
+    SCIP_VARTYPE type = SCIP_VARTYPE_CONTINUOUS;
+
+    if(discreteVariablesActivated)
+    {
+        if(variableTypes[index] == E_VariableType::Binary)
+            type = SCIP_VARTYPE_BINARY;
+        else if(variableTypes[index] == E_VariableType::Integer || variableTypes[index] == E_VariableType::Semiinteger)
+            type = SCIP_VARTYPE_INTEGER;
+    }
+
+    // A binary variable in SCIP must have bounds in [0, 1]
+    if(type == SCIP_VARTYPE_BINARY && (currentLowerBounds[index] < 0.0 || currentUpperBounds[index] > 1.0))
+        type = SCIP_VARTYPE_INTEGER;
+
+    // A semi-variable can also be zero, which is its lower bound in SCIP, and in the relaxation it is in
+    // [0, upperBound]
+    bool isSemiVariable = (variableTypes[index] == E_VariableType::Semicontinuous
+        || variableTypes[index] == E_VariableType::Semiinteger);
+    double lowerBound
+        = toSCIPBound(scip, isSemiVariable ? std::min(0.0, currentLowerBounds[index]) : currentLowerBounds[index]);
+    double upperBound = toSCIPBound(scip, currentUpperBounds[index]);
+    double objectiveCoefficient = isRepair ? 0.0 : objectiveCoefficients[index];
+
+    if(index >= static_cast<int>(scipInstance.variables.size()))
+    {
+        SCIP_VAR* variable = nullptr;
+        SCIP_CHECK(SCIPcreateVarBasic(
+            scip, &variable, variableNames[index].c_str(), lowerBound, upperBound, objectiveCoefficient, type));
+        SCIP_CHECK(SCIPaddVar(scip, variable));
+
+        scipInstance.variables.push_back(variable);
+        scipInstance.semiConstraints.push_back(nullptr);
+        scipInstance.semiBounds.push_back(0.0);
+
+        SCIP_CHECK(SCIPreleaseVar(scip, &variable));
+    }
+    else
+    {
+        SCIP_VAR* variable = scipInstance.variables[index];
+        SCIP_VARTYPE previousType = SCIPvarGetType(variable);
+        SCIP_Bool infeasible = FALSE;
+
+        // A less restrictive type is set before the bounds, so that they are neither rounded nor restricted to [0, 1],
+        // and a more restrictive one after them
+        bool isTypeChanged = (type != previousType);
+        bool isTypeLessRestrictive = (getTypeRestrictiveness(type) < getTypeRestrictiveness(previousType));
+
+        if(isTypeChanged && isTypeLessRestrictive)
+            SCIP_CHECK(SCIPchgVarType(scip, variable, type, &infeasible));
+
+        // The bounds are changed in an order where the lower bound is never above the upper bound
+        if(lowerBound > SCIPvarGetUbOriginal(variable))
+        {
+            SCIP_CHECK(SCIPchgVarUb(scip, variable, upperBound));
+            SCIP_CHECK(SCIPchgVarLb(scip, variable, lowerBound));
+        }
+        else
+        {
+            if(SCIPvarGetLbOriginal(variable) != lowerBound)
+                SCIP_CHECK(SCIPchgVarLb(scip, variable, lowerBound));
+
+            if(SCIPvarGetUbOriginal(variable) != upperBound)
+                SCIP_CHECK(SCIPchgVarUb(scip, variable, upperBound));
+        }
+
+        if(isTypeChanged && !isTypeLessRestrictive)
+            SCIP_CHECK(SCIPchgVarType(scip, variable, type, &infeasible));
+
+        if(SCIPvarGetObj(variable) != objectiveCoefficient)
+            SCIP_CHECK(SCIPchgVarObj(scip, variable, objectiveCoefficient));
+    }
+
+    // The semi-variable is zero or at least its semi bound, x <= 0 or x >= semiBound, and the constraint is replaced
+    // when the semi bound changes
+    bool hasSemiConstraint = isSemiVariable && discreteVariablesActivated && currentLowerBounds[index] > 0.0;
+    auto& semiConstraint = scipInstance.semiConstraints[index];
+
+    if(semiConstraint != nullptr && (!hasSemiConstraint || scipInstance.semiBounds[index] != currentLowerBounds[index]))
+    {
+        SCIP_CHECK(SCIPdelCons(scip, semiConstraint));
+        semiConstraint = nullptr;
+    }
+
+    if(hasSemiConstraint && semiConstraint == nullptr)
+    {
+        SCIP_VAR* disjunctionVariables[2] = { scipInstance.variables[index], scipInstance.variables[index] };
+        SCIP_BOUNDTYPE boundTypes[2] = { SCIP_BOUNDTYPE_UPPER, SCIP_BOUNDTYPE_LOWER };
+        SCIP_Real bounds[2] = { 0.0, currentLowerBounds[index] };
+
+        SCIP_CHECK(SCIPcreateConsBasicBounddisjunction(scip, &semiConstraint, ("semi_" + variableNames[index]).c_str(),
+            2, disjunctionVariables, boundTypes, bounds));
+        SCIP_CHECK(SCIPaddCons(scip, semiConstraint));
+
+        // The problem keeps the constraint, so it stays valid until it is deleted
+        SCIP_CONS* constraint = semiConstraint;
+        SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
+
+        scipInstance.semiBounds[index] = currentLowerBounds[index];
+    }
+}
+
+void MIPSolverSCIP::updateModel(
+    SCIPInstance& scipInstance, const std::map<int, double>* repairPenalties, std::map<int, SCIP_VAR*>* repairSlacks)
+{
+    SCIP* scip = scipInstance.scip.get();
+    bool isRepair = (repairPenalties != nullptr);
 
     if(isRepair)
     {
@@ -626,73 +832,53 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     {
         SCIP_CHECK(SCIPsetObjsense(scip, isMinimizationProblem ? SCIP_OBJSENSE_MINIMIZE : SCIP_OBJSENSE_MAXIMIZE));
 
-        if(objectiveConstant != 0.0)
-            SCIP_CHECK(SCIPaddOrigObjoffset(scip, objectiveConstant));
+        if(double offset = SCIPgetOrigObjoffset(scip); offset != objectiveConstant)
+            SCIP_CHECK(SCIPaddOrigObjoffset(scip, objectiveConstant - offset));
     }
-
-    result->variables.resize(numberOfVariables);
 
     for(int i = 0; i < numberOfVariables; i++)
-    {
-        SCIP_VARTYPE type = SCIP_VARTYPE_CONTINUOUS;
-
-        if(discreteVariablesActivated)
-        {
-            if(variableTypes[i] == E_VariableType::Binary)
-                type = SCIP_VARTYPE_BINARY;
-            else if(variableTypes[i] == E_VariableType::Integer || variableTypes[i] == E_VariableType::Semiinteger)
-                type = SCIP_VARTYPE_INTEGER;
-        }
-
-        // A binary variable in SCIP must have bounds in [0, 1]
-        if(type == SCIP_VARTYPE_BINARY && (currentLowerBounds[i] < 0.0 || currentUpperBounds[i] > 1.0))
-            type = SCIP_VARTYPE_INTEGER;
-
-        // A semi-variable can also be zero, which is its lower bound in SCIP, and in the relaxation it is in
-        // [0, upperBound]
-        bool isSemiVariable
-            = (variableTypes[i] == E_VariableType::Semicontinuous || variableTypes[i] == E_VariableType::Semiinteger);
-        double lowerBound = isSemiVariable ? std::min(0.0, currentLowerBounds[i]) : currentLowerBounds[i];
-
-        SCIP_VAR* variable = nullptr;
-        SCIP_CHECK(SCIPcreateVarBasic(scip, &variable, variableNames[i].c_str(), toSCIPBound(scip, lowerBound),
-            toSCIPBound(scip, currentUpperBounds[i]), isRepair ? 0.0 : objectiveCoefficients[i], type));
-        SCIP_CHECK(SCIPaddVar(scip, variable));
-
-        // The semi-variable is zero or at least its semi bound, x <= 0 or x >= semiBound
-        if(isSemiVariable && discreteVariablesActivated && currentLowerBounds[i] > 0.0)
-        {
-            SCIP_VAR* disjunctionVariables[2] = { variable, variable };
-            SCIP_BOUNDTYPE boundTypes[2] = { SCIP_BOUNDTYPE_UPPER, SCIP_BOUNDTYPE_LOWER };
-            SCIP_Real bounds[2] = { 0.0, currentLowerBounds[i] };
-
-            SCIP_CONS* constraint = nullptr;
-            SCIP_CHECK(SCIPcreateConsBasicBounddisjunction(
-                scip, &constraint, ("semi_" + variableNames[i]).c_str(), 2, disjunctionVariables, boundTypes, bounds));
-            SCIP_CHECK(SCIPaddCons(scip, constraint));
-            SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
-        }
-
-        // The problem keeps the variable, so it stays valid until the instance is freed
-        result->variables[i] = variable;
-        SCIP_CHECK(SCIPreleaseVar(scip, &variable));
-    }
+        updateVariable(scipInstance, i, isRepair);
 
     std::vector<SCIP_VAR*> constraintVariables;
 
     for(size_t i = 0; i < rows.size(); i++)
     {
         auto& row = rows[i];
+        double lhs = toSCIPBound(scip, row.lhs);
+        double rhs = toSCIPBound(scip, row.rhs);
+
+        // The sides of a constraint in the instance are changed, e.g., by a repair or a new cutoff, in an order where
+        // the left-hand side is never above the right-hand side
+        if(i < scipInstance.rows.size())
+        {
+            SCIP_CONS* constraint = scipInstance.rows[i];
+
+            if(lhs > SCIPgetRhsLinear(scip, constraint))
+            {
+                SCIP_CHECK(SCIPchgRhsLinear(scip, constraint, rhs));
+                SCIP_CHECK(SCIPchgLhsLinear(scip, constraint, lhs));
+            }
+            else
+            {
+                if(SCIPgetLhsLinear(scip, constraint) != lhs)
+                    SCIP_CHECK(SCIPchgLhsLinear(scip, constraint, lhs));
+
+                if(SCIPgetRhsLinear(scip, constraint) != rhs)
+                    SCIP_CHECK(SCIPchgRhsLinear(scip, constraint, rhs));
+            }
+
+            continue;
+        }
 
         constraintVariables.clear();
 
         for(int index : row.variableIndexes)
-            constraintVariables.push_back(result->variables[index]);
+            constraintVariables.push_back(scipInstance.variables[index]);
 
         SCIP_CONS* constraint = nullptr;
-        SCIP_CHECK(SCIPcreateConsBasicLinear(scip, &constraint, row.name.c_str(),
-            static_cast<int>(constraintVariables.size()), constraintVariables.data(),
-            const_cast<double*>(row.coefficients.data()), toSCIPBound(scip, row.lhs), toSCIPBound(scip, row.rhs)));
+        SCIP_CHECK(
+            SCIPcreateConsBasicLinear(scip, &constraint, row.name.c_str(), static_cast<int>(constraintVariables.size()),
+                constraintVariables.data(), const_cast<double*>(row.coefficients.data()), lhs, rhs));
 
         if(isRepair)
         {
@@ -704,7 +890,7 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
                 SCIP_CHECK(SCIPaddVar(scip, slack));
 
                 // A <= constraint is relaxed by decreasing its left-hand side and a >= constraint by increasing it
-                bool isLessThan = !SCIPisInfinity(scip, toSCIPBound(scip, row.rhs));
+                bool isLessThan = !SCIPisInfinity(scip, rhs);
                 SCIP_CHECK(SCIPaddCoefLinear(scip, constraint, slack, isLessThan ? -1.0 : 1.0));
 
                 (*repairSlacks)[static_cast<int>(i)] = slack;
@@ -713,38 +899,45 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
         }
 
         SCIP_CHECK(SCIPaddCons(scip, constraint));
+        scipInstance.rows.push_back(constraint);
         SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
     }
 
-    for(auto& row : quadraticRows)
+    for(size_t i = scipInstance.numberOfQuadraticRows; i < quadraticRows.size(); i++)
     {
-        addQuadraticConstraint(scip, result->variables, row.name, row.variableIndexes, row.coefficients,
+        auto& row = quadraticRows[i];
+
+        addQuadraticConstraint(scip, scipInstance.variables, row.name, row.variableIndexes, row.coefficients,
             row.quadraticTerms, row.lhs, row.rhs);
     }
 
+    scipInstance.numberOfQuadraticRows = quadraticRows.size();
+
     // SCIP only has a linear objective function, so the quadratic terms are given by a variable z with
-    // quadratic terms - z <= 0 for a minimization problem and >= 0 for a maximization problem
-    if(!isRepair && !objectiveQuadraticTerms.empty())
+    // quadratic terms - z <= 0 for a minimization problem and >= 0 for a maximization problem. A changed objective
+    // function creates a new instance, so the terms are only added once.
+    if(!isRepair && !objectiveQuadraticTerms.empty() && !scipInstance.hasQuadraticObjective)
     {
         SCIP_VAR* objectiveVariable = nullptr;
         SCIP_CHECK(SCIPcreateVarBasic(scip, &objectiveVariable, "shot_quadobjvar", -SCIPinfinity(scip),
             SCIPinfinity(scip), 1.0, SCIP_VARTYPE_CONTINUOUS));
         SCIP_CHECK(SCIPaddVar(scip, objectiveVariable));
 
-        addQuadraticConstraint(scip, result->variables, "shot_quadobj", { }, { }, objectiveQuadraticTerms,
+        addQuadraticConstraint(scip, scipInstance.variables, "shot_quadobj", { }, { }, objectiveQuadraticTerms,
             isMinimizationProblem ? -1e20 : 0.0, isMinimizationProblem ? 0.0 : 1e20, objectiveVariable);
 
         SCIP_CHECK(SCIPreleaseVar(scip, &objectiveVariable));
+        scipInstance.hasQuadraticObjective = true;
     }
 
-    for(size_t i = 0; i < specialOrderedSets.size(); i++)
+    for(size_t i = scipInstance.numberOfSpecialOrderedSets; i < specialOrderedSets.size(); i++)
     {
         auto& set = specialOrderedSets[i];
 
         constraintVariables.clear();
 
         for(int index : set.variableIndexes)
-            constraintVariables.push_back(result->variables[index]);
+            constraintVariables.push_back(scipInstance.variables[index]);
 
         SCIP_CONS* constraint = nullptr;
         auto name = fmt::format("sos{}", i);
@@ -760,110 +953,117 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
         SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
     }
 
+    scipInstance.numberOfSpecialOrderedSets = specialOrderedSets.size();
+}
+
+void MIPSolverSCIP::setSolveLimitsAndStarts(SCIPInstance& scipInstance)
+{
+    SCIP* scip = scipInstance.scip.get();
+
     bool hasCutOff = cutOffDefined && std::abs(cutOff) < getUnboundedVariableBoundValue();
 
-    if(isRepair)
-    {
-        // The repair must find a solution that is better than the cutoff, or it finds that no constraint needs to be
-        // relaxed. Without a cutoff constraint in the model, the objective function is bounded by a constraint.
-        if(hasCutOff && !cutOffConstraintDefined)
-        {
-            constraintVariables.clear();
-            VectorDouble coefficients;
-
-            for(int i = 0; i < numberOfVariables; i++)
-            {
-                if(objectiveCoefficients[i] == 0.0)
-                    continue;
-
-                constraintVariables.push_back(result->variables[i]);
-                coefficients.push_back(objectiveCoefficients[i]);
-            }
-
-            double bound = cutOff - objectiveConstant;
-
-            if(objectiveQuadraticTerms.empty())
-            {
-                SCIP_CONS* constraint = nullptr;
-                SCIP_CHECK(SCIPcreateConsBasicLinear(scip, &constraint, "CUTOFF_REPAIR",
-                    static_cast<int>(constraintVariables.size()), constraintVariables.data(), coefficients.data(),
-                    isMinimizationProblem ? -SCIPinfinity(scip) : bound,
-                    isMinimizationProblem ? bound : SCIPinfinity(scip)));
-                SCIP_CHECK(SCIPaddCons(scip, constraint));
-                SCIP_CHECK(SCIPreleaseCons(scip, &constraint));
-            }
-            else
-            {
-                VectorInteger indexes;
-
-                for(int i = 0; i < numberOfVariables; i++)
-                {
-                    if(objectiveCoefficients[i] != 0.0)
-                        indexes.push_back(i);
-                }
-
-                addQuadraticConstraint(scip, result->variables, "CUTOFF_REPAIR", indexes, coefficients,
-                    objectiveQuadraticTerms, isMinimizationProblem ? -1e20 : bound,
-                    isMinimizationProblem ? bound : 1e20);
-            }
-        }
-    }
-    else if(hasCutOff && objectiveCoefficientsToRestore.empty())
-    {
-        // The cutoff applies to the objective function, which no longer is the original one when coefficients have
-        // been removed to find a point of an unbounded problem
+    // The cutoff applies to the objective function, which no longer is the original one when coefficients have been
+    // removed to find a point of an unbounded problem. Otherwise, the limit of an earlier solve is removed.
+    if(hasCutOff && objectiveCoefficientsToRestore.empty())
         SCIP_CHECK(SCIPsetObjlimit(scip, cutOff));
-    }
+    else
+        SCIP_CHECK(SCIPsetObjlimit(scip, (isMinimizationProblem ? 1.0 : -1.0) * SCIPinfinity(scip)));
 
     // The starting points, which SCIP counts as found solutions, so the solution limit is increased by their number,
     // since the solve would otherwise stop at a start when the limit is one
-    if(!isRepair)
+    long numberOfStarts = 0;
+
+    auto addStart = [&](const VectorInteger& indexes, const VectorDouble& values, bool isPartial)
     {
-        long numberOfStarts = 0;
+        SCIP_SOL* solution = nullptr;
 
-        auto addStart = [&](const VectorInteger& indexes, const VectorDouble& values, bool isPartial)
-        {
-            SCIP_SOL* solution = nullptr;
+        if(isPartial)
+            SCIP_CHECK(SCIPcreatePartialSol(scip, &solution, nullptr));
+        else
+            SCIP_CHECK(SCIPcreateSol(scip, &solution, nullptr));
 
-            if(isPartial)
-                SCIP_CHECK(SCIPcreatePartialSol(scip, &solution, nullptr));
-            else
-                SCIP_CHECK(SCIPcreateSol(scip, &solution, nullptr));
+        for(size_t i = 0; i < indexes.size(); i++)
+            SCIP_CHECK(SCIPsetSolVal(scip, solution, scipInstance.variables[indexes[i]], values[i]));
 
-            for(size_t i = 0; i < indexes.size(); i++)
-                SCIP_CHECK(SCIPsetSolVal(scip, solution, result->variables[indexes[i]], values[i]));
+        SCIP_Bool isStored = FALSE;
+        SCIP_CHECK(SCIPaddSolFree(scip, &solution, &isStored));
 
-            SCIP_Bool isStored = FALSE;
-            SCIP_CHECK(SCIPaddSolFree(scip, &solution, &isStored));
+        if(isStored)
+            numberOfStarts++;
+    };
 
-            if(isStored)
-                numberOfStarts++;
-        };
+    if(!MIPStart.empty())
+    {
+        VectorInteger indexes(MIPStart.size());
 
-        if(!MIPStart.empty())
-        {
-            VectorInteger indexes(MIPStart.size());
+        for(size_t i = 0; i < MIPStart.size(); i++)
+            indexes[i] = static_cast<int>(i);
 
-            for(size_t i = 0; i < MIPStart.size(); i++)
-                indexes[i] = static_cast<int>(i);
-
-            // The auxiliary variables of integer cuts are not given, so SCIP completes such a start
-            addStart(indexes, MIPStart, static_cast<int>(MIPStart.size()) < numberOfVariables);
-        }
-
-        if(!partialMIPStartIndexes.empty())
-            addStart(partialMIPStartIndexes, partialMIPStartValues, true);
-
-        // The solution limit only applies to discrete problems, as in the other MIP solvers. SCIP solves also a
-        // continuous problem with branch and bound, where it would stop at the first solution found.
-        bool isDiscrete = discreteVariablesActivated && (isProblemDiscrete || !specialOrderedSets.empty());
-        long limit = std::max(1L, solutionLimit) + numberOfStarts;
-
-        SCIP_CHECK(SCIPsetIntParam(scip, "limits/solutions",
-            (!isDiscrete || limit >= std::numeric_limits<int>::max()) ? -1 : static_cast<int>(limit)));
+        // The auxiliary variables of integer cuts are not given, so SCIP completes such a start
+        addStart(indexes, MIPStart, static_cast<int>(MIPStart.size()) < numberOfVariables);
     }
 
-    return (result);
+    if(!partialMIPStartIndexes.empty())
+        addStart(partialMIPStartIndexes, partialMIPStartValues, true);
+
+    // The solution limit only applies to discrete problems, as in the other MIP solvers. SCIP solves also a
+    // continuous problem with branch and bound, where it would stop at the first solution found.
+    bool isDiscrete = discreteVariablesActivated && (isProblemDiscrete || !specialOrderedSets.empty());
+    long limit = std::max(1L, solutionLimit) + numberOfStarts;
+
+    SCIP_CHECK(SCIPsetIntParam(scip, "limits/solutions",
+        (!isDiscrete || limit >= std::numeric_limits<int>::max()) ? -1 : static_cast<int>(limit)));
+}
+
+void MIPSolverSCIP::prepareInstance(bool allowDualReductions)
+{
+    if(!instance || rebuildInstance)
+    {
+        // The previous instance is freed before the new one is created
+        instance.reset();
+        instance = createInstance(allowDualReductions);
+        rebuildInstance = false;
+    }
+    else
+    {
+        SCIP* scip = instance->scip.get();
+
+        // SCIP otherwise keeps the solutions of a solve when the transformed problem is freed, and gives those that
+        // are still feasible to the next solve, where they count towards the solution limit, so that it stops at once
+        // with a solution of an earlier problem. The parameter also limits the number of partial starts, so it is
+        // reset to SCIP's default by setParameters() afterwards.
+        SCIP_CHECK(SCIPsetIntParam(scip, "limits/maxorigsol", 0));
+        SCIP_CHECK(SCIPfreeTransform(scip));
+
+        // SCIP only uses the partial starts when it completes them after presolving, and otherwise keeps them, e.g.,
+        // when the problem is found to be infeasible in presolving. They cannot be removed, and the starts of later
+        // solves would then fill SCIP's storage of them, so a new instance is created instead.
+        if(getNumberOfPartialSolutions(scip) > 0)
+        {
+            env->output->outputDebug(
+                "        Creating a new SCIP instance, since the previous one kept partial starts.");
+
+            instance.reset();
+            instance = createInstance(allowDualReductions);
+        }
+        else
+        {
+            setParameters(scip, allowDualReductions, false);
+            updateModel(*instance);
+        }
+    }
+
+    setSolveLimitsAndStarts(*instance);
+}
+
+bool MIPSolverSCIP::isInstanceSolved()
+{
+    if(!instance)
+        return (false);
+
+    auto stage = SCIPgetStage(instance->scip.get());
+
+    return (stage >= SCIP_STAGE_TRANSFORMED && stage <= SCIP_STAGE_SOLVED);
 }
 
 void MIPSolverSCIP::addQuadraticConstraint(SCIP* scip, const std::vector<SCIP_VAR*>& variables, const std::string& name,
@@ -944,10 +1144,10 @@ E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus(SCIP* scip)
 
 E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus()
 {
-    if(!instance)
+    if(!isInstanceSolved())
         return (E_ProblemSolutionStatus::Error);
 
-    auto status = getSolutionStatus(instance->scip);
+    auto status = getSolutionStatus(instance->scip.get());
 
     // The point is only feasible when the objective function has been changed
     if(status == E_ProblemSolutionStatus::Optimal && !objectiveCoefficientsToRestore.empty())
@@ -963,40 +1163,49 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
 
     ErrorPrintingScope errorPrinting(env.get());
 
-    instance = createInstance(allowDualReductions);
-    SCIP* scip = instance->scip;
-
-    // SCIP gives up on an LP with unresolved numerical trouble, and the problem is then solved once more with SCIP's
-    // numerics emphasis, in the time left
-    if(auto returnCode = SCIPsolve(scip); returnCode == SCIP_LPERROR && !useNumericsEmphasis)
+    try
     {
-        env->output->outputDebug("        Numerical trouble in SCIP, so the problem is solved again with numerics "
-                                 "emphasis.");
+        prepareInstance(allowDualReductions);
 
-        double originalTimeLimit = timeLimit;
-        timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(scip));
-        useNumericsEmphasis = true;
+        // SCIP gives up on an LP with unresolved numerical trouble, and the problem is then solved once more with
+        // SCIP's numerics emphasis, in the time left
+        if(auto returnCode = SCIPsolve(instance->scip.get()); returnCode == SCIP_LPERROR && !useNumericsEmphasis)
+        {
+            env->output->outputDebug("        Numerical trouble in SCIP, so the problem is solved again with numerics "
+                                     "emphasis.");
 
-        try
-        {
-            instance = createInstance(allowDualReductions);
-            scip = instance->scip;
-            SCIP_CHECK(SCIPsolve(scip));
-        }
-        catch(...)
-        {
+            double originalTimeLimit = timeLimit;
+            timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip.get()));
+            useNumericsEmphasis = true;
+
+            try
+            {
+                prepareInstance(allowDualReductions);
+                SCIP_CHECK(SCIPsolve(instance->scip.get()));
+            }
+            catch(...)
+            {
+                timeLimit = originalTimeLimit;
+                useNumericsEmphasis = false;
+                throw;
+            }
+
             timeLimit = originalTimeLimit;
             useNumericsEmphasis = false;
-            throw;
         }
-
-        timeLimit = originalTimeLimit;
-        useNumericsEmphasis = false;
+        else
+        {
+            SCIP_CHECK(returnCode);
+        }
     }
-    else
+    catch(...)
     {
-        SCIP_CHECK(returnCode);
+        // The instance can be in any stage after an error, so a new one is created for the next solve
+        instance.reset();
+        throw;
     }
+
+    SCIP* scip = instance->scip.get();
 
     int numberOfSolutions = SCIPgetNSols(scip);
     SCIP_SOL** solutions = SCIPgetSols(scip);
@@ -1018,6 +1227,51 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
     return (getSolutionStatus());
 }
 
+E_ProblemSolutionStatus MIPSolverSCIP::solveInfeasibleAgain()
+{
+    auto status = E_ProblemSolutionStatus::Infeasible;
+    double originalTimeLimit = timeLimit;
+
+    // Solves the problem again with an option set, in the time left, while it is still reported as infeasible
+    auto solveAgain = [&](bool& option, const std::string& description)
+    {
+        if(option || status != E_ProblemSolutionStatus::Infeasible
+            || SCIPgetStatus(instance->scip.get()) != SCIP_STATUS_INFEASIBLE)
+            return;
+
+        timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip.get()));
+
+        if(timeLimit <= 0.0)
+            return;
+
+        env->output->outputDebug("        SCIP reports infeasibility, so the problem is solved again " + description);
+
+        option = true;
+
+        try
+        {
+            status = solveInstance();
+        }
+        catch(...)
+        {
+            option = false;
+            timeLimit = originalTimeLimit;
+            throw;
+        }
+
+        option = false;
+    };
+
+    // As for Gurobi, a problem that is wrongly reported as infeasible, e.g., after numerical trouble or reductions in
+    // presolving, is solved with SCIP's numerics emphasis and then without presolving
+    solveAgain(useNumericsEmphasis, "with numerics emphasis.");
+    solveAgain(disablePresolve, "without presolving.");
+
+    timeLimit = originalTimeLimit;
+
+    return (status);
+}
+
 void MIPSolverSCIP::restoreObjectiveCoefficients()
 {
     for(auto& coefficient : objectiveCoefficientsToRestore)
@@ -1036,13 +1290,22 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
 
         MIPSolutionStatus = solveInstance();
 
+        // SCIP also reports a problem as infeasible when the objective limit removes all solutions, which Gurobi
+        // reports as a cutoff, and which is not solved again
+        bool hasObjectiveLimit = cutOffDefined && std::abs(cutOff) < getUnboundedVariableBoundValue()
+            && objectiveCoefficientsToRestore.empty();
+
+        if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && !hasObjectiveLimit
+            && SCIPgetStatus(instance->scip.get()) == SCIP_STATUS_INFEASIBLE)
+            MIPSolutionStatus = solveInfeasibleAgain();
+
         // An unbounded exact dual problem means that the problem is unbounded, so no point is needed. SCIP can report
         // a problem as infeasible or unbounded because of dual reductions, so this and the problems solved before the
         // main iterations, e.g., the minimax problem, are solved again without them to find out.
         if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
             && (env->results->getNumberOfIterations() == 0 || env->dualSolver->isDualProblemExact()))
         {
-            if(SCIPgetStatus(instance->scip) == SCIP_STATUS_INFORUNBD)
+            if(SCIPgetStatus(instance->scip.get()) == SCIP_STATUS_INFORUNBD)
                 MIPSolutionStatus = solveInstance(false);
         }
         // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
@@ -1155,7 +1418,7 @@ bool MIPSolverSCIP::repairInfeasibility()
 
         std::map<int, SCIP_VAR*> slacks;
         auto repairInstance = createInstance(true, &penalties, &slacks);
-        SCIP* scip = repairInstance->scip;
+        SCIP* scip = repairInstance->scip.get();
 
         if(env->settings->getSetting<bool>("Output.Debug.Enable"))
         {
@@ -1164,6 +1427,8 @@ bool MIPSolverSCIP::repairInfeasibility()
                 env->results->getCurrentIteration()->iterationNumber - 1);
 
             SCIP_CHECK(SCIPwriteOrigProblem(scip, filename.c_str(), nullptr, FALSE));
+            SCIP_CHECK(
+                SCIPwriteOrigProblem(scip, (filename.substr(0, filename.size() - 3) + ".mps").c_str(), nullptr, FALSE));
         }
 
         SCIP_CHECK(SCIPsolve(scip));
@@ -1399,7 +1664,7 @@ void MIPSolverSCIP::writeProblemToFile(std::string filename)
         ErrorPrintingScope errorPrinting(env.get());
 
         auto fileInstance = createInstance();
-        SCIP_CHECK(SCIPwriteOrigProblem(fileInstance->scip, filename.c_str(), nullptr, FALSE));
+        SCIP_CHECK(SCIPwriteOrigProblem(fileInstance->scip.get(), filename.c_str(), nullptr, FALSE));
     }
     catch(std::exception& e)
     {
@@ -1441,12 +1706,13 @@ double MIPSolverSCIP::getDualObjectiveValue()
 
     // SCIP solves also a continuous problem with branch and bound, so its bound is valid when it is interrupted. With
     // removed objective coefficients, the bound is not one of the original problem.
-    if(!instance || !objectiveCoefficientsToRestore.empty() || !isDualBoundAvailable(getSolutionStatus(), true))
+    if(!isInstanceSolved() || !objectiveCoefficientsToRestore.empty()
+        || !isDualBoundAvailable(getSolutionStatus(), true))
         return (objVal);
 
-    double bound = SCIPgetDualbound(instance->scip);
+    double bound = SCIPgetDualbound(instance->scip.get());
 
-    if(!SCIPisInfinity(instance->scip, std::abs(bound)))
+    if(!SCIPisInfinity(instance->scip.get(), std::abs(bound)))
         objVal = bound;
 
     return (objVal);
@@ -1456,10 +1722,11 @@ void MIPSolverSCIP::checkParameters() { }
 
 int MIPSolverSCIP::getNumberOfExploredNodes()
 {
-    if(!instance)
+    if(!isInstanceSolved())
         return (0);
 
-    return (static_cast<int>(std::min<SCIP_Longint>(SCIPgetNNodes(instance->scip), std::numeric_limits<int>::max())));
+    return (
+        static_cast<int>(std::min<SCIP_Longint>(SCIPgetNNodes(instance->scip.get()), std::numeric_limits<int>::max())));
 }
 
 // SCIP solves a problem with one thread
