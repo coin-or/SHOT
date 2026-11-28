@@ -46,8 +46,8 @@ jobs:
             type: Debug
             cmake: '4.1.2'
           # SCIP from its Ubuntu package, whose library contains and exports Ipopt 3.14, which would clash with Ubuntu's
-          # Ipopt 3.11 in the same process. The job is therefore built without Ipopt and only runs the tests of SCIP,
-          # since some other tests need Ipopt.
+          # Ipopt 3.11 in the same process. The job is therefore built without Ipopt, and the tests that need Ipopt are
+          # not registered.
           - os: ubuntu-24.04
             cxx: clang++
             cc: clang
@@ -55,7 +55,6 @@ jobs:
             cmake: '4.1.2'
             name_suffix: ', SCIP'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=/usr -DHAS_IPOPT=OFF -DHAS_PYTHON=OFF
-            ctest_args: -R "^(SCIP_|Instance_13$|MIPCapabilities_|DualBound_|Determinism_)"
           # With SCIP from Homebrew
           - os: macos-15
             cxx: clang++
