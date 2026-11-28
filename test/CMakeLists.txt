@@ -96,6 +96,7 @@ set(Model_parts
     74
     75
     76
+    77
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT

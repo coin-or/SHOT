@@ -53,6 +53,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
+- One of the four McCormick envelope rows added with
+  `Model.Reformulation.Bilinear.AddConvexEnvelope` had the wrong sign of its
+  right-hand side. When the bounds of the two variables had opposite signs,
+  the row cut off feasible solutions, and bound tightening could then remove
+  the optimum.
 
 ## 2.0.0 — 2026-11-11
 
