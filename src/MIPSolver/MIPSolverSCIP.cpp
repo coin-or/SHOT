@@ -1040,7 +1040,9 @@ void MIPSolverSCIP::setSolveLimitsAndStarts(SCIPInstance& scipInstance)
     // The solution limit only applies to discrete problems, as in the other MIP solvers. SCIP solves also a
     // continuous problem with branch and bound, where it would stop at the first solution found.
     bool isDiscrete = discreteVariablesActivated && (isProblemDiscrete || !specialOrderedSets.empty());
-    long limit = std::max(1L, solutionLimit) + numberOfStarts;
+
+    // In 64 bits, since a long has 32 bits with MSVC, and the default limit plus a start would otherwise overflow
+    long long limit = std::max(1LL, static_cast<long long>(solutionLimit)) + numberOfStarts;
 
     SCIP_CHECK(SCIPsetIntParam(scip, "limits/solutions",
         (!isDiscrete || limit >= std::numeric_limits<int>::max()) ? -1 : static_cast<int>(limit)));
@@ -1592,7 +1594,9 @@ void MIPSolverSCIP::activateDiscreteVariables(bool activate)
 
 int MIPSolverSCIP::increaseSolutionLimit(int increment)
 {
-    solutionLimit += increment;
+    // A long has 32 bits with MSVC, so the default limit plus the increment would overflow
+    solutionLimit = static_cast<long>(
+        std::min<long long>(static_cast<long long>(solutionLimit) + increment, std::numeric_limits<long>::max()));
 
     return (static_cast<int>(std::min<long>(solutionLimit, std::numeric_limits<int>::max())));
 }
