@@ -48,8 +48,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Dual.MIP.Solver=4`. It supports quadratic objective functions and
   constraints, also nonconvex ones, which SCIP solves to global optimality,
   special ordered sets, and semicontinuous and semiinteger variables with
-  nonnegative intervals, and is set with the `Subsolver.SCIP` settings. The
-  interface was started by Stefan Vigerske ([#342]).
+  nonnegative intervals, and is set with the `Subsolver.SCIP` settings for
+  the MIP and numerics emphases, heuristics, presolving, restarts and
+  symmetry detection. The interface was started by Stefan Vigerske ([#342]).
 
 ### Changed
 

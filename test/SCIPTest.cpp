@@ -578,6 +578,69 @@ bool SCIPRepeatedPartialStartsTest()
     return (true);
 }
 
+// Solves a knapsack problem with each value of the settings of SCIP's emphases and heuristics, which must give the
+// same optimum as the default settings
+bool SCIPEmphasisAndHeuristicsSettingsTest()
+{
+    auto solve = [](const std::string& name, auto value, double& objectiveValue)
+    {
+        Solver solver;
+        auto env = solver.getEnvironment();
+
+        if(!name.empty())
+            solver.updateSetting(name, value);
+
+        auto mip = createKnapsackProblem(env, 30);
+        mip->setSolutionLimit(2100000000);
+
+        if(auto status = mip->solveProblem(); status != E_ProblemSolutionStatus::Optimal)
+        {
+            std::cout << "The problem with " << name << " = " << value << " is not solved to optimality, status "
+                      << static_cast<int>(status) << ".\n";
+            return (false);
+        }
+
+        objectiveValue = mip->getObjectiveValue(0);
+        return (true);
+    };
+
+    double optimum = 0.0;
+
+    if(!solve("", 0, optimum))
+        return (false);
+
+    auto check = [&](const std::string& name, auto value)
+    {
+        double objectiveValue = 0.0;
+
+        if(!solve(name, value, objectiveValue))
+            return (false);
+
+        if(std::abs(objectiveValue - optimum) > 1e-6)
+        {
+            std::cout << "The optimum with " << name << " = " << value << " is " << objectiveValue << " and not "
+                      << optimum << ".\n";
+            return (false);
+        }
+
+        return (true);
+    };
+
+    for(int emphasis = 0; emphasis <= 3; emphasis++)
+    {
+        if(!check("Subsolver.SCIP.MIPEmphasis", emphasis))
+            return (false);
+    }
+
+    for(int heuristics = 0; heuristics <= 3; heuristics++)
+    {
+        if(!check("Subsolver.SCIP.Heuristics", heuristics))
+            return (false);
+    }
+
+    return (check("Subsolver.SCIP.NumericFocus", true));
+}
+
 int SCIPTest(int argc, char* argv[])
 {
     int choice = 1;
@@ -674,6 +737,10 @@ int SCIPTest(int argc, char* argv[])
     case 20:
         std::cout << "Testing repeated SCIP solves with partial starts.\n";
         passed = SCIPRepeatedPartialStartsTest();
+        break;
+    case 21:
+        std::cout << "Testing the settings of SCIP's emphases and heuristics.\n";
+        passed = SCIPEmphasisAndHeuristicsSettingsTest();
         break;
     default:
         passed = false;
