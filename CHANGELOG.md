@@ -77,9 +77,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
+- One of the four McCormick envelope rows added with
+  `Model.Reformulation.Bilinear.AddConvexEnvelope` had the wrong sign of its
+  right-hand side. When the bounds of the two variables had opposite signs,
+  the row cut off feasible solutions, and bound tightening could then remove
+  the optimum ([#344]).
 - Gurobi could report a bounded problem as unbounded when SHOT solved it again
   after Gurobi reported it as infeasible or unbounded, e.g., the minimax
-  problem for finding an interior point, since presolve was still on.
+  problem for finding an interior point, since presolve was still on
+  ([#345]).
 - A nonlinear objective function whose nonlinear sum was partitioned also kept
   the sum itself when it had monomial or signomial terms, so the partitioned
   terms were counted twice in the reformulated problem ([#346]).
@@ -500,6 +506,8 @@ Changes since SHOT 1.1.
 [#341]: https://github.com/coin-or/SHOT/pull/341
 [#342]: https://github.com/coin-or/SHOT/pull/342
 [#343]: https://github.com/coin-or/SHOT/pull/343
+[#344]: https://github.com/coin-or/SHOT/pull/344
+[#345]: https://github.com/coin-or/SHOT/pull/345
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
