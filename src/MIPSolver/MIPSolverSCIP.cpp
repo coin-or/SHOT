@@ -33,16 +33,17 @@
 #include <stdexcept>
 #include <utility>
 
-// The data of SHOT's event and message handlers in SCIP, which SCIP declares but leaves to be defined
+// The data of SHOT's event and message handlers in SCIP, which SCIP declares but leaves to be defined. They refer to
+// the solver, which owns the SCIP instance, and not to the environment, which would then be kept by its own dual
+// solver.
 struct SCIP_EventhdlrData
 {
     SHOT::MIPSolverSCIP* solver;
-    SHOT::EnvironmentPtr env;
 };
 
 struct SCIP_MessagehdlrData
 {
-    SHOT::EnvironmentPtr env;
+    SHOT::MIPSolverSCIP* solver;
 };
 
 namespace SHOT
@@ -72,16 +73,16 @@ namespace
 
         auto data = SCIPeventhdlrGetData(eventhdlr);
 
-        if(data->env->results->getNumberOfIterations() > 0)
+        if(data->solver->env->results->getNumberOfIterations() > 0)
         {
-            auto currentIteration = data->env->results->getCurrentIteration();
+            auto currentIteration = data->solver->env->results->getCurrentIteration();
             currentIteration->numberOfExploredNodes = static_cast<int>(SCIPgetNNodes(scip));
             currentIteration->numberOfOpenNodes = SCIPgetNNodesLeft(scip);
         }
 
         if(data->solver->terminationHelper && data->solver->terminationHelper->checkTermination())
         {
-            data->env->output->outputDebug("        Terminated by user.");
+            data->solver->env->output->outputDebug("        Terminated by user.");
             SCIP_CALL(SCIPinterruptSolve(scip));
         }
 
@@ -136,9 +137,9 @@ namespace
                 continue;
 
             if(isWarning)
-                data->env->output->outputDebug(fmt::format("      | {} ", line));
+                data->solver->env->output->outputDebug(fmt::format("      | {} ", line));
             else
-                data->env->output->outputInfo(fmt::format("      | {} ", line));
+                data->solver->env->output->outputInfo(fmt::format("      | {} ", line));
         }
     }
 
@@ -232,11 +233,7 @@ namespace
     }
 } // namespace
 
-MIPSolverSCIP::SCIPInstance::~SCIPInstance()
-{
-    if(scip != nullptr)
-        SCIPfree(&scip);
-}
+void MIPSolverSCIP::SCIPInstance::SCIPDeleter::operator()(SCIP* scip) const { SCIPfree(&scip); }
 
 MIPSolverSCIP::MIPSolverSCIP(EnvironmentPtr envPtr)
 {
@@ -567,26 +564,37 @@ std::unique_ptr<MIPSolverSCIP::SCIPInstance> MIPSolverSCIP::createInstance(
     auto result = std::make_unique<SCIPInstance>();
     bool isRepair = (repairPenalties != nullptr);
 
-    SCIP_CHECK(SCIPcreate(&result->scip));
-    SCIP* scip = result->scip;
+    SCIP* scip = nullptr;
+    SCIP_CHECK(SCIPcreate(&scip));
+    result->scip.reset(scip);
 
     // The output is written to SHOT's log, or not at all
     bool showOutput = !isRepair && env->settings->getSetting<bool>("Output.Console.DualSolver.Show");
 
+    // The data of the handlers is owned here until SCIP frees it through their free callbacks
+    auto messageData = std::make_unique<SCIP_MessagehdlrData>(SCIP_MessagehdlrData { this });
     SCIP_MESSAGEHDLR* messageHandler = nullptr;
     SCIP_CHECK(SCIPmessagehdlrCreate(&messageHandler, TRUE, nullptr, !showOutput, messageWarningSHOT, messageDialogSHOT,
-        messageInfoSHOT, messageFreeSHOT, new SCIP_MessagehdlrData { env }));
+        messageInfoSHOT, messageFreeSHOT, messageData.get()));
+    static_cast<void>(messageData.release());
+
+    // The instance keeps a reference to the handler, which is released here also when setting it fails
+    std::unique_ptr<SCIP_MESSAGEHDLR, void (*)(SCIP_MESSAGEHDLR*)> messageHandlerReference(
+        messageHandler, [](SCIP_MESSAGEHDLR* handler) { SCIPmessagehdlrRelease(&handler); });
     SCIP_CHECK(SCIPsetMessagehdlr(scip, messageHandler));
-    SCIP_CHECK(SCIPmessagehdlrRelease(&messageHandler));
+    messageHandlerReference.reset();
 
     SCIP_CHECK(SCIPincludeDefaultPlugins(scip));
 
+    auto eventData = std::make_unique<SCIP_EventhdlrData>(SCIP_EventhdlrData { this });
     SCIP_EVENTHDLR* eventHandler = nullptr;
-    SCIP_CHECK(SCIPincludeEventhdlrBasic(scip, &eventHandler, "shot", "Termination and node counts of SHOT",
-        eventExecSHOT, new SCIP_EventhdlrData { this, env }));
+    SCIP_CHECK(SCIPincludeEventhdlrBasic(
+        scip, &eventHandler, "shot", "Termination and node counts of SHOT", eventExecSHOT, eventData.get()));
+    SCIP_CHECK(SCIPsetEventhdlrFree(scip, eventHandler, eventFreeSHOT));
+    static_cast<void>(eventData.release());
+
     SCIP_CHECK(SCIPsetEventhdlrInit(scip, eventHandler, eventInitSHOT));
     SCIP_CHECK(SCIPsetEventhdlrExit(scip, eventHandler, eventExitSHOT));
-    SCIP_CHECK(SCIPsetEventhdlrFree(scip, eventHandler, eventFreeSHOT));
 
     setParameters(scip, allowDualReductions, isRepair);
 
@@ -705,7 +713,7 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
 
 void MIPSolverSCIP::updateVariable(SCIPInstance& scipInstance, int index, bool isRepair)
 {
-    SCIP* scip = scipInstance.scip;
+    SCIP* scip = scipInstance.scip.get();
     SCIP_VARTYPE type = SCIP_VARTYPE_CONTINUOUS;
 
     if(discreteVariablesActivated)
@@ -810,7 +818,7 @@ void MIPSolverSCIP::updateVariable(SCIPInstance& scipInstance, int index, bool i
 void MIPSolverSCIP::updateModel(
     SCIPInstance& scipInstance, const std::map<int, double>* repairPenalties, std::map<int, SCIP_VAR*>* repairSlacks)
 {
-    SCIP* scip = scipInstance.scip;
+    SCIP* scip = scipInstance.scip.get();
     bool isRepair = (repairPenalties != nullptr);
 
     if(isRepair)
@@ -947,7 +955,7 @@ void MIPSolverSCIP::updateModel(
 
 void MIPSolverSCIP::setSolveLimitsAndStarts(SCIPInstance& scipInstance)
 {
-    SCIP* scip = scipInstance.scip;
+    SCIP* scip = scipInstance.scip.get();
 
     bool hasCutOff = cutOffDefined && std::abs(cutOff) < getUnboundedVariableBoundValue();
 
@@ -1015,7 +1023,7 @@ void MIPSolverSCIP::prepareInstance(bool allowDualReductions)
     }
     else
     {
-        SCIP* scip = instance->scip;
+        SCIP* scip = instance->scip.get();
 
         // SCIP otherwise keeps the solutions of a solve when the transformed problem is freed, and gives those that
         // are still feasible to the next solve, where they count towards the solution limit, so that it stops at once
@@ -1050,7 +1058,7 @@ bool MIPSolverSCIP::isInstanceSolved()
     if(!instance)
         return (false);
 
-    auto stage = SCIPgetStage(instance->scip);
+    auto stage = SCIPgetStage(instance->scip.get());
 
     return (stage >= SCIP_STAGE_TRANSFORMED && stage <= SCIP_STAGE_SOLVED);
 }
@@ -1136,7 +1144,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus()
     if(!isInstanceSolved())
         return (E_ProblemSolutionStatus::Error);
 
-    auto status = getSolutionStatus(instance->scip);
+    auto status = getSolutionStatus(instance->scip.get());
 
     // The point is only feasible when the objective function has been changed
     if(status == E_ProblemSolutionStatus::Optimal && !objectiveCoefficientsToRestore.empty())
@@ -1158,19 +1166,19 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
 
         // SCIP gives up on an LP with unresolved numerical trouble, and the problem is then solved once more with
         // SCIP's numerics emphasis, in the time left
-        if(auto returnCode = SCIPsolve(instance->scip); returnCode == SCIP_LPERROR && !useNumericsEmphasis)
+        if(auto returnCode = SCIPsolve(instance->scip.get()); returnCode == SCIP_LPERROR && !useNumericsEmphasis)
         {
             env->output->outputDebug("        Numerical trouble in SCIP, so the problem is solved again with numerics "
                                      "emphasis.");
 
             double originalTimeLimit = timeLimit;
-            timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip));
+            timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip.get()));
             useNumericsEmphasis = true;
 
             try
             {
                 prepareInstance(allowDualReductions);
-                SCIP_CHECK(SCIPsolve(instance->scip));
+                SCIP_CHECK(SCIPsolve(instance->scip.get()));
             }
             catch(...)
             {
@@ -1194,7 +1202,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
         throw;
     }
 
-    SCIP* scip = instance->scip;
+    SCIP* scip = instance->scip.get();
 
     int numberOfSolutions = SCIPgetNSols(scip);
     SCIP_SOL** solutions = SCIPgetSols(scip);
@@ -1225,10 +1233,10 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInfeasibleAgain()
     auto solveAgain = [&](bool& option, const std::string& description)
     {
         if(option || status != E_ProblemSolutionStatus::Infeasible
-            || SCIPgetStatus(instance->scip) != SCIP_STATUS_INFEASIBLE)
+            || SCIPgetStatus(instance->scip.get()) != SCIP_STATUS_INFEASIBLE)
             return;
 
-        timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip));
+        timeLimit = std::max(0.0, timeLimit - SCIPgetSolvingTime(instance->scip.get()));
 
         if(timeLimit <= 0.0)
             return;
@@ -1285,7 +1293,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
             && objectiveCoefficientsToRestore.empty();
 
         if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && !hasObjectiveLimit
-            && SCIPgetStatus(instance->scip) == SCIP_STATUS_INFEASIBLE)
+            && SCIPgetStatus(instance->scip.get()) == SCIP_STATUS_INFEASIBLE)
             MIPSolutionStatus = solveInfeasibleAgain();
 
         // An unbounded exact dual problem means that the problem is unbounded, so no point is needed. SCIP can report
@@ -1294,7 +1302,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
         if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
             && (env->results->getNumberOfIterations() == 0 || env->dualSolver->isDualProblemExact()))
         {
-            if(SCIPgetStatus(instance->scip) == SCIP_STATUS_INFORUNBD)
+            if(SCIPgetStatus(instance->scip.get()) == SCIP_STATUS_INFORUNBD)
                 MIPSolutionStatus = solveInstance(false);
         }
         // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
@@ -1404,7 +1412,7 @@ bool MIPSolverSCIP::repairInfeasibility()
 
         std::map<int, SCIP_VAR*> slacks;
         auto repairInstance = createInstance(true, &penalties, &slacks);
-        SCIP* scip = repairInstance->scip;
+        SCIP* scip = repairInstance->scip.get();
 
         if(env->settings->getSetting<bool>("Output.Debug.Enable"))
         {
@@ -1650,7 +1658,7 @@ void MIPSolverSCIP::writeProblemToFile(std::string filename)
         ErrorPrintingScope errorPrinting(env.get());
 
         auto fileInstance = createInstance();
-        SCIP_CHECK(SCIPwriteOrigProblem(fileInstance->scip, filename.c_str(), nullptr, FALSE));
+        SCIP_CHECK(SCIPwriteOrigProblem(fileInstance->scip.get(), filename.c_str(), nullptr, FALSE));
     }
     catch(std::exception& e)
     {
@@ -1696,9 +1704,9 @@ double MIPSolverSCIP::getDualObjectiveValue()
         || !isDualBoundAvailable(getSolutionStatus(), true))
         return (objVal);
 
-    double bound = SCIPgetDualbound(instance->scip);
+    double bound = SCIPgetDualbound(instance->scip.get());
 
-    if(!SCIPisInfinity(instance->scip, std::abs(bound)))
+    if(!SCIPisInfinity(instance->scip.get(), std::abs(bound)))
         objVal = bound;
 
     return (objVal);
@@ -1711,7 +1719,8 @@ int MIPSolverSCIP::getNumberOfExploredNodes()
     if(!isInstanceSolved())
         return (0);
 
-    return (static_cast<int>(std::min<SCIP_Longint>(SCIPgetNNodes(instance->scip), std::numeric_limits<int>::max())));
+    return (
+        static_cast<int>(std::min<SCIP_Longint>(SCIPgetNNodes(instance->scip.get()), std::numeric_limits<int>::max())));
 }
 
 // SCIP solves a problem with one thread

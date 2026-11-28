@@ -239,7 +239,12 @@ private:
     // variables and constraints, so they stay valid until they are deleted or the instance is freed.
     struct SCIPInstance
     {
-        SCIP* scip = nullptr;
+        struct SCIPDeleter
+        {
+            void operator()(SCIP* scip) const;
+        };
+
+        std::unique_ptr<SCIP, SCIPDeleter> scip;
         std::vector<SCIP_VAR*> variables;
         std::vector<SCIP_CONS*> rows;
 
@@ -251,8 +256,6 @@ private:
         size_t numberOfQuadraticRows = 0;
         size_t numberOfSpecialOrderedSets = 0;
         bool hasQuadraticObjective = false;
-
-        ~SCIPInstance();
     };
 
     // The instance used for the solves, which is created at the first solve and then updated
