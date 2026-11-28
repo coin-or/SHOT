@@ -53,6 +53,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
+- Gurobi could report a bounded problem as unbounded when SHOT solved it again
+  after Gurobi reported it as infeasible or unbounded, e.g., the minimax
+  problem for finding an interior point, since presolve was still on.
 
 ## 2.0.0 — 2026-11-11
 
