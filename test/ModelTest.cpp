@@ -183,6 +183,7 @@ bool ModelTestSHOTFixedNLPResolve();
 bool ModelTestReformulatedLinearTermVariables();
 bool ModelTestEpigraphObjectiveExpressionCopied();
 bool ModelTestBilinearInverseReformulation();
+bool ModelTestBilinearConvexEnvelope();
 bool ModelTestBoundTighteningMatchesReference();
 bool ModelTestBoundTighteningMatchesReferenceOnInstances();
 bool ModelTestBoundTighteningPropagation();
@@ -558,6 +559,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 76:
         passed = ModelTestAntiEpigraphReconstruction();
+        break;
+    case 77:
+        passed = ModelTestBilinearConvexEnvelope();
         break;
     default:
         passed = false;
@@ -12668,6 +12672,160 @@ bool ModelTestBilinearInverseReformulation()
                       << solveSolver->getPrimalBound() << " instead of 4.\n";
             passed = false;
         }
+    }
+
+    return passed;
+}
+
+bool ModelTestBilinearConvexEnvelope()
+{
+    // The McCormick envelope of a continuous bilinear term w = x*y is valid over the bounds of x and y. The fourth row
+    // had the wrong sign of its constant, so it gave w <= -1 at x = y = 1 when xL*yU < 0. Bound tightening on the
+    // reformulated problem then fixed x to 1 and y and z to 0, which cut off the maximum.
+    //
+    // maximize x*y + x*z
+    // s.t.  x*y - x*z <= 0.5,  y + x*y + x*z <= 3,  x in [-1,1],  y, z in [0,1]
+    //
+    // x*y and x*z share x, which has a negative lower bound. The maximum 2 is at x = y = z = 1, where the
+    // overestimator w <= xL*y + yU*x - xL*yU is tight.
+
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    // The quadratic terms are nonlinear, so that the equality w = x*y is not given to the MIP solver, and the
+    // continuous bilinear terms are partitioned and extracted to such equalities
+    solver->updateSetting(
+        "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+    solver->updateSetting(
+        "Model.Reformulation.Constraint.PartitionQuadraticTerms", static_cast<int>(ES_PartitionNonlinearSums::Always));
+    solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms",
+        static_cast<int>(ES_PartitionNonlinearSums::Always));
+    solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
+        static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
+    solver->updateSetting("Model.Reformulation.Bilinear.AddConvexEnvelope", true);
+
+    auto problem = std::make_shared<Problem>(env);
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 1.0);
+    problem->add({ x, y, z });
+
+    auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<QuadraticConstraint>("c1", SHOT_DBL_MIN, 0.5);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c1->add(std::make_shared<QuadraticTerm>(-1.0, x, z));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<QuadraticConstraint>("c2", SHOT_DBL_MIN, 3.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, y));
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    std::vector<NumericConstraintPtr> envelopes;
+
+    for(auto& C : env->reformulatedProblem->linearConstraints)
+    {
+        if(C->name.rfind("s_blmc_", 0) == 0)
+            envelopes.push_back(C);
+    }
+
+    // Four rows for each of x*y and x*z, which are shared between the objective and the constraints
+    if(envelopes.size() != 8)
+    {
+        std::cout << "  FAILED: expected 8 McCormick envelope rows, got " << envelopes.size() << ".\n";
+        return (false);
+    }
+
+    // Each row holds at the feasible corners of the original box, and at a feasible interior point, with the
+    // auxiliary variables at the values of their bilinear terms. The bounds in the reformulated problem are not used,
+    // since bound tightening with an invalid row reduces them.
+    std::vector<VectorDouble> points;
+
+    for(double xValue : { -1.0, 1.0 })
+    {
+        for(double yValue : { 0.0, 1.0 })
+        {
+            for(double zValue : { 0.0, 1.0 })
+                points.push_back({ xValue, yValue, zValue });
+        }
+    }
+
+    points.push_back({ 0.3, 0.6, 0.2 });
+
+    bool optimumChecked = false;
+
+    for(auto& originalPoint : points)
+    {
+        bool feasible = true;
+
+        for(auto& C : problem->numericConstraints)
+        {
+            if(C->calculateNumericValue(originalPoint).error > 0.0)
+                feasible = false;
+        }
+
+        if(!feasible)
+            continue;
+
+        if(originalPoint == VectorDouble { 1.0, 1.0, 1.0 })
+            optimumChecked = true;
+
+        // The original variables come first in the reformulated problem, and the auxiliary variables are calculated
+        // from them
+        VectorDouble point(env->reformulatedProblem->allVariables.size(), 0.0);
+        std::copy(originalPoint.begin(), originalPoint.end(), point.begin());
+
+        for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+            point.at(V->getIndex()) = V->calculate(point);
+
+        for(auto& C : envelopes)
+        {
+            double error = C->calculateNumericValue(point).error;
+
+            if(error > 1e-9)
+            {
+                std::cout << "  FAILED: " << C->name << " is violated by " << error << " at (" << originalPoint[0]
+                          << ", " << originalPoint[1] << ", " << originalPoint[2] << ").\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!optimumChecked)
+    {
+        std::cout << "  FAILED: the maximum at (1, 1, 1) is not feasible.\n";
+        passed = false;
+    }
+
+    if(!solver->solveProblem())
+    {
+        std::cout << "  FAILED: the problem could not be solved.\n";
+        return (false);
+    }
+
+    if(std::abs(solver->getPrimalBound() - 2.0) > 1e-6 || solver->getCurrentDualBound() < 2.0 - 1e-6)
+    {
+        std::cout << "  FAILED: the bounds are " << solver->getCurrentDualBound() << " and " << solver->getPrimalBound()
+                  << " instead of 2.\n";
+        passed = false;
     }
 
     return passed;

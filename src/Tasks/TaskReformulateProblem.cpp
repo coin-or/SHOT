@@ -4558,7 +4558,7 @@ void TaskReformulateProblem::addBilinearMcCormickEnvelope(
     auxConstraintCounter++;
 
     auto auxConstraintU4 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, firstVariable->lowerBound * secondVariable->upperBound);
+        SHOT_DBL_MIN, -firstVariable->lowerBound * secondVariable->upperBound);
     auxConstraintU4->add(std::make_shared<LinearTerm>(1.0, usedAuxVariable));
     auxConstraintU4->add(std::make_shared<LinearTerm>(-firstVariable->lowerBound, secondVariable));
     auxConstraintU4->add(std::make_shared<LinearTerm>(-secondVariable->upperBound, firstVariable));
