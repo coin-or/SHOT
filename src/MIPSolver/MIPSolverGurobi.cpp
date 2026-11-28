@@ -978,11 +978,16 @@ E_ProblemSolutionStatus MIPSolverGurobi::resolveInfeasibleOrUnbounded(E_ProblemS
             return (status);
 
         int dualReductions = gurobiModel->get(GRB_IntParam_DualReductions);
+        int presolve = gurobiModel->get(GRB_IntParam_Presolve);
 
+        // Solved again after INF_OR_UNBD with only the dual reductions turned off, Gurobi can report a bounded
+        // problem as unbounded, e.g., a minimax problem whose rows presolve removes, so presolve is turned off too
         gurobiModel->set(GRB_IntParam_DualReductions, 0);
+        gurobiModel->set(GRB_IntParam_Presolve, 0);
         gurobiModel->optimize();
         status = getSolutionStatus();
         gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+        gurobiModel->set(GRB_IntParam_Presolve, presolve);
     }
     catch(GRBException& e)
     {
