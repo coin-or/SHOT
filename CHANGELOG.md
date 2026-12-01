@@ -70,7 +70,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   cannot be satisfied within the variable bounds. This can be turned off with
   `Model.BoundTightening.TerminateIfInfeasible`. Such a bound, also from a
   `BoundTightening` callback, is not applied; before, one of its sides could
-  still be applied.
+  still be applied ([#348]).
 
 ### Fixed
 
@@ -100,7 +100,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   of an infeasible problem, and `numberOfSolutions` is the number of solution
   elements. The status of an infeasible problem, also in the AMPL `.sol` file,
   no longer says that the dual problem is infeasible, since it can also be
-  shown by bound tightening.
+  shown by bound tightening ([#348]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -521,6 +521,7 @@ Changes since SHOT 1.1.
 [#344]: https://github.com/coin-or/SHOT/pull/344
 [#345]: https://github.com/coin-or/SHOT/pull/345
 [#346]: https://github.com/coin-or/SHOT/pull/346
+[#348]: https://github.com/coin-or/SHOT/pull/348
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
