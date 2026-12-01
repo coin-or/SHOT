@@ -53,7 +53,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   symmetry detection. The interface was started by Stefan Vigerske ([#342]).
 - In the C++ API, `IMIPSolver::replaceLinearObjective()` replaces the
   objective function of a finalized MIP solver problem with a linear one,
-  without rebuilding the problem, in all MIP solver interfaces.
+  without rebuilding the problem, in all MIP solver interfaces ([#350]).
 
 ### Changed
 
@@ -85,10 +85,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   main solution process: only the main dual MIP solver repairs infeasible or
   unbounded dual problems, updates the iterations and invokes the user's
   `TerminationCheck` callbacks, and the discrete variables of an instance are
-  its own.
+  its own ([#350]).
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
-  whenever a Cbc instance is created.
+  whenever a Cbc instance is created ([#350]).
 
 ### Fixed
 
@@ -123,7 +123,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `abs(e)`, which is wrong when `e` can be negative ([#349]).
 - The HiGHS callback of an auxiliary instance, e.g., for a convex bounding
   problem, set the interruption flags of the main dual MIP solver instead of
-  its own.
+  its own ([#350]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -546,6 +546,7 @@ Changes since SHOT 1.1.
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
+[#350]: https://github.com/coin-or/SHOT/pull/350
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
