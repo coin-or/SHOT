@@ -879,6 +879,10 @@ void Solver::initializeSettings()
     env->settings->createSetting("Primal.Tolerance.TrustLinearConstraintValues", true,
         "Trust that fixed-integer NLP and LP solvers respect linear constraints; MIP candidates are always checked");
 
+    // For stability, since Cbc's solutions can violate linear constraints
+    env->settings->addConditionalValue(
+        "Primal.Tolerance.TrustLinearConstraintValues", { E_SettingCondition::MIPSolverCbc }, false);
+
     // The integer and linear constraint tolerances are also used as MIP solver tolerances, and the MIP solver
     // interfaces move them into the range each solver accepts. With an integer tolerance of 0.5, any value is integral.
     env->settings->createSetting(

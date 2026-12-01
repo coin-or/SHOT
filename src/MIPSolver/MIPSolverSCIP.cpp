@@ -73,7 +73,8 @@ namespace
 
         auto data = SCIPeventhdlrGetData(eventhdlr);
 
-        if(data->solver->env->results->getNumberOfIterations() > 0)
+        if(data->solver->terminationHelper && data->solver->terminationHelper->isForMainDualMIPSolver
+            && data->solver->env->results->getNumberOfIterations() > 0)
         {
             auto currentIteration = data->solver->env->results->getCurrentIteration();
             currentIteration->numberOfExploredNodes = static_cast<int>(SCIPgetNNodes(scip));
@@ -333,6 +334,27 @@ bool MIPSolverSCIP::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverSCIP::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    // The coefficients changed temporarily for an unbounded dual problem are not restored over the new ones
+    objectiveCoefficientsToRestore.clear();
+
+    std::fill(objectiveCoefficients.begin(), objectiveCoefficients.end(), 0.0);
+
+    for(auto& T : terms)
+        objectiveCoefficients.at(T.index) += T.value;
+
+    // The coefficients, the direction and the constant are changed in the instance before the next solve, without
+    // creating a new instance as initializeObjective() does
+    objectiveConstant = constant;
+    isMinimizationProblem = isMinimize;
+
+    return (true);
+}
+
 bool MIPSolverSCIP::initializeConstraint()
 {
     currentConstraintTerms.clear();
@@ -397,7 +419,7 @@ bool MIPSolverSCIP::finalizeProblem()
         int setSolLimit;
         bool isMIP = getDiscreteVariableStatus();
 
-        if(env->results->getNumberOfIterations() > 0)
+        if(isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
         {
             setSolLimit = env->results->getCurrentIteration()->usedMIPSolutionLimit;
             isMIP = env->results->getCurrentIteration()->isMIP();
@@ -421,7 +443,8 @@ bool MIPSolverSCIP::finalizeProblem()
 // The settings are given to SCIP before every solve
 void MIPSolverSCIP::initializeSolverSettings()
 {
-    if(env->settings->getSetting<int>("Dual.MIP.NumberOfThreads") > 1)
+    // Only warned about once, for the main dual MIP solver
+    if(isMainDualMIPSolver() && env->settings->getSetting<int>("Dual.MIP.NumberOfThreads") > 1)
         env->output->outputWarning(" SCIP solves the MIP problems with one thread, so Dual.MIP.NumberOfThreads is "
                                    "ignored.");
 }
@@ -459,6 +482,9 @@ int MIPSolverSCIP::addLinearConstraint(
 
 bool MIPSolverSCIP::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     if(variableWeights.size() == 0)
     {
         variableWeights.resize(variableIndexes.size());
@@ -1324,6 +1350,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
     {
         restoreObjectiveCoefficients();
 
+        if(terminationHelper)
+            terminationHelper->isForMainDualMIPSolver = isMainDualMIPSolver();
+
         MIPSolutionStatus = solveInstance();
 
         // SCIP also reports a problem as infeasible when the objective limit removes all solutions, which Gurobi
@@ -1339,13 +1368,15 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
         // a problem as infeasible or unbounded because of dual reductions, so this and the problems solved before the
         // main iterations, e.g., the minimax problem, are solved again without them to find out.
         if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && (env->results->getNumberOfIterations() == 0 || env->dualSolver->isDualProblemExact()))
+            && (!isMainDualMIPSolver() || env->results->getNumberOfIterations() == 0
+                || env->dualSolver->isDualProblemExact()))
         {
             if(SCIPgetStatus(instance->scip.get()) == SCIP_STATUS_INFORUNBD)
                 MIPSolutionStatus = solveInstance(false);
         }
         // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-        else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+        else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+            && env->results->getNumberOfIterations() > 0)
         {
             bool problemUpdated = false;
 

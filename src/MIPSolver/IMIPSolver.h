@@ -38,6 +38,14 @@ public:
     virtual bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) = 0;
     virtual bool finalizeObjective(bool isMinimize, double constant = 0.0) = 0;
 
+    // Replaces the objective function of the finalized problem with a linear one, e.g., to solve the problem again
+    // with another objective function. The coefficients of the variables not in the terms become zero, terms of the
+    // same variable are summed, and the constant and the direction are replaced as well. The model is not rebuilt, so
+    // a solver that keeps the basis of an LP problem can start from it. A quadratic objective function is not
+    // replaced, and false is then returned.
+    virtual bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) = 0;
+
     virtual bool initializeConstraint() = 0;
     virtual bool addLinearTermToConstraint(double coefficient, int variableIndex) = 0;
     virtual bool addQuadraticTermToConstraint(double coefficient, int firstVariableIndex, int secondVariableIndex) = 0;

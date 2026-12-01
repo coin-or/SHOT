@@ -84,6 +84,8 @@ public:
     bool addLinearTermToObjective(double coefficient, int variableIndex) override;
     bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) override;
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
+    bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -243,7 +245,6 @@ private:
     // Cbc only keeps one start, so a partial start replaces the start from addMIPStart in the next solve
     bool partialMIPStartAdded = false;
 
-    std::vector<E_VariableType> variableTypes;
     std::vector<std::pair<int, std::array<double, 4>>> lotsizes;
 
     // The type (1 or 2), the variable indexes and the weights of the special ordered sets

@@ -51,6 +51,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   nonnegative intervals, and is set with the `Subsolver.SCIP` settings for
   the MIP and numerics emphases, heuristics, presolving, restarts and
   symmetry detection. The interface was started by Stefan Vigerske ([#342]).
+- In the C++ API, `IMIPSolver::replaceLinearObjective()` replaces the
+  objective function of a finalized MIP solver problem with a linear one,
+  without rebuilding the problem, in all MIP solver interfaces.
 
 ### Changed
 
@@ -71,6 +74,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   e.g., a signed square can be extracted as a quadratic term. The original
   problem keeps its functions. `abs(c*e)` is simplified to `|c|*abs(e)`
   ([#349]).
+- A MIP solver instance used for an auxiliary problem, e.g., the minimax
+  problem or a convex bounding problem, no longer depends on the state of the
+  main solution process: only the main dual MIP solver repairs infeasible or
+  unbounded dual problems, updates the iterations and invokes the user's
+  `TerminationCheck` callbacks, and the discrete variables of an instance are
+  its own.
+- With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
+  turned off as a recommended value, which can be overridden, instead of
+  whenever a Cbc instance is created.
 
 ### Fixed
 
@@ -98,6 +110,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   terms were counted twice in the reformulated problem ([#346]).
 - The square root of a square, `sqrt(e^2)`, was simplified to `e` instead of
   `abs(e)`, which is wrong when `e` can be negative ([#349]).
+- The HiGHS callback of an auxiliary instance, e.g., for a convex bounding
+  problem, set the interruption flags of the main dual MIP solver instead of
+  its own.
 
 ## 2.0.0 — 2026-11-11
 

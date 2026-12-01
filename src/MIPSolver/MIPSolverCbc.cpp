@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <map>
 #include <thread>
 
 #include "CoinBuild.hpp"
@@ -43,7 +44,11 @@ class TerminationEventHandler : public CbcEventHandler, public MIPSolverCallback
 {
 
 public:
-    TerminationEventHandler(EnvironmentPtr envPtr) { env = envPtr; };
+    TerminationEventHandler(EnvironmentPtr envPtr, bool isForMain)
+    {
+        env = envPtr;
+        isForMainDualMIPSolver = isForMain;
+    };
 
     virtual ~TerminationEventHandler() { };
 
@@ -58,7 +63,7 @@ public:
         return *this;
     }
 
-    virtual TerminationEventHandler* clone() const { return new TerminationEventHandler(env); };
+    virtual TerminationEventHandler* clone() const { return new TerminationEventHandler(env, isForMainDualMIPSolver); };
 
     virtual CbcAction event(CbcEvent whichEvent)
     {
@@ -225,6 +230,55 @@ bool MIPSolverCbc::finalizeObjective(bool isMinimize, double constant)
     catch(std::exception& e)
     {
         env->output->outputError("        Cbc exception caught when adding objective function to model: ", e.what());
+        return (false);
+    }
+
+    return (true);
+}
+
+bool MIPSolverCbc::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        // The previous coefficients are removed from the model and from the loaded problem
+        for(int i = 0; i < objectiveLinearExpression.getNumElements(); i++)
+        {
+            int index = objectiveLinearExpression.getIndices()[i];
+            coinModel->setColObjective(index, 0.0);
+            osiInterface->setObjCoeff(index, 0.0);
+        }
+
+        objectiveLinearExpression.clear();
+
+        std::map<int, double> coefficients;
+
+        for(auto& T : terms)
+            coefficients[T.index] += T.value;
+
+        // Cbc minimizes, so the signs of the coefficients of a maximization problem are changed, as in
+        // finalizeObjective()
+        double sign = isMinimize ? 1.0 : -1.0;
+
+        for(auto& [index, coefficient] : coefficients)
+        {
+            if(coefficient == 0.0)
+                continue;
+
+            objectiveLinearExpression.insert(index, sign * coefficient);
+            coinModel->setColObjective(index, sign * coefficient);
+            osiInterface->setObjCoeff(index, sign * coefficient);
+        }
+
+        isMinimizationProblem = isMinimize;
+        objectiveConstant = constant;
+        osiInterface->setDblParam(OsiObjOffset, getCbcObjectiveOffset());
+    }
+    catch(std::exception& e)
+    {
+        env->output->outputError("        Cbc exception caught when replacing objective function: ", e.what());
         return (false);
     }
 
@@ -453,6 +507,9 @@ void MIPSolverCbc::addBranchingObjects()
 
 bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         if(variableWeights.size() == 0)
@@ -484,8 +541,7 @@ bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIn
 
 void MIPSolverCbc::activateDiscreteVariables(bool activate)
 {
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     if(activate)
@@ -775,11 +831,7 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 
             // Adding the MIP start provided, so far only if there are no special variable types included, since the MIP
             // start functionality in Cbc version 2 is unstable
-            if(MIPStart.size() > 0
-                && (env->reformulatedProblem->properties.numberOfSemiintegerVariables
-                        + env->reformulatedProblem->properties.numberOfSemicontinuousVariables
-                        + env->reformulatedProblem->properties.numberOfSpecialOrderedSets
-                    == 0))
+            if(MIPStart.size() > 0 && !hasSemiVariables() && specialOrderedSets.empty())
             {
                 cbcModel->setMIPStart(MIPStart);
 
@@ -809,7 +861,7 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 
             osiInterface->setDblParam(OsiObjOffset, getCbcObjectiveOffset());
 
-            TerminationEventHandler eventHandler(env);
+            TerminationEventHandler eventHandler(env, isMainDualMIPSolver());
             cbcModel->passInEventHandler(&eventHandler);
 
             CbcMain1(numArguments, const_cast<const char**>(argv), *cbcModel, dummyCallback, solverData);
@@ -877,7 +929,7 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
         }
     }
 
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible)
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && isMainDualMIPSolver())
     {
         if(env->reformulatedProblem->objectiveFunction->properties.classification
                 == E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear
@@ -915,7 +967,8 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
     }
 
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         std::vector<std::pair<int, PairDouble>> variablesWithChangedBounds;
         bool problemUpdated = false;
@@ -1939,11 +1992,9 @@ double MIPSolverCbc::getDualObjectiveValue()
     return (objVal);
 }
 
-void MIPSolverCbc::checkParameters()
-{
-    // For stability
-    env->settings->updateSetting("Primal.Tolerance.TrustLinearConstraintValues", false);
-}
+// Primal.Tolerance.TrustLinearConstraintValues is turned off with Cbc as a recommended value in SolverSettings.cpp, so
+// that creating an auxiliary instance does not change the settings
+void MIPSolverCbc::checkParameters() { }
 
 int MIPSolverCbc::getNumberOfExploredNodes()
 {

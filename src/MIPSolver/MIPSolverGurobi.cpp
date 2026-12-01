@@ -227,6 +227,36 @@ bool MIPSolverGurobi::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverGurobi::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        // The coefficients changed temporarily for an unbounded dual problem are not restored over the new ones
+        objectiveCoefficientsToRestore.clear();
+
+        objectiveLinearExpression = GRBLinExpr(constant);
+        objectiveQuadraticExpression = GRBQuadExpr(0);
+
+        for(auto& T : terms)
+            objectiveLinearExpression += T.value * gurobiModel->getVar(T.index);
+
+        // Replaces all the coefficients, and Gurobi keeps the basis
+        gurobiModel->setObjective(objectiveLinearExpression, isMinimize ? GRB_MINIMIZE : GRB_MAXIMIZE);
+        isMinimizationProblem = isMinimize;
+        modelUpdated = true;
+    }
+    catch(GRBException& e)
+    {
+        env->output->outputError("        Gurobi exception caught when replacing objective function: ", e.getMessage());
+        return (false);
+    }
+
+    return (true);
+}
+
 bool MIPSolverGurobi::initializeConstraint()
 {
     constraintTermIndexes.clear();
@@ -357,7 +387,7 @@ bool MIPSolverGurobi::finalizeProblem()
             int setSolLimit;
             bool discreteVariablesActivated = getDiscreteVariableStatus();
 
-            if(env->results->getNumberOfIterations() > 0)
+            if(isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
             {
                 setSolLimit = env->results->getCurrentIteration()->usedMIPSolutionLimit;
                 discreteVariablesActivated = env->results->getCurrentIteration()->isMIP();
@@ -499,6 +529,9 @@ int MIPSolverGurobi::addLinearConstraint(
 
 bool MIPSolverGurobi::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         std::vector<GRBVar> variables;
@@ -719,8 +752,7 @@ int MIPSolverGurobi::getNumberOfSolutions()
 void MIPSolverGurobi::activateDiscreteVariables(bool activate)
 {
 
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     if(activate)
@@ -862,6 +894,9 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
             gurobiModel->update();
             modelUpdated = false;
         }
+        if(gurobiCallback)
+            gurobiCallback->isForMainDualMIPSolver = isMainDualMIPSolver();
+
         gurobiModel->setCallback(gurobiCallback.get());
         gurobiModel->optimize();
 
@@ -882,12 +917,14 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
     // can report a bounded problem as infeasible or unbounded, e.g., the minimax problem, whose objective variable has
     // a large lower bound, so this and the problems solved before the main iterations are solved again to find out
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-        && (env->results->getNumberOfIterations() == 0 || env->dualSolver->isDualProblemExact()))
+        && (!isMainDualMIPSolver() || env->results->getNumberOfIterations() == 0
+            || env->dualSolver->isDualProblemExact()))
     {
         MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
     }
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         std::vector<PairIndexValue> originalObjectiveCoefficients;
         bool problemUpdated = false;
@@ -1692,7 +1729,7 @@ void GurobiCallbackMultiTree::callback()
             message.erase(std::remove(message.begin(), message.end(), '\n'), message.end());
             env->output->outputInfo(fmt::format("      | {} ", message));
         }
-        else if(where == GRB_CB_MIP && env->results->getNumberOfIterations() > 0)
+        else if(where == GRB_CB_MIP && isForMainDualMIPSolver && env->results->getNumberOfIterations() > 0)
         // Used to get the number of open nodes
         {
             auto currIter = env->results->getCurrentIteration();
