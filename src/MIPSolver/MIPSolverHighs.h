@@ -20,6 +20,8 @@
 
 namespace SHOT
 {
+class MIPSolverHighs;
+
 class HighsTerminationHelper : public MIPSolverCallbackBase
 {
 public:
@@ -30,6 +32,9 @@ public:
 struct HighsMipData
 {
     EnvironmentPtr env;
+
+    // The instance that registered the callback, which is not the main dual MIP solver for an auxiliary instance
+    MIPSolverHighs* solver = nullptr;
     HighsTerminationHelper* terminationHandler = nullptr;
     std::chrono::steady_clock::time_point solveStarted;
     double timeLimit = SHOT_DBL_MAX;
@@ -70,6 +75,8 @@ public:
     bool addLinearTermToObjective(double coefficient, int variableIndex) override;
     bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) override;
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
+    bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -214,6 +221,8 @@ public:
     int numberOfPartialMIPStartSolutions = 0;
 
     bool isPartialMIPStart(const VectorDouble& point);
+
+    bool isMinimizingObjective() const { return (isMinimizationProblem); }
 
 private:
     HighsModel highsModel;

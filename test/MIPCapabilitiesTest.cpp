@@ -9,6 +9,7 @@
 */
 
 #include "../src/Solver.h"
+#include "../src/DualSolver.h"
 #include "../src/Results.h"
 #include "../src/MIPSolver/MIPSolverCapabilities.h"
 #include "../src/Model/Problem.h"
@@ -26,10 +27,16 @@
 #ifdef HAS_HIGHS
 #include "../src/MIPSolver/MIPSolverHighs.h"
 #endif
+#ifdef HAS_SCIP
+#include "../src/MIPSolver/MIPSolverSCIP.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <iostream>
+#include <string>
+#include <vector>
 
 using namespace SHOT;
 
@@ -435,6 +442,144 @@ bool fallbackTest()
 
     return true;
 }
+// An auxiliary instance, e.g., for bound tightening, solves an LP problem with several objective functions, which are
+// replaced without rebuilding the problem, before SHOT has a problem, a reformulated problem or a main dual MIP solver.
+// The solve must not change the state of the main solution process.
+bool auxiliaryObjectiveReplacementTest()
+{
+    std::vector<std::pair<std::string, std::function<std::shared_ptr<MIPSolverBase>(EnvironmentPtr)>>> backends;
+
+#ifdef HAS_CBC
+    backends.emplace_back("Cbc", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCbc>(env)); });
+#endif
+#ifdef HAS_CPLEX
+    backends.emplace_back("Cplex", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCplex>(env)); });
+#endif
+#ifdef HAS_GUROBI
+    backends.emplace_back("Gurobi", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverGurobi>(env)); });
+#endif
+#ifdef HAS_HIGHS
+    backends.emplace_back("Highs", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverHighs>(env)); });
+#endif
+#ifdef HAS_SCIP
+    backends.emplace_back("SCIP", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverSCIP>(env)); });
+#endif
+
+    struct Objective
+    {
+        std::string name;
+        std::vector<PairIndexValue> terms;
+        bool isMinimize;
+        double constant;
+        double expectedValue;
+    };
+
+    // x, y in [0, 4] and z in [-1, 3] with x + y <= 5, y - x <= 1 and z - x <= 0. Each objective function after the
+    // first one omits variables of the previous one, whose coefficients must then be zero.
+    std::vector<Objective> objectives = {
+        { "max x + 2y + 10", { { 0, 1.0 }, { 1, 2.0 } }, false, 10.0, 18.0 },
+        { "min z", { { 2, 1.0 } }, true, 0.0, -1.0 },
+        { "max y", { { 1, 1.0 } }, false, 0.0, 3.0 },
+        { "max z", { { 2, 1.0 } }, false, 0.0, 3.0 },
+        { "min y - x - 3", { { 1, 1.0 }, { 0, -1.0 } }, true, -3.0, -7.0 },
+        { "min x, as two terms", { { 0, 0.5 }, { 0, 0.5 } }, true, 0.0, 0.0 },
+    };
+
+    bool passed = true;
+
+    for(auto& backend : backends)
+    {
+        const std::string& name = backend.first;
+        auto& create = backend.second;
+
+        Solver solver;
+        solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        auto env = solver.getEnvironment();
+
+        auto mip = create(env);
+        auto interface = std::dynamic_pointer_cast<IMIPSolver>(mip);
+
+        bool built = interface->initializeProblem() && interface->addVariable("x", E_VariableType::Real, 0.0, 4.0, 0.0)
+            && interface->addVariable("y", E_VariableType::Real, 0.0, 4.0, 0.0)
+            && interface->addVariable("z", E_VariableType::Real, -1.0, 3.0, 0.0) && interface->initializeObjective()
+            && interface->addLinearTermToObjective(1.0, 0) && interface->finalizeObjective(true);
+
+        auto addRow = [&](std::vector<PairIndexValue> terms, double upperBound, const std::string& rowName)
+        {
+            bool isAdded = interface->initializeConstraint();
+
+            for(auto& T : terms)
+                isAdded = isAdded && interface->addLinearTermToConstraint(T.value, T.index);
+
+            return (isAdded && interface->finalizeConstraint(rowName, SHOT_DBL_MIN, upperBound));
+        };
+
+        built = built && addRow({ { 0, 1.0 }, { 1, 1.0 } }, 5.0, "r1") && addRow({ { 1, 1.0 }, { 0, -1.0 } }, 1.0, "r2")
+            && addRow({ { 2, 1.0 }, { 0, -1.0 } }, 0.0, "r3") && interface->finalizeProblem();
+
+        if(!built)
+        {
+            std::cout << name << ": the problem could not be built.\n";
+            passed = false;
+            continue;
+        }
+
+        // As the main solution process, the caller sets the limits, e.g., Cbc stops at its first solution otherwise
+        interface->initializeSolverSettings();
+        interface->setSolutionLimit(2100000000);
+        interface->setTimeLimit(10.0);
+
+        if(mip->isMainDualMIPSolver())
+        {
+            std::cout << name << ": the instance is the main dual MIP solver.\n";
+            passed = false;
+        }
+
+        // The objective function of the construction, min x
+        auto check = [&](const std::string& objectiveName, double expectedValue)
+        {
+            auto status = interface->solveProblem();
+            double value = interface->getObjectiveValue();
+            double dualValue = interface->getDualObjectiveValue();
+
+            std::cout << name << ", " << objectiveName << ": status " << static_cast<int>(status) << ", objective "
+                      << value << ", dual bound " << dualValue << "\n";
+
+            if(status != E_ProblemSolutionStatus::Optimal || std::abs(value - expectedValue) > 1e-6
+                || std::abs(dualValue - expectedValue) > 1e-6)
+            {
+                std::cout << "  FAILED: expected an optimal objective value of " << expectedValue << ".\n";
+                passed = false;
+            }
+        };
+
+        check("min x", 0.0);
+
+        for(auto& O : objectives)
+        {
+            if(!interface->replaceLinearObjective(O.terms, O.isMinimize, O.constant))
+            {
+                std::cout << name << ", " << O.name << ": the objective function could not be replaced.\n";
+                passed = false;
+                continue;
+            }
+
+            check(O.name, O.expectedValue);
+        }
+
+        // The state of the main solution process is unchanged
+        if(env->results->getNumberOfIterations() != 0 || env->dualSolver->MIPSolver != nullptr
+            || env->reformulatedProblem != nullptr
+            || !env->settings->getSetting<bool>("Primal.Tolerance.TrustLinearConstraintValues"))
+        {
+            std::cout << name << ": the state of the main solution process was changed.\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
 } // namespace
 
 int MIPCapabilitiesTest(int argc, char* argv[])
@@ -465,6 +610,9 @@ int MIPCapabilitiesTest(int argc, char* argv[])
         break;
     case 6:
         passed = freeVariableParsingTest();
+        break;
+    case 7:
+        passed = auxiliaryObjectiveReplacementTest();
         break;
     }
 

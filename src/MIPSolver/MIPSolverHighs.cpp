@@ -87,7 +87,7 @@ HighsCallbackFunctionType highsCallback
     // Set user_interrupt to false by default for all non-logging callbacks
     data_in->user_interrupt = false;
 
-    auto MIPSolver = std::dynamic_pointer_cast<MIPSolverHighs>(env->dualSolver->MIPSolver);
+    auto MIPSolver = callback_data.solver;
 
     // Check for user termination
     if(callback_type == kCallbackSimplexInterrupt || callback_type == kCallbackIpmInterrupt
@@ -136,7 +136,8 @@ HighsCallbackFunctionType highsCallback
 
         // Remove auxiliary variables if present (e.g., shot_dual_objvar and variables from integer cuts)
         // Only keep the first numberOfVariables elements that correspond to the reformulated problem
-        solution.resize(env->reformulatedProblem->properties.numberOfVariables);
+        if(MIPSolver->isMainDualMIPSolver())
+            solution.resize(env->reformulatedProblem->properties.numberOfVariables);
 
         double hashValue = Utilities::calculateHash(solution);
 
@@ -163,7 +164,7 @@ HighsCallbackFunctionType highsCallback
             MIPSolver->currentSolutions.size(), data_out->objective_function_value, data_out->mip_gap));
 
         // Sorts the solutions so that the best one is at the first position
-        if(env->reformulatedProblem->objectiveFunction->properties.isMinimize)
+        if(MIPSolver->isMinimizingObjective())
         {
             std::sort(MIPSolver->currentSolutions.begin(), MIPSolver->currentSolutions.end(),
                 [](const SolutionPoint& firstSolution, const SolutionPoint& secondSolution)
@@ -183,6 +184,12 @@ HighsCallbackFunctionType highsCallback
 MIPSolverHighs::MIPSolverHighs(EnvironmentPtr envPtr)
 {
     env = envPtr;
+
+    // The callback is also used for the feasibility problem of the infeasibility repair, which can be solved before the
+    // solver settings are initialized
+    highsCallbackData.env = env;
+    highsCallbackData.solver = this;
+
     // Model loading can log before initializeSolverSettings() installs the logging callback.
     highsInstance.setOptionValue("log_to_console", false);
 }
@@ -292,6 +299,34 @@ bool MIPSolverHighs::finalizeObjective(bool isMinimize, double constant)
     }
 
     this->objectiveConstant = constant;
+
+    return (true);
+}
+
+bool MIPSolverHighs::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    std::fill(variableCosts.begin(), variableCosts.end(), 0.0);
+
+    for(auto& T : terms)
+        variableCosts.at(T.index) += T.value;
+
+    objectiveSense = isMinimize ? ObjSense::kMinimize : ObjSense::kMaximize;
+    isMinimizationProblem = isMinimize;
+    objectiveConstant = constant;
+
+    // The live model is changed as well, since the construction data above is only passed to HiGHS when the problem is
+    // finalized. HiGHS keeps the basis.
+    if(numberOfVariables > 0
+        && (highsInstance.changeColsCost(0, numberOfVariables - 1, variableCosts.data()) == HighsStatus::kError
+            || highsInstance.changeObjectiveOffset(constant) == HighsStatus::kError
+            || highsInstance.changeObjectiveSense(objectiveSense) == HighsStatus::kError))
+    {
+        env->output->outputError("        HiGHS error when replacing objective function.");
+        return (false);
+    }
 
     return (true);
 }
@@ -511,6 +546,7 @@ void MIPSolverHighs::initializeSolverSettings()
     // highsInstance.setOptionValue("mip_report_level", 2);
 
     highsCallbackData.env = env;
+    highsCallbackData.solver = this;
     terminationHelper = std::make_unique<HighsTerminationHelper>(env);
     highsCallbackData.terminationHandler = terminationHelper.get();
 
@@ -781,6 +817,11 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     interruptedByTimeLimit = false;
     unsafeIntegerDomainWithoutPresolve = false;
     numberOfPartialMIPStartSolutions = 0;
+
+    // Created with the solver settings
+    if(terminationHelper)
+        terminationHelper->isForMainDualMIPSolver = isMainDualMIPSolver();
+
     highsCallbackData.solveStarted = std::chrono::steady_clock::now();
     highsInstance.getOptionValue("time_limit", highsCallbackData.timeLimit);
 
@@ -839,7 +880,9 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     {
         SolutionPoint solution;
         solution.point = highsInstance.getSolution().col_value;
-        solution.point.resize(env->reformulatedProblem->properties.numberOfVariables);
+
+        if(isMainDualMIPSolver())
+            solution.point.resize(env->reformulatedProblem->properties.numberOfVariables);
         solution.objectiveValue = highsInstance.getInfo().objective_function_value;
         solution.hashValue = Utilities::calculateHash(solution.point);
         currentSolutions.push_back(solution);
@@ -849,13 +892,15 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     }
 
     // An unbounded exact dual problem means that the problem is unbounded, so no point is needed
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0
-        && env->dualSolver->isDualProblemExact())
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
+        && (!isMainDualMIPSolver()
+            || (env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact())))
     {
         MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
     }
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         bool problemUpdated = false;
 

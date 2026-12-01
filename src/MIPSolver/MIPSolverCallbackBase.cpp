@@ -45,7 +45,8 @@ bool MIPSolverCallbackBase::checkIterationLimit()
 bool MIPSolverCallbackBase::checkUserTermination()
 {
     // A termination requested by a callback is passed on to the task handler when the callbacks are invoked
-    if(!env->tasks->isTerminated() && env->callbacks->isActive(E_CallbackLocation::TerminationCheck))
+    if(isForMainDualMIPSolver && !env->tasks->isTerminated()
+        && env->callbacks->isActive(E_CallbackLocation::TerminationCheck))
     {
         auto context = std::make_shared<TerminationCheckContext>(env);
         env->callbacks->invoke(*context);

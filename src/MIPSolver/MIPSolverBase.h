@@ -45,10 +45,10 @@ private:
     // The tolerance settings that have been moved into the range of the MIP solver and warned about
     std::set<std::string> toleranceSettingsWarned;
 
-    // Whether this is the main dual MIP solver, and not one of the instances used for auxiliary problems
-    bool isMainDualMIPSolver();
-
 protected:
+    // Whether this instance has semicontinuous or semi-integer variables
+    bool hasSemiVariables() const;
+
     int numberOfVariables = 0; // These include auxiliary variables added for integer cuts
     int numberOfIntegerCutVariables = 0;
     int numberOfConstraints = 0;
@@ -111,6 +111,12 @@ protected:
     }
 
 public:
+    // Whether this is the main dual MIP solver, and not one of the instances used for auxiliary problems, e.g., by
+    // bound tightening. Only the main instance repairs infeasible or unbounded dual problems, uses the cutoff and the
+    // iterations, and invokes the user's termination callbacks, so an auxiliary instance does not change the state of
+    // the main solution process.
+    bool isMainDualMIPSolver();
+
     static constexpr double largeAuxiliaryBound = 1e15;
 
     // Huge interval bounds of auxiliary variables can give incorrect MIP results. Widen only their large outer

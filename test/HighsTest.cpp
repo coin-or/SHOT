@@ -44,6 +44,7 @@ bool HighsCallbackTimeLimitTest()
     env->dualSolver->MIPSolver = backend;
     HighsMipData data;
     data.env = env;
+    data.solver = backend.get();
     data.solveStarted = std::chrono::steady_clock::now() - std::chrono::seconds(2);
     data.timeLimit = 1.0;
 

@@ -265,6 +265,44 @@ bool MIPSolverCplex::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverCplex::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        IloExpr expression(cplexEnv, constant);
+
+        for(auto& T : terms)
+            expression += T.value * cplexVars[T.index];
+
+        // The objective is replaced in the model, and CPLEX is notified of the change without extracting the model
+        // again, so that it keeps the basis
+        auto previousObjective = cplexInstance.getObjective();
+        cplexModel.remove(previousObjective);
+        previousObjective.end();
+
+        if(isMinimize)
+            cplexModel.add(IloMinimize(cplexEnv, expression));
+        else
+            cplexModel.add(IloMaximize(cplexEnv, expression));
+
+        // Kept, as by finalizeObjective(), for the cutoff and for restoring the objective function after it has been
+        // replaced with zero
+        cplexObjectiveExpression = expression;
+        objectiveFunctionReplacedWithZero = false;
+        isMinimizationProblem = isMinimize;
+    }
+    catch(IloException& e)
+    {
+        env->output->outputError("        Cplex exception caught when replacing objective function: ", e.getMessage());
+        return (false);
+    }
+
+    return (true);
+}
+
 bool MIPSolverCplex::initializeConstraint()
 {
     try
@@ -364,7 +402,7 @@ bool MIPSolverCplex::finalizeProblem()
             int setSolLimit;
             bool discreteVariablesActivated = getDiscreteVariableStatus();
 
-            if(env->results->getNumberOfIterations() > 0)
+            if(isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
             {
                 setSolLimit = env->results->getCurrentIteration()->usedMIPSolutionLimit;
                 discreteVariablesActivated = env->results->getCurrentIteration()->isMIP();
@@ -448,7 +486,7 @@ void MIPSolverCplex::initializeSolverSettings()
 
         if(env->settings->getSetting<bool>("Dual.TreeStrategy.Multi.Reinitialize"))
         {
-            if(env->results->getNumberOfIterations() == 0)
+            if(!isMainDualMIPSolver() || env->results->getNumberOfIterations() == 0)
                 cplexInstance.setParam(IloCplex::Param::MIP::Limits::Solutions,
                     env->settings->getSetting<int>("Dual.MIP.SolutionLimit.Initial"));
         }
@@ -572,6 +610,9 @@ int MIPSolverCplex::addLinearConstraint(
 
 bool MIPSolverCplex::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         IloNumVarArray variables(cplexEnv, variableIndexes.size());
@@ -624,8 +665,7 @@ bool MIPSolverCplex::addSpecialOrderedSet(E_SOSType type, VectorInteger variable
 
 void MIPSolverCplex::activateDiscreteVariables(bool activate)
 {
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     try
@@ -804,6 +844,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
         else
         {
             infoCallback.reset(new(cplexEnv) UserTerminationCallbackI(env, cplexEnv));
+            infoCallback->isForMainDualMIPSolver = isMainDualMIPSolver();
             cplexInstance.use(infoCallback.get());
             callbackAttached = true;
 
@@ -816,9 +857,11 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
 
         MIPSolutionStatus = resolveWithNumericalEmphasis(MIPSolutionStatus, solveStarted);
 
-        // An unbounded exact dual problem means that the problem is unbounded, so no point is needed
+        // An unbounded exact dual problem means that the problem is unbounded, so no point is needed. A problem of an
+        // auxiliary instance is not a dual problem, so it is solved as is.
         bool isUnboundedExactDualProblem = MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact();
+            && (!isMainDualMIPSolver()
+                || (env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact()));
 
         if(isUnboundedExactDualProblem)
             MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
@@ -826,7 +869,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
         // Try to solve a feasibility problem to get a valid solution point if unbounded and not when solving the
         // minimax-problem
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0)
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
         {
             cplexModel.remove(cplexInstance.getObjective());
 
@@ -858,7 +901,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
 
         // If the previous repair failed, we can try this
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0)
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
         {
             repairInfeasibility();
             MIPSolutionStatus = E_ProblemSolutionStatus::Unbounded;

@@ -34,6 +34,11 @@ class MIPSolverCallbackBase
 public:
     virtual ~MIPSolverCallbackBase() = default;
 
+    // Whether the callback belongs to the main dual MIP solver, set by the solver before solving. The callback of an
+    // auxiliary instance only checks for termination, and neither invokes the user's callbacks nor updates the
+    // iterations.
+    bool isForMainDualMIPSolver = true;
+
 private:
 protected:
     bool isMinimization = true;
