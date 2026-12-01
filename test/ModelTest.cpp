@@ -95,6 +95,7 @@ bool ModelTestAntiEpigraphEligibility();
 bool ModelTestAntiEpigraphReconstruction();
 bool ModelTestArgumentExtraction();
 bool ModelTestBoundTighteningOutcome();
+bool ModelTestKnownSignSimplification();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -570,6 +571,8 @@ int ModelTest(int argc, char* argv[])
         break;
     case 79:
         passed = ModelTestBoundTighteningOutcome();
+    case 80:
+        passed = ModelTestKnownSignSimplification();
         break;
     default:
         passed = false;
@@ -13575,6 +13578,263 @@ bool ModelTestBoundTighteningOutcome()
                       << (terminateIfInfeasible ? "to terminate as infeasible" : "to iterate") << ".\n";
             passed = false;
         }
+    }
+
+// Verifies that functions of arguments with known signs are rewritten in the reformulated problem: |e| becomes e or -e
+// and the signed power becomes a power, while the functions of arguments that can have both signs are kept. Also
+// checks that the square root of a square is the absolute value and that |-e| is |e|. Through the solver, the original
+// problem keeps its functions, and the reformulated constraints have the same values within the bounds.
+bool ModelTestKnownSignSimplification()
+{
+    bool passed = true;
+
+    // Counts the nodes of a type in an expression
+    std::function<int(const NonlinearExpressionPtr&, E_NonlinearExpressionTypes)> countNodes
+        = [&countNodes](const NonlinearExpressionPtr& expression, E_NonlinearExpressionTypes type)
+    {
+        int count = (expression->getType() == type) ? 1 : 0;
+
+        if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            count += countNodes(unary->child, type);
+        }
+        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            count += countNodes(binary->firstChild, type) + countNodes(binary->secondChild, type);
+        }
+        else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& C : general->children)
+                count += countNodes(C, type);
+        }
+
+        return (count);
+    };
+
+    auto signedPower = [](double value, double exponent)
+    { return (value >= 0.0 ? std::pow(value, exponent) : -std::pow(-value, exponent)); };
+
+    // x in [1, 3] and w in [0.5, 2] are positive, y in [-4, -1] is negative and z in [-2, 2] has both signs
+    auto makeVariables = []()
+    {
+        return (std::vector<VariablePtr> { std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 3.0),
+            std::make_shared<Variable>("y", E_VariableType::Real, -4.0, -1.0),
+            std::make_shared<Variable>("z", E_VariableType::Real, -2.0, 2.0),
+            std::make_shared<Variable>("w", E_VariableType::Real, 0.5, 2.0) });
+    };
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+
+    struct Case
+    {
+        std::string name;
+        std::function<NonlinearExpressionPtr(const std::vector<VariablePtr>&)> expression;
+        std::function<double(const VectorDouble&)> value;
+        int expectedAbs;
+        int expectedSignPower;
+    };
+
+    std::vector<Case> cases = {
+        { "|x*w| with x*w >= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(variable(V[0]), variable(V[3]))));
+            },
+            [](auto& p) { return (std::abs(p[0] * p[3])); }, 0, 0 },
+        { "|y*w| with y*w <= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(variable(V[1]), variable(V[3]))));
+            },
+            [](auto& p) { return (std::abs(p[1] * p[3])); }, 0, 0 },
+        { "|z| with both signs", [&](auto& V) { return (std::make_shared<ExpressionAbs>(variable(V[2]))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+        { "|-z| is |z|", [&](auto& V)
+            { return (std::make_shared<ExpressionAbs>(std::make_shared<ExpressionNegate>(variable(V[2])))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+        { "|-3*z| is 3*|z|",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(-3.0), variable(V[2]))));
+            },
+            [](auto& p) { return (3.0 * std::abs(p[2])); }, 1, 0 },
+        { "signpower(x + w, 2) with x + w >= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionSignPower>(
+                    std::make_shared<ExpressionSum>(variable(V[0]), variable(V[3])), 2.0));
+            },
+            [&](auto& p) { return (signedPower(p[0] + p[3], 2.0)); }, 0, 0 },
+        { "signpower(y - w, 1.5) with y - w <= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionSignPower>(
+                    std::make_shared<ExpressionSum>(variable(V[1]), std::make_shared<ExpressionNegate>(variable(V[3]))),
+                    1.5));
+            },
+            [&](auto& p) { return (signedPower(p[1] - p[3], 1.5)); }, 0, 0 },
+        { "signpower(z, 2) with both signs",
+            [&](auto& V) { return (std::make_shared<ExpressionSignPower>(variable(V[2]), 2.0)); },
+            [&](auto& p) { return (signedPower(p[2], 2.0)); }, 0, 1 },
+        { "sqrt(y^2) is -y", [&](auto& V)
+            { return (std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSquare>(variable(V[1])))); },
+            [](auto& p) { return (std::abs(p[1])); }, 0, 0 },
+        { "sqrt(z^2) is |z|", [&](auto& V)
+            { return (std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSquare>(variable(V[2])))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+    };
+
+    // Points within the bounds, with z of both signs
+    std::vector<VectorDouble> points
+        = { { 1.0, -4.0, -2.0, 0.5 }, { 2.3, -1.7, -0.6, 1.1 }, { 3.0, -1.0, 1.5, 2.0 }, { 1.4, -2.5, 0.0, 0.9 } };
+
+    for(auto& C : cases)
+    {
+        auto caseSolver = std::make_unique<Solver>();
+        auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
+        auto V = makeVariables();
+        problem->add(Variables { V[0], V[1], V[2], V[3] });
+
+        auto expression = simplify(simplifyKnownSigns(simplify(C.expression(V))));
+
+        int numberOfAbs = countNodes(expression, E_NonlinearExpressionTypes::Abs);
+        int numberOfSignPower = countNodes(expression, E_NonlinearExpressionTypes::SignPower);
+
+        std::cout << "\nSub-test: " << C.name << ": " << *expression << "\n";
+
+        if(numberOfAbs != C.expectedAbs || numberOfSignPower != C.expectedSignPower)
+        {
+            std::cout << "  FAILED: " << numberOfAbs << " absolute values and " << numberOfSignPower
+                      << " signed powers, expected " << C.expectedAbs << " and " << C.expectedSignPower << ".\n";
+            passed = false;
+        }
+
+        for(auto& P : points)
+        {
+            double value = expression->calculate(P);
+
+            if(std::abs(value - C.value(P)) > 1e-12 * std::max(1.0, std::abs(C.value(P))))
+            {
+                std::cout << "  FAILED: the value is " << value << " instead of " << C.value(P) << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    // Through the solver: two constraints with several terms of each kind that share variables
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto V = makeVariables();
+    problem->add(Variables { V[0], V[1], V[2], V[3] });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, V[0]));
+    objective->add(std::make_shared<LinearTerm>(1.0, V[1]));
+    objective->add(std::make_shared<LinearTerm>(-1.0, V[2]));
+    objective->add(std::make_shared<LinearTerm>(1.0, V[3]));
+    problem->add(objective);
+
+    // |x*w| + |y*w| + |z| <= 6
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 6.0);
+    c1->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionAbs>(std::make_shared<ExpressionProduct>(variable(V[0]), variable(V[3]))),
+        std::make_shared<ExpressionAbs>(std::make_shared<ExpressionProduct>(variable(V[1]), variable(V[3]))),
+        std::make_shared<ExpressionAbs>(variable(V[2])) }));
+    problem->add(c1);
+
+    // signpower(x + w, 2) + signpower(y - w, 1.5) + signpower(z, 2) <= 5
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, 5.0);
+    c2->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionSignPower>(std::make_shared<ExpressionSum>(variable(V[0]), variable(V[3])), 2.0),
+        std::make_shared<ExpressionSignPower>(
+            std::make_shared<ExpressionSum>(variable(V[1]), std::make_shared<ExpressionNegate>(variable(V[3]))), 1.5),
+        std::make_shared<ExpressionSignPower>(variable(V[2]), 2.0) }));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    auto countInProblem = [&countNodes](const ProblemPtr& P, E_NonlinearExpressionTypes type)
+    {
+        int count = 0;
+
+        for(auto& C : P->nonlinearConstraints)
+        {
+            if(C->nonlinearExpression)
+                count += countNodes(C->nonlinearExpression, type);
+        }
+
+        return (count);
+    };
+
+    // The original problem keeps its functions, and only the signed power of z remains in the reformulated problem,
+    // since the reformulation turns the absolute value of z into linear constraints
+    int originalAbs = countInProblem(env->problem, E_NonlinearExpressionTypes::Abs);
+    int originalSignPower = countInProblem(env->problem, E_NonlinearExpressionTypes::SignPower);
+    int reformulatedAbs = countInProblem(env->reformulatedProblem, E_NonlinearExpressionTypes::Abs);
+    int reformulatedSignPower = countInProblem(env->reformulatedProblem, E_NonlinearExpressionTypes::SignPower);
+
+    std::cout << "\nSub-test: solver: original " << originalAbs << " abs and " << originalSignPower
+              << " signpower, reformulated " << reformulatedAbs << " abs and " << reformulatedSignPower
+              << " signpower\n";
+
+    if(originalAbs != 3 || originalSignPower != 3 || reformulatedAbs != 0 || reformulatedSignPower != 1)
+    {
+        std::cout << "  FAILED: expected 3 and 3 in the original problem, and 0 and 1 in the reformulated problem.\n";
+        passed = false;
+    }
+
+    // The reformulated constraints have the values of the original ones
+    for(auto& P : points)
+    {
+        auto point = P;
+        env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+
+        for(auto& name : { "c1", "c2" })
+        {
+            double originalValue = getConstraintAfterFinalize(env->problem, name)->calculateFunctionValue(P);
+            double reformulatedValue
+                = getConstraintAfterFinalize(env->reformulatedProblem, name)->calculateFunctionValue(point);
+
+            if(std::abs(originalValue - reformulatedValue) > 1e-10 * std::max(1.0, std::abs(originalValue)))
+            {
+                std::cout << "  FAILED: " << name << " is " << reformulatedValue << " in the reformulated problem and "
+                          << originalValue << " in the original problem.\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+    auto maxError
+        = env->problem->getMaxNumericConstraintValue(
+                          solver->getPrimalSolution().point, env->problem->numericConstraints)
+              .error;
+
+    std::cout << "\nSub-test: solver: objective " << solver->getPrimalBound() << ", max error " << maxError << "\n";
+
+    if(maxError > tolerance)
+    {
+        std::cout << "  FAILED: the solution is not feasible in the original problem.\n";
+        passed = false;
     }
 
     return passed;

@@ -71,6 +71,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.BoundTightening.TerminateIfInfeasible`. Such a bound, also from a
   `BoundTightening` callback, is not applied; before, one of its sides could
   still be applied ([#348]).
+- The reformulation rewrites functions whose argument has a known sign
+  within the variable bounds, e.g., after bound tightening: `abs(e)` becomes
+  `e` or `-e`, and `signpower(e, p)` becomes `e^p` or `-(-e)^p`, so that,
+  e.g., a signed square can be extracted as a quadratic term. The original
+  problem keeps its functions. `abs(c*e)` is simplified to `|c|*abs(e)`
+  ([#349]).
 
 ### Fixed
 
@@ -101,6 +107,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   elements. The status of an infeasible problem, also in the AMPL `.sol` file,
   no longer says that the dual problem is infeasible, since it can also be
   shown by bound tightening ([#348]).
+- The square root of a square, `sqrt(e^2)`, was simplified to `e` instead of
+  `abs(e)`, which is wrong when `e` can be negative ([#349]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -522,6 +530,7 @@ Changes since SHOT 1.1.
 [#345]: https://github.com/coin-or/SHOT/pull/345
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [#348]: https://github.com/coin-or/SHOT/pull/348
+[#349]: https://github.com/coin-or/SHOT/pull/349
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
