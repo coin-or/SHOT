@@ -13580,6 +13580,9 @@ bool ModelTestBoundTighteningOutcome()
         }
     }
 
+    return passed;
+}
+
 // Verifies that functions of arguments with known signs are rewritten in the reformulated problem: |e| becomes e or -e
 // and the signed power becomes a power, while the functions of arguments that can have both signs are kept. Also
 // checks that the square root of a square is the absolute value and that |-e| is |e|. Through the solver, the original
