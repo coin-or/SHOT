@@ -571,6 +571,7 @@ int ModelTest(int argc, char* argv[])
         break;
     case 79:
         passed = ModelTestBoundTighteningOutcome();
+        break;
     case 80:
         passed = ModelTestKnownSignSimplification();
         break;
