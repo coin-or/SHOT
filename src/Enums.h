@@ -36,6 +36,16 @@ enum class E_AuxiliaryVariableType
     QuadraticArgument // From extracting a quadratic argument of a nonlinear expression to an equality constraint
 };
 
+// The outcome of bound tightening, from least to most significant. Infeasible: a bound would have emptied the domain of
+// a variable.
+enum class E_BoundTighteningOutcome
+{
+    Unchanged,
+    Reduced,
+    Interrupted,
+    Infeasible
+};
+
 enum class E_Convexity
 {
     Linear,

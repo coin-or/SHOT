@@ -1821,7 +1821,7 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-void Problem::doFBBT()
+BoundTighteningResult Problem::doFBBT()
 {
     env->timing->startTimer("BoundTightening");
 
@@ -1855,6 +1855,7 @@ void Problem::doFBBT()
     int numberOfTightenedVariablesBefore = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
         [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
 
+    int numberOfContradictionsBefore = numberOfBoundContradictions;
     int numberOfPasses = 0;
     bool anyBoundsUpdated = false;
 
@@ -1919,22 +1920,16 @@ void Problem::doFBBT()
 
     // The bounds of the original variables tightened in the reformulated problem are also bounds in the original
     // problem
-    if(anyBoundsUpdated && properties.isReformulated && env->problem)
-    {
-        for(size_t k = 0; k < env->problem->allVariables.size(); k++)
-        {
-            auto& original = env->problem->allVariables[k];
-
-            double lowerBound = std::max(original->lowerBound, allVariables[k]->lowerBound);
-            double upperBound = std::min(original->upperBound, allVariables[k]->upperBound);
-
-            if(lowerBound != original->lowerBound || upperBound != original->upperBound)
-                env->problem->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
-        }
-    }
+    if(anyBoundsUpdated)
+        copyTightenedBoundsToOriginalProblem();
 
     int numberOfTightenedVariablesAfter = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
         [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
+
+    BoundTighteningResult result;
+    result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore;
+    result.numberOfContradictions = numberOfBoundContradictions - numberOfContradictionsBefore;
+    result.isInterrupted = stopTightening;
 
     if(properties.isReformulated)
     {
@@ -1951,7 +1946,42 @@ void Problem::doFBBT()
             env->timing->getElapsedTime("BoundTighteningFBBTOriginal"), numberOfPasses));
     }
 
+    if(result.numberOfContradictions > 0)
+    {
+        env->output->outputInfo(
+            fmt::format("  - {} bounds would have emptied the domains of variables.", result.numberOfContradictions));
+    }
+
+    if(result.isInterrupted)
+        env->output->outputInfo("  - Bound tightening was stopped by its time limit.");
+
     env->timing->stopTimer("BoundTightening");
+
+    return (result);
+}
+
+int Problem::copyTightenedBoundsToOriginalProblem()
+{
+    if(!properties.isReformulated || !env->problem || env->problem.get() == this)
+        return (0);
+
+    int numberOfChangedVariables = 0;
+
+    for(size_t k = 0; k < env->problem->allVariables.size(); k++)
+    {
+        auto& original = env->problem->allVariables[k];
+
+        double lowerBound = std::max(original->lowerBound, allVariables[k]->lowerBound);
+        double upperBound = std::min(original->upperBound, allVariables[k]->upperBound);
+
+        if(lowerBound != original->lowerBound || upperBound != original->upperBound)
+        {
+            env->problem->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
+            numberOfChangedVariables++;
+        }
+    }
+
+    return (numberOfChangedVariables);
 }
 
 // These are only used by the bound tightening below, and are in an anonymous namespace so that they are not exported

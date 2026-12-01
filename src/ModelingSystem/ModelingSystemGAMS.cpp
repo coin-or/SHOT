@@ -801,7 +801,10 @@ void ModelingSystemGAMS::finalizeSolution()
 #if GMOAPIVERSION >= 30
     gmoSetHeadnTail(modelingObject, gmoTrelgap, r->getRelativeGlobalObjectiveGap());
 #endif
-    gmoSetHeadnTail(modelingObject, gmoHiterused, r->getCurrentIteration()->iterationNumber);
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    gmoSetHeadnTail(
+        modelingObject, gmoHiterused, r->getNumberOfIterations() > 0 ? r->getCurrentIteration()->iterationNumber : 0);
     // TODO this seems to be 0: gmoSetHeadnTail(modelingObject, gmoHiterused,
     // env->solutionStatistics.numberOfIterations);
     gmoSetHeadnTail(modelingObject, gmoHresused, env->timing->getElapsedTime("Total"));

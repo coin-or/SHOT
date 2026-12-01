@@ -94,6 +94,7 @@ bool ModelTestAntiEpigraphReformulation();
 bool ModelTestAntiEpigraphEligibility();
 bool ModelTestAntiEpigraphReconstruction();
 bool ModelTestArgumentExtraction();
+bool ModelTestBoundTighteningOutcome();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -566,6 +567,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 78:
         passed = ModelTestArgumentExtraction();
+        break;
+    case 79:
+        passed = ModelTestBoundTighteningOutcome();
         break;
     default:
         passed = false;
@@ -13402,6 +13406,173 @@ bool ModelTestArgumentExtraction()
         {
             std::cout << "  FAILED (level " << level << "): objective " << objectiveValue << ", but " << reference
                       << " without extraction.\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// Verifies the outcome of FBBT: unchanged, reduced, and infeasible when a bound would empty the domain of a continuous
+// or an integer variable. Such a bound is not applied and the problem keeps its bounds. The solver then terminates
+// without iterations, unless Model.BoundTightening.TerminateIfInfeasible is off.
+bool ModelTestBoundTighteningOutcome()
+{
+    bool passed = true;
+
+    struct Case
+    {
+        std::string name;
+        SHOT::E_VariableType type;
+        double lowerBound;
+        double upperBound;
+        double coefficient;
+        double rowLowerBound;
+        double rowUpperBound;
+        SHOT::E_BoundTighteningOutcome expectedOutcome;
+        double expectedUpperBound;
+    };
+
+    // The row is coefficient * x + coefficient * y in [rowLowerBound, rowUpperBound], with x and y in the same domain
+    std::vector<Case> cases = {
+        { "unchanged", SHOT::E_VariableType::Real, 0.0, 2.0, 1.0, SHOT_DBL_MIN, 10.0,
+            SHOT::E_BoundTighteningOutcome::Unchanged, 2.0 },
+        { "reduced", SHOT::E_VariableType::Real, 0.0, 10.0, 1.0, SHOT_DBL_MIN, 1.0,
+            SHOT::E_BoundTighteningOutcome::Reduced, 1.0 },
+        { "continuous contradiction", SHOT::E_VariableType::Real, 0.0, 2.0, 1.0, 5.0, SHOT_DBL_MAX,
+            SHOT::E_BoundTighteningOutcome::Infeasible, 2.0 },
+        // 2x + 2y >= 13 with y <= 3 gives x >= 3.5, which is rounded up to 4 for an integer x in [0, 3]
+        { "integer contradiction", SHOT::E_VariableType::Integer, 0.0, 3.0, 2.0, 13.0, SHOT_DBL_MAX,
+            SHOT::E_BoundTighteningOutcome::Infeasible, 3.0 },
+    };
+
+    for(auto& C : cases)
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto env = solver->getEnvironment();
+        auto problem = std::make_shared<SHOT::Problem>(env);
+
+        auto x = std::make_shared<SHOT::Variable>("x", C.type, C.lowerBound, C.upperBound);
+        auto y = std::make_shared<SHOT::Variable>("y", C.type, C.lowerBound, C.upperBound);
+        problem->add(SHOT::Variables { x, y });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto row = std::make_shared<SHOT::LinearConstraint>("row", C.rowLowerBound, C.rowUpperBound);
+        row->add(std::make_shared<SHOT::LinearTerm>(C.coefficient, x));
+        row->add(std::make_shared<SHOT::LinearTerm>(C.coefficient, y));
+        problem->add(row);
+
+        problem->finalize();
+        auto result = problem->doFBBT();
+
+        std::cout << "\nSub-test: " << C.name << ": outcome " << static_cast<int>(result.getOutcome()) << ", "
+                  << result.numberOfTightenedVariables << " tightened, " << result.numberOfContradictions
+                  << " contradictions, x in [" << x->lowerBound << ", " << x->upperBound << "]\n";
+
+        if(result.getOutcome() != C.expectedOutcome)
+        {
+            std::cout << "  FAILED: expected outcome " << static_cast<int>(C.expectedOutcome) << ".\n";
+            passed = false;
+        }
+
+        if(x->lowerBound != C.lowerBound || x->upperBound != C.expectedUpperBound
+            || y->upperBound != C.expectedUpperBound)
+        {
+            std::cout << "  FAILED: expected x and y in [" << C.lowerBound << ", " << C.expectedUpperBound << "].\n";
+            passed = false;
+        }
+
+        bool isContradiction = C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Infeasible;
+
+        if(isContradiction != (problem->numberOfBoundContradictions > 0))
+        {
+            std::cout << "  FAILED: the problem has " << problem->numberOfBoundContradictions << " contradictions.\n";
+            passed = false;
+        }
+    }
+
+    // Combining the results of several passes keeps the most significant outcome
+    SHOT::BoundTighteningResult combined;
+    SHOT::BoundTighteningResult reduced;
+    reduced.numberOfTightenedVariables = 2;
+    SHOT::BoundTighteningResult interrupted;
+    interrupted.isInterrupted = true;
+
+    combined += reduced;
+
+    if(combined.getOutcome() != SHOT::E_BoundTighteningOutcome::Reduced)
+    {
+        std::cout << "  FAILED: a reduced pass gives a reduced result.\n";
+        passed = false;
+    }
+
+    combined += interrupted;
+
+    if(combined.getOutcome() != SHOT::E_BoundTighteningOutcome::Interrupted || combined.numberOfTightenedVariables != 2)
+    {
+        std::cout << "  FAILED: an interrupted pass gives an interrupted result that keeps the tightened count.\n";
+        passed = false;
+    }
+
+    // x + y >= 5 with x, y in [0, 2], and a nonlinear constraint, since bound tightening is skipped for MILP problems
+    for(bool terminateIfInfeasible : { true, false })
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Model.BoundTightening.TerminateIfInfeasible", terminateIfInfeasible);
+        solver->updateSetting("Termination.IterationLimit", 5);
+        auto problem = std::make_shared<SHOT::Problem>(env);
+
+        auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 2.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 2.0);
+        problem->add(SHOT::Variables { x, y });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto row = std::make_shared<SHOT::LinearConstraint>("row", 5.0, SHOT_DBL_MAX);
+        row->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        row->add(std::make_shared<SHOT::LinearTerm>(1.0, y));
+        problem->add(row);
+
+        auto expression = std::make_shared<SHOT::ExpressionExp>(std::make_shared<SHOT::ExpressionVariable>(x));
+        problem->add(std::make_shared<SHOT::NonlinearConstraint>("nonlinear", expression, SHOT_DBL_MIN, 100.0));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAILED: the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        solver->solveProblem();
+
+        // The report and the result files are also written without iterations
+        solver->outputSolutionReport();
+
+        if(solver->getResultsOSrL().empty() || solver->getResultsTrace().empty())
+        {
+            std::cout << "  FAILED: the results could not be written.\n";
+            passed = false;
+        }
+
+        bool isTerminatedByBoundTightening = env->results->isInfeasibilityProven && env->results->iterations.empty();
+
+        std::cout << "\nSub-test: solver with TerminateIfInfeasible " << terminateIfInfeasible
+                  << ": termination reason " << static_cast<int>(solver->getTerminationReason()) << ", "
+                  << env->results->iterations.size() << " iterations\n";
+
+        if(isTerminatedByBoundTightening != terminateIfInfeasible
+            || (terminateIfInfeasible
+                && solver->getTerminationReason() != SHOT::E_TerminationReason::InfeasibleProblem))
+        {
+            std::cout << "  FAILED: expected the solver "
+                      << (terminateIfInfeasible ? "to terminate as infeasible" : "to iterate") << ".\n";
             passed = false;
         }
     }

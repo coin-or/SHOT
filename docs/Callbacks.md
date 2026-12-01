@@ -79,7 +79,9 @@ variables of the problem at that point, i.e., those of the model if bound tighte
 for missing bounds. Bounds from another technique can thus be used together with or instead of SHOT's.
 
 The proposed bounds are intersected with SHOT's bounds, so a bound is never loosened, and an infinite value keeps a
-bound. The bounds of binary and integer variables are rounded inward. A bound of an original variable given for the
+bound. The bounds of binary and integer variables are rounded inward. A proposed bound that would empty the domain of a
+variable is not applied, and SHOT terminates with an infeasible problem, unless
+`Model.BoundTightening.TerminateIfInfeasible` is off or there are artificial bounds. A bound of an original variable given for the
 reformulated problem is also a bound in the original problem, as for SHOT's own bound tightening. After the callbacks,
 the objective bounds over the new variable bounds give a dual bound and a MIP cutoff. With
 `Model.BoundTightening.FeasibilityBased.UseAfterCallback` (off by default), SHOT's bound tightening is performed again

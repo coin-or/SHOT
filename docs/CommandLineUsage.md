@@ -202,7 +202,7 @@ available in `results.solver.id`:
 | 102 | User abort, feasible solution found | `optimal` / `warning` |
 | 103 | Error occurred, feasible solution found | `optimal` / `warning` |
 | 104 | Feasible solution found, optimality not guaranteed (e.g. nonconvex problems) | `optimal` / `warning` |
-| 200 | No solution found since dual problem is infeasible | `infeasible` / `warning` |
+| 200 | No solution found since the problem is infeasible | `infeasible` / `warning` |
 | 300 | No solution found since dual problem is unbounded | `unbounded` / `warning` |
 | 400 | Time limit, feasible solution found; or a limit was reached with no solution | `maxIterations` / `warning` |
 | 500 | No solution found since an error occurred | `internalSolverError` / `error` |

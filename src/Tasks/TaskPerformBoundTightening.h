@@ -34,8 +34,14 @@ public:
 
     std::shared_ptr<NLPSolverSHOT> POASolver;
 
+    // The combined result of the bound tightening passes in run()
+    BoundTighteningResult result;
+
 private:
     virtual void createPOA();
+
+    // Marks the problem as infeasible when bound tightening has emptied the domain of a variable
+    void terminateIfInfeasible();
 
     // Calls the callbacks at the BoundTightening location and applies the bounds they propose; returns whether a
     // bound was tightened

@@ -17,6 +17,9 @@
 #include "../Output.h"
 #include "../Settings.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace SHOT
 {
 
@@ -45,6 +48,29 @@ bool Variable::tightenBounds(const Interval bound)
     double integerTolerance = 1e-5;
     double newLowerBound = isDiscreteType ? std::ceil(bound.l() - integerTolerance) + 0.0 : bound.l();
     double newUpperBound = isDiscreteType ? std::floor(bound.u() + integerTolerance) + 0.0 : bound.u();
+
+    // A bound that excludes the whole domain, or an empty bound, shows that the problem is infeasible. Neither of its
+    // sides is applied, and the owner problem counts it, so that bound tightening can report the problem as infeasible.
+    auto contradictionTolerance = [](double value) { return (1e-6 * std::max(1.0, std::abs(value))); };
+
+    if(newLowerBound > this->upperBound + contradictionTolerance(this->upperBound)
+        || newUpperBound < this->lowerBound - contradictionTolerance(this->lowerBound)
+        || newLowerBound > newUpperBound + contradictionTolerance(newUpperBound))
+    {
+        if(auto sharedOwnerProblem = ownerProblem.lock())
+        {
+            sharedOwnerProblem->numberOfBoundContradictions++;
+
+            if(sharedOwnerProblem->env->output)
+            {
+                sharedOwnerProblem->env->output->outputDebug(
+                    fmt::format(" Bound [{},{}] for variable {} contradicts its domain [{},{}] and is not applied.",
+                        newLowerBound, newUpperBound, this->name, this->lowerBound, this->upperBound));
+            }
+        }
+
+        return (false);
+    }
 
     if(newLowerBound > this->lowerBound + epsTolerance && newLowerBound <= this->upperBound)
     {

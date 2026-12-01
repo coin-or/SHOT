@@ -44,6 +44,11 @@ TaskPerformBoundTightening::~TaskPerformBoundTightening() = default;
 
 void TaskPerformBoundTightening::run()
 {
+    // E.g., bound tightening of the original problem has shown that the problem is infeasible, so tightening the
+    // reformulated problem shows nothing more
+    if(env->results->isInfeasibilityProven)
+        return;
+
     env->timing->startTimer("BoundTightening");
 
     if(env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
@@ -64,6 +69,8 @@ void TaskPerformBoundTightening::run()
         performBoundTightening = false;
     else if(sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
         performBoundTightening = false;
+
+    int numberOfContradictionsBefore = sourceProblem->numberOfBoundContradictions;
 
     if(performBoundTightening)
     {
@@ -87,17 +94,24 @@ void TaskPerformBoundTightening::run()
                 ->nonlinearExpression->tightenBounds(infiniteInterval);
         }
 
-        sourceProblem->doFBBT();
+        result += sourceProblem->doFBBT();
     }
 
     bool isTightenedByCallback = applyBoundsFromCallbacks();
 
     if(isTightenedByCallback && performBoundTightening
         && env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseAfterCallback"))
-        sourceProblem->doFBBT();
+        result += sourceProblem->doFBBT();
 
-    // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled
-    if(performBoundTightening || isTightenedByCallback)
+    // Also the contradictions found outside FBBT, e.g., by the implicit bounds of the objective function above
+    result.numberOfContradictions = sourceProblem->numberOfBoundContradictions - numberOfContradictionsBefore;
+
+    if(result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
+        terminateIfInfeasible();
+
+    // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled.
+    // They are not needed when the problem is infeasible.
+    if((performBoundTightening || isTightenedByCallback) && !env->results->isInfeasibilityProven)
         updateObjectiveBounds();
 
     env->timing->stopTimer("BoundTightening");
@@ -136,21 +150,36 @@ bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
 
     // As in the bound tightening of the reformulated problem, the bounds of its original variables are also bounds in
     // the original problem
-    if(sourceProblem->properties.isReformulated)
-    {
-        for(size_t k = 0; k < env->problem->allVariables.size(); k++)
-        {
-            auto& original = env->problem->allVariables[k];
-
-            double lowerBound = std::max(original->lowerBound, sourceProblem->allVariables[k]->lowerBound);
-            double upperBound = std::min(original->upperBound, sourceProblem->allVariables[k]->upperBound);
-
-            if(lowerBound != original->lowerBound || upperBound != original->upperBound)
-                env->problem->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
-        }
-    }
+    sourceProblem->copyTightenedBoundsToOriginalProblem();
 
     return (true);
+}
+
+void TaskPerformBoundTightening::terminateIfInfeasible()
+{
+    if(!env->settings->getSetting<bool>("Model.BoundTightening.TerminateIfInfeasible"))
+    {
+        env->output->outputWarning("  - Bound tightening shows that the problem is infeasible, but SHOT continues "
+                                   "since Model.BoundTightening.TerminateIfInfeasible is off.");
+        return;
+    }
+
+    // An artificial bound is not a bound of the problem, so a bound contradicting it shows nothing
+    if(env->problem->hasArtificialBounds() || sourceProblem->hasArtificialBounds())
+    {
+        env->output->outputInfo("  - Bound tightening gives bounds that would empty the domains of variables, but "
+                                "this does not show that the problem is infeasible, since there are artificial "
+                                "bounds.");
+        return;
+    }
+
+    env->output->outputInfo("  - Bound tightening shows that the problem is infeasible.");
+
+    // Solver::solveProblem() then finalizes the solution without solving the problem
+    env->results->isInfeasibilityProven = true;
+    env->results->terminationReason = E_TerminationReason::InfeasibleProblem;
+    env->results->terminationReasonDescription
+        = "Terminated since bound tightening shows that the problem is infeasible.";
 }
 
 void TaskPerformBoundTightening::updateObjectiveBounds()

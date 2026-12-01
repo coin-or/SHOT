@@ -133,6 +133,38 @@ struct PairCoordinateValue
     double value;
 };
 
+// The result of one or more bound tightening passes, which are combined with +=
+struct BoundTighteningResult
+{
+    int numberOfTightenedVariables = 0;
+
+    // Bounds that would have emptied the domain of a variable, which were not applied
+    int numberOfContradictions = 0;
+
+    // Whether a time limit stopped the tightening before it converged or reached its iteration limit
+    bool isInterrupted = false;
+
+    E_BoundTighteningOutcome getOutcome() const
+    {
+        if(numberOfContradictions > 0)
+            return (E_BoundTighteningOutcome::Infeasible);
+        else if(isInterrupted)
+            return (E_BoundTighteningOutcome::Interrupted);
+        else if(numberOfTightenedVariables > 0)
+            return (E_BoundTighteningOutcome::Reduced);
+
+        return (E_BoundTighteningOutcome::Unchanged);
+    }
+
+    BoundTighteningResult& operator+=(const BoundTighteningResult& other)
+    {
+        numberOfTightenedVariables += other.numberOfTightenedVariables;
+        numberOfContradictions += other.numberOfContradictions;
+        isInterrupted = isInterrupted || other.isInterrupted;
+        return (*this);
+    }
+};
+
 struct SolutionPoint
 {
     VectorDouble point;
