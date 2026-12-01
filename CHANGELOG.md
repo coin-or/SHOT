@@ -65,6 +65,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `s` is a variable, e.g., an auxiliary variable of an extracted argument, and
   a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`
   ([#346]).
+- The reformulation rewrites functions whose argument has a known sign
+  within the variable bounds, e.g., after bound tightening: `abs(e)` becomes
+  `e` or `-e`, and `signpower(e, p)` becomes `e^p` or `-(-e)^p`, so that,
+  e.g., a signed square can be extracted as a quadratic term. The original
+  problem keeps its functions. `abs(c*e)` is simplified to `|c|*abs(e)`.
 
 ### Fixed
 
@@ -90,6 +95,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A nonlinear objective function whose nonlinear sum was partitioned also kept
   the sum itself when it had monomial or signomial terms, so the partitioned
   terms were counted twice in the reformulated problem ([#346]).
+- The square root of a square, `sqrt(e^2)`, was simplified to `e` instead of
+  `abs(e)`, which is wrong when `e` can be negative.
 
 ## 2.0.0 — 2026-11-11
 

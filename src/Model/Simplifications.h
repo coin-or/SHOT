@@ -199,11 +199,9 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionSquar
 {
     auto child = simplify(expression->child);
 
+    // The square root of a square is the absolute value, since the argument of the square can be negative
     if(child->getType() == E_NonlinearExpressionTypes::Square)
-    {
-        // Cancellation
-        return (std::dynamic_pointer_cast<ExpressionSquare>(child)->child);
-    }
+        return (std::make_shared<ExpressionAbs>(std::dynamic_pointer_cast<ExpressionSquare>(child)->child));
 
     if(child->getType() == E_NonlinearExpressionTypes::Product && child->getNumberOfChildren() == 2)
     {
@@ -471,10 +469,29 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionAbs> 
 {
     auto child = simplify(expression->child);
 
+    // |-e| = |e|
     if(child->getType() == E_NonlinearExpressionTypes::Negate)
+        child = std::dynamic_pointer_cast<ExpressionNegate>(child)->child;
+
+    // |c*e| = |c|*|e|, e.g., for a negation simplified to a product with -1
+    if(child->getType() == E_NonlinearExpressionTypes::Product && child->getNumberOfChildren() == 2)
     {
-        // Cancellation
-        expression->child = std::dynamic_pointer_cast<ExpressionNegate>(child)->child;
+        auto product = std::dynamic_pointer_cast<ExpressionProduct>(child);
+
+        for(int i = 0; i < 2; i++)
+        {
+            if(product->children[i]->getType() != E_NonlinearExpressionTypes::Constant)
+                continue;
+
+            double coefficient
+                = std::abs(std::dynamic_pointer_cast<ExpressionConstant>(product->children[i])->constant);
+            auto other = std::make_shared<ExpressionAbs>(product->children[1 - i]);
+
+            if(coefficient == 1.0)
+                return (other);
+
+            return (std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient), other));
+        }
     }
 
     if(child->getType() == E_NonlinearExpressionTypes::Constant)
@@ -1221,6 +1238,62 @@ inline NonlinearExpressionPtr simplify(NonlinearExpressionPtr expression)
     std::cout << ss.str() << std::endl;*/
 
     return (expression);
+}
+
+// Rewrites the functions whose argument has a known sign over the variable bounds: |e| becomes e or -e, and the signed
+// power sign(e)|e|^p becomes e^p or -(-e)^p, e.g., a square that the reformulation can extract as a quadratic term.
+// The rewritten function equals the original one within the bounds, so it is only used in a problem whose bounds do
+// not change afterwards, such as the reformulated problem, while the original problem keeps its functions. The
+// expression is changed in place, and the result should be simplified.
+inline NonlinearExpressionPtr simplifyKnownSigns(NonlinearExpressionPtr expression)
+{
+    if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+    {
+        unary->child = simplifyKnownSigns(unary->child);
+    }
+    else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+    {
+        binary->firstChild = simplifyKnownSigns(binary->firstChild);
+        binary->secondChild = simplifyKnownSigns(binary->secondChild);
+    }
+    else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+    {
+        for(auto& C : general->children)
+            C = simplifyKnownSigns(C);
+    }
+
+    auto type = expression->getType();
+
+    if(type != E_NonlinearExpressionTypes::Abs && type != E_NonlinearExpressionTypes::SignPower)
+        return (expression);
+
+    auto child = std::dynamic_pointer_cast<ExpressionUnary>(expression)->child;
+    auto childBounds = child->getBounds();
+
+    // A bound that is not a number gives no sign
+    bool isNonnegative = childBounds.l() >= 0.0;
+    bool isNonpositive = childBounds.u() <= 0.0;
+
+    if(!isNonnegative && !isNonpositive)
+        return (expression);
+
+    if(type == E_NonlinearExpressionTypes::Abs)
+        return (isNonnegative ? child : std::make_shared<ExpressionNegate>(child));
+
+    double exponent = std::dynamic_pointer_cast<ExpressionSignPower>(expression)->exponent;
+
+    auto power = [exponent](NonlinearExpressionPtr base) -> NonlinearExpressionPtr
+    {
+        if(exponent == 2.0)
+            return (std::make_shared<ExpressionSquare>(base));
+
+        return (std::make_shared<ExpressionPower>(base, std::make_shared<ExpressionConstant>(exponent)));
+    };
+
+    if(isNonnegative)
+        return (power(child));
+
+    return (std::make_shared<ExpressionNegate>(power(std::make_shared<ExpressionNegate>(child))));
 }
 
 inline std::optional<double> convertProductToConstant(std::shared_ptr<ExpressionProduct> product)

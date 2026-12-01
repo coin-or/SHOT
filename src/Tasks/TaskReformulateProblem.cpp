@@ -1124,7 +1124,10 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto objectivePartitionQuadraticTermsStrategy = static_cast<ES_PartitionNonlinearSums>(
             env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms"));
 
-        auto expression = copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem);
+        // The bounds of the reformulated problem are final here, so functions of arguments with known signs can be
+        // rewritten, e.g., an absolute value of a nonnegative argument
+        auto expression = simplify(simplifyKnownSigns(
+            copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)));
 
         // The signs are reversed before reformulating, so that the reformulations are made for minimization
         if(isSignReversed)
@@ -1358,10 +1361,10 @@ void TaskReformulateProblem::createEpigraphConstraint()
 
     if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
     {
-        auto expression = copyNonlinearExpression(
+        auto expression = simplify(simplifyKnownSigns(copyNonlinearExpression(
             std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)
                 ->nonlinearExpression.get(),
-            reformulatedProblem);
+            reformulatedProblem)));
 
         if(isSignReversed)
             expression = simplify(std::make_shared<ExpressionNegate>(expression));
@@ -1693,8 +1696,9 @@ NumericConstraints TaskReformulateProblem::reformulateConstraint(NumericConstrai
         auto sourceConstraint = std::dynamic_pointer_cast<NonlinearConstraint>(C);
 
         // Now trying to reformulate the nonlinear expression
-        auto reformulatedExpression = simplify(reformulateNonlinearExpression(
-            copyNonlinearExpression(sourceConstraint->nonlinearExpression.get(), reformulatedProblem)));
+        // As for the objective function, functions of arguments with known signs are rewritten first
+        auto reformulatedExpression = simplify(reformulateNonlinearExpression(simplify(simplifyKnownSigns(
+            copyNonlinearExpression(sourceConstraint->nonlinearExpression.get(), reformulatedProblem)))));
 
         auto [tmpLinearTerms, tmpQuadraticTerms, tmpMonomialTerms, tmpSignomialTerms, tmpNonlinearExpression,
             tmpConstant] = extractTermsAndConstant(reformulatedExpression, true, true, true, true, true);
