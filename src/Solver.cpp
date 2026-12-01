@@ -886,13 +886,25 @@ bool Solver::solveProblem()
         ~SolvingGuard() { isSolving = false; }
     } solvingGuard(isSolving);
 
-    // Added here rather than in setStartingPoint(), so that the point can be replaced until the problem is solved.
-    // A feasible point is the first primal solution and the MIP start of the dual problems
-    if(!startingPoint.empty())
-        env->primalSolver->addPrimalSolutionCandidate(startingPoint, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
+    // Bound tightening in setProblem() can show that the problem is infeasible
+    if(env->results->isInfeasibilityProven)
+    {
+        env->output->outputInfo(" The problem is not solved, since it has been shown to be infeasible.");
+        isProblemSolved = true;
+    }
+    else
+    {
+        // Added here rather than in setStartingPoint(), so that the point can be replaced until the problem is
+        // solved. A feasible point is the first primal solution and the MIP start of the dual problems
+        if(!startingPoint.empty())
+        {
+            env->primalSolver->addPrimalSolutionCandidate(
+                startingPoint, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
+        }
 
-    isProblemSolved = solutionStrategy->solveProblem();
-    env->results->useAccuratePrimalSolution();
+        isProblemSolved = solutionStrategy->solveProblem();
+        env->results->useAccuratePrimalSolution();
+    }
 
     // A failed callback overrides the reason SHOT terminated for, and its exception is passed on to the caller
     if(env->callbacks->hasFailed())

@@ -601,11 +601,16 @@ std::string Results::getResultsOSrL()
     otherNode->SetAttribute("description", "The primal bound for the objective");
     otherResultsNode->InsertEndChild(otherNode);
 
-    otherNode = osrlDocument.NewElement("other");
-    otherNode->SetAttribute("name", "MaxConstraintError");
-    otherNode->SetAttribute("value", getCurrentIteration()->maxDeviation);
-    otherNode->SetAttribute("description", "The maximal constraint error");
-    otherResultsNode->InsertEndChild(otherNode);
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    if(getNumberOfIterations() > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "MaxConstraintError");
+        otherNode->SetAttribute("value", getCurrentIteration()->maxDeviation);
+        otherNode->SetAttribute("description", "The maximal constraint error");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
 
     otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "AbsoluteOptimalityGap");
@@ -1011,7 +1016,6 @@ std::string Results::getResultsOSrL()
     osrlNode->InsertEndChild(jobNode);
 
     auto optimizationNode = osrlDocument.NewElement("optimization");
-    optimizationNode->SetAttribute("numberOfSolutions", (int)primalSolutions.size());
     optimizationNode->SetAttribute("numberOfVariables", env->problem->properties.numberOfVariables);
     optimizationNode->SetAttribute("numberOfConstraints",
         env->problem->properties.numberOfNumericConstraints - env->problem->properties.numberOfAddedLinearizations);
@@ -1068,7 +1072,7 @@ std::string Results::getResultsOSrL()
     else if(this->terminationReason == E_TerminationReason::InfeasibleProblem)
     {
         statusNode->SetAttribute("type", "infeasible");
-        statusNode->SetAttribute("description", "No solution found since dual problem is infeasible");
+        statusNode->SetAttribute("description", "No solution found since the problem is infeasible");
 
         if(terminationReasonDescription != "")
         {
@@ -1291,6 +1295,13 @@ std::string Results::getResultsOSrL()
 
         optimizationNode->InsertEndChild(solutionNode);
     }
+
+    // Without a primal solution, e.g., for an infeasible problem, a solution element only has the status
+    if(numSaveSolutions == 0)
+        optimizationNode->InsertEndChild(solutionNode);
+
+    // The number of solution elements written, as in the OSrL schema
+    optimizationNode->SetAttribute("numberOfSolutions", std::max(numSaveSolutions, 1));
 
     osrlNode->InsertEndChild(optimizationNode);
 
@@ -1529,7 +1540,7 @@ std::string Results::getResultsSol()
     else if(this->terminationReason == E_TerminationReason::InfeasibleProblem)
     {
         status = "200";
-        description = "No solution found since dual problem is infeasible";
+        description = "No solution found since the problem is infeasible";
     }
     else if(this->terminationReason == E_TerminationReason::UnboundedProblem)
     {

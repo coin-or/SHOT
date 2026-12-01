@@ -246,6 +246,13 @@ public:
     // itself, e.g. when they have been tightened
     void updateVariableBoundVectors(const Variable& variable);
 
+    // Intersects the bounds of the original problem's variables with those of the same variables in this reformulated
+    // problem, which come first in it. Returns the number of variables whose bounds changed in the original problem.
+    int copyTightenedBoundsToOriginalProblem();
+
+    // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
+    int numberOfBoundContradictions = 0;
+
     std::shared_ptr<std::vector<std::pair<NumericConstraintPtr, Variables>>> getConstraintsJacobianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getConstraintsHessianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getLagrangianHessianSparsityPattern();
@@ -312,7 +319,7 @@ public:
 
     void saveProblemToFile(std::string filename);
 
-    void doFBBT();
+    BoundTighteningResult doFBBT();
     // The bounds are tightened until the BoundTightening timer reaches timeEnd
     bool doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd);
 

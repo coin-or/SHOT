@@ -68,6 +68,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `s` is a variable, e.g., an auxiliary variable of an extracted argument, and
   a perspective with a constant factor, e.g., `-1.2 * s * log(x/s + 1)`
   ([#346]).
+- SHOT terminates with an infeasible problem when bound tightening gives a
+  bound that would empty the domain of a variable, e.g., from constraints that
+  cannot be satisfied within the variable bounds. This can be turned off with
+  `Model.BoundTightening.TerminateIfInfeasible`. Such a bound, also from a
+  `BoundTightening` callback, is not applied; before, one of its sides could
+  still be applied ([#348]).
 - The reformulation rewrites functions whose argument has a known sign
   within the variable bounds, e.g., after bound tightening: `abs(e)` becomes
   `e` or `-e`, and `signpower(e, p)` becomes `e^p` or `-(-e)^p`, so that,
@@ -108,6 +114,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A nonlinear objective function whose nonlinear sum was partitioned also kept
   the sum itself when it had monomial or signomial terms, so the partitioned
   terms were counted twice in the reformulated problem ([#346]).
+- The OSrL file has the status of a result without a primal solution, e.g.,
+  of an infeasible problem, and `numberOfSolutions` is the number of solution
+  elements. The status of an infeasible problem, also in the AMPL `.sol` file,
+  no longer says that the dual problem is infeasible, since it can also be
+  shown by bound tightening ([#348]).
 - The square root of a square, `sqrt(e^2)`, was simplified to `e` instead of
   `abs(e)`, which is wrong when `e` can be negative ([#349]).
 - The HiGHS callback of an auxiliary instance, e.g., for a convex bounding
@@ -533,6 +544,7 @@ Changes since SHOT 1.1.
 [#344]: https://github.com/coin-or/SHOT/pull/344
 [#345]: https://github.com/coin-or/SHOT/pull/345
 [#346]: https://github.com/coin-or/SHOT/pull/346
+[#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

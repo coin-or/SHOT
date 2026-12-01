@@ -376,6 +376,10 @@ void Solver::initializeSettings()
     env->settings->createSetting("Model.BoundTightening.FeasibilityBased.UseNonlinear", true,
         "Perform feasibility-based bound tightening on nonlinear expressions");
 
+    env->settings->createSetting("Model.BoundTightening.TerminateIfInfeasible", true,
+        "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
+        "would empty the domain of a variable");
+
     // Bound tightening: initial POA
 
     // The bounds are those of the Termination settings of the outer approximation solver the values are copied into

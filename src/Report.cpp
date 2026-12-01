@@ -1085,7 +1085,13 @@ void Report::outputSolutionReport()
             env->settings->getSetting<double>("Termination.ObjectiveGap.Relative")));
     }
 
-    if(static_cast<ES_TreeStrategy>(env->settings->getSetting<int>("Dual.TreeStrategy")) != ES_TreeStrategy::SingleTree)
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    int numberOfIterations = env->results->getNumberOfIterations();
+
+    if(numberOfIterations > 0
+        && static_cast<ES_TreeStrategy>(env->settings->getSetting<int>("Dual.TreeStrategy"))
+            != ES_TreeStrategy::SingleTree)
     {
         if(env->results->getCurrentIteration()->maxDeviation
             <= env->settings->getSetting<double>("Termination.ConstraintTolerance"))
@@ -1102,18 +1108,17 @@ void Report::outputSolutionReport()
         }
     }
 
-    ;
+    int iterationNumber = numberOfIterations > 0 ? env->results->getCurrentIteration()->iterationNumber : 0;
 
-    if(int iterLim = env->settings->getSetting<int>("Termination.IterationLimit");
-        env->results->getCurrentIteration()->iterationNumber > iterLim)
+    if(int iterLim = env->settings->getSetting<int>("Termination.IterationLimit"); iterationNumber > iterLim)
     {
-        fulfilled.push_back(fmt::format("  - iteration limit                              {} > {}",
-            env->results->getCurrentIteration()->iterationNumber, iterLim));
+        fulfilled.push_back(
+            fmt::format("  - iteration limit                              {} > {}", iterationNumber, iterLim));
     }
     else
     {
-        unfulfilled.push_back(fmt::format("  - iteration limit                              {} <= {}",
-            env->results->getCurrentIteration()->iterationNumber, iterLim));
+        unfulfilled.push_back(
+            fmt::format("  - iteration limit                              {} <= {}", iterationNumber, iterLim));
     }
 
     auto timeLimit = env->settings->getSetting<double>("Termination.TimeLimit");
