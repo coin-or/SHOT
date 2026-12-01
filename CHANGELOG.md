@@ -69,7 +69,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   within the variable bounds, e.g., after bound tightening: `abs(e)` becomes
   `e` or `-e`, and `signpower(e, p)` becomes `e^p` or `-(-e)^p`, so that,
   e.g., a signed square can be extracted as a quadratic term. The original
-  problem keeps its functions. `abs(c*e)` is simplified to `|c|*abs(e)`.
+  problem keeps its functions. `abs(c*e)` is simplified to `|c|*abs(e)`
+  ([#349]).
 
 ### Fixed
 
@@ -96,7 +97,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   the sum itself when it had monomial or signomial terms, so the partitioned
   terms were counted twice in the reformulated problem ([#346]).
 - The square root of a square, `sqrt(e^2)`, was simplified to `e` instead of
-  `abs(e)`, which is wrong when `e` can be negative.
+  `abs(e)`, which is wrong when `e` can be negative ([#349]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -517,6 +518,7 @@ Changes since SHOT 1.1.
 [#344]: https://github.com/coin-or/SHOT/pull/344
 [#345]: https://github.com/coin-or/SHOT/pull/345
 [#346]: https://github.com/coin-or/SHOT/pull/346
+[#349]: https://github.com/coin-or/SHOT/pull/349
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
