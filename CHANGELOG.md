@@ -80,6 +80,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- The output of bound tightening is one line for each method, with the number
+  of tightened variables and the number of passes of feasibility-based or LP
+  problems of optimality-based bound tightening. The times and the size of the
+  relaxation of optimality-based bound tightening are shown on the debug log
+  level.
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled

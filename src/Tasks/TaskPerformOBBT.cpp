@@ -174,6 +174,8 @@ void TaskPerformOBBT::run()
 
     for(auto& V : targets)
     {
+        bool isVariableTightened = false;
+
         for(bool isMinimize : { true, false })
         {
             double elapsed = env->timing->getElapsedTime("Total");
@@ -269,6 +271,7 @@ void TaskPerformOBBT::run()
                 continue;
 
             numberOfTightenedBounds++;
+            isVariableTightened = true;
 
             if(!isCurrentFinite)
                 numberOfNewlyFiniteBounds++;
@@ -280,33 +283,35 @@ void TaskPerformOBBT::run()
                 std::min(OBBTRelaxation::getRelaxationUpperBound(V), infinity));
         }
 
+        if(isVariableTightened)
+            numberOfTightenedVariables++;
+
         if(stopReason != "all variables done")
             break;
     }
 
     double totalTime = env->timing->getElapsedTime("Total") - startTime;
 
-    env->output->outputInfo(
-        fmt::format("  - Optimality-based: {} linear, {} quadratic and {} nonlinear constraints ({} "
-                    "left out); {} products, {} functions and {} linear subexpressions with {} "
-                    "envelope rows ({} left out).",
+    // The reason is only given when not all variables were done, e.g., at the time limit
+    std::string stopped = (stopReason == "all variables done") ? "" : fmt::format(" (stopped: {})", stopReason);
+
+    env->output->outputInfo(fmt::format("  - Optimality-based: {} variables tightened in {} LP {}{}.",
+        numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", stopped));
+
+    env->output->outputDebug(
+        fmt::format("  - Optimality-based relaxation: {} linear, {} quadratic and {} nonlinear constraints ({} left "
+                    "out); {} products, {} functions and {} linear subexpressions with {} envelope rows ({} left "
+                    "out).",
             relaxation.numberOfLinearConstraints, relaxation.numberOfQuadraticConstraints,
             relaxation.numberOfNonlinearConstraints, numberOfSkippedRows, relaxation.numberOfProductColumns,
             relaxation.numberOfFunctionColumns, relaxation.numberOfLinearColumns, relaxation.numberOfEnvelopeRows,
             relaxation.numberOfSkippedEnvelopeRows));
 
-    env->output->outputInfo(fmt::format("  - Optimality-based: {} bounds tightened ({} newly finite) with {} of {} LP "
-                                        "problems solved to optimality in {:.2f} s ({:.2f} s construction); stopped: "
-                                        "{}.",
-        numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves, totalTime,
-        constructionTime, stopReason));
-
-    if(numberOfMissingSafeBounds > 0)
-    {
-        env->output->outputInfo(fmt::format("  - Optimality-based: {} LP problems without a safe bound, since a "
-                                            "variable is unbounded.",
-            numberOfMissingSafeBounds));
-    }
+    env->output->outputDebug(fmt::format("  - Optimality-based: {} bounds tightened, {} newly finite, {} of {} LP "
+                                         "problems solved to optimality, {} without a safe bound, in {:.2f} s ({:.2f} "
+                                         "s construction).",
+        numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves,
+        numberOfMissingSafeBounds, totalTime, constructionTime));
 
     env->timing->stopTimer("BoundTighteningOBBT");
 }
