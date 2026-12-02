@@ -251,6 +251,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tighter, e.g., facility location and process synthesis problems written with
   big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
   turns this off ([#417]).
+- A precompiled, external CppAD library can be used instead of building the
+  bundled submodule, with the CMake option `USE_EXTERNAL_CPPAD` (off by
+  default).
 
 ### Changed
 
