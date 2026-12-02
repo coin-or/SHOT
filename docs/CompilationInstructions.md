@@ -54,7 +54,11 @@ Exact release pins, source checksums, and licenses are recorded in
 Boost is a coherent 1.92.0 header subset, and MC++ contains only its 5.1.0
 interval arithmetic headers. The AMPL `.nl` reader uses selected AMPL MP 4.1.0
 sources. CppAD's headers are installed into the build directory together with
-its matching shared library; do not substitute a system CppAD header tree.
+its matching shared library when the bundled submodule is built; do not mix
+those with a system CppAD header tree. A complete external CppAD
+installation (matching headers and library) can be used instead by
+configuring with `-DUSE_EXTERNAL_CPPAD=on`; the `CppAD` submodule can then
+stay uninitialized.
 
 **Note on HiGHS**: HiGHS is **not always included** — it's controlled like
 any other solver by the `HAS_HIGHS` option (default `ON`, see “Configuring with CMake”).
@@ -573,6 +577,7 @@ Key options (all `option(...)` declarations live at the top of the root
 | `HAS_AMPL` | `ON` | AMPL MP `.nl` file interface |
 | `HAS_CONOPT` | `OFF` | CONOPT NLP solver (see “CONOPT primal NLP solver”) |
 | `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS from `HIGHS_EXTERNAL_DIR` instead of the submodule |
+| `USE_EXTERNAL_CPPAD` | `OFF` | Use a precompiled, external CppAD library (found via `find_package(CPPAD)`) instead of building the submodule |
 | `HAS_PYTHON` | `OFF` | Build the `SHOTpy` Python bindings (needs Python3 dev headers; pybind11 comes from the submodule) |
 | `SHOT_WARNINGS_AS_ERRORS` | `OFF` | Treat SHOT C++ warnings as errors |
 | `SHOT_EXTRA_WARNINGS` | `OFF` | Additional GCC/Clang conversion, shadowing, and virtual-function diagnostics |
