@@ -131,7 +131,34 @@ E_ProblemSolutionStatus SCIPLPSolver::solve(double timeLimit, double feasibility
     LPI_CHECK(SCIPlpiSetRealpar(lpi, SCIP_LPPAR_FEASTOL, feasibilityTolerance));
     LPI_CHECK(SCIPlpiSetRealpar(lpi, SCIP_LPPAR_DUALFEASTOL, optimalityTolerance));
 
-    LPI_CHECK(SCIPlpiSolveDual(lpi));
+    // An error of the LP solver, e.g., with a singular basis, is not an error of the interface
+    auto solveDual = [&]()
+    {
+        SCIP_RETCODE returnCode = SCIPlpiSolveDual(lpi);
+
+        if(returnCode == SCIP_LPERROR)
+            return (false);
+
+        LPI_CHECK(returnCode);
+        return (true);
+    };
+
+    bool isSolved = solveDual();
+
+    // A solve that ends with an error or without a result is repeated from scratch, since the LP solver otherwise
+    // starts each later solve from the same basis, e.g., a singular one, and ends the same way
+    bool hasResult = isSolved
+        && (SCIPlpiIsOptimal(lpi) || SCIPlpiIsPrimalInfeasible(lpi) || SCIPlpiIsPrimalUnbounded(lpi)
+            || SCIPlpiIsTimelimExc(lpi) || SCIPlpiIsIterlimExc(lpi));
+
+    if(!hasResult)
+    {
+        LPI_CHECK(SCIPlpiClearState(lpi));
+        isSolved = solveDual();
+    }
+
+    if(!isSolved)
+        return (E_ProblemSolutionStatus::Error);
 
     if(SCIPlpiIsOptimal(lpi))
     {

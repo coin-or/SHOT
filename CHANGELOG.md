@@ -64,7 +64,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
   accurately, and envelope rows with large or very different coefficients are
   left out. With SCIP, the LP problems are solved directly by SCIP's LP
-  solver, e.g., SoPlex, since SCIP itself gives no reliable dual values.
+  solver, e.g., SoPlex, since SCIP itself gives no reliable dual values. An
+  LP problem that the LP solver ends with an error or without a result, e.g.,
+  with a singular basis, is solved again from scratch.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
   linear constraints after an LP problem has been solved ([#351], [#353]).
 
