@@ -66,7 +66,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   left out. With SCIP, the LP problems are solved directly by SCIP's LP
   solver, e.g., SoPlex, since SCIP itself gives no reliable dual values.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
-  linear constraints after an LP problem has been solved ([#351]).
+  linear constraints after an LP problem has been solved ([#351], [#353]).
 
 ### Changed
 
@@ -568,6 +568,7 @@ Changes since SHOT 1.1.
 [#350]: https://github.com/coin-or/SHOT/pull/350
 [#351]: https://github.com/coin-or/SHOT/pull/351
 [#352]: https://github.com/coin-or/SHOT/pull/352
+[#353]: https://github.com/coin-or/SHOT/pull/353
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
