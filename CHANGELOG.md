@@ -65,7 +65,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   accurately, and envelope rows with large or very different coefficients are
   left out. SCIP gives no dual values, so with SCIP no bounds are tightened.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
-  linear constraints after an LP problem has been solved.
+  linear constraints after an LP problem has been solved ([#351]).
 
 ### Changed
 
@@ -559,6 +559,7 @@ Changes since SHOT 1.1.
 [#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
 [#350]: https://github.com/coin-or/SHOT/pull/350
+[#351]: https://github.com/coin-or/SHOT/pull/351
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
