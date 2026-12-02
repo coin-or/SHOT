@@ -72,7 +72,8 @@ callback receives the context class of the location, and its return value is ign
 `BoundTightening` is called twice in `setProblem()`, so the callback must be registered before it: first for the
 original problem, then for the reformulated problem, which is created from the bounds of the original problem. For
 each problem, SHOT first performs its own bound tightening, if `Model.BoundTightening.FeasibilityBased.Use` (and, for
-the reformulated problem, `Model.BoundTightening.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
+the original problem, `Model.BoundTightening.OptimalityBased.Use`, and for the reformulated problem,
+`Model.BoundTightening.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
 be tightened and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
 the call for the original problem. `getVariableLowerBounds()` and `getVariableUpperBounds()` are SHOT's bounds of the
 variables of the problem at that point, i.e., those of the model if bound tightening is disabled, with infinite values

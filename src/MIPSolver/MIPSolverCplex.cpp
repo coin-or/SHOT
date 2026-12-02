@@ -1749,6 +1749,33 @@ PairDouble MIPSolverCplex::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverCplex::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverCplex::getConstraintDualSolution()
+{
+    VectorDouble duals;
+
+    try
+    {
+        // A problem with discrete variables has no dual values
+        if(cplexInstance.isMIP())
+            return (duals);
+
+        IloNumArray values(cplexEnv);
+        cplexInstance.getDuals(values, cplexConstrs);
+
+        for(IloInt i = 0; i < values.getSize(); i++)
+            duals.push_back(values[i]);
+
+        values.end();
+    }
+    catch(IloException& e)
+    {
+        env->output->outputDebug(fmt::format("        Dual values not available from Cplex: {}", e.getMessage()));
+        duals.clear();
+    }
+
+    return (duals);
+}
+
 double MIPSolverCplex::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();

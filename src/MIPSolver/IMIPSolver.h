@@ -81,6 +81,10 @@ public:
 
     virtual void writeProblemToFile(std::string filename) = 0;
 
+    // The dual values of the linear constraints, in the order they were added, after an LP problem has been solved, or
+    // an empty vector if they are not available, e.g., for a problem with discrete variables
+    virtual VectorDouble getConstraintDualSolution() = 0;
+
     // All current MIP backends support LP and MPS. The caller supplies a path without an extension.
     void writeProblemToDebugFiles(const std::string& filename)
     {

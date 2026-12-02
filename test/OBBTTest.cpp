@@ -1,0 +1,442 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+*/
+
+/* Tests of optimality-based bound tightening, which minimizes and maximizes the variables over an LP relaxation with
+   the linear constraints and McCormick envelopes of the quadratic constraints, solved by every available MIP solver. */
+
+#include "../src/Solver.h"
+#include "../src/Environment.h"
+#include "../src/Results.h"
+#include "../src/Settings.h"
+#include "../src/Structs.h"
+#include "../src/Model/Constraints.h"
+#include "../src/Model/NonlinearExpressions.h"
+#include "../src/Model/ObjectiveFunction.h"
+#include "../src/Model/Problem.h"
+#include "../src/Model/Terms.h"
+#include "../src/Model/Variables.h"
+#include "../src/Tasks/TaskPerformOBBT.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+using namespace SHOT;
+
+namespace
+{
+std::vector<std::pair<std::string, ES_MIPSolver>> getMIPSolvers()
+{
+    std::vector<std::pair<std::string, ES_MIPSolver>> solvers;
+
+#ifdef HAS_CBC
+    solvers.emplace_back("Cbc", ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_CPLEX
+    solvers.emplace_back("Cplex", ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    solvers.emplace_back("Gurobi", ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_HIGHS
+    solvers.emplace_back("Highs", ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    solvers.emplace_back("SCIP", ES_MIPSolver::SCIP);
+#endif
+
+    return (solvers);
+}
+
+// OBBT only applies bounds computed from the dual values of the LP problems, which SCIP does not give
+bool hasDualValues(ES_MIPSolver mipSolver) { return (mipSolver != ES_MIPSolver::SCIP); }
+
+std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver, bool useOBBT)
+{
+    auto solver = std::make_unique<Solver>();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Model.BoundTightening.OptimalityBased.Use", useOBBT);
+    return (solver);
+}
+
+NonlinearExpressionPtr exp(const VariablePtr& variable)
+{
+    return (std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(variable)));
+}
+
+LinearConstraintPtr linearConstraint(
+    const std::string& name, std::vector<std::pair<double, VariablePtr>> terms, double lower, double upper)
+{
+    auto constraint = std::make_shared<LinearConstraint>(name, lower, upper);
+
+    for(auto& [coefficient, variable] : terms)
+        constraint->add(std::make_shared<LinearTerm>(coefficient, variable));
+
+    return (constraint);
+}
+
+QuadraticConstraintPtr quadraticConstraint(const std::string& name,
+    std::vector<std::tuple<double, VariablePtr, VariablePtr>> terms, double lower, double upper)
+{
+    auto constraint = std::make_shared<QuadraticConstraint>(name, lower, upper);
+
+    for(auto& [coefficient, first, second] : terms)
+        constraint->add(std::make_shared<QuadraticTerm>(coefficient, first, second));
+
+    return (constraint);
+}
+
+// x + y = 1 and x - y = 0 with x, y in [-10, 10] give x = y = 0.5, which FBBT does not find from the rows one at a
+// time. The constraint exp(x) + exp(y) <= 100 makes the problem nonlinear.
+ProblemPtr createCoupledLinearProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -10.0, 10.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    problem->add(linearConstraint("sum", { { 1.0, x }, { 1.0, y } }, 1.0, 1.0));
+    problem->add(linearConstraint("difference", { { 1.0, x }, { -1.0, y } }, 0.0, 0.0));
+    problem->add(std::make_shared<NonlinearConstraint>(
+        "exp", std::make_shared<ExpressionSum>(exp(x), exp(y)), SHOT_DBL_MIN, 100.0));
+
+    problem->finalize();
+    return (problem);
+}
+
+bool coupledLinearBoundsTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool useOBBT : { true, false })
+        {
+            auto solver = createSolver(mipSolver, useOBBT);
+            auto env = solver->getEnvironment();
+            auto problem = createCoupledLinearProblem(env);
+
+            if(!solver->setProblem(problem))
+            {
+                std::cout << name << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto x = problem->getVariable(0);
+            auto y = problem->getVariable(1);
+
+            std::cout << name << ", OBBT " << useOBBT << ": x in [" << x->lowerBound << ", " << x->upperBound
+                      << "], y in [" << y->lowerBound << ", " << y->upperBound << "]\n";
+
+            bool isTight = std::abs(x->lowerBound - 0.5) < 1e-5 && std::abs(x->upperBound - 0.5) < 1e-5
+                && std::abs(y->lowerBound - 0.5) < 1e-5 && std::abs(y->upperBound - 0.5) < 1e-5;
+
+            // The bounds must contain the solution, and only OBBT finds it
+            bool isValid = x->lowerBound <= 0.5 && x->upperBound >= 0.5 && y->lowerBound <= 0.5 && y->upperBound >= 0.5;
+
+            bool isTightExpected = useOBBT && hasDualValues(mipSolver);
+
+            if(!isValid || isTight != isTightExpected)
+            {
+                std::cout << "  FAILED: expected x and y " << (isTightExpected ? "close to" : "not tightened to")
+                          << " 0.5.\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
+// x, y, z in [0, 4] with x*y + y*z <= 6, x + y + z = 4, x - z = 0, x^2 + z^2 >= 1 and exp(y) <= 20, so that the
+// products share variables. The feasible points have z = x in [1/sqrt(2), 2] and y = 4 - 2x in [0, 4 - sqrt(2)].
+ProblemPtr createQuadraticProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 4.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 4.0);
+    problem->add(Variables { x, y, z });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(objective);
+
+    problem->add(quadraticConstraint("products", { { 1.0, x, y }, { 1.0, y, z } }, SHOT_DBL_MIN, 6.0));
+    problem->add(linearConstraint("sum", { { 1.0, x }, { 1.0, y }, { 1.0, z } }, 4.0, 4.0));
+    problem->add(linearConstraint("difference", { { 1.0, x }, { -1.0, z } }, 0.0, 0.0));
+    problem->add(quadraticConstraint("squares", { { 1.0, x, x }, { 1.0, z, z } }, 1.0, SHOT_DBL_MAX));
+    problem->add(std::make_shared<NonlinearConstraint>("exp", exp(y), SHOT_DBL_MIN, 20.0));
+
+    problem->finalize();
+    return (problem);
+}
+
+bool quadraticRelaxationTest()
+{
+    bool passed = true;
+    double sqrtHalf = std::sqrt(0.5);
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        auto env = solver->getEnvironment();
+        auto problem = createQuadraticProblem(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        auto x = problem->getVariable(0);
+        auto y = problem->getVariable(1);
+        auto z = problem->getVariable(2);
+
+        std::cout << name << ": x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
+                  << ", " << y->upperBound << "], z in [" << z->lowerBound << ", " << z->upperBound << "]\n";
+
+        // The bounds contain the feasible points
+        bool isValid = x->lowerBound <= sqrtHalf && x->upperBound >= 2.0 && y->lowerBound <= 0.0
+            && y->upperBound >= 4.0 - 2.0 * sqrtHalf && z->lowerBound <= sqrtHalf && z->upperBound >= 2.0;
+
+        // x <= 2 and z <= 2 follow from combining the linear constraints, which FBBT does not do
+        bool isTightened = x->upperBound < 2.0 + 1e-5 && z->upperBound < 2.0 + 1e-5;
+
+        if(!isValid || isTightened != hasDualValues(mipSolver))
+        {
+            std::cout << "  FAILED: expected valid bounds, with x <= 2 and z <= 2 if the MIP solver gives dual values.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+// x + y >= 5 with x, y in [0, 2] has an infeasible relaxation. An infeasible LP problem stops the tightening, but the
+// problem is not declared infeasible, since the status of a badly scaled LP problem is not reliable. FBBT is turned off,
+// since it shows that the problem is infeasible.
+ProblemPtr createInfeasibleProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 2.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    problem->add(linearConstraint("sum", { { 1.0, x }, { 1.0, y } }, 5.0, SHOT_DBL_MAX));
+    problem->add(std::make_shared<NonlinearConstraint>("exp", exp(x), SHOT_DBL_MIN, 100.0));
+    problem->finalize();
+
+    return (problem);
+}
+
+bool infeasibleRelaxationTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        {
+            auto solver = createSolver(mipSolver, true);
+            auto env = solver->getEnvironment();
+            auto problem = createInfeasibleProblem(env);
+
+            TaskPerformOBBT task(env, problem);
+            task.run();
+
+            std::cout << name << ": stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP << ", "
+                      << task.numberOfTightenedBounds << " bounds tightened\n";
+
+            if(!task.isStoppedByInfeasibleLP || task.numberOfTightenedBounds != 0)
+            {
+                std::cout << "  FAILED: expected the tightening to stop without tightening a bound.\n";
+                passed = false;
+            }
+        }
+
+        auto solver = createSolver(mipSolver, true);
+        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        auto env = solver->getEnvironment();
+        auto problem = createInfeasibleProblem(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << name << ": infeasibility proven by bound tightening " << env->results->isInfeasibilityProven
+                  << "\n";
+
+        if(env->results->isInfeasibilityProven)
+        {
+            std::cout << "  FAILED: expected the problem not to be declared infeasible by the tightening.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+// An artificial bound is not a bound of the problem: x + y >= 50 with y in [0, 1] and x in [0, 10], where the upper
+// bound of x is artificial, has the relaxation x >= 49, which does not contradict the missing upper bound
+bool artificialBoundTest()
+{
+    auto solver = createSolver(getMIPSolvers().front().second, true);
+    solver->updateSetting(
+        "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+    x->properties.hasArtificialUpperBound = true;
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    problem->add(linearConstraint("sum", { { 1.0, x }, { 1.0, y } }, 50.0, SHOT_DBL_MAX));
+    problem->add(std::make_shared<NonlinearConstraint>("exp", exp(y), SHOT_DBL_MIN, 2.0));
+    problem->finalize();
+
+    TaskPerformOBBT task(env, problem);
+    task.run();
+
+    std::cout << "Artificial bound: stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP
+              << ", x in [" << x->lowerBound << ", " << x->upperBound << "]\n";
+
+    // The lower bound 49 contradicts the artificial upper bound, so it is not applied either
+    return (!task.isStoppedByInfeasibleLP && x->lowerBound == 0.0 && x->upperBound == 10.0);
+}
+
+// A badly scaled relaxation: a*b + c = 1 with a in [1e-8, 1], b >= 0.01 and c in [0, 1], where FBBT derives b <= 1e8
+// by dividing by the lower bound of a, and b*d + a*d <= 2 with d in [0, 1], so that the products share variables.
+// The envelopes of these products have coefficients from 1e-8 to 1e8. The bounds must contain the feasible points at
+// the extremes of the variables.
+bool badlyScaledRelaxationTest()
+{
+    bool passed = true;
+
+    std::vector<std::vector<double>> feasiblePoints
+        = { { 1e-8, 1e8, 0.0, 0.0 }, { 1.0, 0.01, 0.99, 1.0 }, { 0.5, 1.0, 0.5, 1.0 }, { 1.0, 1.0, 0.0, 1.0 } };
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto a = std::make_shared<Variable>("a", E_VariableType::Real, 1e-8, 1.0);
+        auto b = std::make_shared<Variable>("b", E_VariableType::Real, 0.01, SHOT_DBL_MAX);
+        auto c = std::make_shared<Variable>("c", E_VariableType::Real, 0.0, 1.0);
+        auto d = std::make_shared<Variable>("d", E_VariableType::Real, 0.0, 1.0);
+        problem->add(Variables { a, b, c, d });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, c));
+        problem->add(objective);
+
+        auto product = quadraticConstraint("product", { { 1.0, a, b } }, 1.0, 1.0);
+        product->add(std::make_shared<LinearTerm>(1.0, c));
+        problem->add(product);
+        problem->add(quadraticConstraint("shared", { { 1.0, b, d }, { 1.0, a, d } }, SHOT_DBL_MIN, 2.0));
+        problem->add(std::make_shared<NonlinearConstraint>("exp", exp(c), SHOT_DBL_MIN, 10.0));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << name << ":";
+
+        for(auto& V : problem->allVariables)
+            std::cout << " " << V->name << " in [" << V->lowerBound << ", " << V->upperBound << "]";
+
+        std::cout << ", infeasibility proven " << env->results->isInfeasibilityProven << "\n";
+
+        bool isValid = !env->results->isInfeasibilityProven;
+
+        for(auto& P : feasiblePoints)
+        {
+            for(size_t i = 0; i < P.size(); i++)
+            {
+                auto V = problem->getVariable(static_cast<int>(i));
+                double tolerance = 1e-6 * std::max(1.0, std::abs(P[i]));
+                isValid = isValid && V->lowerBound <= P[i] + tolerance && V->upperBound >= P[i] - tolerance;
+            }
+        }
+
+        if(!isValid)
+        {
+            std::cout << "  FAILED: expected bounds that contain the feasible points.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+} // namespace
+
+int OBBTTest(int argc, char* argv[])
+{
+    int choice = 0;
+
+    if(argc < 2 || std::sscanf(argv[1], "%d", &choice) != 1)
+        return -1;
+
+    if(getMIPSolvers().empty())
+        return 0;
+
+    bool passed = false;
+
+    switch(choice)
+    {
+    case 1:
+        passed = coupledLinearBoundsTest();
+        break;
+    case 2:
+        passed = quadraticRelaxationTest();
+        break;
+    case 3:
+        passed = infeasibleRelaxationTest();
+        break;
+    case 4:
+        passed = artificialBoundTest();
+        break;
+    case 5:
+        passed = badlyScaledRelaxationTest();
+        break;
+    }
+
+    return passed ? 0 : -1;
+}
