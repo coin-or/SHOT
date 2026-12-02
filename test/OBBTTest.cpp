@@ -225,7 +225,8 @@ bool quadraticRelaxationTest()
 
         if(!isValid || isTightened != hasDualValues(mipSolver))
         {
-            std::cout << "  FAILED: expected valid bounds, with x <= 2 and z <= 2 if the MIP solver gives dual values.\n";
+            std::cout
+                << "  FAILED: expected valid bounds, with x <= 2 and z <= 2 if the MIP solver gives dual values.\n";
             passed = false;
         }
     }
@@ -234,8 +235,8 @@ bool quadraticRelaxationTest()
 }
 
 // x + y >= 5 with x, y in [0, 2] has an infeasible relaxation. An infeasible LP problem stops the tightening, but the
-// problem is not declared infeasible, since the status of a badly scaled LP problem is not reliable. FBBT is turned off,
-// since it shows that the problem is infeasible.
+// problem is not declared infeasible, since the status of a badly scaled LP problem is not reliable. FBBT is turned
+// off, since it shows that the problem is infeasible.
 ProblemPtr createInfeasibleProblem(EnvironmentPtr env)
 {
     auto problem = std::make_shared<Problem>(env);
@@ -329,8 +330,8 @@ bool artificialBoundTest()
     TaskPerformOBBT task(env, problem);
     task.run();
 
-    std::cout << "Artificial bound: stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP
-              << ", x in [" << x->lowerBound << ", " << x->upperBound << "]\n";
+    std::cout << "Artificial bound: stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP << ", x in ["
+              << x->lowerBound << ", " << x->upperBound << "]\n";
 
     // The lower bound 49 contradicts the artificial upper bound, so it is not applied either
     return (!task.isStoppedByInfeasibleLP && x->lowerBound == 0.0 && x->upperBound == 10.0);
