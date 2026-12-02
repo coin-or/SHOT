@@ -1953,6 +1953,21 @@ PairDouble MIPSolverCbc::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverCbc::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverCbc::getConstraintDualSolution()
+{
+    // A problem with discrete variables has no dual values
+    if(!cbcModel || !cbcModel->solver() || isProblemDiscrete)
+        return { };
+
+    auto solver = cbcModel->solver();
+    const double* values = solver->getRowPrice();
+
+    if(values == nullptr)
+        return { };
+
+    return (VectorDouble(values, values + solver->getNumRows()));
+}
+
 double MIPSolverCbc::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();

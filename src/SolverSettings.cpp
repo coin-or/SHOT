@@ -380,6 +380,35 @@ void Solver::initializeSettings()
         "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
         "would empty the domain of a variable");
 
+    // Bound tightening: optimality based
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
+        "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Absolute", 1e-6,
+        "Minimal improvement of a bound for it to be tightened", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Relative", 1e-3,
+        "Minimal improvement of a bound for it to be tightened, relative to the width of the domain", 0.0, 1.0);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.SolveTimeLimit", 1.0,
+        "Time limit for minimizing or maximizing one variable", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.TimeLimit", 10.0,
+        "Time limit for optimality-based bound tightening", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Use", false,
+        "Perform optimality-based bound tightening of the original problem, by minimizing and maximizing variables "
+        "over an LP relaxation solved with the MIP solver");
+
+    VectorString enumOBBTVariableSelection;
+    enumOBBTVariableSelection.push_back("Variables in nonlinear terms");
+    enumOBBTVariableSelection.push_back("All variables");
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.VariableSelection",
+        static_cast<int>(ES_OBBTVariableSelection::Nonlinear), "The variables whose bounds are tightened",
+        enumOBBTVariableSelection, 0);
+    enumOBBTVariableSelection.clear();
+
     // Bound tightening: initial POA
 
     // The bounds are those of the Termination settings of the outer approximation solver the values are copied into

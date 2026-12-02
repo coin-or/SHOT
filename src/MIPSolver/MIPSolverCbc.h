@@ -171,6 +171,7 @@ public:
     VectorDouble getVariableSolution(int solIdx) override;
     std::vector<SolutionPoint> getAllVariableSolutions() override { return (MIPSolverBase::getAllVariableSolutions()); }
     double getDualObjectiveValue() override;
+    VectorDouble getConstraintDualSolution() override;
     double getObjectiveValue(int solIdx) override;
     double getObjectiveValue() override { return (MIPSolverBase::getObjectiveValue()); }
 

@@ -53,7 +53,19 @@ for how to add entries. Changes in versions before 2.0 are described in the
   symmetry detection. The interface was started by Stefan Vigerske ([#342]).
 - In the C++ API, `IMIPSolver::replaceLinearObjective()` replaces the
   objective function of a finalized MIP solver problem with a linear one,
-  without rebuilding the problem, in all MIP solver interfaces.
+  without rebuilding the problem, in all MIP solver interfaces ([#350]).
+- Optimality-based bound tightening of the original problem, turned on with
+  `Model.BoundTightening.OptimalityBased.Use` (off by default): the variables
+  in nonlinear terms are minimized and maximized over an LP relaxation with the
+  linear constraints and McCormick envelopes of the quadratic constraints,
+  solved by the MIP solver. The settings in
+  `Model.BoundTightening.OptimalityBased` limit the time and the variables.
+  Each bound is computed from the dual solution of the LP problem
+  (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
+  accurately, and envelope rows with large or very different coefficients are
+  left out. SCIP gives no dual values, so with SCIP no bounds are tightened.
+  `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
+  linear constraints after an LP problem has been solved ([#351]).
 
 ### Changed
 
@@ -85,10 +97,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   main solution process: only the main dual MIP solver repairs infeasible or
   unbounded dual problems, updates the iterations and invokes the user's
   `TerminationCheck` callbacks, and the discrete variables of an instance are
-  its own.
+  its own ([#350]).
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
-  whenever a Cbc instance is created.
+  whenever a Cbc instance is created ([#350]).
 
 ### Fixed
 
@@ -123,7 +135,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `abs(e)`, which is wrong when `e` can be negative ([#349]).
 - The HiGHS callback of an auxiliary instance, e.g., for a convex bounding
   problem, set the interruption flags of the main dual MIP solver instead of
-  its own.
+  its own ([#350]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -546,6 +558,8 @@ Changes since SHOT 1.1.
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
+[#350]: https://github.com/coin-or/SHOT/pull/350
+[#351]: https://github.com/coin-or/SHOT/pull/351
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

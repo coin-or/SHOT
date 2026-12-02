@@ -97,6 +97,7 @@ void Solver::createTimers()
     env->timing->createTimer("ProblemReformulationLDLDecomp", "  - LDL decomposition");
     env->timing->createTimer("BoundTightening", "- bound tightening");
     env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
+    env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
     env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
     env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
 }

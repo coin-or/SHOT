@@ -277,6 +277,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFindInteriorPoint.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskAddPrimalReductionCut.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSolveIteration.h"
@@ -1138,6 +1139,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.cpp

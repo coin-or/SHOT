@@ -352,6 +352,13 @@ enum class ES_ModelingSystem
     API // The problem is built through the API, not read from a file
 };
 
+// The variables whose bounds optimality-based bound tightening tightens
+enum class ES_OBBTVariableSelection
+{
+    Nonlinear,
+    All
+};
+
 enum class ES_ObjectiveRootsearch
 {
     Always,
