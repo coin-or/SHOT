@@ -2653,6 +2653,77 @@ bool TestPrimalSolutionIntegerProjectionToBounds()
     return (passed);
 }
 
+// An NLP solver can return the value of a fixed binary variable slightly outside its bounds, since it relaxes them,
+// e.g., 1 - 1e-8 for the bounds [1, 1]. The projection must move such a variable to its bound, and not to the other
+// value, which violates the linear constraints with these variables or reports a wrong value of a variable that only
+// appears in constraints that have become constant
+bool TestPrimalSolutionBinaryProjectionToBounds()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "binaryprojection";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 1.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 0.0);
+    auto b3 = std::make_shared<Variable>("b3", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, b1, b2, b3 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    // b1 projected to 0 and b2 projected to 1 violate e2
+    auto e1 = std::make_shared<LinearConstraint>("e1", 1.0, 1.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, b1));
+    e1->add(std::make_shared<LinearTerm>(1.0, b2));
+    e1->add(std::make_shared<LinearTerm>(1.0, b3));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 0.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, x));
+    e2->add(std::make_shared<LinearTerm>(-1.0, b1));
+    e2->add(std::make_shared<LinearTerm>(1.0, b2));
+    problem->add(e2);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    PrimalSolution solution;
+    solution.point = { 0.0, 1.0 - 1e-8, 1e-9, 0.0 };
+    solution.sourceType = E_PrimalSolutionSource::NLPFixedIntegers;
+    solution.objValue = 0.0;
+    solution.iterFound = 1;
+
+    if(!env->primalSolver->checkPrimalSolutionPoint(solution))
+    {
+        std::cout << "A point with binary variables slightly outside their bounds was not accepted\n";
+        return (false);
+    }
+
+    auto point = env->results->primalSolution;
+
+    if(point.size() != 4 || point[1] != 1.0 || point[2] != 0.0)
+    {
+        std::cout << "The binary variables were not projected to their bounds\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 // Complete MILPs and supported convex quadratic problems use direct solves regardless of the tree setting.
 bool TestStrategySelectionForLinearAndQuadraticProblems()
 {
@@ -5465,6 +5536,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the projection of integer variables to their bounds" << std::endl;
         passed = TestPrimalSolutionIntegerProjectionToBounds();
         std::cout << "Finished test for the projection of integer variables to their bounds." << std::endl;
+        break;
+    case 55:
+        std::cout << "Starting test for the projection of binary variables to their bounds" << std::endl;
+        passed = TestPrimalSolutionBinaryProjectionToBounds();
+        std::cout << "Finished test for the projection of binary variables to their bounds." << std::endl;
         break;
     default:
         passed = false;

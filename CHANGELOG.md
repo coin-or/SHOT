@@ -99,6 +99,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   its bounds is projected to the nearest integer within the bounds. Before, it
   could be moved one step further, e.g., to -1 for the upper bound 0 or to 3
   for the lower bound 2, and a valid solution was then rejected ([#333]).
+- A primal solution with a binary variable slightly outside its bounds is
+  projected to its bound. Before, a binary variable fixed to 1 that an NLP
+  solver returned slightly below 1 was set to 0, and one fixed to 0 slightly
+  above 0 was set to 1. The solution was then rejected, or, when the fixed
+  variable only appeared in constraints that had become constant, reported
+  with the wrong value.
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
