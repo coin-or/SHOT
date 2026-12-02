@@ -104,7 +104,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   solver returned slightly below 1 was set to 0, and one fixed to 0 slightly
   above 0 was set to 1. The solution was then rejected, or, when the fixed
   variable only appeared in constraints that had become constant, reported
-  with the wrong value.
+  with the wrong value ([#352]).
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
@@ -552,6 +552,7 @@ Changes since SHOT 1.1.
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
+[#352]: https://github.com/coin-or/SHOT/pull/352
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
