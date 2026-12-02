@@ -564,9 +564,9 @@ Changes since SHOT 1.1.
 [#346]: https://github.com/coin-or/SHOT/pull/346
 [#348]: https://github.com/coin-or/SHOT/pull/348
 [#349]: https://github.com/coin-or/SHOT/pull/349
-[#352]: https://github.com/coin-or/SHOT/pull/352
 [#350]: https://github.com/coin-or/SHOT/pull/350
 [#351]: https://github.com/coin-or/SHOT/pull/351
+[#352]: https://github.com/coin-or/SHOT/pull/352
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
