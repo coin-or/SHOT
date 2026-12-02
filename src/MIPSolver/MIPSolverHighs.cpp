@@ -1848,6 +1848,17 @@ PairDouble MIPSolverHighs::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverHighs::getUnboundedVariableBoundValue() { return (highsInstance.getInfinity()); }
 
+VectorDouble MIPSolverHighs::getConstraintDualSolution()
+{
+    // E.g., a problem with discrete variables has no dual values
+    const auto& solution = highsInstance.getSolution();
+
+    if(!solution.dual_valid)
+        return { };
+
+    return (solution.row_dual);
+}
+
 double MIPSolverHighs::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();

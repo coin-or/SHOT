@@ -28,6 +28,8 @@
 
 #include "../NLPSolver/NLPSolverSHOT.h"
 
+#include "TaskPerformOBBT.h"
+
 namespace SHOT
 {
 
@@ -57,18 +59,16 @@ void TaskPerformBoundTightening::run()
                 > E_ObjectiveFunctionClassification::Quadratic))
         createPOA();
 
-    bool performBoundTightening = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use");
-
     auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
         env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
 
     // Do not do bound tightening on problems solved by MIP solver
-    if(sourceProblem->properties.isLPProblem || sourceProblem->properties.isMILPProblem)
-        performBoundTightening = false;
-    else if(sourceProblem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        performBoundTightening = false;
-    else if(sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        performBoundTightening = false;
+    bool isSolvedByMIPSolver = sourceProblem->properties.isLPProblem || sourceProblem->properties.isMILPProblem
+        || (sourceProblem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
+        || (sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear);
+
+    bool performBoundTightening
+        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
 
     int numberOfContradictionsBefore = sourceProblem->numberOfBoundContradictions;
 
@@ -97,6 +97,22 @@ void TaskPerformBoundTightening::run()
         result += sourceProblem->doFBBT();
     }
 
+    // Optimality-based bound tightening is only performed for the original problem
+    bool isTightenedByOBBT = false;
+
+    if(env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use") && !isSolvedByMIPSolver
+        && !sourceProblem->properties.isReformulated && sourceProblem->properties.numberOfNonlinearVariables > 0)
+    {
+        TaskPerformOBBT taskPerformOBBT(env, sourceProblem);
+        taskPerformOBBT.run();
+        isTightenedByOBBT = taskPerformOBBT.numberOfTightenedBounds > 0;
+        result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedBounds;
+
+        // The tightened bounds are propagated to the other variables
+        if(isTightenedByOBBT && performBoundTightening)
+            result += sourceProblem->doFBBT();
+    }
+
     bool isTightenedByCallback = applyBoundsFromCallbacks();
 
     if(isTightenedByCallback && performBoundTightening
@@ -111,7 +127,7 @@ void TaskPerformBoundTightening::run()
 
     // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled.
     // They are not needed when the problem is infeasible.
-    if((performBoundTightening || isTightenedByCallback) && !env->results->isInfeasibilityProven)
+    if((performBoundTightening || isTightenedByOBBT || isTightenedByCallback) && !env->results->isInfeasibilityProven)
         updateObjectiveBounds();
 
     env->timing->stopTimer("BoundTightening");

@@ -1648,6 +1648,27 @@ PairDouble MIPSolverGurobi::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverGurobi::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverGurobi::getConstraintDualSolution()
+{
+    VectorDouble duals;
+
+    try
+    {
+        int numberOfConstraints = gurobiModel->get(GRB_IntAttr_NumConstrs);
+        std::unique_ptr<GRBConstr[]> constraints(gurobiModel->getConstrs());
+        std::unique_ptr<double[]> values(gurobiModel->get(GRB_DoubleAttr_Pi, constraints.get(), numberOfConstraints));
+        duals.assign(values.get(), values.get() + numberOfConstraints);
+    }
+    catch(GRBException& e)
+    {
+        // E.g., a problem with discrete variables has no dual values
+        env->output->outputDebug(fmt::format("        Dual values not available from Gurobi: {}", e.getMessage()));
+        duals.clear();
+    }
+
+    return (duals);
+}
+
 double MIPSolverGurobi::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();

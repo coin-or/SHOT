@@ -1769,6 +1769,13 @@ PairDouble MIPSolverSCIP::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverSCIP::getUnboundedVariableBoundValue() { return (capabilities.unboundedVariableBound); }
 
+VectorDouble MIPSolverSCIP::getConstraintDualSolution()
+{
+    // SCIP does not give reliable dual values of the linear constraints, e.g., none after presolving or when
+    // propagation solves the problem, so none are returned
+    return { };
+}
+
 double MIPSolverSCIP::getDualObjectiveValue()
 {
     double objVal = (isMinimizationProblem ? SHOT_DBL_MIN : SHOT_DBL_MAX);
