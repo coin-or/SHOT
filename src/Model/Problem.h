@@ -319,8 +319,8 @@ public:
 
     void saveProblemToFile(std::string filename);
 
-    // The name describes the tightening in the output, e.g., when it propagates bounds from another method
-    BoundTighteningResult doFBBT(const std::string& name = "Feasibility-based");
+    // The description names the tightening in the output, e.g., when it propagates bounds from another method
+    BoundTighteningResult doFBBT(const std::string& description = "Feasibility-based");
     // The bounds are tightened until the BoundTightening timer reaches timeEnd
     bool doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd);
 

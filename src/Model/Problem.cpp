@@ -1821,7 +1821,7 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-BoundTighteningResult Problem::doFBBT(const std::string& name)
+BoundTighteningResult Problem::doFBBT(const std::string& description)
 {
     env->timing->startTimer("BoundTightening");
 
@@ -1923,10 +1923,10 @@ BoundTighteningResult Problem::doFBBT(const std::string& name)
 
     env->timing->stopTimer(timer);
 
-    env->output->outputInfo(fmt::format("  - {}: {} variables tightened in {} {}.", name,
+    env->output->outputInfo(fmt::format("  - {}: {} variables tightened in {} {}.", description,
         result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes"));
     env->output->outputDebug(
-        fmt::format("  - {} bound tightening took {:.2f} s.", name, env->timing->getElapsedTime(timer)));
+        fmt::format("  - {} bound tightening took {:.2f} s.", description, env->timing->getElapsedTime(timer)));
 
     if(result.numberOfContradictions > 0)
     {
