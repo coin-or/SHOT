@@ -111,6 +111,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   its bounds is projected to the nearest integer within the bounds. Before, it
   could be moved one step further, e.g., to -1 for the upper bound 0 or to 3
   for the lower bound 2, and a valid solution was then rejected ([#333]).
+- A primal solution with a binary variable slightly outside its bounds is
+  projected to its bound. Before, a binary variable fixed to 1 that an NLP
+  solver returned slightly below 1 was set to 0, and one fixed to 0 slightly
+  above 0 was set to 1. The solution was then rejected, or, when the fixed
+  variable only appeared in constraints that had become constant, reported
+  with the wrong value ([#352]).
 - When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
   without Ipopt, the primal heuristic is no longer disabled with Cbc or HiGHS
   after an objective function was reformulated into a quadratic one ([#343]).
@@ -560,6 +566,7 @@ Changes since SHOT 1.1.
 [#349]: https://github.com/coin-or/SHOT/pull/349
 [#350]: https://github.com/coin-or/SHOT/pull/350
 [#351]: https://github.com/coin-or/SHOT/pull/351
+[#352]: https://github.com/coin-or/SHOT/pull/352
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

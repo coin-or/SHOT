@@ -329,6 +329,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         }
     }
 
+    // A binary variable is projected to its bound, which is 0 or 1. A binary variable fixed to 1 can be slightly below
+    // 1 in an NLP solution, since the NLP solver relaxes the bounds, and would otherwise be set to 0.
     for(auto& V : env->problem->binaryVariables)
     {
         auto value = V->calculate(tmpPoint);
@@ -336,12 +338,12 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         if(value > V->upperBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = 1.0;
+            tmpPoint.at(V->getIndex()) = integerUpperBound(V->upperBound);
         }
         else if(value < V->lowerBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = 0.0;
+            tmpPoint.at(V->getIndex()) = integerLowerBound(V->lowerBound);
         }
     }
 
