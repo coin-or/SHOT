@@ -9,7 +9,8 @@
 */
 
 /* Tests of optimality-based bound tightening, which minimizes and maximizes the variables over an LP relaxation with
-   the linear constraints and McCormick envelopes of the quadratic constraints, solved by every available MIP solver. */
+   the linear constraints and envelopes of the nonlinear terms and subexpressions, solved by every available MIP
+   solver. */
 
 #include "../src/Solver.h"
 #include "../src/Environment.h"
@@ -18,6 +19,7 @@
 #include "../src/Structs.h"
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
+#include "../src/Model/OBBTRelaxation.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
@@ -28,6 +30,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <random>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -402,6 +405,254 @@ bool badlyScaledRelaxationTest()
 
     return (passed);
 }
+NonlinearExpressionPtr variable(const VariablePtr& variable)
+{
+    return (std::make_shared<ExpressionVariable>(variable));
+}
+
+NonlinearExpressionPtr constant(double value) { return (std::make_shared<ExpressionConstant>(value)); }
+
+NonlinearExpressionPtr difference(const NonlinearExpressionPtr& first, const NonlinearExpressionPtr& second)
+{
+    return (std::make_shared<ExpressionSum>(first, std::make_shared<ExpressionNegate>(second)));
+}
+
+NonlinearExpressionPtr sum(const NonlinearExpressionPtr& first, const NonlinearExpressionPtr& second)
+{
+    return (std::make_shared<ExpressionSum>(first, second));
+}
+
+NonlinearExpressionPtr product(const NonlinearExpressionPtr& first, const NonlinearExpressionPtr& second)
+{
+    return (std::make_shared<ExpressionProduct>(first, second));
+}
+
+NonlinearExpressionPtr power(const NonlinearExpressionPtr& base, double exponent)
+{
+    return (std::make_shared<ExpressionPower>(base, constant(exponent)));
+}
+
+// The relaxation of nonlinear expressions of all kinds with envelopes, which share variables and subexpressions, e.g.,
+// x - y. Each row that relaxes the definition of an auxiliary column must hold at the points of the domain with the
+// values of the auxiliary columns given by their definitions, and the valid bounds of the columns must contain these
+// values. Equal subexpressions must share their column.
+bool envelopeValidityTest()
+{
+    auto solver = createSolver(getMIPSolvers().front().second, false);
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -1.0, 1.0);
+
+    // Bounds too large for the envelopes, but not for the bounds of the auxiliary columns
+    auto u = std::make_shared<Variable>("u", E_VariableType::Real, 2e6, 4e6);
+    problem->add(Variables { x, y, z, u });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    auto X = [&]() { return (variable(x)); };
+    auto Y = [&]() { return (variable(y)); };
+    auto Z = [&]() { return (variable(z)); };
+    auto U = [&]() { return (variable(u)); };
+
+    // exp(x - y) + x*y + exp(x*y) <= 50 and |x - y| + x*y*z <= 100 share x - y and x*y, also with the quadratic
+    // term and the monomial term that finalizing the problem extracts
+    problem->add(std::make_shared<NonlinearConstraint>("shared1",
+        std::make_shared<ExpressionSum>(NonlinearExpressions { std::make_shared<ExpressionExp>(difference(X(), Y())),
+            product(X(), Y()), std::make_shared<ExpressionExp>(product(X(), Y())) }),
+        SHOT_DBL_MIN, 50.0));
+    problem->add(std::make_shared<NonlinearConstraint>("shared2",
+        sum(std::make_shared<ExpressionAbs>(difference(X(), Y())), product(product(X(), Y()), Z())), SHOT_DBL_MIN,
+        100.0));
+
+    // The other functions, of shared subexpressions
+    NonlinearExpressions terms {
+        std::make_shared<ExpressionLog>(sum(X(), constant(3.0))),
+        std::make_shared<ExpressionSquareRoot>(sum(Y(), constant(1.0))),
+        std::make_shared<ExpressionInvert>(sum(X(), constant(3.0))),
+        std::make_shared<ExpressionDivide>(X(), sum(Y(), constant(1.0))),
+        std::make_shared<ExpressionAbs>(difference(X(), Y())),
+        std::make_shared<ExpressionCosh>(Z()),
+        std::make_shared<ExpressionSignPower>(X(), 1.5),
+        std::make_shared<ExpressionSignPower>(Z(), 0.5),
+        power(X(), 3.0),
+        power(Y(), 3.0),
+        power(sum(Y(), constant(1.0)), -2.0),
+        power(sum(X(), constant(3.0)), -1.5),
+        power(Y(), 2.5),
+        product(std::make_shared<ExpressionSquareRoot>(U()), Y()),
+        std::make_shared<ExpressionLog>(product(U(), U())),
+        product(U(), std::make_shared<ExpressionExp>(Z())),
+        std::make_shared<ExpressionExp>(power(difference(X(), Z()), 2.0)),
+        std::make_shared<ExpressionSquare>(std::make_shared<ExpressionLog>(sum(Y(), constant(1.0)))),
+        product(constant(2.0), std::make_shared<ExpressionExp>(product(X(), Z()))),
+    };
+
+    problem->add(
+        std::make_shared<NonlinearConstraint>("functions", std::make_shared<ExpressionSum>(terms), SHOT_DBL_MIN, 1e4));
+    problem->finalize();
+
+    OBBTRelaxation relaxation(problem);
+    bool passed = true;
+
+    for(auto& C : problem->numericConstraints)
+    {
+        if(!relaxation.addConstraint(C))
+        {
+            std::cout << "  FAILED: the constraint " << C->name << " was left out.\n";
+            passed = false;
+        }
+    }
+
+    std::cout << relaxation.columns.size() << " columns (" << relaxation.numberOfLinearColumns << " linear, "
+              << relaxation.numberOfProductColumns << " products, " << relaxation.numberOfFunctionColumns
+              << " functions), " << relaxation.rows.size() << " rows, " << relaxation.numberOfEnvelopeRows
+              << " envelope rows (" << relaxation.numberOfSkippedEnvelopeRows << " left out)\n";
+
+    // In the first two constraints: the columns x - y, x*y, x*y*z, exp(x - y), exp(x*y) and |x - y|
+    OBBTRelaxation sharedRelaxation(problem);
+    sharedRelaxation.addConstraint(problem->numericConstraints[0]);
+    sharedRelaxation.addConstraint(problem->numericConstraints[1]);
+
+    if(sharedRelaxation.numberOfLinearColumns != 1 || sharedRelaxation.numberOfProductColumns != 2
+        || sharedRelaxation.numberOfFunctionColumns != 3)
+    {
+        std::cout << "  FAILED: expected 1 linear, 2 product and 3 function columns with shared subexpressions, got "
+                  << sharedRelaxation.numberOfLinearColumns << ", " << sharedRelaxation.numberOfProductColumns
+                  << " and " << sharedRelaxation.numberOfFunctionColumns << ".\n";
+        passed = false;
+    }
+
+    VectorDouble lowerBounds;
+    VectorDouble upperBounds;
+    relaxation.getValidColumnBounds(problem, lowerBounds, upperBounds);
+
+    std::mt19937 generator(1);
+    int numberOfViolations = 0;
+
+    for(int k = 0; k < 2000; k++)
+    {
+        VectorDouble point;
+
+        for(auto& V : problem->allVariables)
+        {
+            // The bounds themselves, then points in the interior
+            if(k < 8)
+                point.push_back(((k >> V->getIndex()) & 1) ? V->upperBound : V->lowerBound);
+            else
+                point.push_back(std::uniform_real_distribution<double>(V->lowerBound, V->upperBound)(generator));
+        }
+
+        auto values = relaxation.calculateColumnValues(point);
+
+        for(size_t j = 0; j < values.size(); j++)
+        {
+            double tolerance = 1e-9 * std::max(1.0, std::abs(values[j]));
+
+            if(!std::isfinite(values[j]) || values[j] < lowerBounds[j] - tolerance
+                || values[j] > upperBounds[j] + tolerance || values[j] < relaxation.columns[j].lowerBound - tolerance
+                || values[j] > relaxation.columns[j].upperBound + tolerance)
+            {
+                if(numberOfViolations++ < 5)
+                {
+                    std::cout << "  FAILED: column " << relaxation.columns[j].name << " = " << values[j]
+                              << " outside its bounds\n";
+                }
+            }
+        }
+
+        for(auto& R : relaxation.rows)
+        {
+            if(!R.isDefinition)
+                continue;
+
+            double activity = 0.0;
+            double magnitude = 1.0;
+
+            for(auto& T : R.terms)
+            {
+                activity += T.value * values[T.index];
+                magnitude = std::max(magnitude, std::abs(T.value * values[T.index]));
+            }
+
+            double tolerance = 1e-9 * magnitude;
+
+            if(activity < R.lowerBound - tolerance || activity > R.upperBound + tolerance)
+            {
+                if(numberOfViolations++ < 5)
+                {
+                    std::cout << "  FAILED: row " << R.name << " violated: " << R.lowerBound << " <= " << activity
+                              << " <= " << R.upperBound << "\n";
+                }
+            }
+        }
+    }
+
+    if(numberOfViolations > 0)
+    {
+        std::cout << "  FAILED: " << numberOfViolations << " violations.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// exp(x - y) <= 1 and (x - y)^2 + x*y <= 20 with x + y = 4 and x, y in [0, 10], which share x - y. The feasible points
+// have x in [0, 2] and y = 4 - x. The bounds x <= 2 and y >= 2 follow from the tangent of the exponential function
+// at zero, exp(w) >= 1 + w, of the column w = x - y, together with x + y = 4.
+bool nonlinearRelaxationTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto w = [&]() { return (difference(variable(x), variable(y))); };
+
+        problem->add(linearConstraint("sum", { { 1.0, x }, { 1.0, y } }, 4.0, 4.0));
+        problem->add(
+            std::make_shared<NonlinearConstraint>("exp", std::make_shared<ExpressionExp>(w()), SHOT_DBL_MIN, 1.0));
+        problem->add(std::make_shared<NonlinearConstraint>(
+            "square", sum(power(w(), 2.0), product(variable(x), variable(y))), SHOT_DBL_MIN, 20.0));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << name << ": x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
+                  << ", " << y->upperBound << "]\n";
+
+        bool isValid = x->lowerBound <= 0.0 && x->upperBound >= 2.0 && y->lowerBound <= 2.0 && y->upperBound >= 4.0;
+        bool isTightened = x->upperBound < 2.0 + 1e-5 && y->lowerBound > 2.0 - 1e-5;
+
+        if(!isValid || !isTightened)
+        {
+            std::cout << "  FAILED: expected valid bounds, with x <= 2 and y >= 2.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -432,6 +683,12 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 5:
         passed = badlyScaledRelaxationTest();
+        break;
+    case 6:
+        passed = envelopeValidityTest();
+        break;
+    case 7:
+        passed = nonlinearRelaxationTest();
         break;
     }
 

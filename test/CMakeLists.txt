@@ -325,7 +325,15 @@ set(DualBound_parts
 )
 set(cpptests ${cpptests} DualBound)
 
-set(OBBT_parts 1 2 3 4 5)
+set(OBBT_parts
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+)
 set(cpptests ${cpptests} OBBT)
 
 set(Determinism_parts 1 2 3)

@@ -69,6 +69,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   with a singular basis, is solved again from scratch.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
   linear constraints after an LP problem has been solved ([#351], [#353]).
+- The LP relaxation of optimality-based bound tightening also relaxes
+  constraints with monomial and signomial terms and nonlinear expressions:
+  each product, power, division, `exp`, `log`, `sqrt`, `abs`, `cosh` and
+  signed power gets an auxiliary column with McCormick envelopes or tangents
+  and secants, recursively, e.g., `x^2*y` as `u*y` with `u = x^2`, and
+  `exp(x - y)` with a column for `x - y`. Equal subexpressions share their
+  column. A constraint with other functions, e.g., `sin` or `tanh`, is still
+  left out.
 
 ### Changed
 

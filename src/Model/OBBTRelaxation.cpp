@@ -1,0 +1,1305 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+*/
+
+#include "OBBTRelaxation.h"
+
+#include "Problem.h"
+
+#include "../MIPSolver/IMIPSolver.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <limits>
+
+namespace SHOT
+{
+
+namespace
+{
+    // The envelopes are only built from bounds up to this size. Larger bounds, e.g., those derived by dividing by a
+    // small lower bound of another variable, give envelope rows that LP solvers cannot solve accurately.
+    constexpr double maximumEnvelopeBound = 1e6;
+
+    // Envelope rows with a larger ratio between their coefficients, or a larger constant, are left out, and terms
+    // whose contribution is at most minimumTermContribution over the bounds of their column are moved to the sides.
+    // This keeps the relaxation valid.
+    constexpr double maximumCoefficientRatio = 1e6;
+    constexpr double maximumEnvelopeConstant = 1e12;
+    constexpr double minimumTermContribution = 1e-6;
+
+    // Bounds of auxiliary columns beyond this are given to the MIP solver as missing
+    constexpr double maximumColumnBound = 1e12;
+
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+
+    bool isFinite(double value) { return (value > SHOT_DBL_MIN && value < SHOT_DBL_MAX); }
+
+    // A bound too large for the envelopes is missing, in its own direction, e.g., a lower bound of 1e7 is not a bound
+    // at infinity
+    double getEnvelopeLowerBound(double bound)
+    {
+        return ((bound < -maximumEnvelopeBound || bound > maximumEnvelopeBound) ? SHOT_DBL_MIN : bound);
+    }
+
+    double getEnvelopeUpperBound(double bound)
+    {
+        return ((bound < -maximumEnvelopeBound || bound > maximumEnvelopeBound) ? SHOT_DBL_MAX : bound);
+    }
+
+    // A bound of an auxiliary column beyond maximumColumnBound is missing, in its own direction, e.g., a lower bound
+    // that overflows to infinity is not a bound at infinity
+    double getColumnLowerBound(double bound)
+    {
+        return (
+            (std::isnan(bound) || bound < -maximumColumnBound || bound > maximumColumnBound) ? SHOT_DBL_MIN : bound);
+    }
+
+    double getColumnUpperBound(double bound)
+    {
+        return (
+            (std::isnan(bound) || bound < -maximumColumnBound || bound > maximumColumnBound) ? SHOT_DBL_MAX : bound);
+    }
+
+    // SHOT's missing bounds as infinities, so that the functions can be evaluated at them
+    double toInfinity(double bound)
+    {
+        if(bound <= SHOT_DBL_MIN)
+            return (-infinity);
+
+        if(bound >= SHOT_DBL_MAX)
+            return (infinity);
+
+        return (bound);
+    }
+
+    // A value that is not finite is a missing bound, in the direction of the bound
+    double fromInfinity(double value, bool isLower)
+    {
+        if(std::isnan(value) || value <= SHOT_DBL_MIN || value >= SHOT_DBL_MAX)
+            return (isLower ? SHOT_DBL_MIN : SHOT_DBL_MAX);
+
+        return (value);
+    }
+
+    bool isInteger(double value) { return (std::isfinite(value) && std::floor(value) == value); }
+
+    bool isEvenInteger(double value) { return (isInteger(value) && std::fmod(value, 2.0) == 0.0); }
+
+    void hashCombine(size_t& seed, size_t value) { seed ^= value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2); }
+
+    size_t hashDouble(double value)
+    {
+        // Zeros of both signs are equal, so they must have the same hash
+        if(value == 0.0)
+            value = 0.0;
+
+        std::uint64_t bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return (std::hash<std::uint64_t>()(bits));
+    }
+
+    enum class Curvature
+    {
+        Convex,
+        Concave,
+        None
+    };
+} // namespace
+
+void OBBTRelaxation::LinearForm::normalize()
+{
+    std::sort(terms.begin(), terms.end(),
+        [](const PairIndexValue& first, const PairIndexValue& second) { return (first.index < second.index); });
+
+    std::vector<PairIndexValue> merged;
+    merged.reserve(terms.size());
+
+    for(auto& T : terms)
+    {
+        if(!merged.empty() && merged.back().index == T.index)
+            merged.back().value += T.value;
+        else
+            merged.push_back(T);
+    }
+
+    merged.erase(std::remove_if(merged.begin(), merged.end(), [](const PairIndexValue& T) { return (T.value == 0.0); }),
+        merged.end());
+
+    terms = std::move(merged);
+
+    if(constant == 0.0)
+        constant = 0.0;
+}
+
+bool OBBTRelaxation::LinearForm::operator==(const LinearForm& other) const
+{
+    if(constant != other.constant || terms.size() != other.terms.size())
+        return (false);
+
+    for(size_t i = 0; i < terms.size(); i++)
+    {
+        if(terms[i].index != other.terms[i].index || terms[i].value != other.terms[i].value)
+            return (false);
+    }
+
+    return (true);
+}
+
+size_t OBBTRelaxation::LinearFormHash::operator()(const LinearForm& form) const
+{
+    size_t seed = hashDouble(form.constant);
+
+    for(auto& T : form.terms)
+    {
+        hashCombine(seed, std::hash<int>()(T.index));
+        hashCombine(seed, hashDouble(T.value));
+    }
+
+    return (seed);
+}
+
+bool OBBTRelaxation::FunctionKey::operator==(const FunctionKey& other) const
+{
+    return (function == other.function && argument == other.argument && parameter == other.parameter);
+}
+
+size_t OBBTRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
+{
+    size_t seed = std::hash<int>()(static_cast<int>(key.function));
+    hashCombine(seed, std::hash<int>()(key.argument));
+    hashCombine(seed, hashDouble(key.parameter));
+    return (seed);
+}
+
+namespace
+{
+    // The value and the derivative of a univariate function. A function that is not defined at a point gives a value
+    // that is not finite, e.g., the logarithm of zero, and no envelope row is created there.
+    double getFunctionValue(int function, double parameter, double x)
+    {
+        switch(function)
+        {
+        case 0: // Exp
+            return (std::exp(x));
+        case 1: // Log
+            return (x > 0.0 ? std::log(x) : (x == 0.0 ? -infinity : std::nan("")));
+        case 2: // Power
+            return (std::pow(x, parameter));
+        case 3: // SignPower
+            return (x >= 0.0 ? std::pow(x, parameter) : -std::pow(-x, parameter));
+        case 4: // Abs
+            return (std::abs(x));
+        default: // Cosh
+            return (std::cosh(x));
+        }
+    }
+
+    double getFunctionDerivative(int function, double parameter, double x)
+    {
+        switch(function)
+        {
+        case 0: // Exp
+            return (std::exp(x));
+        case 1: // Log
+            return (x > 0.0 ? 1.0 / x : std::nan(""));
+        case 2: // Power
+            return (parameter * std::pow(x, parameter - 1.0));
+        case 3: // SignPower
+            return (parameter * std::pow(std::abs(x), parameter - 1.0));
+        case 4: // Abs
+            return (x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0));
+        default: // Cosh
+            return (std::sinh(x));
+        }
+    }
+} // namespace
+
+std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
+    Function function, double parameter, double lower, double upper)
+{
+    double L = toInfinity(lower);
+    double U = toInfinity(upper);
+    int code = static_cast<int>(function);
+
+    auto value = [&](double x) { return (getFunctionValue(code, parameter, x)); };
+
+    auto increasing = [&](double low, double high) { return (std::make_pair(value(low), value(high))); };
+    auto decreasing = [&](double low, double high) { return (std::make_pair(value(high), value(low))); };
+
+    // A function with its minimum at zero, e.g., an even power
+    auto symmetric = [&]() -> std::pair<double, double>
+    {
+        if(L >= 0.0)
+            return (increasing(L, U));
+
+        if(U <= 0.0)
+            return (decreasing(L, U));
+
+        return (std::make_pair(value(0.0), std::max(value(L), value(U))));
+    };
+
+    std::pair<double, double> bounds;
+
+    switch(function)
+    {
+    case Function::Exp:
+    case Function::SignPower:
+        bounds = increasing(L, U);
+        break;
+
+    case Function::Log:
+        if(U <= 0.0)
+            return (std::nullopt);
+
+        bounds = increasing(std::max(L, 0.0), U);
+        break;
+
+    case Function::Abs:
+    case Function::Cosh:
+        bounds = symmetric();
+        break;
+
+    case Function::Power:
+        if(isInteger(parameter))
+        {
+            if(parameter > 0.0)
+            {
+                bounds = isEvenInteger(parameter) ? symmetric() : increasing(L, U);
+                break;
+            }
+
+            // A negative power is not defined at zero, so the domain must be on one side of it, and the bound at a
+            // domain ending at zero is missing
+            if(L < 0.0 && U > 0.0)
+                return (std::nullopt);
+
+            if(L >= 0.0)
+            {
+                if(U <= 0.0)
+                    return (std::nullopt);
+
+                bounds = { value(U), L == 0.0 ? infinity : value(L) };
+            }
+            else if(isEvenInteger(parameter))
+                bounds = { value(L), U == 0.0 ? infinity : value(U) };
+            else
+                bounds = { U == 0.0 ? -infinity : value(U), value(L) };
+
+            break;
+        }
+
+        // A noninteger power is only defined for a nonnegative base
+        if(U < 0.0 || (parameter < 0.0 && U <= 0.0))
+            return (std::nullopt);
+
+        L = std::max(L, 0.0);
+
+        if(parameter > 0.0)
+            bounds = increasing(L, U);
+        else
+            bounds = { value(U), L == 0.0 ? infinity : value(L) };
+
+        break;
+    }
+
+    return (std::make_pair(fromInfinity(bounds.first, true), fromInfinity(bounds.second, false)));
+}
+
+std::pair<double, double> OBBTRelaxation::getProductBounds(double xL, double xU, double yL, double yU, bool isSquare)
+{
+    if(isSquare)
+    {
+        // The square of the bound nearest to zero, unless the domain contains zero
+        double lower = (xL > 0.0) ? xL * xL : ((xU < 0.0) ? xU * xU : 0.0);
+        double upper = (isFinite(xL) && isFinite(xU)) ? std::max(xL * xL, xU * xU) : SHOT_DBL_MAX;
+        return (std::make_pair(lower, upper));
+    }
+
+    if(isFinite(xL) && isFinite(xU) && isFinite(yL) && isFinite(yU))
+    {
+        auto products = { xL * yL, xL * yU, xU * yL, xU * yU };
+        return (std::make_pair(std::min(products), std::max(products)));
+    }
+
+    // With a missing bound, only nonnegative factors give a bound
+    if(xL >= 0.0 && yL >= 0.0)
+        return (std::make_pair(xL * yL, SHOT_DBL_MAX));
+
+    return (std::make_pair(SHOT_DBL_MIN, SHOT_DBL_MAX));
+}
+
+std::pair<double, double> OBBTRelaxation::getLinearFormBounds(
+    const LinearForm& form, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
+{
+    double lower = form.constant;
+    double upper = form.constant;
+
+    for(auto& T : form.terms)
+    {
+        double low = (T.value > 0.0) ? lowerBounds[T.index] : upperBounds[T.index];
+        double high = (T.value > 0.0) ? upperBounds[T.index] : lowerBounds[T.index];
+
+        lower = (isFinite(lower) && isFinite(low)) ? lower + T.value * low : SHOT_DBL_MIN;
+        upper = (isFinite(upper) && isFinite(high)) ? upper + T.value * high : SHOT_DBL_MAX;
+    }
+
+    return (std::make_pair(lower, upper));
+}
+
+double OBBTRelaxation::getRelaxationLowerBound(const VariablePtr& variable)
+{
+    double bound = variable->lowerBound;
+
+    if(variable->properties.type == E_VariableType::Semicontinuous
+        || variable->properties.type == E_VariableType::Semiinteger)
+        bound = std::min(bound, 0.0);
+
+    return (bound <= -infiniteBound || variable->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : bound);
+}
+
+double OBBTRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
+{
+    double bound = variable->upperBound;
+
+    if(variable->properties.type == E_VariableType::Semicontinuous
+        || variable->properties.type == E_VariableType::Semiinteger)
+        bound = std::max(bound, 0.0);
+
+    return (bound >= infiniteBound || variable->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : bound);
+}
+
+OBBTRelaxation::OBBTRelaxation(const ProblemPtr& problem)
+{
+    columns.reserve(problem->allVariables.size());
+    definitions.reserve(problem->allVariables.size());
+
+    for(auto& V : problem->allVariables)
+    {
+        columns.push_back({ "x_" + V->name, getRelaxationLowerBound(V), getRelaxationUpperBound(V) });
+        definitions.emplace_back();
+    }
+}
+
+void OBBTRelaxation::addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower,
+    double upper, bool isDefinition)
+{
+    rows.push_back({ name, std::move(terms), isFinite(lower) ? lower - constant : SHOT_DBL_MIN,
+        isFinite(upper) ? upper - constant : SHOT_DBL_MAX, isDefinition });
+}
+
+void OBBTRelaxation::addEnvelopeRow(
+    const std::string& name, std::vector<PairIndexValue> terms, double lower, double upper)
+{
+    if(!std::isfinite(lower) && lower != SHOT_DBL_MIN)
+        lower = SHOT_DBL_MIN;
+
+    if(!std::isfinite(upper) && upper != SHOT_DBL_MAX)
+        upper = SHOT_DBL_MAX;
+
+    // A term with a small contribution over the bounds of its column is replaced by its extreme values
+    std::vector<PairIndexValue> keptTerms;
+
+    for(auto& T : terms)
+    {
+        if(T.value == 0.0)
+            continue;
+
+        if(!std::isfinite(T.value))
+        {
+            numberOfSkippedEnvelopeRows++;
+            return;
+        }
+
+        double columnLower = columns[T.index].lowerBound;
+        double columnUpper = columns[T.index].upperBound;
+
+        if(isFinite(columnLower) && isFinite(columnUpper)
+            && std::abs(T.value) * std::max(std::abs(columnLower), std::abs(columnUpper)) <= minimumTermContribution)
+        {
+            if(isFinite(lower))
+                lower -= std::max(T.value * columnLower, T.value * columnUpper);
+
+            if(isFinite(upper))
+                upper -= std::min(T.value * columnLower, T.value * columnUpper);
+
+            continue;
+        }
+
+        keptTerms.push_back(T);
+    }
+
+    double largest = 0.0;
+    double smallest = SHOT_DBL_MAX;
+
+    for(auto& T : keptTerms)
+    {
+        largest = std::max(largest, std::abs(T.value));
+        smallest = std::min(smallest, std::abs(T.value));
+    }
+
+    bool isConstantTooLarge = (isFinite(lower) && std::abs(lower) > maximumEnvelopeConstant)
+        || (isFinite(upper) && std::abs(upper) > maximumEnvelopeConstant);
+
+    if(keptTerms.empty() || largest > maximumCoefficientRatio * smallest || isConstantTooLarge
+        || (!isFinite(lower) && !isFinite(upper)))
+    {
+        numberOfSkippedEnvelopeRows++;
+        return;
+    }
+
+    rows.push_back({ name, std::move(keptTerms), lower, upper, true });
+    numberOfEnvelopeRows++;
+}
+
+int OBBTRelaxation::getProductColumn(int first, int second)
+{
+    auto [x, y] = std::minmax(first, second);
+    std::uint64_t key
+        = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32) | static_cast<std::uint32_t>(y);
+
+    if(auto found = productColumns.find(key); found != productColumns.end())
+        return (found->second);
+
+    int z = static_cast<int>(columns.size());
+    std::string name = "z_" + std::to_string(x) + "_" + std::to_string(y);
+
+    // The bounds of the column are valid for bounds of any size, unlike the envelope rows
+    auto [lower, upper] = getProductBounds(
+        columns[x].lowerBound, columns[x].upperBound, columns[y].lowerBound, columns[y].upperBound, x == y);
+    columns.push_back({ name, getColumnLowerBound(lower), getColumnUpperBound(upper) });
+
+    double xL = getEnvelopeLowerBound(columns[x].lowerBound);
+    double xU = getEnvelopeUpperBound(columns[x].upperBound);
+    double yL = getEnvelopeLowerBound(columns[y].lowerBound);
+    double yU = getEnvelopeUpperBound(columns[y].upperBound);
+
+    Definition definition;
+    definition.kind = Definition::Kind::Product;
+    definition.first = x;
+    definition.second = y;
+    definitions.push_back(definition);
+
+    if(x == y)
+    {
+        // The tangents at the bounds and the midpoint underestimate x^2: z >= 2a*x - a^2
+        std::vector<double> points;
+
+        if(isFinite(xL))
+            points.push_back(xL);
+
+        if(isFinite(xU))
+            points.push_back(xU);
+
+        if(isFinite(xL) && isFinite(xU))
+            points.push_back(0.5 * (xL + xU));
+
+        // The rows need unique names, e.g., for Cbc
+        for(size_t k = 0; k < points.size(); k++)
+        {
+            double a = points[k];
+
+            if(a != 0.0)
+                addEnvelopeRow(name + "_t" + std::to_string(k), { { z, 1.0 }, { x, -2.0 * a } }, -a * a, SHOT_DBL_MAX);
+        }
+
+        // The secant overestimates x^2 over a finite domain: z <= (xL + xU)*x - xL*xU
+        if(isFinite(xL) && isFinite(xU))
+            addEnvelopeRow(name + "_s", { { z, 1.0 }, { x, -(xL + xU) } }, SHOT_DBL_MIN, -xL * xU);
+    }
+    else
+    {
+        // The McCormick envelope: z >= xL*y + yL*x - xL*yL, z >= xU*y + yU*x - xU*yU,
+        // z <= xU*y + yL*x - xU*yL and z <= xL*y + yU*x - xL*yU
+        if(isFinite(xL) && isFinite(yL))
+            addEnvelopeRow(name + "_u1", { { z, 1.0 }, { y, -xL }, { x, -yL } }, -xL * yL, SHOT_DBL_MAX);
+
+        if(isFinite(xU) && isFinite(yU))
+            addEnvelopeRow(name + "_u2", { { z, 1.0 }, { y, -xU }, { x, -yU } }, -xU * yU, SHOT_DBL_MAX);
+
+        if(isFinite(xU) && isFinite(yL))
+            addEnvelopeRow(name + "_o1", { { z, 1.0 }, { y, -xU }, { x, -yL } }, SHOT_DBL_MIN, -xU * yL);
+
+        if(isFinite(xL) && isFinite(yU))
+            addEnvelopeRow(name + "_o2", { { z, 1.0 }, { y, -xL }, { x, -yU } }, SHOT_DBL_MIN, -xL * yU);
+    }
+
+    productColumns.emplace(key, z);
+    numberOfProductColumns++;
+    return (z);
+}
+
+std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argument, double parameter)
+{
+    FunctionKey key { function, argument, parameter == 0.0 ? 0.0 : parameter };
+
+    if(auto found = functionColumns.find(key); found != functionColumns.end())
+        return (found->second);
+
+    auto bounds = getFunctionBounds(function, parameter, columns[argument].lowerBound, columns[argument].upperBound);
+
+    // E.g., the logarithm of a column without positive values
+    if(!bounds)
+        return (std::nullopt);
+
+    int z = static_cast<int>(columns.size());
+    std::string name = "f_" + std::to_string(z);
+    columns.push_back({ name, getColumnLowerBound(bounds->first), getColumnUpperBound(bounds->second) });
+
+    Definition definition;
+    definition.kind = Definition::Kind::Function;
+    definition.first = argument;
+    definition.function = function;
+    definition.parameter = parameter;
+    definitions.push_back(definition);
+
+    functionColumns.emplace(key, z);
+    numberOfFunctionColumns++;
+
+    // The domain where the function is defined, from which its curvature is decided
+    double L = columns[argument].lowerBound;
+    double U = columns[argument].upperBound;
+
+    bool isNonnegativeDomain = (function == Function::Log) || (function == Function::Power && !isInteger(parameter))
+        || (function == Function::Power && parameter < 0.0 && L >= 0.0);
+
+    if(isNonnegativeDomain && L < 0.0)
+        L = 0.0;
+
+    // The curvature over the domain decides which rows are valid
+    Curvature curvature = Curvature::None;
+
+    switch(function)
+    {
+    case Function::Exp:
+    case Function::Abs:
+    case Function::Cosh:
+        curvature = Curvature::Convex;
+        break;
+
+    case Function::Log:
+        curvature = Curvature::Concave;
+        break;
+
+    case Function::SignPower:
+        if(L >= 0.0)
+            curvature = (parameter >= 1.0) ? Curvature::Convex : Curvature::Concave;
+        else if(U <= 0.0)
+            curvature = (parameter >= 1.0) ? Curvature::Concave : Curvature::Convex;
+
+        break;
+
+    case Function::Power:
+        if(isInteger(parameter) && parameter > 0.0)
+        {
+            if(isEvenInteger(parameter) || L >= 0.0)
+                curvature = Curvature::Convex;
+            else if(U <= 0.0)
+                curvature = Curvature::Concave;
+        }
+        else if(isInteger(parameter))
+        {
+            if(L >= 0.0 || isEvenInteger(parameter))
+                curvature = Curvature::Convex;
+            else
+                curvature = Curvature::Concave;
+        }
+        else
+        {
+            curvature = (parameter > 1.0 || parameter < 0.0) ? Curvature::Convex : Curvature::Concave;
+        }
+
+        break;
+    }
+
+    int code = static_cast<int>(function);
+
+    // |x| >= x and |x| >= -x everywhere
+    if(function == Function::Abs)
+    {
+        addEnvelopeRow(name + "_p", { { z, 1.0 }, { argument, -1.0 } }, 0.0, SHOT_DBL_MAX);
+        addEnvelopeRow(name + "_n", { { z, 1.0 }, { argument, 1.0 } }, 0.0, SHOT_DBL_MAX);
+    }
+
+    if(curvature == Curvature::None || (isFinite(L) && isFinite(U) && L >= U))
+        return (z);
+
+    // The rows are only built from bounds that are not too large
+    L = getEnvelopeLowerBound(L);
+    U = getEnvelopeUpperBound(U);
+
+    // The tangents at the bounds and the midpoint underestimate a convex function and overestimate a concave one:
+    // z >= f(a) + f'(a)*(x - a) or z <= f(a) + f'(a)*(x - a). Points where the function or its derivative is not
+    // finite, e.g., the logarithm at zero, are skipped.
+    std::vector<double> points;
+
+    if(isFinite(L))
+        points.push_back(L);
+
+    if(isFinite(U))
+        points.push_back(U);
+
+    if(isFinite(L) && isFinite(U))
+        points.push_back(0.5 * (L + U));
+
+    for(size_t k = 0; k < points.size(); k++)
+    {
+        double a = points[k];
+        double value = getFunctionValue(code, parameter, a);
+        double slope = getFunctionDerivative(code, parameter, a);
+
+        if(!std::isfinite(value) || !std::isfinite(slope))
+            continue;
+
+        double constant = value - slope * a;
+
+        if(curvature == Curvature::Convex)
+            addEnvelopeRow(
+                name + "_t" + std::to_string(k), { { z, 1.0 }, { argument, -slope } }, constant, SHOT_DBL_MAX);
+        else
+            addEnvelopeRow(
+                name + "_t" + std::to_string(k), { { z, 1.0 }, { argument, -slope } }, SHOT_DBL_MIN, constant);
+    }
+
+    // The secant overestimates a convex function and underestimates a concave one over a finite domain
+    if(isFinite(L) && isFinite(U))
+    {
+        double valueL = getFunctionValue(code, parameter, L);
+        double valueU = getFunctionValue(code, parameter, U);
+
+        if(std::isfinite(valueL) && std::isfinite(valueU))
+        {
+            double slope = (valueU - valueL) / (U - L);
+            double constant = valueL - slope * L;
+
+            if(curvature == Curvature::Convex)
+                addEnvelopeRow(name + "_s", { { z, 1.0 }, { argument, -slope } }, SHOT_DBL_MIN, constant);
+            else
+                addEnvelopeRow(name + "_s", { { z, 1.0 }, { argument, -slope } }, constant, SHOT_DBL_MAX);
+        }
+    }
+
+    return (z);
+}
+
+int OBBTRelaxation::getColumn(const LinearForm& form)
+{
+    if(form.terms.size() == 1 && form.terms[0].value == 1.0 && form.constant == 0.0)
+        return (form.terms[0].index);
+
+    if(auto found = linearColumns.find(form); found != linearColumns.end())
+        return (found->second);
+
+    int w = static_cast<int>(columns.size());
+
+    // The bounds over the bounds of the columns of the form, in time linear in its size
+    double lower = form.constant;
+    double upper = form.constant;
+
+    for(auto& T : form.terms)
+    {
+        double low = (T.value > 0.0) ? columns[T.index].lowerBound : columns[T.index].upperBound;
+        double high = (T.value > 0.0) ? columns[T.index].upperBound : columns[T.index].lowerBound;
+
+        lower = (isFinite(lower) && isFinite(low)) ? lower + T.value * low : SHOT_DBL_MIN;
+        upper = (isFinite(upper) && isFinite(high)) ? upper + T.value * high : SHOT_DBL_MAX;
+    }
+
+    columns.push_back({ "w_" + std::to_string(w), getColumnLowerBound(lower), getColumnUpperBound(upper) });
+
+    Definition definition;
+    definition.kind = Definition::Kind::Linear;
+    definition.linearForm = static_cast<int>(linearForms.size());
+    definitions.push_back(definition);
+    linearForms.push_back(form);
+
+    // w - sum(terms) = constant
+    std::vector<PairIndexValue> terms { { w, 1.0 } };
+
+    for(auto& T : form.terms)
+        terms.push_back({ T.index, -T.value });
+
+    addRow("w_" + std::to_string(w), std::move(terms), -form.constant, 0.0, 0.0, true);
+
+    linearColumns.emplace(form, w);
+    numberOfLinearColumns++;
+    return (w);
+}
+
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::multiply(const LinearForm& first, const LinearForm& second)
+{
+    auto scale = [](LinearForm form, double factor)
+    {
+        for(auto& T : form.terms)
+            T.value *= factor;
+
+        form.constant *= factor;
+        form.normalize();
+        return (form);
+    };
+
+    if(first.terms.empty())
+        return (scale(second, first.constant));
+
+    if(second.terms.empty())
+        return (scale(first, second.constant));
+
+    LinearForm result;
+    result.terms.push_back({ getProductColumn(getColumn(first), getColumn(second)), 1.0 });
+    return (result);
+}
+
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getPower(const LinearForm& base, double power)
+{
+    if(!std::isfinite(power))
+        return (std::nullopt);
+
+    if(base.terms.empty())
+    {
+        double value = std::pow(base.constant, power);
+
+        if(!std::isfinite(value))
+            return (std::nullopt);
+
+        LinearForm result;
+        result.constant = value;
+        return (result);
+    }
+
+    if(power == 0.0)
+    {
+        LinearForm result;
+        result.constant = 1.0;
+        return (result);
+    }
+
+    if(power == 1.0)
+        return (base);
+
+    // A square is a product, which shares its column with the same product in the quadratic terms
+    if(power == 2.0)
+        return (multiply(base, base));
+
+    auto column = getFunctionColumn(Function::Power, getColumn(base), power);
+
+    if(!column)
+        return (std::nullopt);
+
+    LinearForm result;
+    result.terms.push_back({ *column, 1.0 });
+    return (result);
+}
+
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const NonlinearExpressionPtr& expression)
+{
+    auto applyFunction
+        = [&](Function function, const NonlinearExpressionPtr& child, double parameter) -> std::optional<LinearForm>
+    {
+        auto argument = getLinearForm(child);
+
+        if(!argument)
+            return (std::nullopt);
+
+        LinearForm result;
+
+        if(argument->terms.empty())
+        {
+            result.constant = getFunctionValue(static_cast<int>(function), parameter, argument->constant);
+
+            if(!std::isfinite(result.constant))
+                return (std::nullopt);
+
+            return (result);
+        }
+
+        auto column = getFunctionColumn(function, getColumn(*argument), parameter);
+
+        if(!column)
+            return (std::nullopt);
+
+        result.terms.push_back({ *column, 1.0 });
+        return (result);
+    };
+
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+    {
+        LinearForm result;
+        result.constant = std::static_pointer_cast<ExpressionConstant>(expression)->constant;
+        return (result);
+    }
+
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        LinearForm result;
+        result.terms.push_back({ std::static_pointer_cast<ExpressionVariable>(expression)->variable->getIndex(), 1.0 });
+        return (result);
+    }
+
+    case E_NonlinearExpressionTypes::Negate:
+    {
+        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+
+        if(!child)
+            return (std::nullopt);
+
+        LinearForm negated;
+        negated.constant = -1.0;
+        return (multiply(negated, *child));
+    }
+
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        LinearForm result;
+
+        for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
+        {
+            auto child = getLinearForm(C);
+
+            if(!child)
+                return (std::nullopt);
+
+            result.terms.insert(result.terms.end(), child->terms.begin(), child->terms.end());
+            result.constant += child->constant;
+        }
+
+        result.normalize();
+        return (result);
+    }
+
+    case E_NonlinearExpressionTypes::Product:
+    {
+        LinearForm result;
+        result.constant = 1.0;
+
+        for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
+        {
+            auto child = getLinearForm(C);
+
+            if(!child)
+                return (std::nullopt);
+
+            auto product = multiply(result, *child);
+
+            if(!product)
+                return (std::nullopt);
+
+            result = std::move(*product);
+        }
+
+        return (result);
+    }
+
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto divide = std::static_pointer_cast<ExpressionBinary>(expression);
+        auto numerator = getLinearForm(divide->firstChild);
+        auto denominator = getLinearForm(divide->secondChild);
+
+        if(!numerator || !denominator)
+            return (std::nullopt);
+
+        if(denominator->terms.empty() && denominator->constant == 0.0)
+            return (std::nullopt);
+
+        // u/v = u*t with t = 1/v, whose envelope needs the bounds of v on one side of zero
+        auto inverse = getPower(*denominator, -1.0);
+
+        if(!inverse)
+            return (std::nullopt);
+
+        return (multiply(*numerator, *inverse));
+    }
+
+    case E_NonlinearExpressionTypes::Invert:
+    {
+        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        return (child ? getPower(*child, -1.0) : std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::Square:
+    {
+        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        return (child ? getPower(*child, 2.0) : std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::SquareRoot:
+    {
+        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        return (child ? getPower(*child, 0.5) : std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = std::static_pointer_cast<ExpressionBinary>(expression);
+        auto exponent = getLinearForm(power->secondChild);
+
+        // Only a constant exponent has an envelope
+        if(!exponent || !exponent->terms.empty())
+            return (std::nullopt);
+
+        auto base = getLinearForm(power->firstChild);
+        return (base ? getPower(*base, exponent->constant) : std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::Exp:
+        return (applyFunction(Function::Exp, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Log:
+        return (applyFunction(Function::Log, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Abs:
+        return (applyFunction(Function::Abs, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Cosh:
+        return (applyFunction(Function::Cosh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::SignPower:
+    {
+        auto signPower = std::static_pointer_cast<ExpressionSignPower>(expression);
+
+        if(!(signPower->exponent > 0.0))
+            return (std::nullopt);
+
+        return (applyFunction(Function::SignPower, signPower->child, signPower->exponent));
+    }
+
+    default:
+        return (std::nullopt);
+    }
+}
+
+bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
+{
+    auto linearConstraint = std::dynamic_pointer_cast<LinearConstraint>(constraint);
+
+    if(!linearConstraint)
+        return (false);
+
+    auto quadraticConstraint = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
+    auto nonlinearConstraint = std::dynamic_pointer_cast<NonlinearConstraint>(constraint);
+
+    // E.g., external functions
+    if(nonlinearConstraint && nonlinearConstraint->properties.hasNonalgebraicPart)
+        return (false);
+
+    LinearForm form;
+
+    for(auto& T : linearConstraint->linearTerms)
+        form.terms.push_back({ T->variable->getIndex(), T->coefficient });
+
+    bool hasQuadraticTerms = quadraticConstraint && !quadraticConstraint->quadraticTerms.empty();
+
+    if(hasQuadraticTerms)
+    {
+        for(auto& T : quadraticConstraint->quadraticTerms)
+        {
+            form.terms.push_back(
+                { getProductColumn(T->firstVariable->getIndex(), T->secondVariable->getIndex()), T->coefficient });
+        }
+    }
+
+    bool hasNonlinearParts = nonlinearConstraint
+        && (!nonlinearConstraint->monomialTerms.empty() || !nonlinearConstraint->signomialTerms.empty()
+            || nonlinearConstraint->nonlinearExpression);
+
+    if(hasNonlinearParts)
+    {
+        for(auto& T : nonlinearConstraint->monomialTerms)
+        {
+            LinearForm product;
+            product.constant = T->coefficient;
+
+            for(auto& V : T->variables)
+            {
+                LinearForm factor;
+                factor.terms.push_back({ V->getIndex(), 1.0 });
+
+                auto result = multiply(product, factor);
+
+                if(!result)
+                    return (false);
+
+                product = std::move(*result);
+            }
+
+            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
+            form.constant += product.constant;
+        }
+
+        for(auto& T : nonlinearConstraint->signomialTerms)
+        {
+            LinearForm product;
+            product.constant = T->coefficient;
+
+            for(auto& E : T->elements)
+            {
+                LinearForm base;
+                base.terms.push_back({ E->variable->getIndex(), 1.0 });
+
+                auto factor = getPower(base, E->power);
+
+                if(!factor)
+                    return (false);
+
+                auto result = multiply(product, *factor);
+
+                if(!result)
+                    return (false);
+
+                product = std::move(*result);
+            }
+
+            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
+            form.constant += product.constant;
+        }
+
+        if(nonlinearConstraint->nonlinearExpression)
+        {
+            auto expression = getLinearForm(nonlinearConstraint->nonlinearExpression);
+
+            if(!expression)
+                return (false);
+
+            form.terms.insert(form.terms.end(), expression->terms.begin(), expression->terms.end());
+            form.constant += expression->constant;
+        }
+    }
+
+    form.normalize();
+
+    addRow(constraint->name, std::move(form.terms), constraint->constant + form.constant, constraint->valueLHS,
+        constraint->valueRHS, false);
+
+    if(hasNonlinearParts)
+        numberOfNonlinearConstraints++;
+    else if(hasQuadraticTerms)
+        numberOfQuadraticConstraints++;
+    else
+        numberOfLinearConstraints++;
+
+    return (true);
+}
+
+bool OBBTRelaxation::build(IMIPSolver& solver) const
+{
+    for(auto& C : columns)
+    {
+        if(!solver.addVariable(C.name, E_VariableType::Real, C.lowerBound, C.upperBound, 0.0))
+            return (false);
+    }
+
+    if(!solver.initializeObjective() || !solver.finalizeObjective(true))
+        return (false);
+
+    for(auto& R : rows)
+    {
+        if(!solver.initializeConstraint())
+            return (false);
+
+        for(auto& T : R.terms)
+        {
+            if(!solver.addLinearTermToConstraint(T.value, T.index))
+                return (false);
+        }
+
+        if(!solver.finalizeConstraint(R.name, R.lowerBound, R.upperBound))
+            return (false);
+    }
+
+    return (solver.finalizeProblem());
+}
+
+std::optional<double> OBBTRelaxation::getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
+    const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
+{
+    if(duals.size() != rows.size())
+        return (std::nullopt);
+
+    std::optional<double> best;
+
+    for(double sign : { 1.0, -1.0 })
+    {
+        VectorDouble reducedCosts(columns.size(), 0.0);
+        reducedCosts[target] = 1.0;
+        double bound = 0.0;
+        double magnitude = 0.0;
+
+        // A row whose side needed by the sign of its dual value is missing gets the dual value zero
+        for(size_t i = 0; i < rows.size(); i++)
+        {
+            double dual = sign * duals[i];
+
+            if(dual == 0.0 || !std::isfinite(dual))
+                continue;
+
+            double side = ((dual > 0.0) == isMinimize) ? rows[i].lowerBound : rows[i].upperBound;
+
+            if(!isFinite(side))
+                continue;
+
+            bound += dual * side;
+            magnitude += std::abs(dual * side);
+
+            for(auto& T : rows[i].terms)
+                reducedCosts[T.index] -= dual * T.value;
+        }
+
+        bool isValid = true;
+
+        for(size_t j = 0; j < columns.size(); j++)
+        {
+            double reducedCost = reducedCosts[j];
+
+            if(reducedCost == 0.0)
+                continue;
+
+            double columnBound = ((reducedCost > 0.0) == isMinimize) ? lowerBounds[j] : upperBounds[j];
+
+            if(!isFinite(columnBound))
+            {
+                isValid = false;
+                break;
+            }
+
+            bound += reducedCost * columnBound;
+            magnitude += std::abs(reducedCost * columnBound);
+        }
+
+        if(!isValid || !std::isfinite(bound))
+            continue;
+
+        // The rounding errors of the sum are covered by an allowance
+        bound += (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude;
+
+        if(!best || (isMinimize ? bound > *best : bound < *best))
+            best = bound;
+    }
+
+    return (best);
+}
+
+void OBBTRelaxation::getValidColumnBounds(
+    const ProblemPtr& problem, VectorDouble& lowerBounds, VectorDouble& upperBounds) const
+{
+    lowerBounds.clear();
+    upperBounds.clear();
+    lowerBounds.reserve(columns.size());
+    upperBounds.reserve(columns.size());
+
+    for(auto& V : problem->allVariables)
+    {
+        double lower = V->lowerBound;
+        double upper = V->upperBound;
+
+        if(V->properties.type == E_VariableType::Semicontinuous || V->properties.type == E_VariableType::Semiinteger)
+        {
+            lower = std::min(lower, 0.0);
+            upper = std::max(upper, 0.0);
+        }
+
+        lowerBounds.push_back(V->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : lower);
+        upperBounds.push_back(V->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : upper);
+    }
+
+    // Each auxiliary column is created after the columns of its definition
+    for(size_t j = lowerBounds.size(); j < columns.size(); j++)
+    {
+        auto& definition = definitions[j];
+        double lower = SHOT_DBL_MIN;
+        double upper = SHOT_DBL_MAX;
+
+        switch(definition.kind)
+        {
+        case Definition::Kind::Product:
+        {
+            auto bounds = getProductBounds(lowerBounds[definition.first], upperBounds[definition.first],
+                lowerBounds[definition.second], upperBounds[definition.second], definition.first == definition.second);
+            lower = bounds.first;
+            upper = bounds.second;
+            break;
+        }
+
+        case Definition::Kind::Function:
+        {
+            if(auto bounds = getFunctionBounds(definition.function, definition.parameter, lowerBounds[definition.first],
+                   upperBounds[definition.first]))
+            {
+                lower = bounds->first;
+                upper = bounds->second;
+            }
+
+            break;
+        }
+
+        case Definition::Kind::Linear:
+        {
+            auto bounds = getLinearFormBounds(linearForms[definition.linearForm], lowerBounds, upperBounds);
+            lower = bounds.first;
+            upper = bounds.second;
+            break;
+        }
+
+        case Definition::Kind::Variable:
+            break;
+        }
+
+        // A bound that has overflowed is missing. The bounds of the column in the relaxation are valid as well.
+        lower = fromInfinity(lower, true);
+        upper = fromInfinity(upper, false);
+
+        lowerBounds.push_back(std::max(lower, columns[j].lowerBound));
+        upperBounds.push_back(std::min(upper, columns[j].upperBound));
+    }
+}
+
+VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) const
+{
+    VectorDouble values(point);
+    values.resize(columns.size(), 0.0);
+
+    for(size_t j = point.size(); j < columns.size(); j++)
+    {
+        auto& definition = definitions[j];
+
+        switch(definition.kind)
+        {
+        case Definition::Kind::Product:
+            values[j] = values[definition.first] * values[definition.second];
+            break;
+
+        case Definition::Kind::Function:
+            values[j] = getFunctionValue(
+                static_cast<int>(definition.function), definition.parameter, values[definition.first]);
+            break;
+
+        case Definition::Kind::Linear:
+        {
+            auto& form = linearForms[definition.linearForm];
+            double value = form.constant;
+
+            for(auto& T : form.terms)
+                value += T.value * values[T.index];
+
+            values[j] = value;
+            break;
+        }
+
+        case Definition::Kind::Variable:
+            break;
+        }
+    }
+
+    return (values);
+}
+
+} // namespace SHOT
