@@ -15,6 +15,7 @@
 
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@
 
 namespace SHOT
 {
+class SCIPLPSolver;
 
 // Makes the termination check of the callbacks available to SCIP's event handler
 class SCIPTerminationHelper : public MIPSolverCallbackBase
@@ -62,6 +64,11 @@ public:
 
     MIPSolverSCIP(EnvironmentPtr envPtr);
     ~MIPSolverSCIP() override;
+
+    // Whether an LP problem is solved directly with SCIP's LP solver, which gives the dual values of the rows. Only for
+    // an auxiliary instance, since the handling of infeasible and unbounded problems in solveProblem() needs the SCIP
+    // instance. Rows must then only be added, not changed or removed.
+    bool solveLPsWithLPSolver = false;
 
     bool initializeProblem() override;
 
@@ -344,6 +351,18 @@ private:
 
     // Whether the instance has been solved, so that its status, dual bound and number of nodes can be obtained
     bool isInstanceSolved();
+
+    // The LP solver used instead of the instance when solveLPsWithLPSolver is set, created at its first solve, and
+    // whether it solved the latest problem, with this status
+    std::unique_ptr<SCIPLPSolver> lpSolver;
+    bool isSolvedWithLPSolver = false;
+    E_ProblemSolutionStatus lpSolutionStatus = E_ProblemSolutionStatus::None;
+
+    // Whether the problem is an LP problem, without discrete or semi-variables, special ordered sets or quadratic terms
+    bool isLinearProgram() const;
+
+    // Solves the LP problem with the LP solver and stores its solution
+    E_ProblemSolutionStatus solveWithLPSolver();
 
     E_ProblemSolutionStatus getSolutionStatus(SCIP* scip);
 

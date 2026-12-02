@@ -9,6 +9,7 @@
 */
 
 #include "MIPSolverSCIP.h"
+#include "SCIPLPSolver.h"
 
 #include "../DualSolver.h"
 #include "../Iteration.h"
@@ -1203,6 +1204,9 @@ E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus(SCIP* scip)
 
 E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus()
 {
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus);
+
     if(!isInstanceSolved())
         return (E_ProblemSolutionStatus::Error);
 
@@ -1218,6 +1222,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::getSolutionStatus()
 E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
 {
     currentSolutions.clear();
+    isSolvedWithLPSolver = false;
     cachedSolutionHasChanged = true;
 
     ErrorPrintingScope errorPrinting(env.get());
@@ -1344,6 +1349,9 @@ void MIPSolverSCIP::restoreObjectiveCoefficients()
 
 E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
 {
+    if(solveLPsWithLPSolver && isLinearProgram())
+        return (solveWithLPSolver());
+
     E_ProblemSolutionStatus MIPSolutionStatus;
 
     try
@@ -1772,13 +1780,72 @@ double MIPSolverSCIP::getUnboundedVariableBoundValue() { return (capabilities.un
 VectorDouble MIPSolverSCIP::getConstraintDualSolution()
 {
     // SCIP does not give reliable dual values of the linear constraints, e.g., none after presolving or when
-    // propagation solves the problem, so none are returned
-    return { };
+    // propagation solves the problem, so they are only returned from the LP solver
+    if(!isSolvedWithLPSolver)
+        return { };
+
+    return (lpSolver->dualSolution);
+}
+
+bool MIPSolverSCIP::isLinearProgram() const
+{
+    return (!isProblemDiscrete && !hasSemiVariables() && specialOrderedSets.empty() && quadraticRows.empty()
+        && !hasQuadraticObjective);
+}
+
+E_ProblemSolutionStatus MIPSolverSCIP::solveWithLPSolver()
+{
+    currentSolutions.clear();
+    cachedSolutionHasChanged = true;
+    isSolvedWithLPSolver = true;
+
+    try
+    {
+        // The rows are only added, so the LP solver is created again if any have been removed
+        if(!lpSolver || lpSolver->getNumberOfRows() > static_cast<int>(rows.size()))
+            lpSolver = std::make_unique<SCIPLPSolver>();
+
+        int numberOfColumns = lpSolver->getNumberOfColumns();
+
+        lpSolver->addColumns(VectorDouble(currentLowerBounds.begin() + numberOfColumns, currentLowerBounds.end()),
+            VectorDouble(currentUpperBounds.begin() + numberOfColumns, currentUpperBounds.end()));
+
+        for(size_t i = lpSolver->getNumberOfRows(); i < rows.size(); i++)
+            lpSolver->addRow(rows[i].variableIndexes, rows[i].coefficients, rows[i].lhs, rows[i].rhs);
+
+        lpSolver->setBounds(currentLowerBounds, currentUpperBounds);
+        lpSolver->setObjective(objectiveCoefficients, isMinimizationProblem);
+
+        lpSolutionStatus = lpSolver->solve(timeLimit,
+            getToleranceForSolver("Primal.Tolerance.LinearConstraint", 1e-17, 1e-3, "SCIP_LPPAR_FEASTOL"),
+            getToleranceForSolver("Dual.MIP.OptimalityTolerance", 1e-17, 1e-3, "SCIP_LPPAR_DUALFEASTOL"));
+    }
+    catch(std::exception& e)
+    {
+        env->output->outputError("        Error when solving LP problem with SCIP's LP solver", e.what());
+        lpSolver.reset();
+        lpSolutionStatus = E_ProblemSolutionStatus::Error;
+    }
+
+    if(lpSolutionStatus == E_ProblemSolutionStatus::Optimal)
+    {
+        SolutionPoint solution;
+        solution.point = lpSolver->primalSolution;
+        solution.objectiveValue = lpSolver->objectiveValue + objectiveConstant;
+        currentSolutions.push_back(std::move(solution));
+    }
+
+    modelUpdated = false;
+
+    return (lpSolutionStatus);
 }
 
 double MIPSolverSCIP::getDualObjectiveValue()
 {
     double objVal = (isMinimizationProblem ? SHOT_DBL_MIN : SHOT_DBL_MAX);
+
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus == E_ProblemSolutionStatus::Optimal ? currentSolutions[0].objectiveValue : objVal);
 
     // SCIP solves also a continuous problem with branch and bound, so its bound is valid when it is interrupted. With
     // removed objective coefficients, the bound is not one of the original problem.
