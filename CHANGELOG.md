@@ -68,7 +68,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   LP problem that the LP solver ends with an error or without a result, e.g.,
   with a singular basis, is solved again from scratch.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
-  linear constraints after an LP problem has been solved ([#351], [#353]).
+  linear constraints after an LP problem has been solved ([#351], [#353],
+  [#358]).
 - The LP relaxation of optimality-based bound tightening also relaxes
   constraints with monomial and signomial terms and nonlinear expressions:
   each product, power, division, `exp`, `log`, `sqrt`, `abs`, `cosh` and
@@ -76,7 +77,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   and secants, recursively, e.g., `x^2*y` as `u*y` with `u = x^2`, and
   `exp(x - y)` with a column for `x - y`. Equal subexpressions share their
   column. A constraint with other functions, e.g., `sin` or `tanh`, is still
-  left out.
+  left out ([#358]).
 
 ### Changed
 
@@ -84,7 +85,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the
   relaxation of optimality-based bound tightening are shown on the debug log
-  level.
+  level ([#358]).
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
@@ -584,6 +585,7 @@ Changes since SHOT 1.1.
 [#351]: https://github.com/coin-or/SHOT/pull/351
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
+[#358]: https://github.com/coin-or/SHOT/pull/358
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
