@@ -463,6 +463,13 @@ bool auxiliaryObjectiveReplacementTest()
 #endif
 #ifdef HAS_SCIP
     backends.emplace_back("SCIP", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverSCIP>(env)); });
+    backends.emplace_back("SCIP LP solver",
+        [](EnvironmentPtr env)
+        {
+            auto solver = std::make_shared<MIPSolverSCIP>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        });
 #endif
 
     struct Objective
@@ -566,7 +573,37 @@ bool auxiliaryObjectiveReplacementTest()
             }
 
             check(O.name, O.expectedValue);
+
+            // At the optimum x = 2, y = 3 of max x + 2y, (1, 2) = 1.5 * (1, 1) + 0.5 * (-1, 1) with the rows x + y <= 5
+            // and y - x <= 1. The signs of the dual values of a maximization problem differ between the solvers.
+            if(O.name == "max x + 2y + 10" && name != "SCIP")
+            {
+                auto duals = interface->getConstraintDualSolution();
+
+                if(duals.size() != 3 || std::abs(std::abs(duals[0]) - 1.5) > 1e-6
+                    || std::abs(std::abs(duals[1]) - 0.5) > 1e-6 || std::abs(duals[2]) > 1e-6)
+                {
+                    std::cout << "  FAILED: expected the dual values 1.5, 0.5 and 0 in absolute value.\n";
+                    passed = false;
+                }
+            }
         }
+
+        // A changed bound, x <= 1, and a row added after the solves, y <= 1.5, are used in the next solves
+        interface->updateVariableBound(0, 0.0, 1.0);
+        interface->replaceLinearObjective({ { 1, 1.0 } }, false, 0.0);
+        check("max y with x <= 1", 2.0);
+
+        // A row added after the problem is finalized, as a cut: y - 1.5 <= 0
+        std::map<int, double> cut = { { 1, 1.0 } };
+
+        if(interface->addLinearConstraint(cut, -1.5, "r4") < 0)
+        {
+            std::cout << name << ": the row could not be added.\n";
+            passed = false;
+        }
+
+        check("max y with y <= 1.5", 1.5);
 
         // The state of the main solution process is unchanged
         if(env->results->getNumberOfIterations() != 0 || env->dualSolver->MIPSolver != nullptr

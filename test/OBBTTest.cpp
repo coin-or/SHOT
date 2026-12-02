@@ -60,9 +60,6 @@ std::vector<std::pair<std::string, ES_MIPSolver>> getMIPSolvers()
     return (solvers);
 }
 
-// OBBT only applies bounds computed from the dual values of the LP problems, which SCIP does not give
-bool hasDualValues(ES_MIPSolver mipSolver) { return (mipSolver != ES_MIPSolver::SCIP); }
-
 std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver, bool useOBBT)
 {
     auto solver = std::make_unique<Solver>();
@@ -153,7 +150,7 @@ bool coupledLinearBoundsTest()
             // The bounds must contain the solution, and only OBBT finds it
             bool isValid = x->lowerBound <= 0.5 && x->upperBound >= 0.5 && y->lowerBound <= 0.5 && y->upperBound >= 0.5;
 
-            bool isTightExpected = useOBBT && hasDualValues(mipSolver);
+            bool isTightExpected = useOBBT;
 
             if(!isValid || isTight != isTightExpected)
             {
@@ -223,10 +220,9 @@ bool quadraticRelaxationTest()
         // x <= 2 and z <= 2 follow from combining the linear constraints, which FBBT does not do
         bool isTightened = x->upperBound < 2.0 + 1e-5 && z->upperBound < 2.0 + 1e-5;
 
-        if(!isValid || isTightened != hasDualValues(mipSolver))
+        if(!isValid || !isTightened)
         {
-            std::cout
-                << "  FAILED: expected valid bounds, with x <= 2 and z <= 2 if the MIP solver gives dual values.\n";
+            std::cout << "  FAILED: expected valid bounds, with x <= 2 and z <= 2.\n";
             passed = false;
         }
     }

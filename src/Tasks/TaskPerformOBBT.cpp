@@ -110,7 +110,12 @@ namespace
 #endif
 #ifdef HAS_SCIP
         case ES_MIPSolver::SCIP:
-            return (std::make_shared<MIPSolverSCIP>(env));
+        {
+            // SCIP itself gives no reliable dual values, which the bounds are computed from
+            auto solver = std::make_shared<MIPSolverSCIP>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        }
 #endif
         default:
             return (nullptr);

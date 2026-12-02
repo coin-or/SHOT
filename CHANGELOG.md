@@ -63,7 +63,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   Each bound is computed from the dual solution of the LP problem
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
   accurately, and envelope rows with large or very different coefficients are
-  left out. SCIP gives no dual values, so with SCIP no bounds are tightened.
+  left out. With SCIP, the LP problems are solved directly by SCIP's LP
+  solver, e.g., SoPlex, since SCIP itself gives no reliable dual values.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
   linear constraints after an LP problem has been solved ([#351]).
 
