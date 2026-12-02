@@ -717,7 +717,7 @@ if(HAS_GAMS)
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE "${GAMS_DIR}/apifiles/C/api")
     target_compile_definitions(SHOTBuildSettings INTERFACE "GAMSDIR=\"${GAMS_DIR}\"")
 endif()
-if(MSVC)
+if(WIN32)
     target_compile_definitions(SHOTBuildSettings INTERFACE _USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()
 if(SIMPLE_OUTPUT_CHARS
