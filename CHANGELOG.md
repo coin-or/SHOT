@@ -76,8 +76,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   signed power gets an auxiliary column with McCormick envelopes or tangents
   and secants, recursively, e.g., `x^2*y` as `u*y` with `u = x^2`, and
   `exp(x - y)` with a column for `x - y`. Equal subexpressions share their
-  column. A constraint with other functions, e.g., `sin` or `tanh`, is still
-  left out ([#358]).
+  column ([#358]).
+- The LP relaxation of optimality-based bound tightening also relaxes `sin`,
+  `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `tanh` and `erf`, with rows
+  `z >= s*x + c` and `z <= s*x + d` whose slopes `s` are those of the tangents
+  at the bounds and the midpoint and of the secant. The constants are the
+  minimum and maximum of `f(x) - s*x` over the bounds, found at the bounds and
+  where `f'(x) = s`, so the rows are valid also where the function is neither
+  convex nor concave.
 
 ### Changed
 

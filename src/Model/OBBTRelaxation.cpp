@@ -41,6 +41,22 @@ namespace
 
     constexpr double infinity = std::numeric_limits<double>::infinity();
 
+    constexpr double pi = 3.14159265358979323846;
+
+    // The most points where the derivative of a periodic function equals the slope of a row that are evaluated. A
+    // larger domain only gets the bounds of the function.
+    constexpr double maximumNumberOfCriticalPoints = 1000.0;
+
+    // A point of a periodic function this close to the domain counts as inside it, e.g., a pole of tan
+    constexpr double periodicPointTolerance = 1e-9;
+
+    // Whether x0 + period*k is in [lower, upper] for an integer k
+    bool hasPeriodicPoint(double x0, double period, double lower, double upper)
+    {
+        return (std::floor((upper + periodicPointTolerance - x0) / period)
+            >= std::ceil((lower - periodicPointTolerance - x0) / period));
+    }
+
     bool isFinite(double value) { return (value > SHOT_DBL_MIN && value < SHOT_DBL_MAX); }
 
     // A bound too large for the envelopes is missing, in its own direction, e.g., a lower bound of 1e7 is not a bound
@@ -180,57 +196,202 @@ size_t OBBTRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
     return (seed);
 }
 
-namespace
+double OBBTRelaxation::getFunctionValue(Function function, double parameter, double x)
 {
-    // The value and the derivative of a univariate function. A function that is not defined at a point gives a value
-    // that is not finite, e.g., the logarithm of zero, and no envelope row is created there.
-    double getFunctionValue(int function, double parameter, double x)
+    switch(function)
     {
-        switch(function)
-        {
-        case 0: // Exp
-            return (std::exp(x));
-        case 1: // Log
-            return (x > 0.0 ? std::log(x) : (x == 0.0 ? -infinity : std::nan("")));
-        case 2: // Power
-            return (std::pow(x, parameter));
-        case 3: // SignPower
-            return (x >= 0.0 ? std::pow(x, parameter) : -std::pow(-x, parameter));
-        case 4: // Abs
-            return (std::abs(x));
-        default: // Cosh
-            return (std::cosh(x));
-        }
+    case Function::Exp:
+        return (std::exp(x));
+    case Function::Log:
+        return (x > 0.0 ? std::log(x) : (x == 0.0 ? -infinity : std::nan("")));
+    case Function::Power:
+        return (std::pow(x, parameter));
+    case Function::SignPower:
+        return (x >= 0.0 ? std::pow(x, parameter) : -std::pow(-x, parameter));
+    case Function::Abs:
+        return (std::abs(x));
+    case Function::Cosh:
+        return (std::cosh(x));
+    case Function::Sin:
+        return (std::sin(x));
+    case Function::Cos:
+        return (std::cos(x));
+    case Function::Tan:
+        return (std::tan(x));
+    case Function::ArcSin:
+        return (std::asin(x));
+    case Function::ArcCos:
+        return (std::acos(x));
+    case Function::ArcTan:
+        return (std::atan(x));
+    case Function::Sinh:
+        return (std::sinh(x));
+    case Function::Tanh:
+        return (std::tanh(x));
+    case Function::Erf:
+        return (std::erf(x));
     }
 
-    double getFunctionDerivative(int function, double parameter, double x)
+    return (std::nan(""));
+}
+
+double OBBTRelaxation::getFunctionDerivative(Function function, double parameter, double x)
+{
+    switch(function)
     {
-        switch(function)
-        {
-        case 0: // Exp
-            return (std::exp(x));
-        case 1: // Log
-            return (x > 0.0 ? 1.0 / x : std::nan(""));
-        case 2: // Power
-            return (parameter * std::pow(x, parameter - 1.0));
-        case 3: // SignPower
-            return (parameter * std::pow(std::abs(x), parameter - 1.0));
-        case 4: // Abs
-            return (x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0));
-        default: // Cosh
-            return (std::sinh(x));
-        }
+    case Function::Exp:
+        return (std::exp(x));
+    case Function::Log:
+        return (x > 0.0 ? 1.0 / x : std::nan(""));
+    case Function::Power:
+        return (parameter * std::pow(x, parameter - 1.0));
+    case Function::SignPower:
+        return (parameter * std::pow(std::abs(x), parameter - 1.0));
+    case Function::Abs:
+        return (x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0));
+    case Function::Cosh:
+        return (std::sinh(x));
+    case Function::Sin:
+        return (std::cos(x));
+    case Function::Cos:
+        return (-std::sin(x));
+    case Function::Tan:
+        return (1.0 + std::tan(x) * std::tan(x));
+    case Function::ArcSin:
+        return (std::abs(x) < 1.0 ? 1.0 / std::sqrt(1.0 - x * x) : std::nan(""));
+    case Function::ArcCos:
+        return (std::abs(x) < 1.0 ? -1.0 / std::sqrt(1.0 - x * x) : std::nan(""));
+    case Function::ArcTan:
+        return (1.0 / (1.0 + x * x));
+    case Function::Sinh:
+        return (std::cosh(x));
+    case Function::Tanh:
+        return (1.0 - std::tanh(x) * std::tanh(x));
+    case Function::Erf:
+        return (2.0 / std::sqrt(pi) * std::exp(-x * x));
     }
-} // namespace
+
+    return (std::nan(""));
+}
+
+std::optional<std::vector<double>> OBBTRelaxation::getCriticalPoints(
+    Function function, double slope, double lower, double upper)
+{
+    std::vector<double> points;
+
+    // The points x0 + period*k in the domain
+    auto addPeriodic = [&](double x0, double period)
+    {
+        double first = std::ceil((lower - x0) / period);
+        double last = std::floor((upper - x0) / period);
+
+        if(last - first + 1.0 > maximumNumberOfCriticalPoints)
+            return (false);
+
+        for(double k = first; k <= last; k++)
+            points.push_back(x0 + period * k);
+
+        return (true);
+    };
+
+    // The points -x0 and x0 of an even derivative
+    auto addSymmetric = [&](double x0)
+    {
+        if(std::isfinite(x0))
+        {
+            points.push_back(-x0);
+            points.push_back(x0);
+        }
+    };
+
+    switch(function)
+    {
+    case Function::Sin:
+        // cos(x) = s
+        if(std::abs(slope) <= 1.0
+            && !(addPeriodic(std::acos(slope), 2.0 * pi) && addPeriodic(-std::acos(slope), 2.0 * pi)))
+            return (std::nullopt);
+
+        break;
+
+    case Function::Cos:
+        // sin(x) = -s
+        if(std::abs(slope) <= 1.0
+            && !(addPeriodic(std::asin(-slope), 2.0 * pi) && addPeriodic(pi - std::asin(-slope), 2.0 * pi)))
+            return (std::nullopt);
+
+        break;
+
+    case Function::Tan:
+        // 1 + tan(x)^2 = s, in the branch of the domain
+        if(slope >= 1.0)
+        {
+            double center = pi * std::round(0.5 * (lower + upper) / pi);
+            double offset = std::atan(std::sqrt(slope - 1.0));
+            points.push_back(center - offset);
+            points.push_back(center + offset);
+        }
+
+        break;
+
+    case Function::ArcSin:
+        // 1/sqrt(1 - x^2) = s
+        if(slope >= 1.0)
+            addSymmetric(std::sqrt(1.0 - 1.0 / (slope * slope)));
+
+        break;
+
+    case Function::ArcCos:
+        if(slope <= -1.0)
+            addSymmetric(std::sqrt(1.0 - 1.0 / (slope * slope)));
+
+        break;
+
+    case Function::ArcTan:
+        // 1/(1 + x^2) = s
+        if(slope > 0.0 && slope <= 1.0)
+            addSymmetric(std::sqrt(1.0 / slope - 1.0));
+
+        break;
+
+    case Function::Sinh:
+        // cosh(x) = s
+        if(slope >= 1.0)
+            addSymmetric(std::acosh(slope));
+
+        break;
+
+    case Function::Tanh:
+        // 1 - tanh(x)^2 = s
+        if(slope > 0.0 && slope <= 1.0)
+            addSymmetric(std::atanh(std::sqrt(1.0 - slope)));
+
+        break;
+
+    case Function::Erf:
+        // 2/sqrt(pi)*exp(-x^2) = s
+        if(slope > 0.0 && slope * std::sqrt(pi) / 2.0 <= 1.0)
+            addSymmetric(std::sqrt(-std::log(slope * std::sqrt(pi) / 2.0)));
+
+        break;
+
+    default:
+        break;
+    }
+
+    // Rounding may move a point just outside the domain, where the bounds themselves are evaluated as well
+    for(auto& P : points)
+        P = std::clamp(P, lower, upper);
+
+    return (points);
+}
 
 std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
     Function function, double parameter, double lower, double upper)
 {
     double L = toInfinity(lower);
     double U = toInfinity(upper);
-    int code = static_cast<int>(function);
-
-    auto value = [&](double x) { return (getFunctionValue(code, parameter, x)); };
+    auto value = [&](double x) { return (getFunctionValue(function, parameter, x)); };
 
     auto increasing = [&](double low, double high) { return (std::make_pair(value(low), value(high))); };
     auto decreasing = [&](double low, double high) { return (std::make_pair(value(high), value(low))); };
@@ -308,6 +469,52 @@ std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
         else
             bounds = { value(U), L == 0.0 ? infinity : value(L) };
 
+        break;
+
+    case Function::Sin:
+    case Function::Cos:
+    {
+        bounds = { -1.0, 1.0 };
+
+        if(!std::isfinite(L) || !std::isfinite(U) || U - L >= 2.0 * pi)
+            break;
+
+        // The maxima are at maximum + 2*pi*k and the minima at maximum + pi + 2*pi*k
+        double maximum = (function == Function::Sin) ? 0.5 * pi : 0.0;
+
+        if(!hasPeriodicPoint(maximum + pi, 2.0 * pi, L, U))
+            bounds.first = std::min(value(L), value(U));
+
+        if(!hasPeriodicPoint(maximum, 2.0 * pi, L, U))
+            bounds.second = std::max(value(L), value(U));
+
+        break;
+    }
+
+    case Function::Tan:
+        // Only defined between two poles, at pi/2 + pi*k
+        if(!std::isfinite(L) || !std::isfinite(U) || hasPeriodicPoint(0.5 * pi, pi, L, U))
+            return (std::nullopt);
+
+        bounds = increasing(L, U);
+        break;
+
+    case Function::ArcSin:
+    case Function::ArcCos:
+        // Only defined in [-1, 1]
+        if(U < -1.0 || L > 1.0)
+            return (std::nullopt);
+
+        L = std::max(L, -1.0);
+        U = std::min(U, 1.0);
+        bounds = (function == Function::ArcSin) ? increasing(L, U) : decreasing(L, U);
+        break;
+
+    case Function::ArcTan:
+    case Function::Sinh:
+    case Function::Tanh:
+    case Function::Erf:
+        bounds = increasing(L, U);
         break;
     }
 
@@ -574,6 +781,23 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     if(isNonnegativeDomain && L < 0.0)
         L = 0.0;
 
+    if(function == Function::ArcSin || function == Function::ArcCos)
+    {
+        L = std::max(L, -1.0);
+        U = std::min(U, 1.0);
+    }
+
+    if(function >= Function::Sin)
+    {
+        L = getEnvelopeLowerBound(L);
+        U = getEnvelopeUpperBound(U);
+
+        if(isFinite(L) && isFinite(U) && L < U)
+            addFixedSlopeRows(name, function, z, argument, L, U);
+
+        return (z);
+    }
+
     // The curvature over the domain decides which rows are valid
     Curvature curvature = Curvature::None;
 
@@ -618,9 +842,10 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
         }
 
         break;
-    }
 
-    int code = static_cast<int>(function);
+    default:
+        break;
+    }
 
     // |x| >= x and |x| >= -x everywhere
     if(function == Function::Abs)
@@ -653,8 +878,8 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     for(size_t k = 0; k < points.size(); k++)
     {
         double a = points[k];
-        double value = getFunctionValue(code, parameter, a);
-        double slope = getFunctionDerivative(code, parameter, a);
+        double value = getFunctionValue(function, parameter, a);
+        double slope = getFunctionDerivative(function, parameter, a);
 
         if(!std::isfinite(value) || !std::isfinite(slope))
             continue;
@@ -672,8 +897,8 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     // The secant overestimates a convex function and underestimates a concave one over a finite domain
     if(isFinite(L) && isFinite(U))
     {
-        double valueL = getFunctionValue(code, parameter, L);
-        double valueU = getFunctionValue(code, parameter, U);
+        double valueL = getFunctionValue(function, parameter, L);
+        double valueU = getFunctionValue(function, parameter, U);
 
         if(std::isfinite(valueL) && std::isfinite(valueU))
         {
@@ -688,6 +913,55 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     }
 
     return (z);
+}
+
+void OBBTRelaxation::addFixedSlopeRows(
+    const std::string& name, Function function, int column, int argument, double lower, double upper)
+{
+    std::vector<double> slopes;
+
+    auto addSlope = [&](double slope)
+    {
+        // A row with slope zero only repeats a bound of the column
+        if(std::isfinite(slope) && slope != 0.0 && std::find(slopes.begin(), slopes.end(), slope) == slopes.end())
+            slopes.push_back(slope);
+    };
+
+    for(double a : { lower, upper, 0.5 * (lower + upper) })
+        addSlope(getFunctionDerivative(function, 0.0, a));
+
+    addSlope((getFunctionValue(function, 0.0, upper) - getFunctionValue(function, 0.0, lower)) / (upper - lower));
+
+    for(size_t k = 0; k < slopes.size(); k++)
+    {
+        double slope = slopes[k];
+
+        auto points = getCriticalPoints(function, slope, lower, upper);
+
+        if(!points)
+            continue;
+
+        points->push_back(lower);
+        points->push_back(upper);
+
+        // The minimum and maximum of f(x) - s*x are at the bounds or where f'(x) = s
+        double minimum = infinity;
+        double maximum = -infinity;
+
+        for(double x : *points)
+        {
+            double difference = getFunctionValue(function, 0.0, x) - slope * x;
+            minimum = std::min(minimum, difference);
+            maximum = std::max(maximum, difference);
+        }
+
+        if(!std::isfinite(minimum) || !std::isfinite(maximum))
+            continue;
+
+        std::string suffix = std::to_string(k);
+        addEnvelopeRow(name + "_l" + suffix, { { column, 1.0 }, { argument, -slope } }, minimum, SHOT_DBL_MAX);
+        addEnvelopeRow(name + "_u" + suffix, { { column, 1.0 }, { argument, -slope } }, SHOT_DBL_MIN, maximum);
+    }
 }
 
 int OBBTRelaxation::getColumn(const LinearForm& form)
@@ -812,7 +1086,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         if(argument->terms.empty())
         {
-            result.constant = getFunctionValue(static_cast<int>(function), parameter, argument->constant);
+            result.constant = getFunctionValue(function, parameter, argument->constant);
 
             if(!std::isfinite(result.constant))
                 return (std::nullopt);
@@ -962,6 +1236,33 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
     case E_NonlinearExpressionTypes::Cosh:
         return (applyFunction(Function::Cosh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Sin:
+        return (applyFunction(Function::Sin, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Cos:
+        return (applyFunction(Function::Cos, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Tan:
+        return (applyFunction(Function::Tan, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcSin:
+        return (applyFunction(Function::ArcSin, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcCos:
+        return (applyFunction(Function::ArcCos, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcTan:
+        return (applyFunction(Function::ArcTan, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Sinh:
+        return (applyFunction(Function::Sinh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Tanh:
+        return (applyFunction(Function::Tanh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ErrorFunction:
+        return (applyFunction(Function::Erf, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
 
     case E_NonlinearExpressionTypes::SignPower:
     {
@@ -1278,8 +1579,7 @@ VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) co
             break;
 
         case Definition::Kind::Function:
-            values[j] = getFunctionValue(
-                static_cast<int>(definition.function), definition.parameter, values[definition.first]);
+            values[j] = getFunctionValue(definition.function, definition.parameter, values[definition.first]);
             break;
 
         case Definition::Kind::Linear:

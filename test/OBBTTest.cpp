@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <random>
 #include <string>
@@ -490,6 +491,16 @@ bool envelopeValidityTest()
         std::make_shared<ExpressionExp>(power(difference(X(), Z()), 2.0)),
         std::make_shared<ExpressionSquare>(std::make_shared<ExpressionLog>(sum(Y(), constant(1.0)))),
         product(constant(2.0), std::make_shared<ExpressionExp>(product(X(), Z()))),
+        std::make_shared<ExpressionSin>(difference(X(), Y())),
+        std::make_shared<ExpressionCos>(difference(X(), Y())),
+        std::make_shared<ExpressionTan>(Z()),
+        std::make_shared<ExpressionArcSin>(Z()),
+        std::make_shared<ExpressionArcCos>(product(Z(), constant(0.5))),
+        std::make_shared<ExpressionArcTan>(product(X(), Y())),
+        std::make_shared<ExpressionSinh>(X()),
+        std::make_shared<ExpressionTanh>(difference(X(), Y())),
+        std::make_shared<ExpressionErrorFunction>(product(X(), Y())),
+        std::make_shared<ExpressionSin>(product(X(), Y())),
     };
 
     problem->add(
@@ -653,6 +664,199 @@ bool nonlinearRelaxationTest()
 
     return (passed);
 }
+
+// The rows with fixed slopes of the functions without a known curvature, e.g., sin, over domains with several periods,
+// partly outside the domain of the function, e.g., asin, and in different branches of tan. Each definition row must
+// hold at the points of a fine grid over the domain, and each function must get rows.
+bool fixedSlopeEnvelopeTest()
+{
+    auto solver = createSolver(getMIPSolvers().front().second, false);
+    auto env = solver->getEnvironment();
+
+    using Maker = std::function<NonlinearExpressionPtr(NonlinearExpressionPtr)>;
+
+    auto make = [](auto type) -> Maker
+    { return [](NonlinearExpressionPtr child) { return (std::make_shared<decltype(type)>(child)); }; };
+
+    struct Case
+    {
+        std::string name;
+        Maker function;
+        double lower;
+        double upper;
+
+        // The domain of the function
+        double domainLower = -1e300;
+        double domainUpper = 1e300;
+    };
+
+    std::vector<Case> cases {
+        { "sin", make(ExpressionSin()), -1.0, 2.5 },
+        { "sin", make(ExpressionSin()), -10.0, 7.0 },
+        { "sin", make(ExpressionSin()), 0.1, 0.2 },
+        { "sin", make(ExpressionSin()), 2.0, 4.0 },
+        { "sin", make(ExpressionSin()), -100.0, 100.0 },
+        { "cos", make(ExpressionCos()), -1.0, 2.5 },
+        { "cos", make(ExpressionCos()), -10.0, 7.0 },
+        { "cos", make(ExpressionCos()), 2.0, 4.0 },
+        { "cos", make(ExpressionCos()), -100.0, 100.0 },
+        { "tan", make(ExpressionTan()), -1.2, 1.4 },
+        { "tan", make(ExpressionTan()), 2.0, 4.0 },
+        { "tan", make(ExpressionTan()), -1.5, -1.0 },
+        { "asin", make(ExpressionArcSin()), -0.9, 0.6 },
+        { "asin", make(ExpressionArcSin()), -1.0, 1.0 },
+        { "asin", make(ExpressionArcSin()), -2.0, 0.5, -1.0, 1.0 },
+        { "acos", make(ExpressionArcCos()), -0.9, 0.6 },
+        { "acos", make(ExpressionArcCos()), -1.0, 1.0 },
+        { "acos", make(ExpressionArcCos()), -0.5, 3.0, -1.0, 1.0 },
+        { "atan", make(ExpressionArcTan()), -5.0, 3.0 },
+        { "atan", make(ExpressionArcTan()), 0.0, 10.0 },
+        { "sinh", make(ExpressionSinh()), -3.0, 2.0 },
+        { "sinh", make(ExpressionSinh()), 1.0, 4.0 },
+        { "tanh", make(ExpressionTanh()), -3.0, 2.0 },
+        { "tanh", make(ExpressionTanh()), -0.5, 4.0 },
+        { "erf", make(ExpressionErrorFunction()), -2.0, 1.5 },
+        { "erf", make(ExpressionErrorFunction()), 0.5, 3.0 },
+    };
+
+    bool passed = true;
+
+    for(auto& C : cases)
+    {
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, C.lower, C.upper);
+        problem->add(Variables { x });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        problem->add(std::make_shared<NonlinearConstraint>("f", C.function(variable(x)), SHOT_DBL_MIN, 1e3));
+        problem->finalize();
+
+        OBBTRelaxation relaxation(problem);
+        std::string description = C.name + " over [" + std::to_string(C.lower) + ", " + std::to_string(C.upper) + "]";
+
+        if(!relaxation.addConstraint(problem->numericConstraints[0]) || relaxation.numberOfEnvelopeRows == 0)
+        {
+            std::cout << "  FAILED: " << description << " was left out or has no rows.\n";
+            passed = false;
+            continue;
+        }
+
+        VectorDouble lowerBounds;
+        VectorDouble upperBounds;
+        relaxation.getValidColumnBounds(problem, lowerBounds, upperBounds);
+
+        double lower = std::max(C.lower, C.domainLower);
+        double upper = std::min(C.upper, C.domainUpper);
+        int numberOfPoints = 20001;
+        int numberOfViolations = 0;
+
+        for(int k = 0; k < numberOfPoints; k++)
+        {
+            double point = lower + (upper - lower) * k / (numberOfPoints - 1);
+            auto values = relaxation.calculateColumnValues({ point });
+
+            for(size_t j = 0; j < values.size(); j++)
+            {
+                double tolerance = 1e-9 * std::max(1.0, std::abs(values[j]));
+
+                if(!std::isfinite(values[j]) || values[j] < lowerBounds[j] - tolerance
+                    || values[j] > upperBounds[j] + tolerance)
+                {
+                    if(numberOfViolations++ < 3)
+                        std::cout << "  FAILED: " << description << ": column " << relaxation.columns[j].name << " = "
+                                  << values[j] << " outside its bounds at " << point << "\n";
+                }
+            }
+
+            for(auto& R : relaxation.rows)
+            {
+                double activity = 0.0;
+                double magnitude = 1.0;
+
+                for(auto& T : R.terms)
+                {
+                    activity += T.value * values[T.index];
+                    magnitude = std::max(magnitude, std::abs(T.value * values[T.index]));
+                }
+
+                double tolerance = 1e-9 * magnitude;
+
+                if(R.isDefinition && (activity < R.lowerBound - tolerance || activity > R.upperBound + tolerance))
+                {
+                    if(numberOfViolations++ < 3)
+                        std::cout << "  FAILED: " << description << ": row " << R.name << " violated at " << point
+                                  << ": " << R.lowerBound << " <= " << activity << " <= " << R.upperBound << "\n";
+                }
+            }
+        }
+
+        std::cout << description << ": " << relaxation.numberOfEnvelopeRows << " envelope rows ("
+                  << relaxation.numberOfSkippedEnvelopeRows << " left out), column bounds [" << lowerBounds.back()
+                  << ", " << upperBounds.back() << "]\n";
+
+        if(numberOfViolations > 0)
+            passed = false;
+    }
+
+    return (passed);
+}
+
+// sin(x) >= 0.9 and tanh(x - y) >= 0.5 with x in [0, 3] and y in [-3, 3]. The feasible points have x in
+// [asin(0.9), pi - asin(0.9)] = [1.12, 2.02] and y <= x - atanh(0.5). The rows with the slopes of sin at the bounds
+// give x >= 0.9 and x <= 2.23, and those of tanh y <= x + 0.34.
+bool fixedSlopeRelaxationTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 3.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -3.0, 3.0);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        problem->add(std::make_shared<NonlinearConstraint>(
+            "sin", std::make_shared<ExpressionSin>(variable(x)), 0.9, SHOT_DBL_MAX));
+        problem->add(std::make_shared<NonlinearConstraint>(
+            "tanh", std::make_shared<ExpressionTanh>(difference(variable(x), variable(y))), 0.5, SHOT_DBL_MAX));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << name << ": x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
+                  << ", " << y->upperBound << "]\n";
+
+        double xLower = std::asin(0.9);
+        double xUpper = 3.14159265358979323846 - xLower;
+        double yUpper = xUpper - std::atanh(0.5);
+
+        bool isValid = x->lowerBound <= xLower && x->upperBound >= xUpper && y->upperBound >= yUpper;
+        bool isTightened = x->lowerBound > 0.8 && x->upperBound < 2.4 && y->upperBound < 2.9;
+
+        if(!isValid || !isTightened)
+        {
+            std::cout << "  FAILED: expected valid bounds, with x >= 0.8, x <= 2.4 and y <= 2.9.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -689,6 +893,12 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 7:
         passed = nonlinearRelaxationTest();
+        break;
+    case 8:
+        passed = fixedSlopeEnvelopeTest();
+        break;
+    case 9:
+        passed = fixedSlopeRelaxationTest();
         break;
     }
 

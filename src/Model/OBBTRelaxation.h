@@ -27,7 +27,8 @@ class IMIPSolver;
 
 // The LP relaxation of optimality-based bound tightening. Its first columns are the variables of the problem, with the
 // same indexes. Each other column is an auxiliary variable for a subexpression: a linear form, the product of two
-// columns, or a univariate function of a column, e.g., exp or a power, with envelope rows that relax its definition.
+// columns, or a univariate function of a column, e.g., exp, sin or a power, with envelope rows that relax its
+// definition.
 // A nonlinear expression is relaxed recursively, e.g., x^2*y as u*y with u = x^2, and (x-y)*(x-y) as w^2 with
 // w = x - y. A constraint with a part without an envelope is left out, which keeps the relaxation valid.
 //
@@ -104,7 +105,8 @@ public:
 
 private:
     // The univariate functions with envelopes. A square root is a power of 1/2, an inverse a power of -1, and a square
-    // the product of a column with itself.
+    // the product of a column with itself. The functions from Sin on have rows with fixed slopes, which are valid
+    // without a known curvature.
     enum class Function
     {
         Exp,
@@ -112,8 +114,27 @@ private:
         Power,
         SignPower,
         Abs,
-        Cosh
+        Cosh,
+        Sin,
+        Cos,
+        Tan,
+        ArcSin,
+        ArcCos,
+        ArcTan,
+        Sinh,
+        Tanh,
+        Erf
     };
+
+    // The value and the derivative of a function. A function that is not defined at a point gives a value that is not
+    // finite, e.g., the logarithm of zero, and no envelope row is created there.
+    static double getFunctionValue(Function function, double parameter, double x);
+    static double getFunctionDerivative(Function function, double parameter, double x);
+
+    // The points in [lower, upper] where the derivative of a function with rows with fixed slopes equals the slope,
+    // or nothing if there are too many, e.g., for a periodic function over a large domain
+    static std::optional<std::vector<double>> getCriticalPoints(
+        Function function, double slope, double lower, double upper);
 
     // sum(terms) + constant, with the terms sorted by column and without zero coefficients once normalized
     struct LinearForm
@@ -190,6 +211,12 @@ private:
     // The column of a univariate function of a column, or nothing if the function has no envelope over the bounds of
     // the column, e.g., the logarithm of a column without positive values
     std::optional<int> getFunctionColumn(Function function, int argument, double parameter);
+
+    // Adds the rows z >= s*x + min(f(x) - s*x) and z <= s*x + max(f(x) - s*x) over [lower, upper] for the slopes of
+    // the tangents at the bounds and the midpoint and of the secant. These are valid for any curvature, and for a
+    // convex or concave part of a function they are its tangents and secant.
+    void addFixedSlopeRows(
+        const std::string& name, Function function, int column, int argument, double lower, double upper);
 
     // The bounds of a product, function or linear form over the given column bounds
     static std::pair<double, double> getProductBounds(double xL, double xU, double yL, double yU, bool isSquare);
