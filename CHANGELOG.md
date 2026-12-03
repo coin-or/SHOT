@@ -118,7 +118,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Feasibility-based bound tightening propagates the bounds of a positive
   constant to a variable power, `c^y`, to its exponent, as for `exp(y)`: e.g.,
   `2^y <= 8` gives `y <= 3`. Before, a power with a variable exponent gave
-  no bounds.
+  no bounds ([#360]).
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
   whenever a Cbc instance is created ([#350]).
@@ -590,6 +590,7 @@ Changes since SHOT 1.1.
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#358]: https://github.com/coin-or/SHOT/pull/358
+[#360]: https://github.com/coin-or/SHOT/pull/360
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
