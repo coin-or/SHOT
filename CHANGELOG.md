@@ -148,10 +148,6 @@ for how to add entries. Changes in versions before 2.0 are described in the
   unbounded dual problems, updates the iterations and invokes the user's
   `TerminationCheck` callbacks, and the discrete variables of an instance are
   its own ([#350]).
-- Feasibility-based bound tightening propagates the bounds of a positive
-  constant to a variable power, `c^y`, to its exponent, as for `exp(y)`: e.g.,
-  `2^y <= 8` gives `y <= 3`. Before, a power with a variable exponent gave
-  no bounds.
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
   whenever a Cbc instance is created ([#350]).

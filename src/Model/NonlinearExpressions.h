@@ -2400,31 +2400,7 @@ public:
     inline bool tightenBounds(Interval bound) override
     {
         if(secondChild->getMonotonicity() != E_Monotonicity::Constant)
-        {
-            if(firstChild->getMonotonicity() != E_Monotonicity::Constant)
-                return (false);
-
-            // A positive constant to a variable power, c^y = exp(log(c)*y), as for the exponential function: a
-            // nonpositive lower bound carries no information, and a missing upper bound stays missing
-            double base = firstChild->getBounds().l();
-
-            if(!(base > 0.0) || base == 1.0 || bound.u() <= 0.0)
-                return (false);
-
-            double logBase = std::log(base);
-            double logLower = (bound.l() <= 0.0) ? -SHOT_DBL_INF : std::log(bound.l());
-            double logUpper = (bound.u() >= SHOT_DBL_MAX) ? SHOT_DBL_INF : std::log(bound.u());
-
-            // A base below one gives a decreasing power, and dividing by its negative logarithm also turns a missing
-            // bound into one in the other direction
-            double lower = logLower / logBase;
-            double upper = logUpper / logBase;
-
-            if(logBase < 0.0)
-                std::swap(lower, upper);
-
-            return (secondChild->tightenBounds(Interval(lower, upper)));
-        }
+            return (false);
 
         double power = secondChild->getBounds().l();
 
