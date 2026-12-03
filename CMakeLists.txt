@@ -125,6 +125,9 @@ set(HIGHS_EXTERNAL_DIR
     CACHE STRING "The external directory where HiGHS is located)."
 )
 
+# CppAD
+option(USE_EXTERNAL_CPPAD "Use a precompiled, external CppAD library instead of building the bundled submodule" OFF)
+
 # SCIP
 option(HAS_SCIP "Is SCIP available" OFF)
 set(SCIP_DIR
@@ -147,7 +150,7 @@ option(
 set(AMPL_DIR "ThirdParty/ampl")
 set(ARGH_DIR "ThirdParty/argh")
 set(BOOST_DIR "ThirdParty/boost")
-set(CPPAD_DIR "ThirdParty/CppAD")
+set(CPPAD_SOURCE_SUBDIR "ThirdParty/CppAD")
 set(EIGEN_DIR "ThirdParty/eigen")
 set(HIGHS_DIR "ThirdParty/HiGHS")
 set(MCPP_DIR "ThirdParty/mc++")
@@ -659,14 +662,42 @@ target_include_directories(
         "${AMPL_DIR}/include"
         "${ARGH_DIR}"
         "${BOOST_DIR}"
-        # Consume headers installed by the same ExternalProject as cppad_lib.
-        # configure.hpp must match that library's build configuration.
-        "${PROJECT_BINARY_DIR}/CppAD/include"
         "${EIGEN_DIR}"
         "${MCPP_DIR}/include"
         "${PYBIND11_DIR}/include"
         "${SPDLOG_DIR}/include"
 )
+
+# Adding CppAD, either from the bundled submodule built as an external
+# project, or from a precompiled, external installation. An external
+# installation provides matching headers and library by construction, like
+# the bundled build does; do not mix headers and library from different ones.
+if(USE_EXTERNAL_CPPAD)
+    find_package(CPPAD REQUIRED)
+    message(STATUS "Using external CppAD ${CPPAD_VERSION}")
+    if(CPPAD_LIBRARY_DIRS)
+        list(GET CPPAD_LIBRARY_DIRS 0 CPPAD_LIB_DIR)
+    else()
+        set(CPPAD_LIB_DIR "")
+    endif()
+    target_include_directories(SHOTBuildSettings SYSTEM INTERFACE ${CPPAD_INCLUDE_DIRS})
+else()
+    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/${CPPAD_SOURCE_SUBDIR}/CMakeLists.txt")
+        message(
+            FATAL_ERROR
+                "CppAD submodule not found in ${CPPAD_SOURCE_SUBDIR}. "
+                "Run 'git submodule update --init --recursive' to fetch it, "
+                "or configure with -DUSE_EXTERNAL_CPPAD=on to use a precompiled, external CppAD instead."
+        )
+    endif()
+    target_include_directories(
+        SHOTBuildSettings SYSTEM
+        INTERFACE
+            # Consume headers installed by the same ExternalProject as cppad_lib.
+            # configure.hpp must match that library's build configuration.
+            "${PROJECT_BINARY_DIR}/CppAD/include"
+    )
+endif()
 
 foreach(
     _backend
@@ -798,68 +829,73 @@ ExternalProject_Add(
         -DSPDLOG_BUILD_SHARED=OFF ${SHOT_EXTERNAL_MSVC_ARGS}
 )
 
-# Adding CppAD using as an external project
-# CppAD rejects RelWithDebInfo (its check compares a lowercased build type with
-# a mixed-case name), and only distinguishes Debug from optimized builds anyway.
-set(CPPAD_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
-if(CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(CPPAD_BUILD_TYPE Release)
-endif()
-set(CPPAD_CMAKE_ARGS
-    -DCMAKE_BUILD_TYPE=${CPPAD_BUILD_TYPE}
-    -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
-    -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-    -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-    -Dcppad_prefix=${CMAKE_CURRENT_BINARY_DIR}/CppAD
-    -DCMAKE_CXX_STANDARD=17
-    -DCMAKE_CXX_STANDARD_REQUIRED=ON
-    ${SHOT_EXTERNAL_MSVC_ARGS}
-)
+if(NOT USE_EXTERNAL_CPPAD)
+    # Adding CppAD using as an external project
+    # CppAD rejects RelWithDebInfo (its check compares a lowercased build type with
+    # a mixed-case name), and only distinguishes Debug from optimized builds anyway.
+    set(CPPAD_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
+    if(CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        set(CPPAD_BUILD_TYPE Release)
+    endif()
+    set(CPPAD_CMAKE_ARGS
+        -DCMAKE_BUILD_TYPE=${CPPAD_BUILD_TYPE}
+        -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+        -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+        -Dcppad_prefix=${CMAKE_CURRENT_BINARY_DIR}/CppAD
+        -DCMAKE_CXX_STANDARD=17
+        -DCMAKE_CXX_STANDARD_REQUIRED=ON
+        ${SHOT_EXTERNAL_MSVC_ARGS}
+    )
 
-set(CPPAD_SOURCE_DIR "${PROJECT_SOURCE_DIR}/${CPPAD_DIR}")
-if(MSVC)
-    # CppAD otherwise uses the first C compiler on PATH, and CMake does not
-    # accept another C compiler than MSVC beside it. Only with MSVC, since a
-    # changed compiler resets the cache of existing CppAD builds.
-    list(APPEND CPPAD_CMAKE_ARGS "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
-    list(APPEND CPPAD_CMAKE_ARGS "-Dcppad_cxx_flags=/std:c++17 /Zc:__cplusplus")
-    # Upstream unconditionally requires pkg-config to discover optional Eigen.
-    # SHOT uses Eigen independently of CppAD. Adapt a build-local source copy
-    # rather than modifying the submodule or requiring Unix tools on Windows.
-    set(CPPAD_SOURCE_DIR "${PROJECT_BINARY_DIR}/cppad-source")
-    file(COPY "${PROJECT_SOURCE_DIR}/${CPPAD_DIR}/" DESTINATION "${CPPAD_SOURCE_DIR}")
-    file(WRITE "${CPPAD_SOURCE_DIR}/cmake/eigen_info.cmake" "macro(eigen_info)\n  set(cppad_has_eigen 0)\nendmacro()\n")
-endif()
+    set(CPPAD_SOURCE_DIR "${PROJECT_SOURCE_DIR}/${CPPAD_SOURCE_SUBDIR}")
+    if(MSVC)
+        # CppAD otherwise uses the first C compiler on PATH, and CMake does not
+        # accept another C compiler than MSVC beside it. Only with MSVC, since a
+        # changed compiler resets the cache of existing CppAD builds.
+        list(APPEND CPPAD_CMAKE_ARGS "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+        list(APPEND CPPAD_CMAKE_ARGS "-Dcppad_cxx_flags=/std:c++17 /Zc:__cplusplus")
+        # Upstream unconditionally requires pkg-config to discover optional Eigen.
+        # SHOT uses Eigen independently of CppAD. Adapt a build-local source copy
+        # rather than modifying the submodule or requiring Unix tools on Windows.
+        set(CPPAD_SOURCE_DIR "${PROJECT_BINARY_DIR}/cppad-source")
+        file(COPY "${PROJECT_SOURCE_DIR}/${CPPAD_SOURCE_SUBDIR}/" DESTINATION "${CPPAD_SOURCE_DIR}")
+        file(
+            WRITE "${CPPAD_SOURCE_DIR}/cmake/eigen_info.cmake"
+            "macro(eigen_info)\n  set(cppad_has_eigen 0)\nendmacro()\n"
+        )
+    endif()
 
-# Add macOS-specific settings for proper @rpath usage
-if(APPLE)
-    list(APPEND CPPAD_CMAKE_ARGS -DCMAKE_MACOSX_RPATH=ON -DCMAKE_INSTALL_NAME_DIR=@rpath)
-endif()
+    # Add macOS-specific settings for proper @rpath usage
+    if(APPLE)
+        list(APPEND CPPAD_CMAKE_ARGS -DCMAKE_MACOSX_RPATH=ON -DCMAKE_INSTALL_NAME_DIR=@rpath)
+    endif()
 
-# Set CppAD library path
-set(CPPAD_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD/lib")
-if(MSVC)
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/cppad_lib.lib")
-elseif(APPLE)
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.dylib")
-else()
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.so")
-endif()
+    # Set CppAD library path
+    set(CPPAD_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD/lib")
+    if(MSVC)
+        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/cppad_lib.lib")
+    elseif(APPLE)
+        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.dylib")
+    else()
+        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.so")
+    endif()
 
-# cppad_lib is copied to CPPAD_LIBRARY by installation, not by compilation.
-# Associate it with that step so Ninja has a producer in a clean build.
-set(CPPAD_BYPRODUCT_ARGS BUILD_BYPRODUCTS "${CPPAD_LIBRARY}")
-if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
-    set(CPPAD_BYPRODUCT_ARGS INSTALL_BYPRODUCTS "${CPPAD_LIBRARY}")
+    # cppad_lib is copied to CPPAD_LIBRARY by installation, not by compilation.
+    # Associate it with that step so Ninja has a producer in a clean build.
+    set(CPPAD_BYPRODUCT_ARGS BUILD_BYPRODUCTS "${CPPAD_LIBRARY}")
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+        set(CPPAD_BYPRODUCT_ARGS INSTALL_BYPRODUCTS "${CPPAD_LIBRARY}")
+    endif()
+    ExternalProject_Add(
+        cppad
+        # Keep the external project's work directory distinct from the CppAD
+        # installation directory on case-insensitive Windows filesystems.
+        PREFIX cppad-project
+        SOURCE_DIR ${CPPAD_SOURCE_DIR}
+        CMAKE_ARGS ${CPPAD_CMAKE_ARGS} ${CPPAD_BYPRODUCT_ARGS}
+    )
 endif()
-ExternalProject_Add(
-    cppad
-    # Keep the external project's work directory distinct from the CppAD
-    # installation directory on case-insensitive Windows filesystems.
-    PREFIX cppad-project
-    SOURCE_DIR ${CPPAD_SOURCE_DIR}
-    CMAKE_ARGS ${CPPAD_CMAKE_ARGS} ${CPPAD_BYPRODUCT_ARGS}
-)
 
 # Creates the helper library
 set(SHOT_INTERNAL_LIBRARY_TYPE STATIC)
@@ -889,7 +925,9 @@ add_library(
 target_link_libraries(SHOTHelper tinyxml2 SHOTBuildSettings)
 
 add_dependencies(SHOTHelper spdlog)
-add_dependencies(SHOTHelper cppad)
+if(NOT USE_EXTERNAL_CPPAD)
+    add_dependencies(SHOTHelper cppad)
+endif()
 
 # Creates the model library
 add_library(
@@ -946,8 +984,12 @@ if(HAS_PYTHON)
         pybind11_add_module(SHOTpy src/SHOTpy.cpp)
         unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
     endif()
-    add_dependencies(SHOTpy cppad)
-    target_link_libraries(SHOTpy PRIVATE SHOTSolver SHOTBuildSettings ${CPPAD_LIBRARY})
+    if(NOT USE_EXTERNAL_CPPAD)
+        add_dependencies(SHOTpy cppad)
+        target_link_libraries(SHOTpy PRIVATE SHOTSolver SHOTBuildSettings ${CPPAD_LIBRARY})
+    else()
+        target_link_libraries(SHOTpy PRIVATE SHOTSolver SHOTBuildSettings CPPAD::CPPAD)
+    endif()
     # pybind11 requires Python.h before the standard headers in the precompiled header.
     set_target_properties(SHOTpy PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
@@ -971,14 +1013,17 @@ if(HAS_PYTHON)
         LIBRARY DESTINATION . COMPONENT Python
         RUNTIME DESTINATION . COMPONENT Python
     )
-    install(
-        DIRECTORY ${CPPAD_LIB_DIR}/
-        DESTINATION .
-        COMPONENT Python
-        FILES_MATCHING
-        PATTERN "libcppad_lib*.so*"
-        PATTERN "libcppad_lib*.dylib"
-    )
+    # The bundled CppAD library is installed into the wheel; an external one stays where it is installed.
+    if(NOT USE_EXTERNAL_CPPAD)
+        install(
+            DIRECTORY ${CPPAD_LIB_DIR}/
+            DESTINATION .
+            COMPONENT Python
+            FILES_MATCHING
+            PATTERN "libcppad_lib*.so*"
+            PATTERN "libcppad_lib*.dylib"
+        )
+    endif()
 
     # Ensure CppAD symbols are shared between SHOTpy and SHOTSolver
     # This prevents ODR violations with CppAD's static local variables in templates
@@ -1440,7 +1485,9 @@ target_include_directories(
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/SHOT>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/SHOT/thirdparty>
 )
-add_dependencies(SHOTSolver cppad)
+if(NOT USE_EXTERNAL_CPPAD)
+    add_dependencies(SHOTSolver cppad)
+endif()
 
 if(APPLE)
     set_target_properties(SHOTSolver PROPERTIES INSTALL_RPATH "@loader_path;${CONOPT_LIBRARY_DIR}")
@@ -1494,7 +1541,11 @@ endif()
 target_link_libraries(SHOTSolver PRIVATE SHOTModel SHOTHelper)
 
 # Link CppAD library
-target_link_libraries(SHOTSolver PRIVATE ${CPPAD_LIBRARY})
+if(USE_EXTERNAL_CPPAD)
+    target_link_libraries(SHOTSolver PRIVATE CPPAD::CPPAD)
+else()
+    target_link_libraries(SHOTSolver PRIVATE ${CPPAD_LIBRARY})
+endif()
 
 # Link stdc++fs into SHOTSolver on toolchains that need it.
 target_link_libraries(SHOTSolver PRIVATE CXX::Filesystem)
@@ -1598,16 +1649,19 @@ install(
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Development
 )
 
-# CppAD is built with ExternalProject, so it has no install target in this
+# The bundled CppAD is built with ExternalProject, so it has no install target in this
 # CMake tree. Install the versioned library and its symlinks together.
-install(
-    DIRECTORY "${CPPAD_LIB_DIR}/"
-    DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-    COMPONENT Runtime
-    FILES_MATCHING
-    PATTERN "libcppad_lib*.so*"
-    PATTERN "libcppad_lib*.dylib"
-)
+# An external CppAD stays where it is installed instead.
+if(NOT USE_EXTERNAL_CPPAD)
+    install(
+        DIRECTORY "${CPPAD_LIB_DIR}/"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        COMPONENT Runtime
+        FILES_MATCHING
+        PATTERN "libcppad_lib*.so*"
+        PATTERN "libcppad_lib*.dylib"
+    )
+endif()
 
 # HiGHS' FAST_BUILD target does not install its shared library itself.
 if(HAS_HIGHS AND NOT USE_EXTERNAL_HIGHS)
@@ -1631,6 +1685,14 @@ install(
     DESTINATION "${SHOT_CMAKE_INSTALL_DIR}"
     COMPONENT Development
 )
+if(USE_EXTERNAL_CPPAD)
+    # Consumers need CppAD's headers for SHOT's public headers, found through the bundled find module.
+    install(
+        FILES "${PROJECT_SOURCE_DIR}/cmake/FindCPPAD.cmake"
+        DESTINATION "${SHOT_CMAKE_INSTALL_DIR}"
+        COMPONENT Development
+    )
+endif()
 
 # SHOT's headers have generic names, e.g., Solver.h, so they are installed in
 # include/SHOT. Public headers refer to these bundled header-only dependencies.
@@ -1650,13 +1712,18 @@ install(
     COMPONENT Development
 )
 install(
-    DIRECTORY
-        "${PROJECT_SOURCE_DIR}/${BOOST_DIR}/boost" "${PROJECT_SOURCE_DIR}/${EIGEN_DIR}/Eigen"
-        "${PROJECT_SOURCE_DIR}/${EIGEN_DIR}/unsupported" "${PROJECT_SOURCE_DIR}/${SPDLOG_DIR}/include/spdlog"
-        "${PROJECT_BINARY_DIR}/CppAD/include/cppad"
+    DIRECTORY "${PROJECT_SOURCE_DIR}/${BOOST_DIR}/boost" "${PROJECT_SOURCE_DIR}/${EIGEN_DIR}/Eigen"
+              "${PROJECT_SOURCE_DIR}/${EIGEN_DIR}/unsupported" "${PROJECT_SOURCE_DIR}/${SPDLOG_DIR}/include/spdlog"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/SHOT/thirdparty"
     COMPONENT Development
 )
+if(NOT USE_EXTERNAL_CPPAD)
+    install(
+        DIRECTORY "${PROJECT_BINARY_DIR}/CppAD/include/cppad"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/SHOT/thirdparty"
+        COMPONENT Development
+    )
+endif()
 install(
     FILES "${PROJECT_SOURCE_DIR}/${TINYXML2_DIR}/tinyxml2.h"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/SHOT/thirdparty"
