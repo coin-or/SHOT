@@ -1349,7 +1349,8 @@ file(
 
 # Creates the SHOT library that is linked to the executable
 add_library(SHOTSolver SHARED ${SOURCES})
-if(WIN32)
+option (SHOT_INSTALL_RUNTIME_DLLS "install dlls" ON)
+if(WIN32 AND SHOT_INSTALL_RUNTIME_DLLS)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
     set(SHOT_RUNTIME_DLLS "")
