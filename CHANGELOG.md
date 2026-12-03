@@ -115,15 +115,21 @@ for how to add entries. Changes in versions before 2.0 are described in the
   unbounded dual problems, updates the iterations and invokes the user's
   `TerminationCheck` callbacks, and the discrete variables of an instance are
   its own ([#350]).
+- Feasibility-based bound tightening propagates the bounds of a positive
+  constant to a variable power, `c^y`, to its exponent, as for `exp(y)`: e.g.,
+  `2^y <= 8` gives `y <= 3`. Before, a power with a variable exponent gave
+  no bounds ([#360]).
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
   whenever a Cbc instance is created ([#350]).
+- SHOT as a GAMS solver also uses the GAMS option `threads` for
+  `Primal.FixedInteger.NumberOfThreads` when it gives more than one thread;
+  otherwise, the NLP problems are still solved with one thread ([#355]).
 - A positive constant to a variable power, `c^y`, is simplified to
-  `exp(log(c)*y)`, e.g., `2^(x - y)` to `exp(0.693*x - 0.693*y)`, so that bound
-  tightening and the relaxations handle it as the exponential function.
-  Before, feasibility-based bound tightening gave no bounds through it, and the
-  LP relaxation of optimality-based bound tightening left out its constraint
-  ([#361]).
+  `exp(log(c)*y)`, e.g., `2^(x - y)` to `exp(0.693*x - 0.693*y)`, so that it is
+  handled as the exponential function everywhere, e.g., by the relaxations.
+  Before, the LP relaxation of optimality-based bound tightening left out its
+  constraint ([#361]).
 
 ### Fixed
 
@@ -591,7 +597,9 @@ Changes since SHOT 1.1.
 [#351]: https://github.com/coin-or/SHOT/pull/351
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
+[#355]: https://github.com/coin-or/SHOT/pull/355
 [#358]: https://github.com/coin-or/SHOT/pull/358
+[#360]: https://github.com/coin-or/SHOT/pull/360
 [#361]: https://github.com/coin-or/SHOT/pull/361
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
