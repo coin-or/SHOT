@@ -11,6 +11,7 @@
 #pragma once
 #include "TaskBase.h"
 
+#include <optional>
 #include <string>
 
 #include "../Structs.h"
@@ -24,7 +25,8 @@ namespace SHOT
 class TaskPerformOBBT : public TaskBase
 {
 public:
-    TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source);
+    // The objective value of the starting point, if it is feasible, can be the cutoff of the relaxation
+    TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
     ~TaskPerformOBBT() override;
     void run() override;
     std::string getType() override;
@@ -40,6 +42,12 @@ public:
 
 private:
     ProblemPtr sourceProblem;
+    VectorDouble startingPoint;
+
+    // The objective value of the starting point, e.g., given to Solver::setStartingPoint() or the initial values of an
+    // AMPL or GAMS model, if it fulfills the bounds, the integrality and the constraints of the problem within the
+    // primal tolerances
+    std::optional<double> getStartingPointObjectiveValue();
 };
 
 } // namespace SHOT

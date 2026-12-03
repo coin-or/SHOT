@@ -10,7 +10,9 @@
 
 #include "TaskPerformOBBT.h"
 
+#include "../DualSolver.h"
 #include "../Output.h"
+#include "../Results.h"
 #include "../Settings.h"
 #include "../TaskHandler.h"
 #include "../Timing.h"
@@ -92,7 +94,10 @@ namespace
     }
 } // namespace
 
-TaskPerformOBBT::TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source) : TaskBase(envPtr), sourceProblem(source) { }
+TaskPerformOBBT::TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
+    : TaskBase(envPtr), sourceProblem(source), startingPoint(std::move(point))
+{
+}
 
 TaskPerformOBBT::~TaskPerformOBBT() = default;
 
@@ -111,6 +116,8 @@ void TaskPerformOBBT::run()
         = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.MinImprovement.Relative");
     auto variableSelection = static_cast<ES_OBBTVariableSelection>(
         env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.VariableSelection"));
+    bool useObjectiveCutoff
+        = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff");
 
     int numberOfSkippedRows = 0;
     int numberOfSolves = 0;
@@ -127,6 +134,39 @@ void TaskPerformOBBT::run()
     {
         if(!relaxation.addConstraint(C))
             numberOfSkippedRows++;
+    }
+
+    // The objective function is not worse than a cutoff, which only removes points that cannot improve on it: the
+    // cutoff of the dual problems when it is given by the user or a known solution, or the objective value of a
+    // feasible starting point, whichever is better. An objective bound from feasibility-based bound tightening holds
+    // over the whole domain, so it is not used. The cutoff is relaxed by the same tolerance as in the dual problems.
+    std::optional<double> objectiveCutoff;
+
+    if(useObjectiveCutoff)
+    {
+        bool isMinimize = sourceProblem->objectiveFunction->properties.isMinimize;
+        std::optional<double> cutoff;
+
+        if((env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue") || env->results->hasPrimalSolution())
+            && std::abs(env->dualSolver->cutOffToUse) < infiniteBound)
+        {
+            cutoff = env->dualSolver->cutOffToUse;
+        }
+
+        if(auto value = getStartingPointObjectiveValue();
+            value && (!cutoff || (isMinimize ? *value < *cutoff : *value > *cutoff)))
+        {
+            cutoff = value;
+        }
+
+        if(cutoff)
+        {
+            double tolerance = env->settings->getSetting<double>("Dual.MIP.CutOff.Tolerance");
+            double relaxedCutoff = isMinimize ? *cutoff + tolerance : *cutoff - tolerance;
+
+            if(relaxation.addObjectiveCutoff(sourceProblem->objectiveFunction, relaxedCutoff))
+                objectiveCutoff = relaxedCutoff;
+        }
     }
 
     // The variables with a missing bound first, then those with the widest domains, with the index as tie-breaker
@@ -349,8 +389,11 @@ void TaskPerformOBBT::run()
     // The reason is only given when not all variables were done, e.g., at the time limit
     std::string stopped = (stopReason == "all variables done") ? "" : fmt::format(" (stopped: {})", stopReason);
 
-    env->output->outputInfo(fmt::format("  - Optimality-based: {} variables tightened in {} LP {}{}.",
-        numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", stopped));
+    // The objective cutoff is given since the bounds depend on it
+    std::string cutoffText = objectiveCutoff ? fmt::format(" with the objective cutoff {}", *objectiveCutoff) : "";
+
+    env->output->outputInfo(fmt::format("  - Optimality-based: {} variables tightened in {} LP {}{}{}.",
+        numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", cutoffText, stopped));
 
     env->output->outputDebug(
         fmt::format("  - Optimality-based relaxation: {} linear, {} quadratic and {} nonlinear constraints ({} left "
@@ -368,6 +411,54 @@ void TaskPerformOBBT::run()
         numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime));
 
     env->timing->stopTimer("BoundTighteningOBBT");
+}
+
+std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
+{
+    auto& point = startingPoint;
+
+    if(point.size() != static_cast<size_t>(sourceProblem->properties.numberOfVariables))
+        return (std::nullopt);
+
+    for(auto& value : point)
+    {
+        if(!std::isfinite(value))
+            return (std::nullopt);
+    }
+
+    double linearTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
+    double nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+    std::string violation;
+
+    if(!sourceProblem->areVariableBoundsFulfilled(point, linearTolerance))
+        violation = "the variable bounds";
+    else if(!sourceProblem->areIntegralityConstraintsFulfilled(
+                point, env->settings->getSetting<double>("Primal.Tolerance.Integer")))
+        violation = "the integrality";
+    else if(!sourceProblem->areSpecialOrderedSetsFulfilled(point, linearTolerance))
+        violation = "the special ordered sets";
+    else if(!sourceProblem->areLinearConstraintsFulfilled(point, linearTolerance)
+        || !sourceProblem->areQuadraticConstraintsFulfilled(point, nonlinearTolerance)
+        || !sourceProblem->areNonlinearConstraintsFulfilled(point, nonlinearTolerance))
+    {
+        auto mostDeviating = sourceProblem->getMaxNumericConstraintValue(point, sourceProblem->numericConstraints);
+        violation = fmt::format("the constraints, e.g., {} by {}", mostDeviating.constraint->name, mostDeviating.error);
+    }
+
+    if(!violation.empty())
+    {
+        env->output->outputDebug(fmt::format(
+            "  - Optimality-based: the starting point is not used as cutoff, since it violates {}.", violation));
+        return (std::nullopt);
+    }
+
+    double value = sourceProblem->objectiveFunction->calculateValue(point);
+
+    if(!std::isfinite(value) || std::abs(value) >= infiniteBound)
+        return (std::nullopt);
+
+    return (value);
 }
 
 std::string TaskPerformOBBT::getType()

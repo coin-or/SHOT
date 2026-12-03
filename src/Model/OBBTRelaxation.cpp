@@ -1388,6 +1388,94 @@ std::optional<std::pair<double, double>> OBBTRelaxation::getEnclosureBounds(
     }
 }
 
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getFunctionForm(const LinearTerms& linearTerms,
+    const QuadraticTerms* quadraticTerms, const MonomialTerms* monomialTerms, const SignomialTerms* signomialTerms,
+    const NonlinearExpressionPtr& nonlinearExpression)
+{
+    LinearForm form;
+
+    for(auto& T : linearTerms)
+        form.terms.push_back({ T->variable->getIndex(), T->coefficient });
+
+    if(quadraticTerms)
+    {
+        for(auto& T : *quadraticTerms)
+        {
+            form.terms.push_back(
+                { getProductColumn(T->firstVariable->getIndex(), T->secondVariable->getIndex()), T->coefficient });
+        }
+    }
+
+    if(monomialTerms)
+    {
+        for(auto& T : *monomialTerms)
+        {
+            LinearForm product;
+            product.constant = T->coefficient;
+
+            for(auto& V : T->variables)
+            {
+                LinearForm factor;
+                factor.terms.push_back({ V->getIndex(), 1.0 });
+
+                auto result = multiply(product, factor);
+
+                if(!result)
+                    return (std::nullopt);
+
+                product = std::move(*result);
+            }
+
+            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
+            form.constant += product.constant;
+        }
+    }
+
+    if(signomialTerms)
+    {
+        for(auto& T : *signomialTerms)
+        {
+            LinearForm product;
+            product.constant = T->coefficient;
+
+            for(auto& E : T->elements)
+            {
+                LinearForm base;
+                base.terms.push_back({ E->variable->getIndex(), 1.0 });
+
+                auto factor = getPower(base, E->power);
+
+                if(!factor)
+                    return (std::nullopt);
+
+                auto result = multiply(product, *factor);
+
+                if(!result)
+                    return (std::nullopt);
+
+                product = std::move(*result);
+            }
+
+            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
+            form.constant += product.constant;
+        }
+    }
+
+    if(nonlinearExpression)
+    {
+        auto expression = getRelaxedLinearForm(nonlinearExpression);
+
+        if(!expression)
+            return (std::nullopt);
+
+        form.terms.insert(form.terms.end(), expression->terms.begin(), expression->terms.end());
+        form.constant += expression->constant;
+    }
+
+    form.normalize();
+    return (form);
+}
+
 bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
 {
     auto linearConstraint = std::dynamic_pointer_cast<LinearConstraint>(constraint);
@@ -1402,92 +1490,22 @@ bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
     if(nonlinearConstraint && nonlinearConstraint->properties.hasNonalgebraicPart)
         return (false);
 
-    LinearForm form;
-
-    for(auto& T : linearConstraint->linearTerms)
-        form.terms.push_back({ T->variable->getIndex(), T->coefficient });
-
     bool hasQuadraticTerms = quadraticConstraint && !quadraticConstraint->quadraticTerms.empty();
-
-    if(hasQuadraticTerms)
-    {
-        for(auto& T : quadraticConstraint->quadraticTerms)
-        {
-            form.terms.push_back(
-                { getProductColumn(T->firstVariable->getIndex(), T->secondVariable->getIndex()), T->coefficient });
-        }
-    }
 
     bool hasNonlinearParts = nonlinearConstraint
         && (!nonlinearConstraint->monomialTerms.empty() || !nonlinearConstraint->signomialTerms.empty()
             || nonlinearConstraint->nonlinearExpression);
 
-    if(hasNonlinearParts)
-    {
-        for(auto& T : nonlinearConstraint->monomialTerms)
-        {
-            LinearForm product;
-            product.constant = T->coefficient;
+    auto form = getFunctionForm(linearConstraint->linearTerms,
+        quadraticConstraint ? &quadraticConstraint->quadraticTerms : nullptr,
+        nonlinearConstraint ? &nonlinearConstraint->monomialTerms : nullptr,
+        nonlinearConstraint ? &nonlinearConstraint->signomialTerms : nullptr,
+        nonlinearConstraint ? nonlinearConstraint->nonlinearExpression : nullptr);
 
-            for(auto& V : T->variables)
-            {
-                LinearForm factor;
-                factor.terms.push_back({ V->getIndex(), 1.0 });
+    if(!form)
+        return (false);
 
-                auto result = multiply(product, factor);
-
-                if(!result)
-                    return (false);
-
-                product = std::move(*result);
-            }
-
-            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
-            form.constant += product.constant;
-        }
-
-        for(auto& T : nonlinearConstraint->signomialTerms)
-        {
-            LinearForm product;
-            product.constant = T->coefficient;
-
-            for(auto& E : T->elements)
-            {
-                LinearForm base;
-                base.terms.push_back({ E->variable->getIndex(), 1.0 });
-
-                auto factor = getPower(base, E->power);
-
-                if(!factor)
-                    return (false);
-
-                auto result = multiply(product, *factor);
-
-                if(!result)
-                    return (false);
-
-                product = std::move(*result);
-            }
-
-            form.terms.insert(form.terms.end(), product.terms.begin(), product.terms.end());
-            form.constant += product.constant;
-        }
-
-        if(nonlinearConstraint->nonlinearExpression)
-        {
-            auto expression = getRelaxedLinearForm(nonlinearConstraint->nonlinearExpression);
-
-            if(!expression)
-                return (false);
-
-            form.terms.insert(form.terms.end(), expression->terms.begin(), expression->terms.end());
-            form.constant += expression->constant;
-        }
-    }
-
-    form.normalize();
-
-    addRow(constraint->name, std::move(form.terms), constraint->constant + form.constant, constraint->valueLHS,
+    addRow(constraint->name, std::move(form->terms), constraint->constant + form->constant, constraint->valueLHS,
         constraint->valueRHS, false);
 
     if(hasNonlinearParts)
@@ -1496,6 +1514,36 @@ bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
         numberOfQuadraticConstraints++;
     else
         numberOfLinearConstraints++;
+
+    return (true);
+}
+
+bool OBBTRelaxation::addObjectiveCutoff(const std::shared_ptr<ObjectiveFunction>& objective, double cutoff)
+{
+    auto linearObjective = std::dynamic_pointer_cast<LinearObjectiveFunction>(objective);
+
+    if(!linearObjective || objective->properties.hasNonalgebraicPart)
+        return (false);
+
+    auto quadraticObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(objective);
+    auto nonlinearObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective);
+
+    auto form = getFunctionForm(linearObjective->linearTerms,
+        quadraticObjective ? &quadraticObjective->quadraticTerms : nullptr,
+        nonlinearObjective ? &nonlinearObjective->monomialTerms : nullptr,
+        nonlinearObjective ? &nonlinearObjective->signomialTerms : nullptr,
+        nonlinearObjective ? nonlinearObjective->nonlinearExpression : nullptr);
+
+    if(!form)
+        return (false);
+
+    if(form->terms.empty())
+        return (true);
+
+    bool isMinimize = objective->properties.isMinimize;
+
+    addRow("objective_cutoff", std::move(form->terms), objective->constant + form->constant,
+        isMinimize ? SHOT_DBL_MIN : cutoff, isMinimize ? cutoff : SHOT_DBL_MAX, false);
 
     return (true);
 }

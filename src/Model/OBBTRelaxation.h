@@ -24,6 +24,11 @@ namespace SHOT
 {
 
 class IMIPSolver;
+class LinearTerms;
+class MonomialTerms;
+class ObjectiveFunction;
+class QuadraticTerms;
+class SignomialTerms;
 
 // The LP relaxation of optimality-based bound tightening. Its first columns are the variables of the problem, with the
 // same indexes. Each other column is an auxiliary variable for a subexpression: a linear form, the product of two
@@ -68,6 +73,11 @@ public:
     // Adds the linear, quadratic and nonlinear constraints of the problem. Returns false for a constraint that is left
     // out, since a part of it has no envelope.
     bool addConstraint(const NumericConstraintPtr& constraint);
+
+    // Adds the row f(x) <= cutoff for a minimization problem and f(x) >= cutoff for a maximization problem, so that
+    // only points at least as good as the cutoff, e.g., the objective value of a known solution, are kept. Returns
+    // false if the objective function is left out, since a part of it has no envelope.
+    bool addObjectiveCutoff(const std::shared_ptr<ObjectiveFunction>& objective, double cutoff);
 
     // Gives the relaxation to the MIP solver, with a zero objective function
     bool build(IMIPSolver& solver) const;
@@ -208,6 +218,12 @@ private:
     bool repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
         const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
         const std::vector<std::vector<PairIndexValue>>& columnRows) const;
+
+    // The linear form of a function with linear, quadratic, monomial and signomial terms and a nonlinear expression,
+    // or nothing if a part of it has no envelope
+    std::optional<LinearForm> getFunctionForm(const LinearTerms& linearTerms, const QuadraticTerms* quadraticTerms,
+        const MonomialTerms* monomialTerms, const SignomialTerms* signomialTerms,
+        const NonlinearExpressionPtr& nonlinearExpression);
 
     // Adds lowerBound <= terms + constant <= upperBound
     void addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower, double upper,

@@ -33,7 +33,8 @@
 namespace SHOT
 {
 
-TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source) : TaskBase(envPtr)
+TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
+    : TaskBase(envPtr), startingPoint(std::move(point))
 {
     env->timing->startTimer("BoundTightening");
 
@@ -114,7 +115,7 @@ void TaskPerformBoundTightening::run()
 
     if(performOBBT)
     {
-        TaskPerformOBBT taskPerformOBBT(env, sourceProblem);
+        TaskPerformOBBT taskPerformOBBT(env, sourceProblem, startingPoint);
         taskPerformOBBT.run();
         isTightenedByOBBT = taskPerformOBBT.numberOfTightenedBounds > 0;
         result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;

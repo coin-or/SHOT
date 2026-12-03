@@ -89,6 +89,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   subexpression without an envelope, e.g., `x^y`, gets a column bounded by its
   interval enclosure over the bounds of the variables, so the rest of its
   constraint is kept. Before, such constraints were left out ([#359]).
+- The LP relaxation of optimality-based bound tightening keeps only the points
+  whose objective value is at least as good as a cutoff: the objective value
+  of the starting point, if it is feasible, or `Dual.MIP.CutOff.InitialValue`,
+  whichever is better. The starting point is the initial values of an AMPL or
+  GAMS model, or one given to `Solver::setStartingPoint()` before
+  `setProblem()`, which now accepts it and uses it instead of the one of the
+  model. The objective function is relaxed as a constraint. This removes
+  points that cannot improve on the cutoff, so the bounds hold for every
+  solution at least as good. It can be turned off with
+  `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff`.
 
 ### Changed
 
