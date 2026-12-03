@@ -166,9 +166,10 @@ void ModelingSystemGAMS::updateSettings(SettingsPtr settings)
             " MIP number of threads set to {} by GAMS", env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")));
         if(nthreads > 1)
         {
-           env->settings->updateSetting("Primal.FixedInteger.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
-           env->output->outputDebug(fmt::format(
-              " NLP number of threads set to {} by GAMS", env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads")));
+            env->settings->updateSetting(
+                "Primal.FixedInteger.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
+            env->output->outputDebug(fmt::format(" NLP number of threads set to {} by GAMS",
+                env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads")));
         }
 
 #ifdef GAMS_BUILD
