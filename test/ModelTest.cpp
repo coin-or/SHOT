@@ -96,6 +96,7 @@ bool ModelTestAntiEpigraphReconstruction();
 bool ModelTestArgumentExtraction();
 bool ModelTestBoundTighteningOutcome();
 bool ModelTestKnownSignSimplification();
+bool ModelTestConstantPowerSimplification();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -574,6 +575,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 80:
         passed = ModelTestKnownSignSimplification();
+        break;
+    case 81:
+        passed = ModelTestConstantPowerSimplification();
         break;
     default:
         passed = false;
@@ -13838,6 +13842,211 @@ bool ModelTestKnownSignSimplification()
     if(maxError > tolerance)
     {
         std::cout << "  FAILED: the solution is not feasible in the original problem.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+bool ModelTestConstantPowerSimplification()
+{
+    bool passed = true;
+
+    std::function<int(const NonlinearExpressionPtr&, E_NonlinearExpressionTypes)> countNodes
+        = [&countNodes](const NonlinearExpressionPtr& expression, E_NonlinearExpressionTypes type)
+    {
+        int count = (expression->getType() == type) ? 1 : 0;
+
+        if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            count += countNodes(unary->child, type);
+        }
+        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            count += countNodes(binary->firstChild, type) + countNodes(binary->secondChild, type);
+        }
+        else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& C : general->children)
+                count += countNodes(C, type);
+        }
+
+        return (count);
+    };
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+    auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+
+    // x in [-2, 3] and y in [-1, 2]
+    auto makeVariables = []()
+    {
+        return (std::vector<VariablePtr> { std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 3.0),
+            std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 2.0) });
+    };
+
+    struct Case
+    {
+        std::string name;
+        std::function<NonlinearExpressionPtr(const std::vector<VariablePtr>&)> expression;
+        std::function<double(const VectorDouble&)> value;
+        int expectedPower;
+        int expectedExp;
+    };
+
+    std::vector<Case> cases = {
+        { "2^x is exp(log(2)*x)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(2.0), variable(V[0]))); },
+            [](auto& p) { return (std::pow(2.0, p[0])); }, 0, 1 },
+        { "0.5^y is exp(log(0.5)*y)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(0.5), variable(V[1]))); },
+            [](auto& p) { return (std::pow(0.5, p[1])); }, 0, 1 },
+        { "3^(x - y) is exp(log(3)*x - log(3)*y)",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionPower>(constant(3.0),
+                    std::make_shared<ExpressionSum>(
+                        variable(V[0]), std::make_shared<ExpressionNegate>(variable(V[1])))));
+            },
+            [](auto& p) { return (std::pow(3.0, p[0] - p[1])); }, 0, 1 },
+        { "e^x is exp(x)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(std::exp(1.0)), variable(V[0]))); },
+            [](auto& p) { return (std::exp(p[0])); }, 0, 1 },
+        { "1^x is 1", [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(1.0), variable(V[0]))); },
+            [](auto&) { return (1.0); }, 0, 0 },
+        { "x^y is kept", [&](auto& V) { return (std::make_shared<ExpressionPower>(variable(V[0]), variable(V[1]))); },
+            [](auto& p) { return (std::pow(p[0], p[1])); }, 1, 0 },
+        { "2^x*0.5^y is exp(log(2)*x)*exp(log(0.5)*y)",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionPower>(constant(2.0), variable(V[0])),
+                    std::make_shared<ExpressionPower>(constant(0.5), variable(V[1]))));
+            },
+            [](auto& p) { return (std::pow(2.0, p[0]) * std::pow(0.5, p[1])); }, 0, 2 },
+    };
+
+    // Points within the bounds; x^y is only evaluated at positive x
+    std::vector<VectorDouble> points = { { 0.5, -1.0 }, { 1.3, 0.7 }, { 3.0, 2.0 }, { 2.2, -0.4 } };
+
+    for(auto& C : cases)
+    {
+        auto caseSolver = std::make_unique<Solver>();
+        auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
+        auto V = makeVariables();
+        problem->add(Variables { V[0], V[1] });
+
+        auto expression = simplify(C.expression(V));
+
+        int numberOfPower = countNodes(expression, E_NonlinearExpressionTypes::Power);
+        int numberOfExp = countNodes(expression, E_NonlinearExpressionTypes::Exp);
+
+        std::cout << "\nSub-test: " << C.name << ": " << *expression << "\n";
+
+        if(numberOfPower != C.expectedPower || numberOfExp != C.expectedExp)
+        {
+            std::cout << "  FAILED: " << numberOfPower << " powers and " << numberOfExp << " exponentials, expected "
+                      << C.expectedPower << " and " << C.expectedExp << ".\n";
+            passed = false;
+        }
+
+        for(auto& P : points)
+        {
+            double value = expression->calculate(P);
+
+            if(std::abs(value - C.value(P)) > 1e-12 * std::max(1.0, std::abs(C.value(P))))
+            {
+                std::cout << "  FAILED: the value is " << value << " instead of " << C.value(P) << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    // Through the solver: min -x - y s.t. 2^x + 2^y <= 8 and 3^(x - y) + 3^(y - x) + 0.5^x <= 10, with the optimum
+    // x = y = 2, and feasibility-based bound tightening gives x, y <= 3 from the first constraint
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -10.0, 10.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 8.0);
+    c1->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionPower>(constant(2.0), variable(x)),
+        std::make_shared<ExpressionPower>(constant(2.0), variable(y))));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, 10.0);
+    c2->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionPower>(constant(3.0),
+            std::make_shared<ExpressionSum>(variable(x), std::make_shared<ExpressionNegate>(variable(y)))),
+        std::make_shared<ExpressionPower>(constant(3.0),
+            std::make_shared<ExpressionSum>(variable(y), std::make_shared<ExpressionNegate>(variable(x)))),
+        std::make_shared<ExpressionPower>(constant(0.5), variable(x)) }));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    int numberOfPower = 0;
+    int numberOfExp = 0;
+
+    for(auto& C : env->problem->nonlinearConstraints)
+    {
+        numberOfPower += countNodes(C->nonlinearExpression, E_NonlinearExpressionTypes::Power);
+        numberOfExp += countNodes(C->nonlinearExpression, E_NonlinearExpressionTypes::Exp);
+
+        if(C->properties.convexity != E_Convexity::Convex)
+        {
+            std::cout << "  FAILED: " << C->name << " is not convex.\n";
+            passed = false;
+        }
+    }
+
+    std::cout << "\nSub-test: solver: " << numberOfPower << " powers and " << numberOfExp << " exponentials, x in ["
+              << env->problem->allVariables[0]->lowerBound << ", " << env->problem->allVariables[0]->upperBound
+              << "], y in [" << env->problem->allVariables[1]->lowerBound << ", "
+              << env->problem->allVariables[1]->upperBound << "]\n";
+
+    if(numberOfPower != 0 || numberOfExp != 5)
+    {
+        std::cout << "  FAILED: expected 0 powers and 5 exponentials.\n";
+        passed = false;
+    }
+
+    for(auto& V : env->problem->allVariables)
+    {
+        if(V->upperBound > 3.0 + 1e-6)
+        {
+            std::cout << "  FAILED: the upper bound of " << V->name << " is not tightened to 3.\n";
+            passed = false;
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    std::cout << "\nSub-test: solver: objective " << solver->getPrimalBound() << "\n";
+
+    // Within the termination gap
+    if(std::abs(solver->getPrimalBound() - (-4.0)) > 1e-2)
+    {
+        std::cout << "  FAILED: the objective is not -4.\n";
         passed = false;
     }
 

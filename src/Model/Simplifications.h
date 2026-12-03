@@ -679,6 +679,14 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionPower
     if(firstChildIsConstant && firstChildConstant == 0.0)
         return (std::make_shared<ExpressionConstant>(0.0));
 
+    if(firstChildIsConstant && firstChildConstant > 0.0)
+    {
+        // A positive constant to a variable power is the exponential function c^y = exp(log(c)*y), which bound
+        // tightening and the relaxations handle
+        return (simplify(std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionConstant>(std::log(firstChildConstant)), secondChild))));
+    }
+
     if(secondChildIsConstant)
     {
         if(secondChildConstant == 0.0)

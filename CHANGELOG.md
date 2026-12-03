@@ -118,6 +118,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
   whenever a Cbc instance is created ([#350]).
+- A positive constant to a variable power, `c^y`, is simplified to
+  `exp(log(c)*y)`, e.g., `2^(x - y)` to `exp(0.693*x - 0.693*y)`, so that bound
+  tightening and the relaxations handle it as the exponential function.
+  Before, feasibility-based bound tightening gave no bounds through it, and the
+  LP relaxation of optimality-based bound tightening left out its constraint.
 
 ### Fixed
 
