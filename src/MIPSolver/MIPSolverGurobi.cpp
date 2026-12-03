@@ -234,6 +234,11 @@ bool MIPSolverGurobi::replaceLinearObjective(const std::vector<PairIndexValue>& 
 
     try
     {
+        // The basis stays primal feasible when only the objective function changes, so the primal simplex continues
+        // from it, while the dual simplex first has to restore dual feasibility
+        if(!isProblemDiscrete)
+            gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_PRIMAL);
+
         // The coefficients changed temporarily for an unbounded dual problem are not restored over the new ones
         objectiveCoefficientsToRestore.clear();
 
@@ -878,6 +883,30 @@ void MIPSolverGurobi::restoreObjectiveCoefficients()
         modelUpdated = true;
     }
     objectiveCoefficientsToRestore.clear();
+}
+
+E_ProblemSolutionStatus MIPSolverGurobi::solveLPProblemWithDualSimplex()
+{
+    if(isProblemDiscrete)
+        return (E_ProblemSolutionStatus::Error);
+
+    try
+    {
+        // The basis is cleared, since the dual simplex otherwise ends at the same optimal basis with the same dual
+        // values
+        gurobiModel->reset();
+        gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_DUAL);
+
+        auto status = solveProblem();
+
+        gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_PRIMAL);
+        return (status);
+    }
+    catch(GRBException& e)
+    {
+        env->output->outputError("        Error when solving LP problem with the dual simplex", e.getMessage());
+        return (E_ProblemSolutionStatus::Error);
+    }
 }
 
 E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()

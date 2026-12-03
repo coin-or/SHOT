@@ -1793,7 +1793,15 @@ bool MIPSolverSCIP::isLinearProgram() const
         && !hasQuadraticObjective);
 }
 
-E_ProblemSolutionStatus MIPSolverSCIP::solveWithLPSolver()
+E_ProblemSolutionStatus MIPSolverSCIP::solveLPProblemWithDualSimplex()
+{
+    if(!solveLPsWithLPSolver || !isLinearProgram())
+        return (E_ProblemSolutionStatus::Error);
+
+    return (solveWithLPSolver(true));
+}
+
+E_ProblemSolutionStatus MIPSolverSCIP::solveWithLPSolver(bool isDualSimplex)
 {
     currentSolutions.clear();
     cachedSolutionHasChanged = true;
@@ -1818,7 +1826,8 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveWithLPSolver()
 
         lpSolutionStatus = lpSolver->solve(timeLimit,
             getToleranceForSolver("Primal.Tolerance.LinearConstraint", 1e-17, 1e-3, "SCIP_LPPAR_FEASTOL"),
-            getToleranceForSolver("Dual.MIP.OptimalityTolerance", 1e-17, 1e-3, "SCIP_LPPAR_DUALFEASTOL"));
+            getToleranceForSolver("Dual.MIP.OptimalityTolerance", 1e-17, 1e-3, "SCIP_LPPAR_DUALFEASTOL"),
+            isDualSimplex);
     }
     catch(std::exception& e)
     {

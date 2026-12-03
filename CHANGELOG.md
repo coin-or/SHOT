@@ -99,6 +99,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `1e-12` times the largest one are set to zero, and the dual value of a row
   with such a column is shifted so that the reduced cost becomes zero or gets
   the sign that uses the other bound of the column.
+- The LP problems of optimality-based bound tightening are solved with the
+  primal simplex by HiGHS, Gurobi and SCIP's LP solver. They only differ in
+  the objective function, so the previous basis stays primal feasible, while
+  the dual simplex first has to restore dual feasibility, which took most of
+  the time, e.g., 155 s instead of 27 s with HiGHS. The dual values of the
+  primal simplex are only dual feasible within the tolerance at the end, so
+  when the bound from them prevents a tightening that the objective value
+  gives, the LP problem is solved again from scratch with the dual simplex.
+  `IMIPSolver::solveLPProblemWithDualSimplex()` does this.
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled

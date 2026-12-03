@@ -112,6 +112,7 @@ void TaskPerformOBBT::run()
     int numberOfOptimalSolves = 0;
     int numberOfNewlyFiniteBounds = 0;
     int numberOfMissingSafeBounds = 0;
+    int numberOfDualSimplexSolves = 0;
     std::string stopReason = "all variables done";
 
     OBBTRelaxation relaxation(sourceProblem);
@@ -224,6 +225,22 @@ void TaskPerformOBBT::run()
             if(!std::isfinite(value))
                 continue;
 
+            double width = V->upperBound - V->lowerBound;
+            double minimumImprovement
+                = std::max(minImprovementAbsolute, (width < infiniteBound) ? minImprovementRelative * width : 0.0);
+
+            double current = isMinimize ? V->lowerBound : V->upperBound;
+            bool isCurrentFinite = isMinimize ? current > -infiniteBound : current < infiniteBound;
+
+            auto getBound = [&](double objectiveValue)
+            {
+                double allowance = 1e-6 * std::max(1.0, std::abs(objectiveValue));
+                return (isMinimize ? objectiveValue - allowance : objectiveValue + allowance);
+            };
+
+            auto isImprovement = [&](double bound)
+            { return (isMinimize ? bound > current + minimumImprovement : bound < current - minimumImprovement); };
+
             auto duals = solver->getConstraintDualSolution();
 
             // The bounds are only applied when they are safe, e.g., SCIP gives no dual values
@@ -237,6 +254,48 @@ void TaskPerformOBBT::run()
             auto safeBound
                 = relaxation.getSafeBound(V->getIndex(), isMinimize, duals, validLowerBounds, validUpperBounds);
 
+            auto isSafeImprovement = [&]()
+            {
+                return (safeBound
+                    && isImprovement(getBound(isMinimize ? std::min(value, *safeBound) : std::max(value, *safeBound))));
+            };
+
+            // The dual values of the primal simplex are only feasible within the tolerance of the LP solver, and such
+            // an error times a large column bound can make the safe bound useless. If the safe bound then prevents a
+            // tightening that the objective value gives, the problem is solved again with the dual simplex.
+            if(!isSafeImprovement() && isImprovement(getBound(value)))
+            {
+                elapsed = env->timing->getElapsedTime("Total");
+                timeLeft = std::min(timeLimit - (elapsed - startTime), totalTimeLimit - elapsed);
+
+                if(timeLeft > 0.0)
+                {
+                    solver->setTimeLimit(std::min(solveTimeLimit, timeLeft));
+
+                    if(solver->solveLPProblemWithDualSimplex() == E_ProblemSolutionStatus::Optimal)
+                    {
+                        numberOfDualSimplexSolves++;
+                        double dualSimplexValue = solver->getObjectiveValue();
+                        auto dualSimplexDuals = solver->getConstraintDualSolution();
+
+                        if(std::isfinite(dualSimplexValue) && (!dualSimplexDuals.empty() || relaxation.rows.empty()))
+                        {
+                            auto dualSimplexSafeBound = relaxation.getSafeBound(
+                                V->getIndex(), isMinimize, dualSimplexDuals, validLowerBounds, validUpperBounds);
+
+                            // Both safe bounds are valid, so the stronger one is used
+                            if(dualSimplexSafeBound)
+                            {
+                                value = dualSimplexValue;
+                                safeBound = !safeBound ? *dualSimplexSafeBound
+                                    : isMinimize       ? std::max(*safeBound, *dualSimplexSafeBound)
+                                                       : std::min(*safeBound, *dualSimplexSafeBound);
+                            }
+                        }
+                    }
+                }
+            }
+
             if(!safeBound)
             {
                 numberOfMissingSafeBounds++;
@@ -244,19 +303,9 @@ void TaskPerformOBBT::run()
             }
 
             value = isMinimize ? std::min(value, *safeBound) : std::max(value, *safeBound);
+            double bound = getBound(value);
 
-            double allowance = 1e-6 * std::max(1.0, std::abs(value));
-            double bound = isMinimize ? value - allowance : value + allowance;
-
-            double width = V->upperBound - V->lowerBound;
-            double minimumImprovement
-                = std::max(minImprovementAbsolute, (width < infiniteBound) ? minImprovementRelative * width : 0.0);
-
-            double current = isMinimize ? V->lowerBound : V->upperBound;
-            bool isCurrentFinite = isMinimize ? current > -infiniteBound : current < infiniteBound;
-            bool isImproved = isMinimize ? bound > current + minimumImprovement : bound < current - minimumImprovement;
-
-            if(!isImproved)
+            if(!isImprovement(bound))
                 continue;
 
             // A bound beyond the other bound of the variable is not applied
@@ -308,10 +357,10 @@ void TaskPerformOBBT::run()
             relaxation.numberOfSkippedEnvelopeRows));
 
     env->output->outputDebug(fmt::format("  - Optimality-based: {} bounds tightened, {} newly finite, {} of {} LP "
-                                         "problems solved to optimality, {} without a safe bound, in {:.2f} s ({:.2f} "
-                                         "s construction).",
+                                         "problems solved to optimality, {} without a safe bound, {} solved again "
+                                         "with the dual simplex, in {:.2f} s ({:.2f} s construction).",
         numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves,
-        numberOfMissingSafeBounds, totalTime, constructionTime));
+        numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime));
 
     env->timing->stopTimer("BoundTighteningOBBT");
 }

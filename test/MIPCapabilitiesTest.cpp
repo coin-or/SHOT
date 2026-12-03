@@ -587,6 +587,33 @@ bool auxiliaryObjectiveReplacementTest()
                     passed = false;
                 }
             }
+
+            // Solving again from scratch with the dual simplex gives the same solution and dual values, and is an
+            // error for the solvers without it
+            if(O.name == "max x + 2y + 10")
+            {
+                bool hasDualSimplex = (name == "Gurobi" || name == "Highs" || name == "SCIP LP solver");
+                auto status = interface->solveLPProblemWithDualSimplex();
+                auto duals = interface->getConstraintDualSolution();
+
+                std::cout << name << ", " << O.name << " with the dual simplex: status " << static_cast<int>(status)
+                          << "\n";
+
+                if(hasDualSimplex
+                    && (status != E_ProblemSolutionStatus::Optimal
+                        || std::abs(interface->getObjectiveValue() - O.expectedValue) > 1e-6 || duals.size() != 3
+                        || std::abs(std::abs(duals[0]) - 1.5) > 1e-6 || std::abs(std::abs(duals[1]) - 0.5) > 1e-6
+                        || std::abs(duals[2]) > 1e-6))
+                {
+                    std::cout << "  FAILED: expected the same solution and dual values as before.\n";
+                    passed = false;
+                }
+                else if(!hasDualSimplex && status != E_ProblemSolutionStatus::Error)
+                {
+                    std::cout << "  FAILED: expected an error from a solver without the dual simplex solve.\n";
+                    passed = false;
+                }
+            }
         }
 
         // A changed bound, x <= 1, and a row added after the solves, y <= 1.5, are used in the next solves
