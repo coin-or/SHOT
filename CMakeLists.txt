@@ -1507,7 +1507,8 @@ file(
 add_library(SHOTSolver SHARED ${SOURCES})
 # The run record is written with the vendored JSON library
 target_include_directories(SHOTSolver SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/ThirdParty")
-if(WIN32)
+option(SHOT_INSTALL_RUNTIME_DLLS "install dlls" ON)
+if(WIN32 AND SHOT_INSTALL_RUNTIME_DLLS)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
     set(SHOT_RUNTIME_DLLS "")
