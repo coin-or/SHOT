@@ -1821,24 +1821,14 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-BoundTighteningResult Problem::doFBBT()
+BoundTighteningResult Problem::doFBBT(const std::string& description)
 {
     env->timing->startTimer("BoundTightening");
 
     double startTime = env->timing->getElapsedTime("BoundTightening");
 
-    if(properties.isReformulated)
-    {
-        env->timing->startTimer("BoundTighteningFBBTReformulated");
-        env->output->outputInfo("");
-        env->output->outputInfo(" Performing bound tightening on reformulated problem.");
-    }
-    else
-    {
-        env->timing->startTimer("BoundTighteningFBBTOriginal");
-        env->output->outputInfo("");
-        env->output->outputInfo(" Performing bound tightening on original problem.");
-    }
+    std::string timer = properties.isReformulated ? "BoundTighteningFBBTReformulated" : "BoundTighteningFBBTOriginal";
+    env->timing->startTimer(timer);
 
     int numberOfIterations = env->settings->getSetting<int>("Model.BoundTightening.FeasibilityBased.MaxIterations");
     double timeLimit = env->settings->getSetting<double>("Model.BoundTightening.FeasibilityBased.TimeLimit");
@@ -1931,20 +1921,12 @@ BoundTighteningResult Problem::doFBBT()
     result.numberOfContradictions = numberOfBoundContradictions - numberOfContradictionsBefore;
     result.isInterrupted = stopTightening;
 
-    if(properties.isReformulated)
-    {
-        env->timing->stopTimer("BoundTighteningFBBTReformulated");
-        env->output->outputInfo(fmt::format("  - Bounds for {} variables tightened in {:.2f} s and {} passes.",
-            numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore,
-            env->timing->getElapsedTime("BoundTighteningFBBTReformulated"), numberOfPasses));
-    }
-    else
-    {
-        env->timing->stopTimer("BoundTighteningFBBTOriginal");
-        env->output->outputInfo(fmt::format("  - Bounds for {} variables tightened in {:.2f} s and {} passes.",
-            numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore,
-            env->timing->getElapsedTime("BoundTighteningFBBTOriginal"), numberOfPasses));
-    }
+    env->timing->stopTimer(timer);
+
+    env->output->outputInfo(fmt::format("  - {}: {} variables tightened in {} {}.", description,
+        result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes"));
+    env->output->outputDebug(
+        fmt::format("  - {} bound tightening took {:.2f} s.", description, env->timing->getElapsedTime(timer)));
 
     if(result.numberOfContradictions > 0)
     {

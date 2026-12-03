@@ -70,6 +70,19 @@ void TaskPerformBoundTightening::run()
     bool performBoundTightening
         = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
 
+    // Optimality-based bound tightening is only performed for the original problem
+    bool performOBBT = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use")
+        && !isSolvedByMIPSolver && !sourceProblem->properties.isReformulated
+        && sourceProblem->properties.numberOfNonlinearVariables > 0;
+
+    if(performBoundTightening || performOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))
+    {
+        env->output->outputInfo("");
+        env->output->outputInfo(sourceProblem->properties.isReformulated
+                ? " Performing bound tightening on reformulated problem."
+                : " Performing bound tightening on original problem.");
+    }
+
     int numberOfContradictionsBefore = sourceProblem->numberOfBoundContradictions;
 
     if(performBoundTightening)
@@ -97,27 +110,25 @@ void TaskPerformBoundTightening::run()
         result += sourceProblem->doFBBT();
     }
 
-    // Optimality-based bound tightening is only performed for the original problem
     bool isTightenedByOBBT = false;
 
-    if(env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use") && !isSolvedByMIPSolver
-        && !sourceProblem->properties.isReformulated && sourceProblem->properties.numberOfNonlinearVariables > 0)
+    if(performOBBT)
     {
         TaskPerformOBBT taskPerformOBBT(env, sourceProblem);
         taskPerformOBBT.run();
         isTightenedByOBBT = taskPerformOBBT.numberOfTightenedBounds > 0;
-        result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedBounds;
+        result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
 
         // The tightened bounds are propagated to the other variables
         if(isTightenedByOBBT && performBoundTightening)
-            result += sourceProblem->doFBBT();
+            result += sourceProblem->doFBBT("Feasibility-based after optimality-based");
     }
 
     bool isTightenedByCallback = applyBoundsFromCallbacks();
 
     if(isTightenedByCallback && performBoundTightening
         && env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseAfterCallback"))
-        result += sourceProblem->doFBBT();
+        result += sourceProblem->doFBBT("Feasibility-based after callback");
 
     // Also the contradictions found outside FBBT, e.g., by the implicit bounds of the objective function above
     result.numberOfContradictions = sourceProblem->numberOfBoundContradictions - numberOfContradictionsBefore;
@@ -161,8 +172,7 @@ bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
     if(numberOfTightenedVariables == 0)
         return (false);
 
-    env->output->outputInfo(
-        fmt::format("  - Bounds for {} variables tightened by a callback.", numberOfTightenedVariables));
+    env->output->outputInfo(fmt::format("  - Callback: {} variables tightened.", numberOfTightenedVariables));
 
     // As in the bound tightening of the reformulated problem, the bounds of its original variables are also bounds in
     // the original problem

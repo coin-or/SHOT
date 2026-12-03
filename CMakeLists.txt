@@ -234,6 +234,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Model/Variables.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Terms.h"
     "${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Constraints.h"
@@ -912,6 +913,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/Variables.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.cpp
 )
