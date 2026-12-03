@@ -964,6 +964,41 @@ bool enclosureRelaxationTest()
         }
     }
 
+    // A positive constant to a variable power is an exponential function, c^y = exp(log(c)*y), with envelope rows,
+    // while a variable to a variable power gets an enclosure column: 2^x + 3^(x+y) + x^y <= 20 gives two function
+    // columns and one enclosure column
+    auto solver = createSolver(getMIPSolvers().front().second, false);
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 1.0, 2.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    auto powers = std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionPower>(std::make_shared<ExpressionConstant>(2.0), variable(x)),
+        std::make_shared<ExpressionPower>(std::make_shared<ExpressionConstant>(3.0), sum(variable(x), variable(y))),
+        std::make_shared<ExpressionPower>(variable(x), variable(y)) });
+
+    problem->add(std::make_shared<NonlinearConstraint>("powers", powers, SHOT_DBL_MIN, 20.0));
+    problem->finalize();
+
+    OBBTRelaxation relaxation(problem);
+    bool isAdded = relaxation.addConstraint(problem->numericConstraints.front());
+
+    std::cout << "2^x + 3^(x+y) + x^y: " << relaxation.numberOfFunctionColumns << " function columns, "
+              << relaxation.numberOfEnclosureColumns << " enclosure columns, " << relaxation.numberOfEnvelopeRows
+              << " envelope rows\n";
+
+    if(!isAdded || relaxation.numberOfFunctionColumns != 2 || relaxation.numberOfEnclosureColumns != 1
+        || relaxation.numberOfEnvelopeRows == 0)
+    {
+        std::cout << "  FAILED: expected two function columns with envelope rows and one enclosure column.\n";
+        passed = false;
+    }
+
     return (passed);
 }
 } // namespace

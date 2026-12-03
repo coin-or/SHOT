@@ -1218,12 +1218,48 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
         auto power = std::static_pointer_cast<ExpressionBinary>(expression);
         auto exponent = getLinearForm(power->secondChild);
 
-        // Only a constant exponent has an envelope
-        if(!exponent || !exponent->terms.empty())
+        if(exponent && exponent->terms.empty())
+        {
+            auto base = getRelaxedLinearForm(power->firstChild);
+            return (base ? getPower(*base, exponent->constant) : std::nullopt);
+        }
+
+        // A positive constant to a variable power, c^y = exp(log(c)*y). A variable base with a variable exponent has
+        // no envelope.
+        auto base = getLinearForm(power->firstChild);
+
+        if(!base || !base->terms.empty() || !(base->constant > 0.0))
             return (std::nullopt);
 
-        auto base = getRelaxedLinearForm(power->firstChild);
-        return (base ? getPower(*base, exponent->constant) : std::nullopt);
+        if(!exponent)
+            exponent = getRelaxedLinearForm(power->secondChild);
+
+        if(!exponent)
+            return (std::nullopt);
+
+        if(base->constant == 1.0)
+        {
+            LinearForm one;
+            one.constant = 1.0;
+            return (one);
+        }
+
+        LinearForm scaledExponent;
+        scaledExponent.constant = std::log(base->constant);
+
+        auto argument = multiply(scaledExponent, *exponent);
+
+        if(!argument)
+            return (std::nullopt);
+
+        auto column = getFunctionColumn(Function::Exp, getColumn(*argument), 0.0);
+
+        if(!column)
+            return (std::nullopt);
+
+        LinearForm result;
+        result.terms.push_back({ *column, 1.0 });
+        return (result);
     }
 
     case E_NonlinearExpressionTypes::Exp:
