@@ -159,6 +159,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - SHOT as a GAMS solver also uses the GAMS option `threads` for
   `Primal.FixedInteger.NumberOfThreads` when it gives more than one thread;
   otherwise, the NLP problems are still solved with one thread ([#355]).
+- A positive constant to a variable power, `c^y`, is simplified to
+  `exp(log(c)*y)`, e.g., `2^(x - y)` to `exp(0.693*x - 0.693*y)`, so that it is
+  handled as the exponential function everywhere, e.g., by the relaxations.
+  Before, the LP relaxation of optimality-based bound tightening left out its
+  constraint ([#361]).
 
 ### Fixed
 
@@ -630,6 +635,7 @@ Changes since SHOT 1.1.
 [#358]: https://github.com/coin-or/SHOT/pull/358
 [#359]: https://github.com/coin-or/SHOT/pull/359
 [#360]: https://github.com/coin-or/SHOT/pull/360
+[#361]: https://github.com/coin-or/SHOT/pull/361
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
