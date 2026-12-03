@@ -319,6 +319,14 @@ bool MIPSolverHighs::replaceLinearObjective(const std::vector<PairIndexValue>& t
 
     // The live model is changed as well, since the construction data above is only passed to HiGHS when the problem is
     // finalized. HiGHS keeps the basis.
+    //
+    // The basis stays primal feasible when only the objective function changes, so the primal simplex continues from
+    // it, while the dual simplex first has to restore dual feasibility. E.g., when an LP problem is unbounded in the
+    // new direction, the primal simplex finds this in a few iterations and the dual simplex in thousands. The dual
+    // simplex is kept for the LP problems of a MIP problem.
+    if(!highsInstance.getLp().isMip())
+        highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
+
     if(numberOfVariables > 0
         && (highsInstance.changeColsCost(0, numberOfVariables - 1, variableCosts.data()) == HighsStatus::kError
             || highsInstance.changeObjectiveOffset(constant) == HighsStatus::kError
@@ -804,6 +812,21 @@ E_ProblemSolutionStatus MIPSolverHighs::getSolutionStatus()
     }
 
     return (MIPSolutionStatus);
+}
+
+E_ProblemSolutionStatus MIPSolverHighs::solveLPProblemWithDualSimplex()
+{
+    if(highsInstance.getLp().isMip())
+        return (E_ProblemSolutionStatus::Error);
+
+    // The basis is cleared, since the dual simplex otherwise ends at the same optimal basis with the same dual values
+    highsInstance.clearSolver();
+    highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyDual);
+
+    auto status = solveProblem();
+
+    highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
+    return (status);
 }
 
 E_ProblemSolutionStatus MIPSolverHighs::solveProblem()

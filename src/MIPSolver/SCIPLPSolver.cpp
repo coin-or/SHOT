@@ -121,7 +121,8 @@ void SCIPLPSolver::setObjective(const VectorDouble& coefficients, bool isMinimiz
     LPI_CHECK(SCIPlpiChgObjsen(lpi, isMinimize ? SCIP_OBJSEN_MINIMIZE : SCIP_OBJSEN_MAXIMIZE));
 }
 
-E_ProblemSolutionStatus SCIPLPSolver::solve(double timeLimit, double feasibilityTolerance, double optimalityTolerance)
+E_ProblemSolutionStatus SCIPLPSolver::solve(
+    double timeLimit, double feasibilityTolerance, double optimalityTolerance, bool isDualSimplex)
 {
     primalSolution.clear();
     dualSolution.clear();
@@ -131,10 +132,20 @@ E_ProblemSolutionStatus SCIPLPSolver::solve(double timeLimit, double feasibility
     LPI_CHECK(SCIPlpiSetRealpar(lpi, SCIP_LPPAR_FEASTOL, feasibilityTolerance));
     LPI_CHECK(SCIPlpiSetRealpar(lpi, SCIP_LPPAR_DUALFEASTOL, optimalityTolerance));
 
+    // The LP problems of optimality-based bound tightening only differ in the objective function, so the basis of the
+    // previous solve stays primal feasible and the primal simplex continues from it. The dual simplex would first have
+    // to restore dual feasibility, which takes many iterations, e.g., when the problem is unbounded in the new
+    // direction.
+    //
+    // The dual simplex is started from scratch, since it otherwise ends at the same optimal basis.
+    //
     // An error of the LP solver, e.g., with a singular basis, is not an error of the interface
-    auto solveDual = [&]()
+    if(isDualSimplex)
+        LPI_CHECK(SCIPlpiClearState(lpi));
+
+    auto solveSimplex = [&]()
     {
-        SCIP_RETCODE returnCode = SCIPlpiSolveDual(lpi);
+        SCIP_RETCODE returnCode = isDualSimplex ? SCIPlpiSolveDual(lpi) : SCIPlpiSolvePrimal(lpi);
 
         if(returnCode == SCIP_LPERROR)
             return (false);
@@ -143,7 +154,7 @@ E_ProblemSolutionStatus SCIPLPSolver::solve(double timeLimit, double feasibility
         return (true);
     };
 
-    bool isSolved = solveDual();
+    bool isSolved = solveSimplex();
 
     // A solve that ends with an error or without a result is repeated from scratch, since the LP solver otherwise
     // starts each later solve from the same basis, e.g., a singular one, and ends the same way
@@ -154,7 +165,7 @@ E_ProblemSolutionStatus SCIPLPSolver::solve(double timeLimit, double feasibility
     if(!hasResult)
     {
         LPI_CHECK(SCIPlpiClearState(lpi));
-        isSolved = solveDual();
+        isSolved = solveSimplex();
     }
 
     if(!isSolved)

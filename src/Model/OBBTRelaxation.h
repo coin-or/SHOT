@@ -27,9 +27,13 @@ class IMIPSolver;
 
 // The LP relaxation of optimality-based bound tightening. Its first columns are the variables of the problem, with the
 // same indexes. Each other column is an auxiliary variable for a subexpression: a linear form, the product of two
-// columns, or a univariate function of a column, e.g., exp or a power, with envelope rows that relax its definition.
+// columns, or a univariate function of a column, e.g., exp, sin or a power, with envelope rows that relax its
+// definition.
 // A nonlinear expression is relaxed recursively, e.g., x^2*y as u*y with u = x^2, and (x-y)*(x-y) as w^2 with
-// w = x - y. A constraint with a part without an envelope is left out, which keeps the relaxation valid.
+// w = x - y. A subexpression without an envelope, e.g., a power with a variable exponent, gets a column with only the
+// bounds of its interval enclosure over the bounds of the variables, so the rest of its constraint is kept. A
+// constraint whose enclosure cannot be calculated, e.g., with an external function, is left out, which keeps the
+// relaxation valid.
 //
 // Equal subexpressions share their column. A column is looked up by its operation and the columns of its arguments
 // in a hash table, so each node of an expression takes one lookup, and the relaxation is built in time linear in
@@ -72,6 +76,12 @@ public:
     // valid also when the LP problem has not been solved accurately. The column bounds are valid bounds of the problem,
     // also those that the relaxation leaves out. The bound is computed with the dual values and their negations, since
     // the sign convention depends on the MIP solver.
+    //
+    // The bound adds each reduced cost times a bound of its column. A reduced cost that is only a rounding error, e.g.,
+    // 1e-15, of a column without that bound gives no bound at all, and with a huge bound, e.g., 1e50, a useless one.
+    // The dual values that are tiny compared with the largest one are therefore set to zero, and the others are
+    // repaired: the dual value of a row with such a column is shifted so that the reduced cost becomes zero or gets the
+    // sign that uses the other bound of the column. Any dual values give a valid bound, so this only makes it stronger.
     std::optional<double> getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
         const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
 
@@ -101,10 +111,12 @@ public:
     int numberOfProductColumns = 0;
     int numberOfFunctionColumns = 0;
     int numberOfLinearColumns = 0;
+    int numberOfEnclosureColumns = 0;
 
 private:
     // The univariate functions with envelopes. A square root is a power of 1/2, an inverse a power of -1, and a square
-    // the product of a column with itself.
+    // the product of a column with itself. The functions from Sin on have rows with fixed slopes, which are valid
+    // without a known curvature.
     enum class Function
     {
         Exp,
@@ -112,8 +124,27 @@ private:
         Power,
         SignPower,
         Abs,
-        Cosh
+        Cosh,
+        Sin,
+        Cos,
+        Tan,
+        ArcSin,
+        ArcCos,
+        ArcTan,
+        Sinh,
+        Tanh,
+        Erf
     };
+
+    // The value and the derivative of a function. A function that is not defined at a point gives a value that is not
+    // finite, e.g., the logarithm of zero, and no envelope row is created there.
+    static double getFunctionValue(Function function, double parameter, double x);
+    static double getFunctionDerivative(Function function, double parameter, double x);
+
+    // The points in [lower, upper] where the derivative of a function with rows with fixed slopes equals the slope,
+    // or nothing if there are too many, e.g., for a periodic function over a large domain
+    static std::optional<std::vector<double>> getCriticalPoints(
+        Function function, double slope, double lower, double upper);
 
     // sum(terms) + constant, with the terms sorted by column and without zero coefficients once normalized
     struct LinearForm
@@ -152,7 +183,8 @@ private:
             Variable,
             Linear,
             Product,
-            Function
+            Function,
+            Enclosure
         };
 
         Kind kind = Kind::Variable;
@@ -161,7 +193,21 @@ private:
         Function function = Function::Exp;
         double parameter = 0.0;
         int linearForm = -1;
+
+        // The subexpression of an enclosure, whose interval over the bounds of the variables bounds the column
+        NonlinearExpressionPtr expression;
     };
+
+    // The safe bound for the given dual values of the rows, see getSafeBound. The dual value of a row whose side for
+    // its sign is missing is set to zero, and the reduced costs of the columns are returned.
+    std::optional<double> calculateSafeBound(int target, bool isMinimize, VectorDouble& rowDuals,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds, VectorDouble& reducedCosts) const;
+
+    // Shifts the dual values of rows with columns whose reduced cost multiplies a missing or huge bound, see
+    // getSafeBound. Returns false if no dual value was changed.
+    bool repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+        const std::vector<std::vector<PairIndexValue>>& columnRows) const;
 
     // Adds lowerBound <= terms + constant <= upperBound
     void addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower, double upper,
@@ -171,9 +217,22 @@ private:
     // the sides
     void addEnvelopeRow(const std::string& name, std::vector<PairIndexValue> terms, double lower, double upper);
 
-    // The linear form of an expression, with auxiliary columns for its nonlinear parts, or nothing if a part has no
-    // envelope
+    // The linear form of an expression, with auxiliary columns for its nonlinear parts, or nothing if the expression
+    // itself has no envelope. A subexpression without an envelope gets an enclosure column.
     std::optional<LinearForm> getLinearForm(const NonlinearExpressionPtr& expression);
+
+    // The linear form of an expression, or its enclosure column if it has no envelope, or nothing if its enclosure
+    // cannot be calculated either
+    std::optional<LinearForm> getRelaxedLinearForm(const NonlinearExpressionPtr& expression);
+
+    // The column of an expression that is only bounded by its interval enclosure, or nothing if the enclosure cannot
+    // be calculated, e.g., for the logarithm of a variable without positive values
+    std::optional<int> getEnclosureColumn(const NonlinearExpressionPtr& expression);
+
+    // The interval enclosure of an expression over the given bounds of the variables, or nothing if it cannot be
+    // calculated
+    std::optional<std::pair<double, double>> getEnclosureBounds(const NonlinearExpressionPtr& expression,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
 
     // The linear form of the product of two linear forms
     std::optional<LinearForm> multiply(const LinearForm& first, const LinearForm& second);
@@ -191,6 +250,12 @@ private:
     // the column, e.g., the logarithm of a column without positive values
     std::optional<int> getFunctionColumn(Function function, int argument, double parameter);
 
+    // Adds the rows z >= s*x + min(f(x) - s*x) and z <= s*x + max(f(x) - s*x) over [lower, upper] for the slopes of
+    // the tangents at the bounds and the midpoint and of the secant. These are valid for any curvature, and for a
+    // convex or concave part of a function they are its tangents and secant.
+    void addFixedSlopeRows(
+        const std::string& name, Function function, int column, int argument, double lower, double upper);
+
     // The bounds of a product, function or linear form over the given column bounds
     static std::pair<double, double> getProductBounds(double xL, double xU, double yL, double yU, bool isSquare);
     static std::optional<std::pair<double, double>> getFunctionBounds(
@@ -204,6 +269,10 @@ private:
     std::unordered_map<std::uint64_t, int> productColumns;
     std::unordered_map<FunctionKey, int, FunctionKeyHash> functionColumns;
     std::unordered_map<LinearForm, int, LinearFormHash> linearColumns;
+    std::unordered_map<const NonlinearExpression*, int> enclosureColumns;
+
+    // The number of variables of the problem, which are the first columns
+    size_t numberOfVariables = 0;
 };
 
 } // namespace SHOT

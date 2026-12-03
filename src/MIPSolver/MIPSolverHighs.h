@@ -77,6 +77,7 @@ public:
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
     bool replaceLinearObjective(
         const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
+    E_ProblemSolutionStatus solveLPProblemWithDualSimplex() override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;

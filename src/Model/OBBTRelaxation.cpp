@@ -41,6 +41,22 @@ namespace
 
     constexpr double infinity = std::numeric_limits<double>::infinity();
 
+    constexpr double pi = 3.14159265358979323846;
+
+    // The most points where the derivative of a periodic function equals the slope of a row that are evaluated. A
+    // larger domain only gets the bounds of the function.
+    constexpr double maximumNumberOfCriticalPoints = 1000.0;
+
+    // A point of a periodic function this close to the domain counts as inside it, e.g., a pole of tan
+    constexpr double periodicPointTolerance = 1e-9;
+
+    // Whether x0 + period*k is in [lower, upper] for an integer k
+    bool hasPeriodicPoint(double x0, double period, double lower, double upper)
+    {
+        return (std::floor((upper + periodicPointTolerance - x0) / period)
+            >= std::ceil((lower - periodicPointTolerance - x0) / period));
+    }
+
     bool isFinite(double value) { return (value > SHOT_DBL_MIN && value < SHOT_DBL_MAX); }
 
     // A bound too large for the envelopes is missing, in its own direction, e.g., a lower bound of 1e7 is not a bound
@@ -180,57 +196,202 @@ size_t OBBTRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
     return (seed);
 }
 
-namespace
+double OBBTRelaxation::getFunctionValue(Function function, double parameter, double x)
 {
-    // The value and the derivative of a univariate function. A function that is not defined at a point gives a value
-    // that is not finite, e.g., the logarithm of zero, and no envelope row is created there.
-    double getFunctionValue(int function, double parameter, double x)
+    switch(function)
     {
-        switch(function)
-        {
-        case 0: // Exp
-            return (std::exp(x));
-        case 1: // Log
-            return (x > 0.0 ? std::log(x) : (x == 0.0 ? -infinity : std::nan("")));
-        case 2: // Power
-            return (std::pow(x, parameter));
-        case 3: // SignPower
-            return (x >= 0.0 ? std::pow(x, parameter) : -std::pow(-x, parameter));
-        case 4: // Abs
-            return (std::abs(x));
-        default: // Cosh
-            return (std::cosh(x));
-        }
+    case Function::Exp:
+        return (std::exp(x));
+    case Function::Log:
+        return (x > 0.0 ? std::log(x) : (x == 0.0 ? -infinity : std::nan("")));
+    case Function::Power:
+        return (std::pow(x, parameter));
+    case Function::SignPower:
+        return (x >= 0.0 ? std::pow(x, parameter) : -std::pow(-x, parameter));
+    case Function::Abs:
+        return (std::abs(x));
+    case Function::Cosh:
+        return (std::cosh(x));
+    case Function::Sin:
+        return (std::sin(x));
+    case Function::Cos:
+        return (std::cos(x));
+    case Function::Tan:
+        return (std::tan(x));
+    case Function::ArcSin:
+        return (std::asin(x));
+    case Function::ArcCos:
+        return (std::acos(x));
+    case Function::ArcTan:
+        return (std::atan(x));
+    case Function::Sinh:
+        return (std::sinh(x));
+    case Function::Tanh:
+        return (std::tanh(x));
+    case Function::Erf:
+        return (std::erf(x));
     }
 
-    double getFunctionDerivative(int function, double parameter, double x)
+    return (std::nan(""));
+}
+
+double OBBTRelaxation::getFunctionDerivative(Function function, double parameter, double x)
+{
+    switch(function)
     {
-        switch(function)
-        {
-        case 0: // Exp
-            return (std::exp(x));
-        case 1: // Log
-            return (x > 0.0 ? 1.0 / x : std::nan(""));
-        case 2: // Power
-            return (parameter * std::pow(x, parameter - 1.0));
-        case 3: // SignPower
-            return (parameter * std::pow(std::abs(x), parameter - 1.0));
-        case 4: // Abs
-            return (x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0));
-        default: // Cosh
-            return (std::sinh(x));
-        }
+    case Function::Exp:
+        return (std::exp(x));
+    case Function::Log:
+        return (x > 0.0 ? 1.0 / x : std::nan(""));
+    case Function::Power:
+        return (parameter * std::pow(x, parameter - 1.0));
+    case Function::SignPower:
+        return (parameter * std::pow(std::abs(x), parameter - 1.0));
+    case Function::Abs:
+        return (x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0));
+    case Function::Cosh:
+        return (std::sinh(x));
+    case Function::Sin:
+        return (std::cos(x));
+    case Function::Cos:
+        return (-std::sin(x));
+    case Function::Tan:
+        return (1.0 + std::tan(x) * std::tan(x));
+    case Function::ArcSin:
+        return (std::abs(x) < 1.0 ? 1.0 / std::sqrt(1.0 - x * x) : std::nan(""));
+    case Function::ArcCos:
+        return (std::abs(x) < 1.0 ? -1.0 / std::sqrt(1.0 - x * x) : std::nan(""));
+    case Function::ArcTan:
+        return (1.0 / (1.0 + x * x));
+    case Function::Sinh:
+        return (std::cosh(x));
+    case Function::Tanh:
+        return (1.0 - std::tanh(x) * std::tanh(x));
+    case Function::Erf:
+        return (2.0 / std::sqrt(pi) * std::exp(-x * x));
     }
-} // namespace
+
+    return (std::nan(""));
+}
+
+std::optional<std::vector<double>> OBBTRelaxation::getCriticalPoints(
+    Function function, double slope, double lower, double upper)
+{
+    std::vector<double> points;
+
+    // The points x0 + period*k in the domain
+    auto addPeriodic = [&](double x0, double period)
+    {
+        double first = std::ceil((lower - x0) / period);
+        double last = std::floor((upper - x0) / period);
+
+        if(last - first + 1.0 > maximumNumberOfCriticalPoints)
+            return (false);
+
+        for(double k = first; k <= last; k++)
+            points.push_back(x0 + period * k);
+
+        return (true);
+    };
+
+    // The points -x0 and x0 of an even derivative
+    auto addSymmetric = [&](double x0)
+    {
+        if(std::isfinite(x0))
+        {
+            points.push_back(-x0);
+            points.push_back(x0);
+        }
+    };
+
+    switch(function)
+    {
+    case Function::Sin:
+        // cos(x) = s
+        if(std::abs(slope) <= 1.0
+            && !(addPeriodic(std::acos(slope), 2.0 * pi) && addPeriodic(-std::acos(slope), 2.0 * pi)))
+            return (std::nullopt);
+
+        break;
+
+    case Function::Cos:
+        // sin(x) = -s
+        if(std::abs(slope) <= 1.0
+            && !(addPeriodic(std::asin(-slope), 2.0 * pi) && addPeriodic(pi - std::asin(-slope), 2.0 * pi)))
+            return (std::nullopt);
+
+        break;
+
+    case Function::Tan:
+        // 1 + tan(x)^2 = s, in the branch of the domain
+        if(slope >= 1.0)
+        {
+            double center = pi * std::round(0.5 * (lower + upper) / pi);
+            double offset = std::atan(std::sqrt(slope - 1.0));
+            points.push_back(center - offset);
+            points.push_back(center + offset);
+        }
+
+        break;
+
+    case Function::ArcSin:
+        // 1/sqrt(1 - x^2) = s
+        if(slope >= 1.0)
+            addSymmetric(std::sqrt(1.0 - 1.0 / (slope * slope)));
+
+        break;
+
+    case Function::ArcCos:
+        if(slope <= -1.0)
+            addSymmetric(std::sqrt(1.0 - 1.0 / (slope * slope)));
+
+        break;
+
+    case Function::ArcTan:
+        // 1/(1 + x^2) = s
+        if(slope > 0.0 && slope <= 1.0)
+            addSymmetric(std::sqrt(1.0 / slope - 1.0));
+
+        break;
+
+    case Function::Sinh:
+        // cosh(x) = s
+        if(slope >= 1.0)
+            addSymmetric(std::acosh(slope));
+
+        break;
+
+    case Function::Tanh:
+        // 1 - tanh(x)^2 = s
+        if(slope > 0.0 && slope <= 1.0)
+            addSymmetric(std::atanh(std::sqrt(1.0 - slope)));
+
+        break;
+
+    case Function::Erf:
+        // 2/sqrt(pi)*exp(-x^2) = s
+        if(slope > 0.0 && slope * std::sqrt(pi) / 2.0 <= 1.0)
+            addSymmetric(std::sqrt(-std::log(slope * std::sqrt(pi) / 2.0)));
+
+        break;
+
+    default:
+        break;
+    }
+
+    // Rounding may move a point just outside the domain, where the bounds themselves are evaluated as well
+    for(auto& P : points)
+        P = std::clamp(P, lower, upper);
+
+    return (points);
+}
 
 std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
     Function function, double parameter, double lower, double upper)
 {
     double L = toInfinity(lower);
     double U = toInfinity(upper);
-    int code = static_cast<int>(function);
-
-    auto value = [&](double x) { return (getFunctionValue(code, parameter, x)); };
+    auto value = [&](double x) { return (getFunctionValue(function, parameter, x)); };
 
     auto increasing = [&](double low, double high) { return (std::make_pair(value(low), value(high))); };
     auto decreasing = [&](double low, double high) { return (std::make_pair(value(high), value(low))); };
@@ -309,6 +470,52 @@ std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
             bounds = { value(U), L == 0.0 ? infinity : value(L) };
 
         break;
+
+    case Function::Sin:
+    case Function::Cos:
+    {
+        bounds = { -1.0, 1.0 };
+
+        if(!std::isfinite(L) || !std::isfinite(U) || U - L >= 2.0 * pi)
+            break;
+
+        // The maxima are at maximum + 2*pi*k and the minima at maximum + pi + 2*pi*k
+        double maximum = (function == Function::Sin) ? 0.5 * pi : 0.0;
+
+        if(!hasPeriodicPoint(maximum + pi, 2.0 * pi, L, U))
+            bounds.first = std::min(value(L), value(U));
+
+        if(!hasPeriodicPoint(maximum, 2.0 * pi, L, U))
+            bounds.second = std::max(value(L), value(U));
+
+        break;
+    }
+
+    case Function::Tan:
+        // Only defined between two poles, at pi/2 + pi*k
+        if(!std::isfinite(L) || !std::isfinite(U) || hasPeriodicPoint(0.5 * pi, pi, L, U))
+            return (std::nullopt);
+
+        bounds = increasing(L, U);
+        break;
+
+    case Function::ArcSin:
+    case Function::ArcCos:
+        // Only defined in [-1, 1]
+        if(U < -1.0 || L > 1.0)
+            return (std::nullopt);
+
+        L = std::max(L, -1.0);
+        U = std::min(U, 1.0);
+        bounds = (function == Function::ArcSin) ? increasing(L, U) : decreasing(L, U);
+        break;
+
+    case Function::ArcTan:
+    case Function::Sinh:
+    case Function::Tanh:
+    case Function::Erf:
+        bounds = increasing(L, U);
+        break;
     }
 
     return (std::make_pair(fromInfinity(bounds.first, true), fromInfinity(bounds.second, false)));
@@ -379,8 +586,9 @@ double OBBTRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
 
 OBBTRelaxation::OBBTRelaxation(const ProblemPtr& problem)
 {
-    columns.reserve(problem->allVariables.size());
-    definitions.reserve(problem->allVariables.size());
+    numberOfVariables = problem->allVariables.size();
+    columns.reserve(numberOfVariables);
+    definitions.reserve(numberOfVariables);
 
     for(auto& V : problem->allVariables)
     {
@@ -574,6 +782,23 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     if(isNonnegativeDomain && L < 0.0)
         L = 0.0;
 
+    if(function == Function::ArcSin || function == Function::ArcCos)
+    {
+        L = std::max(L, -1.0);
+        U = std::min(U, 1.0);
+    }
+
+    if(function >= Function::Sin)
+    {
+        L = getEnvelopeLowerBound(L);
+        U = getEnvelopeUpperBound(U);
+
+        if(isFinite(L) && isFinite(U) && L < U)
+            addFixedSlopeRows(name, function, z, argument, L, U);
+
+        return (z);
+    }
+
     // The curvature over the domain decides which rows are valid
     Curvature curvature = Curvature::None;
 
@@ -618,9 +843,10 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
         }
 
         break;
-    }
 
-    int code = static_cast<int>(function);
+    default:
+        break;
+    }
 
     // |x| >= x and |x| >= -x everywhere
     if(function == Function::Abs)
@@ -653,8 +879,8 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     for(size_t k = 0; k < points.size(); k++)
     {
         double a = points[k];
-        double value = getFunctionValue(code, parameter, a);
-        double slope = getFunctionDerivative(code, parameter, a);
+        double value = getFunctionValue(function, parameter, a);
+        double slope = getFunctionDerivative(function, parameter, a);
 
         if(!std::isfinite(value) || !std::isfinite(slope))
             continue;
@@ -672,8 +898,8 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     // The secant overestimates a convex function and underestimates a concave one over a finite domain
     if(isFinite(L) && isFinite(U))
     {
-        double valueL = getFunctionValue(code, parameter, L);
-        double valueU = getFunctionValue(code, parameter, U);
+        double valueL = getFunctionValue(function, parameter, L);
+        double valueU = getFunctionValue(function, parameter, U);
 
         if(std::isfinite(valueL) && std::isfinite(valueU))
         {
@@ -688,6 +914,55 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     }
 
     return (z);
+}
+
+void OBBTRelaxation::addFixedSlopeRows(
+    const std::string& name, Function function, int column, int argument, double lower, double upper)
+{
+    std::vector<double> slopes;
+
+    auto addSlope = [&](double slope)
+    {
+        // A row with slope zero only repeats a bound of the column
+        if(std::isfinite(slope) && slope != 0.0 && std::find(slopes.begin(), slopes.end(), slope) == slopes.end())
+            slopes.push_back(slope);
+    };
+
+    for(double a : { lower, upper, 0.5 * (lower + upper) })
+        addSlope(getFunctionDerivative(function, 0.0, a));
+
+    addSlope((getFunctionValue(function, 0.0, upper) - getFunctionValue(function, 0.0, lower)) / (upper - lower));
+
+    for(size_t k = 0; k < slopes.size(); k++)
+    {
+        double slope = slopes[k];
+
+        auto points = getCriticalPoints(function, slope, lower, upper);
+
+        if(!points)
+            continue;
+
+        points->push_back(lower);
+        points->push_back(upper);
+
+        // The minimum and maximum of f(x) - s*x are at the bounds or where f'(x) = s
+        double minimum = infinity;
+        double maximum = -infinity;
+
+        for(double x : *points)
+        {
+            double difference = getFunctionValue(function, 0.0, x) - slope * x;
+            minimum = std::min(minimum, difference);
+            maximum = std::max(maximum, difference);
+        }
+
+        if(!std::isfinite(minimum) || !std::isfinite(maximum))
+            continue;
+
+        std::string suffix = std::to_string(k);
+        addEnvelopeRow(name + "_l" + suffix, { { column, 1.0 }, { argument, -slope } }, minimum, SHOT_DBL_MAX);
+        addEnvelopeRow(name + "_u" + suffix, { { column, 1.0 }, { argument, -slope } }, SHOT_DBL_MIN, maximum);
+    }
 }
 
 int OBBTRelaxation::getColumn(const LinearForm& form)
@@ -803,7 +1078,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     auto applyFunction
         = [&](Function function, const NonlinearExpressionPtr& child, double parameter) -> std::optional<LinearForm>
     {
-        auto argument = getLinearForm(child);
+        auto argument = getRelaxedLinearForm(child);
 
         if(!argument)
             return (std::nullopt);
@@ -812,7 +1087,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         if(argument->terms.empty())
         {
-            result.constant = getFunctionValue(static_cast<int>(function), parameter, argument->constant);
+            result.constant = getFunctionValue(function, parameter, argument->constant);
 
             if(!std::isfinite(result.constant))
                 return (std::nullopt);
@@ -847,7 +1122,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
     case E_NonlinearExpressionTypes::Negate:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
 
         if(!child)
             return (std::nullopt);
@@ -863,7 +1138,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
         {
-            auto child = getLinearForm(C);
+            auto child = getRelaxedLinearForm(C);
 
             if(!child)
                 return (std::nullopt);
@@ -883,7 +1158,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
         {
-            auto child = getLinearForm(C);
+            auto child = getRelaxedLinearForm(C);
 
             if(!child)
                 return (std::nullopt);
@@ -902,8 +1177,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     case E_NonlinearExpressionTypes::Divide:
     {
         auto divide = std::static_pointer_cast<ExpressionBinary>(expression);
-        auto numerator = getLinearForm(divide->firstChild);
-        auto denominator = getLinearForm(divide->secondChild);
+        auto numerator = getRelaxedLinearForm(divide->firstChild);
+        auto denominator = getRelaxedLinearForm(divide->secondChild);
 
         if(!numerator || !denominator)
             return (std::nullopt);
@@ -922,19 +1197,19 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
     case E_NonlinearExpressionTypes::Invert:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, -1.0) : std::nullopt);
     }
 
     case E_NonlinearExpressionTypes::Square:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, 2.0) : std::nullopt);
     }
 
     case E_NonlinearExpressionTypes::SquareRoot:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, 0.5) : std::nullopt);
     }
 
@@ -943,12 +1218,48 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
         auto power = std::static_pointer_cast<ExpressionBinary>(expression);
         auto exponent = getLinearForm(power->secondChild);
 
-        // Only a constant exponent has an envelope
-        if(!exponent || !exponent->terms.empty())
+        if(exponent && exponent->terms.empty())
+        {
+            auto base = getRelaxedLinearForm(power->firstChild);
+            return (base ? getPower(*base, exponent->constant) : std::nullopt);
+        }
+
+        // A positive constant to a variable power, c^y = exp(log(c)*y). A variable base with a variable exponent has
+        // no envelope.
+        auto base = getLinearForm(power->firstChild);
+
+        if(!base || !base->terms.empty() || !(base->constant > 0.0))
             return (std::nullopt);
 
-        auto base = getLinearForm(power->firstChild);
-        return (base ? getPower(*base, exponent->constant) : std::nullopt);
+        if(!exponent)
+            exponent = getRelaxedLinearForm(power->secondChild);
+
+        if(!exponent)
+            return (std::nullopt);
+
+        if(base->constant == 1.0)
+        {
+            LinearForm one;
+            one.constant = 1.0;
+            return (one);
+        }
+
+        LinearForm scaledExponent;
+        scaledExponent.constant = std::log(base->constant);
+
+        auto argument = multiply(scaledExponent, *exponent);
+
+        if(!argument)
+            return (std::nullopt);
+
+        auto column = getFunctionColumn(Function::Exp, getColumn(*argument), 0.0);
+
+        if(!column)
+            return (std::nullopt);
+
+        LinearForm result;
+        result.terms.push_back({ *column, 1.0 });
+        return (result);
     }
 
     case E_NonlinearExpressionTypes::Exp:
@@ -963,6 +1274,33 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     case E_NonlinearExpressionTypes::Cosh:
         return (applyFunction(Function::Cosh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
 
+    case E_NonlinearExpressionTypes::Sin:
+        return (applyFunction(Function::Sin, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Cos:
+        return (applyFunction(Function::Cos, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Tan:
+        return (applyFunction(Function::Tan, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcSin:
+        return (applyFunction(Function::ArcSin, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcCos:
+        return (applyFunction(Function::ArcCos, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ArcTan:
+        return (applyFunction(Function::ArcTan, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Sinh:
+        return (applyFunction(Function::Sinh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::Tanh:
+        return (applyFunction(Function::Tanh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
+    case E_NonlinearExpressionTypes::ErrorFunction:
+        return (applyFunction(Function::Erf, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+
     case E_NonlinearExpressionTypes::SignPower:
     {
         auto signPower = std::static_pointer_cast<ExpressionSignPower>(expression);
@@ -974,6 +1312,78 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     }
 
     default:
+        return (std::nullopt);
+    }
+}
+
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getRelaxedLinearForm(const NonlinearExpressionPtr& expression)
+{
+    if(auto form = getLinearForm(expression))
+        return (form);
+
+    auto column = getEnclosureColumn(expression);
+
+    if(!column)
+        return (std::nullopt);
+
+    LinearForm result;
+    result.terms.push_back({ *column, 1.0 });
+    return (result);
+}
+
+std::optional<int> OBBTRelaxation::getEnclosureColumn(const NonlinearExpressionPtr& expression)
+{
+    if(auto found = enclosureColumns.find(expression.get()); found != enclosureColumns.end())
+        return (found->second);
+
+    VectorDouble lowerBounds(numberOfVariables);
+    VectorDouble upperBounds(numberOfVariables);
+
+    for(size_t i = 0; i < numberOfVariables; i++)
+    {
+        lowerBounds[i] = columns[i].lowerBound;
+        upperBounds[i] = columns[i].upperBound;
+    }
+
+    auto bounds = getEnclosureBounds(expression, lowerBounds, upperBounds);
+
+    if(!bounds)
+        return (std::nullopt);
+
+    int z = static_cast<int>(columns.size());
+    columns.push_back(
+        { "e_" + std::to_string(z), getColumnLowerBound(bounds->first), getColumnUpperBound(bounds->second) });
+
+    Definition definition;
+    definition.kind = Definition::Kind::Enclosure;
+    definition.expression = expression;
+    definitions.push_back(definition);
+
+    enclosureColumns.emplace(expression.get(), z);
+    numberOfEnclosureColumns++;
+    return (z);
+}
+
+std::optional<std::pair<double, double>> OBBTRelaxation::getEnclosureBounds(
+    const NonlinearExpressionPtr& expression, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
+{
+    IntervalVector intervals;
+    intervals.reserve(numberOfVariables);
+
+    for(size_t i = 0; i < numberOfVariables; i++)
+        intervals.emplace_back(lowerBounds[i], upperBounds[i]);
+
+    try
+    {
+        auto interval = expression->calculate(intervals);
+
+        if(!isValidInterval(interval))
+            return (std::nullopt);
+
+        return (std::make_pair(interval.l(), interval.u()));
+    }
+    catch(const IntervalError&)
+    {
         return (std::nullopt);
     }
 }
@@ -1065,7 +1475,7 @@ bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
 
         if(nonlinearConstraint->nonlinearExpression)
         {
-            auto expression = getLinearForm(nonlinearConstraint->nonlinearExpression);
+            auto expression = getRelaxedLinearForm(nonlinearConstraint->nonlinearExpression);
 
             if(!expression)
                 return (false);
@@ -1119,70 +1529,245 @@ bool OBBTRelaxation::build(IMIPSolver& solver) const
     return (solver.finalizeProblem());
 }
 
+std::optional<double> OBBTRelaxation::calculateSafeBound(int target, bool isMinimize, VectorDouble& rowDuals,
+    const VectorDouble& lowerBounds, const VectorDouble& upperBounds, VectorDouble& reducedCosts) const
+{
+    reducedCosts.assign(columns.size(), 0.0);
+    reducedCosts[target] = 1.0;
+    double bound = 0.0;
+    double magnitude = 0.0;
+
+    // A row whose side needed by the sign of its dual value is missing gets the dual value zero
+    for(size_t i = 0; i < rows.size(); i++)
+    {
+        double dual = rowDuals[i];
+
+        if(dual == 0.0)
+            continue;
+
+        double side = ((dual > 0.0) == isMinimize) ? rows[i].lowerBound : rows[i].upperBound;
+
+        if(!isFinite(side))
+        {
+            rowDuals[i] = 0.0;
+            continue;
+        }
+
+        bound += dual * side;
+        magnitude += std::abs(dual * side);
+
+        for(auto& T : rows[i].terms)
+            reducedCosts[T.index] -= dual * T.value;
+    }
+
+    bool isValid = true;
+
+    for(size_t j = 0; j < columns.size(); j++)
+    {
+        double reducedCost = reducedCosts[j];
+
+        if(reducedCost == 0.0)
+            continue;
+
+        double columnBound = ((reducedCost > 0.0) == isMinimize) ? lowerBounds[j] : upperBounds[j];
+
+        if(!isFinite(columnBound))
+        {
+            isValid = false;
+            continue;
+        }
+
+        bound += reducedCost * columnBound;
+        magnitude += std::abs(reducedCost * columnBound);
+    }
+
+    if(!isValid || !std::isfinite(bound))
+        return (std::nullopt);
+
+    // The rounding errors of the sum are covered by an allowance
+    return (bound + (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude);
+}
+
+bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
+    const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+    const std::vector<std::vector<PairIndexValue>>& columnRows) const
+{
+    // A bound at least as large as a missing bound of the relaxation is not useful in the safe bound
+    auto isUsable = [](double bound) { return (isFinite(bound) && std::abs(bound) < infiniteBound); };
+
+    // Whether a positive or negative reduced cost of a column multiplies a usable bound
+    auto isPositiveUsable
+        = [&](int column) { return (isUsable(isMinimize ? lowerBounds[column] : upperBounds[column])); };
+    auto isNegativeUsable
+        = [&](int column) { return (isUsable(isMinimize ? upperBounds[column] : lowerBounds[column])); };
+
+    // A reduced cost of a sign is kept this far from zero, so that its rounding errors in the sum that calculates it
+    // do not change its sign
+    auto getMargin = [&](int column)
+    {
+        double scale = 1.0;
+
+        for(auto& [row, coefficient] : columnRows[column])
+            scale += std::abs(rowDuals[row] * coefficient);
+
+        return (1e-12 * scale);
+    };
+
+    bool isRepaired = false;
+
+    for(size_t j = 0; j < columns.size(); j++)
+    {
+        int column = static_cast<int>(j);
+        double reducedCost = reducedCosts[j];
+
+        if(reducedCost == 0.0 || (reducedCost > 0.0 ? isPositiveUsable(column) : isNegativeUsable(column)))
+            continue;
+
+        // The shift of the dual value of a row changes the reduced cost r of each of its columns with coefficient a to
+        // r - shift*a. Each column whose reduced cost has a sign that multiplies a bound that is not usable limits the
+        // shift, as does the side of the row for the sign of its new dual value. The shift closest to zero within these
+        // limits is used, in the row where it is smallest, so that a repair does not move the residual to another
+        // column of the row.
+        int bestRow = -1;
+        double bestShift = 0.0;
+
+        for(auto& entry : columnRows[j])
+        {
+            int row = entry.index;
+            double lowest = -infinity;
+            double highest = infinity;
+
+            for(auto& T : rows[row].terms)
+            {
+                bool positiveUsable = isPositiveUsable(T.index);
+                bool negativeUsable = isNegativeUsable(T.index);
+
+                if(T.value == 0.0 || (positiveUsable && negativeUsable))
+                    continue;
+
+                // The new reduced cost must be in [low, high]: of the sign whose bound is usable, or zero if neither
+                // is. A reduced cost that is not zero already, e.g., of the column repaired, keeps a margin from zero.
+                double current = reducedCosts[T.index];
+                double margin = (T.index == column || current != 0.0) ? getMargin(T.index) : 0.0;
+                double low = 0.0;
+                double high = 0.0;
+
+                if(positiveUsable)
+                {
+                    low = margin;
+                    high = infinity;
+                }
+                else if(negativeUsable)
+                {
+                    low = -infinity;
+                    high = -margin;
+                }
+
+                // current - shift*a in [low, high]
+                double first = (current - low) / T.value;
+                double second = (current - high) / T.value;
+
+                lowest = std::max(lowest, std::min(first, second));
+                highest = std::min(highest, std::max(first, second));
+            }
+
+            // The side of the row for the sign of its new dual value must exist
+            double dual = rowDuals[row];
+
+            if(!isFinite(isMinimize ? rows[row].lowerBound : rows[row].upperBound))
+                highest = std::min(highest, -dual);
+
+            if(!isFinite(isMinimize ? rows[row].upperBound : rows[row].lowerBound))
+                lowest = std::max(lowest, -dual);
+
+            if(!(lowest <= highest))
+                continue;
+
+            double shift = std::clamp(0.0, lowest, highest);
+
+            if(!std::isfinite(shift) || shift == 0.0)
+                continue;
+
+            if(bestRow < 0 || std::abs(shift) < std::abs(bestShift))
+            {
+                bestRow = row;
+                bestShift = shift;
+            }
+        }
+
+        if(bestRow < 0)
+            continue;
+
+        rowDuals[bestRow] += bestShift;
+
+        // The reduced costs are updated so that the next columns see the shift; they are calculated again afterwards
+        for(auto& T : rows[bestRow].terms)
+            reducedCosts[T.index] -= bestShift * T.value;
+
+        isRepaired = true;
+    }
+
+    return (isRepaired);
+}
+
 std::optional<double> OBBTRelaxation::getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
     const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
 {
     if(duals.size() != rows.size())
         return (std::nullopt);
 
+    // Each repair can move a residual to a column of the shifted row, which the next round repairs
+    constexpr int maximumRepairRounds = 3;
+
     std::optional<double> best;
+    std::vector<std::vector<PairIndexValue>> columnRows;
+    VectorDouble rowDuals(rows.size());
+    VectorDouble reducedCosts;
 
     for(double sign : { 1.0, -1.0 })
     {
-        VectorDouble reducedCosts(columns.size(), 0.0);
-        reducedCosts[target] = 1.0;
-        double bound = 0.0;
-        double magnitude = 0.0;
-
-        // A row whose side needed by the sign of its dual value is missing gets the dual value zero
         for(size_t i = 0; i < rows.size(); i++)
+            rowDuals[i] = std::isfinite(duals[i]) ? sign * duals[i] : 0.0;
+
+        // The dual values that are tiny compared with the largest one are rounding errors of the LP solver, and are
+        // set to zero, since each of them needs a bound of every column in its row, e.g., a missing or huge one. The
+        // bound is valid for any dual values.
+        double largestDual = 0.0;
+
+        for(double D : rowDuals)
+            largestDual = std::max(largestDual, std::abs(D));
+
+        for(double& D : rowDuals)
         {
-            double dual = sign * duals[i];
-
-            if(dual == 0.0 || !std::isfinite(dual))
-                continue;
-
-            double side = ((dual > 0.0) == isMinimize) ? rows[i].lowerBound : rows[i].upperBound;
-
-            if(!isFinite(side))
-                continue;
-
-            bound += dual * side;
-            magnitude += std::abs(dual * side);
-
-            for(auto& T : rows[i].terms)
-                reducedCosts[T.index] -= dual * T.value;
+            if(std::abs(D) <= 1e-12 * largestDual)
+                D = 0.0;
         }
 
-        bool isValid = true;
-
-        for(size_t j = 0; j < columns.size(); j++)
+        for(int round = 0;; round++)
         {
-            double reducedCost = reducedCosts[j];
+            auto bound = calculateSafeBound(target, isMinimize, rowDuals, lowerBounds, upperBounds, reducedCosts);
 
-            if(reducedCost == 0.0)
-                continue;
+            if(bound && (!best || (isMinimize ? *bound > *best : *bound < *best)))
+                best = bound;
 
-            double columnBound = ((reducedCost > 0.0) == isMinimize) ? lowerBounds[j] : upperBounds[j];
-
-            if(!isFinite(columnBound))
-            {
-                isValid = false;
+            if(round == maximumRepairRounds)
                 break;
+
+            // The rows of each column, for both signs
+            if(columnRows.empty())
+            {
+                columnRows.resize(columns.size());
+
+                for(size_t i = 0; i < rows.size(); i++)
+                {
+                    for(auto& T : rows[i].terms)
+                        columnRows[T.index].push_back({ static_cast<int>(i), T.value });
+                }
             }
 
-            bound += reducedCost * columnBound;
-            magnitude += std::abs(reducedCost * columnBound);
+            if(!repairDuals(isMinimize, rowDuals, reducedCosts, lowerBounds, upperBounds, columnRows))
+                break;
         }
-
-        if(!isValid || !std::isfinite(bound))
-            continue;
-
-        // The rounding errors of the sum are covered by an allowance
-        bound += (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude;
-
-        if(!best || (isMinimize ? bound > *best : bound < *best))
-            best = bound;
     }
 
     return (best);
@@ -1249,6 +1834,17 @@ void OBBTRelaxation::getValidColumnBounds(
             break;
         }
 
+        case Definition::Kind::Enclosure:
+        {
+            if(auto bounds = getEnclosureBounds(definition.expression, lowerBounds, upperBounds))
+            {
+                lower = bounds->first;
+                upper = bounds->second;
+            }
+
+            break;
+        }
+
         case Definition::Kind::Variable:
             break;
         }
@@ -1278,8 +1874,7 @@ VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) co
             break;
 
         case Definition::Kind::Function:
-            values[j] = getFunctionValue(
-                static_cast<int>(definition.function), definition.parameter, values[definition.first]);
+            values[j] = getFunctionValue(definition.function, definition.parameter, values[definition.first]);
             break;
 
         case Definition::Kind::Linear:
@@ -1293,6 +1888,10 @@ VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) co
             values[j] = value;
             break;
         }
+
+        case Definition::Kind::Enclosure:
+            values[j] = definition.expression->calculate(point);
+            break;
 
         case Definition::Kind::Variable:
             break;

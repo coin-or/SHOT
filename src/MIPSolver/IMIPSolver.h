@@ -66,6 +66,11 @@ public:
     virtual void executeRelaxationStrategy() = 0;
 
     virtual E_ProblemSolutionStatus solveProblem() = 0;
+
+    // Solves the LP problem again from scratch with the dual simplex, e.g., when the dual values of a primal simplex
+    // solve are not accurate enough. The dual simplex keeps the dual values feasible within its tolerance during the
+    // solve, while the primal simplex only reaches dual feasibility at the end. A solver without this returns an error.
+    virtual E_ProblemSolutionStatus solveLPProblemWithDualSimplex() { return (E_ProblemSolutionStatus::Error); }
     virtual bool repairInfeasibility() = 0;
 
     virtual E_ProblemSolutionStatus getSolutionStatus() = 0;

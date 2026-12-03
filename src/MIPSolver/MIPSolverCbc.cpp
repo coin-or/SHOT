@@ -35,6 +35,7 @@
 #include "CbcSolver.hpp"
 #include "CbcBranchLotsize.hpp"
 #include "CbcSOS.hpp"
+#include "ClpSimplex.hpp"
 #include "OsiClpSolverInterface.hpp"
 
 namespace SHOT
@@ -583,6 +584,9 @@ void MIPSolverCbc::activateDiscreteVariables(bool activate)
 
 E_ProblemSolutionStatus MIPSolverCbc::getSolutionStatus()
 {
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus);
+
     E_ProblemSolutionStatus MIPSolutionStatus;
 
     // When the time limit is reached while the LP relaxation in the root node is solved, Cbc regards the relaxation
@@ -671,8 +675,111 @@ E_ProblemSolutionStatus MIPSolverCbc::getSolutionStatus()
     return (MIPSolutionStatus);
 }
 
+bool MIPSolverCbc::isLinearProgram() const
+{
+    return (!isProblemDiscrete && !hasSemiVariables() && specialOrderedSets.empty());
+}
+
+E_ProblemSolutionStatus MIPSolverCbc::solveLPProblemWithDualSimplex()
+{
+    if(!solveLPsWithLPSolver || !isLinearProgram())
+        return (E_ProblemSolutionStatus::Error);
+
+    return (solveWithLPSolver(true));
+}
+
+E_ProblemSolutionStatus MIPSolverCbc::solveWithLPSolver(bool isDualSimplex)
+{
+    cachedSolutionHasChanged = true;
+    isSolvedWithLPSolver = true;
+    lpPrimalSolution.clear();
+    lpDualSolution.clear();
+
+    try
+    {
+        // The problem of the interface is the one Clp solves, so it keeps its basis between the solves, while Cbc
+        // solves a copy
+        ClpSimplex* clp = osiInterface->getModelPtr();
+        clp->setMaximumWallSeconds(std::max(timeLimit, 1e-3));
+
+        if(!env->settings->getSetting<bool>("Output.Console.DualSolver.Show"))
+            clp->setLogLevel(0);
+
+        // The basis stays primal feasible when only the objective function changes, so the primal simplex continues
+        // from it, while the dual simplex first has to restore dual feasibility. The dual simplex is started from
+        // scratch, since it otherwise ends at the same optimal basis.
+        auto solveSimplex = [&]()
+        {
+            if(isDualSimplex)
+            {
+                clp->allSlackBasis(true);
+                clp->dual();
+            }
+            else
+                clp->primal();
+        };
+
+        solveSimplex();
+
+        // A solve that ends with an error is repeated from scratch, since the next solves otherwise start from the same
+        // basis, e.g., a singular one
+        if(clp->isAbandoned())
+        {
+            clp->allSlackBasis(true);
+            solveSimplex();
+        }
+
+        // An optimal solution of the scaled problem can be infeasible or not optimal in the original one, and the
+        // primal simplex then continues from its basis without scaling, which usually takes a few iterations
+        auto isUnscaledProblemNotSolved = [&]()
+        {
+            return (clp->isProvenOptimal()
+                && (clp->secondaryStatus() == 2 || clp->secondaryStatus() == 3 || clp->secondaryStatus() == 4));
+        };
+
+        if(isUnscaledProblemNotSolved())
+        {
+            int scaling = clp->scalingFlag();
+            clp->scaling(0);
+            clp->primal();
+            clp->scaling(scaling);
+        }
+
+        if(clp->isProvenOptimal() && !isUnscaledProblemNotSolved())
+        {
+            lpPrimalSolution.assign(clp->primalColumnSolution(), clp->primalColumnSolution() + clp->numberColumns());
+            lpDualSolution.assign(clp->dualRowSolution(), clp->dualRowSolution() + clp->numberRows());
+            lpSolutionStatus = E_ProblemSolutionStatus::Optimal;
+        }
+        else if(clp->isProvenOptimal())
+            lpSolutionStatus = E_ProblemSolutionStatus::Numeric;
+        else if(clp->isProvenPrimalInfeasible())
+            lpSolutionStatus = E_ProblemSolutionStatus::Infeasible;
+        else if(clp->isProvenDualInfeasible())
+            lpSolutionStatus = E_ProblemSolutionStatus::Unbounded;
+        else if(clp->status() == 3)
+            lpSolutionStatus = (clp->numberIterations() >= clp->maximumIterations())
+                ? E_ProblemSolutionStatus::IterationLimit
+                : E_ProblemSolutionStatus::TimeLimit;
+        else
+            lpSolutionStatus = E_ProblemSolutionStatus::Error;
+    }
+    catch(std::exception& e)
+    {
+        env->output->outputError("        Error when solving LP problem with Clp", e.what());
+        lpSolutionStatus = E_ProblemSolutionStatus::Error;
+    }
+
+    return (lpSolutionStatus);
+}
+
 E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 {
+    if(solveLPsWithLPSolver && isLinearProgram())
+        return (solveWithLPSolver(false));
+
+    isSolvedWithLPSolver = false;
+
     E_ProblemSolutionStatus MIPSolutionStatus;
     cachedSolutionHasChanged = true;
 
@@ -1565,6 +1672,9 @@ double MIPSolverCbc::getObjectiveValue(int solIdx)
 
     double objectiveValue = NAN;
 
+    if(isSolvedWithLPSolver && lpPrimalSolution.empty())
+        return (objectiveValue);
+
     // Cannot trust Cbc to give the correct sign of the objective back se we recalculate it
     try
     {
@@ -1818,6 +1928,9 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
 
 VectorDouble MIPSolverCbc::getVariableSolution(int solIdx)
 {
+    if(isSolvedWithLPSolver)
+        return (lpPrimalSolution);
+
     bool isMIP = getDiscreteVariableStatus();
     int numVar = cbcModel->getNumCols();
     VectorDouble solution(numVar);
@@ -1852,6 +1965,9 @@ VectorDouble MIPSolverCbc::getVariableSolution(int solIdx)
 
 int MIPSolverCbc::getNumberOfSolutions()
 {
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus == E_ProblemSolutionStatus::Optimal ? 1 : 0);
+
     int numSols = 0;
 
     try
@@ -1955,6 +2071,9 @@ double MIPSolverCbc::getUnboundedVariableBoundValue() { return capabilities.unbo
 
 VectorDouble MIPSolverCbc::getConstraintDualSolution()
 {
+    if(isSolvedWithLPSolver)
+        return (lpDualSolution);
+
     // A problem with discrete variables has no dual values
     if(!cbcModel || !cbcModel->solver() || isProblemDiscrete)
         return { };
@@ -1972,6 +2091,9 @@ double MIPSolverCbc::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();
     double objVal = (isMinimizationProblem ? SHOT_DBL_MIN : SHOT_DBL_MAX);
+
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus == E_ProblemSolutionStatus::Optimal ? getObjectiveValue() : objVal);
 
     if(!isDualBoundAvailable(getSolutionStatus(), isMIP))
         return (objVal);

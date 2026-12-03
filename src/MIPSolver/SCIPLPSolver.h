@@ -43,9 +43,11 @@ public:
     // Sets the objective coefficients of all columns and the direction
     void setObjective(const VectorDouble& coefficients, bool isMinimize);
 
-    // Solves the problem with the dual simplex method. The solution and the dual values are only set when the problem
-    // is solved to optimality and the solution is stable.
-    E_ProblemSolutionStatus solve(double timeLimit, double feasibilityTolerance, double optimalityTolerance);
+    // Solves the problem with the primal simplex method from the current basis, or with the dual simplex method from
+    // scratch. The solution and the dual values are only set when the problem is solved to optimality and the solution
+    // is stable.
+    E_ProblemSolutionStatus solve(
+        double timeLimit, double feasibilityTolerance, double optimalityTolerance, bool isDualSimplex = false);
 
     double objectiveValue = 0.0;
     VectorDouble primalSolution;

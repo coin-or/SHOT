@@ -83,6 +83,7 @@ public:
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
     bool replaceLinearObjective(
         const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
+    E_ProblemSolutionStatus solveLPProblemWithDualSimplex() override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -362,7 +363,7 @@ private:
     bool isLinearProgram() const;
 
     // Solves the LP problem with the LP solver and stores its solution
-    E_ProblemSolutionStatus solveWithLPSolver();
+    E_ProblemSolutionStatus solveWithLPSolver(bool isDualSimplex = false);
 
     E_ProblemSolutionStatus getSolutionStatus(SCIP* scip);
 

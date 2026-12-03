@@ -73,6 +73,11 @@ public:
     MIPSolverCbc(EnvironmentPtr envPtr);
     ~MIPSolverCbc() override;
 
+    // Whether an LP problem is solved with Clp directly instead of with Cbc, which starts each solve from a copy of the
+    // problem without the previous basis. Clp continues from the previous basis, e.g., when only the objective
+    // function has changed, as in optimality-based bound tightening.
+    bool solveLPsWithLPSolver = false;
+
     bool initializeProblem() override;
 
     void checkParameters() override;
@@ -86,6 +91,7 @@ public:
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
     bool replaceLinearObjective(
         const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
+    E_ProblemSolutionStatus solveLPProblemWithDualSimplex() override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -221,6 +227,15 @@ private:
     std::unique_ptr<CbcModel> cbcModel;
     std::unique_ptr<CoinModel> coinModel;
     std::unique_ptr<CbcMessageHandler> messageHandler;
+
+    // The result of the latest solve with Clp, when solveLPsWithLPSolver is set
+    bool isSolvedWithLPSolver = false;
+    E_ProblemSolutionStatus lpSolutionStatus = E_ProblemSolutionStatus::None;
+    VectorDouble lpPrimalSolution;
+    VectorDouble lpDualSolution;
+
+    bool isLinearProgram() const;
+    E_ProblemSolutionStatus solveWithLPSolver(bool isDualSimplex);
 
     CoinPackedVector objectiveLinearExpression;
 
