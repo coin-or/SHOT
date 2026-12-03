@@ -108,6 +108,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   when the bound from them prevents a tightening that the objective value
   gives, the LP problem is solved again from scratch with the dual simplex.
   `IMIPSolver::solveLPProblemWithDualSimplex()` does this.
+- With Cbc, the LP problems of optimality-based bound tightening are solved
+  by Clp directly, with the primal simplex from the previous basis and the
+  dual simplex from scratch as with the other solvers. Cbc solved each of
+  them from a copy of the problem without the previous basis, e.g., in 82 s
+  instead of 22 s. An optimal solution of the scaled problem that is not
+  feasible or optimal in the original one is solved further without scaling.
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled

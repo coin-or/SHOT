@@ -451,6 +451,13 @@ bool auxiliaryObjectiveReplacementTest()
 
 #ifdef HAS_CBC
     backends.emplace_back("Cbc", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCbc>(env)); });
+    backends.emplace_back("Cbc LP solver",
+        [](EnvironmentPtr env)
+        {
+            auto solver = std::make_shared<MIPSolverCbc>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        });
 #endif
 #ifdef HAS_CPLEX
     backends.emplace_back("Cplex", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCplex>(env)); });
@@ -592,7 +599,8 @@ bool auxiliaryObjectiveReplacementTest()
             // error for the solvers without it
             if(O.name == "max x + 2y + 10")
             {
-                bool hasDualSimplex = (name == "Gurobi" || name == "Highs" || name == "SCIP LP solver");
+                bool hasDualSimplex
+                    = (name == "Cbc LP solver" || name == "Gurobi" || name == "Highs" || name == "SCIP LP solver");
                 auto status = interface->solveLPProblemWithDualSimplex();
                 auto duals = interface->getConstraintDualSolution();
 

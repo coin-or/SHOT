@@ -66,7 +66,12 @@ namespace
 #endif
 #ifdef HAS_CBC
         case ES_MIPSolver::Cbc:
-            return (std::make_shared<MIPSolverCbc>(env));
+        {
+            // Cbc solves a copy of the problem without the previous basis, while Clp continues from it
+            auto solver = std::make_shared<MIPSolverCbc>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        }
 #endif
 #ifdef HAS_HIGHS
         case ES_MIPSolver::Highs:
