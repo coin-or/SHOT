@@ -98,7 +98,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   model. The objective function is relaxed as a constraint. This removes
   points that cannot improve on the cutoff, so the bounds hold for every
   solution at least as good. It can be turned off with
-  `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff`.
+  `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff` ([#362]).
 
 ### Changed
 
@@ -646,6 +646,7 @@ Changes since SHOT 1.1.
 [#359]: https://github.com/coin-or/SHOT/pull/359
 [#360]: https://github.com/coin-or/SHOT/pull/360
 [#361]: https://github.com/coin-or/SHOT/pull/361
+[#362]: https://github.com/coin-or/SHOT/pull/362
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
