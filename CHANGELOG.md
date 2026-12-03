@@ -83,12 +83,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   at the bounds and the midpoint and of the secant. The constants are the
   minimum and maximum of `f(x) - s*x` over the bounds, found at the bounds and
   where `f'(x) = s`, so the rows are valid also where the function is neither
-  convex nor concave.
+  convex nor concave ([#359]).
 - The LP relaxation of optimality-based bound tightening relaxes a positive
   constant to a variable power, `c^y`, as `exp(log(c)*y)`. Another
   subexpression without an envelope, e.g., `x^y`, gets a column bounded by its
   interval enclosure over the bounds of the variables, so the rest of its
-  constraint is kept. Before, such constraints were left out.
+  constraint is kept. Before, such constraints were left out ([#359]).
 
 ### Changed
 
@@ -103,7 +103,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   huge bound, e.g., `1e50`, which gave a useless one. Dual values below
   `1e-12` times the largest one are set to zero, and the dual value of a row
   with such a column is shifted so that the reduced cost becomes zero or gets
-  the sign that uses the other bound of the column.
+  the sign that uses the other bound of the column ([#359]).
 - The LP problems of optimality-based bound tightening are solved with the
   primal simplex by HiGHS, Gurobi and SCIP's LP solver. They only differ in
   the objective function, so the previous basis stays primal feasible, while
@@ -112,13 +112,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   primal simplex are only dual feasible within the tolerance at the end, so
   when the bound from them prevents a tightening that the objective value
   gives, the LP problem is solved again from scratch with the dual simplex.
-  `IMIPSolver::solveLPProblemWithDualSimplex()` does this.
+  `IMIPSolver::solveLPProblemWithDualSimplex()` does this ([#359]).
 - With Cbc, the LP problems of optimality-based bound tightening are solved
   by Clp directly, with the primal simplex from the previous basis and the
   dual simplex from scratch as with the other solvers. Cbc solved each of
   them from a copy of the problem without the previous basis, e.g., in 82 s
   instead of 22 s. An optimal solution of the scaled problem that is not
-  feasible or optimal in the original one is solved further without scaling.
+  feasible or optimal in the original one is solved further without scaling
+  ([#359]).
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
@@ -619,6 +620,7 @@ Changes since SHOT 1.1.
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#358]: https://github.com/coin-or/SHOT/pull/358
+[#359]: https://github.com/coin-or/SHOT/pull/359
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
