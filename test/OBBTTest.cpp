@@ -909,6 +909,63 @@ bool dualRepairTest()
 
     return (passed);
 }
+
+// z + w + x^y + y^x <= 4 and z - w = 0 with x, y in [1, 2] and z, w in [-10, 10]. The powers with variable exponents
+// have no envelopes, so they get columns bounded by their interval enclosures, [1, 4], and the rest of the constraint
+// gives z = w <= 1, which is attained at x = y = 1. The constraint alone, as FBBT uses it, only gives z <= 12. The
+// variables z and w are linear, so all variables are tightened.
+bool enclosureRelaxationTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        solver->updateSetting(
+            "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 2.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 1.0, 2.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, -10.0, 10.0);
+        auto w = std::make_shared<Variable>("w", E_VariableType::Real, -10.0, 10.0);
+        problem->add(Variables { x, y, z, w });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, z));
+        problem->add(objective);
+
+        auto powers = std::make_shared<ExpressionSum>(NonlinearExpressions { variable(z), variable(w),
+            std::make_shared<ExpressionPower>(variable(x), variable(y)),
+            std::make_shared<ExpressionPower>(variable(y), variable(x)) });
+
+        problem->add(std::make_shared<NonlinearConstraint>("powers", powers, SHOT_DBL_MIN, 4.0));
+        problem->add(linearConstraint("link", { { 1.0, z }, { -1.0, w } }, 0.0, 0.0));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << name << ": z in [" << z->lowerBound << ", " << z->upperBound << "], w in [" << w->lowerBound
+                  << ", " << w->upperBound << "]\n";
+
+        bool isValid = z->upperBound >= 1.0 && w->upperBound >= 1.0;
+        bool isTightened = z->upperBound < 1.01 && w->upperBound < 1.01;
+
+        if(!isValid || !isTightened)
+        {
+            std::cout << "  FAILED: expected the upper bounds 1 of z and w.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -954,6 +1011,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 10:
         passed = dualRepairTest();
+        break;
+    case 11:
+        passed = enclosureRelaxationTest();
         break;
     }
 

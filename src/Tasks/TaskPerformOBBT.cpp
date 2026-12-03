@@ -355,11 +355,11 @@ void TaskPerformOBBT::run()
     env->output->outputDebug(
         fmt::format("  - Optimality-based relaxation: {} linear, {} quadratic and {} nonlinear constraints ({} left "
                     "out); {} products, {} functions and {} linear subexpressions with {} envelope rows ({} left "
-                    "out).",
+                    "out), and {} subexpressions bounded by their interval enclosures.",
             relaxation.numberOfLinearConstraints, relaxation.numberOfQuadraticConstraints,
             relaxation.numberOfNonlinearConstraints, numberOfSkippedRows, relaxation.numberOfProductColumns,
             relaxation.numberOfFunctionColumns, relaxation.numberOfLinearColumns, relaxation.numberOfEnvelopeRows,
-            relaxation.numberOfSkippedEnvelopeRows));
+            relaxation.numberOfSkippedEnvelopeRows, relaxation.numberOfEnclosureColumns));
 
     env->output->outputDebug(fmt::format("  - Optimality-based: {} bounds tightened, {} newly finite, {} of {} LP "
                                          "problems solved to optimality, {} without a safe bound, {} solved again "

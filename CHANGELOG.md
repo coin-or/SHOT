@@ -84,6 +84,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   minimum and maximum of `f(x) - s*x` over the bounds, found at the bounds and
   where `f'(x) = s`, so the rows are valid also where the function is neither
   convex nor concave.
+- A subexpression without an envelope in the LP relaxation of
+  optimality-based bound tightening, e.g., a power with a variable exponent,
+  gets a column bounded by its interval enclosure over the bounds of the
+  variables, so the rest of its constraint is kept. Before, the constraint was
+  left out.
 
 ### Changed
 

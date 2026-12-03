@@ -586,8 +586,9 @@ double OBBTRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
 
 OBBTRelaxation::OBBTRelaxation(const ProblemPtr& problem)
 {
-    columns.reserve(problem->allVariables.size());
-    definitions.reserve(problem->allVariables.size());
+    numberOfVariables = problem->allVariables.size();
+    columns.reserve(numberOfVariables);
+    definitions.reserve(numberOfVariables);
 
     for(auto& V : problem->allVariables)
     {
@@ -1077,7 +1078,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     auto applyFunction
         = [&](Function function, const NonlinearExpressionPtr& child, double parameter) -> std::optional<LinearForm>
     {
-        auto argument = getLinearForm(child);
+        auto argument = getRelaxedLinearForm(child);
 
         if(!argument)
             return (std::nullopt);
@@ -1121,7 +1122,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
     case E_NonlinearExpressionTypes::Negate:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
 
         if(!child)
             return (std::nullopt);
@@ -1137,7 +1138,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
         {
-            auto child = getLinearForm(C);
+            auto child = getRelaxedLinearForm(C);
 
             if(!child)
                 return (std::nullopt);
@@ -1157,7 +1158,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
         for(auto& C : std::static_pointer_cast<ExpressionGeneral>(expression)->children)
         {
-            auto child = getLinearForm(C);
+            auto child = getRelaxedLinearForm(C);
 
             if(!child)
                 return (std::nullopt);
@@ -1176,8 +1177,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     case E_NonlinearExpressionTypes::Divide:
     {
         auto divide = std::static_pointer_cast<ExpressionBinary>(expression);
-        auto numerator = getLinearForm(divide->firstChild);
-        auto denominator = getLinearForm(divide->secondChild);
+        auto numerator = getRelaxedLinearForm(divide->firstChild);
+        auto denominator = getRelaxedLinearForm(divide->secondChild);
 
         if(!numerator || !denominator)
             return (std::nullopt);
@@ -1196,19 +1197,19 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
 
     case E_NonlinearExpressionTypes::Invert:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, -1.0) : std::nullopt);
     }
 
     case E_NonlinearExpressionTypes::Square:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, 2.0) : std::nullopt);
     }
 
     case E_NonlinearExpressionTypes::SquareRoot:
     {
-        auto child = getLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
+        auto child = getRelaxedLinearForm(std::static_pointer_cast<ExpressionUnary>(expression)->child);
         return (child ? getPower(*child, 0.5) : std::nullopt);
     }
 
@@ -1221,7 +1222,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
         if(!exponent || !exponent->terms.empty())
             return (std::nullopt);
 
-        auto base = getLinearForm(power->firstChild);
+        auto base = getRelaxedLinearForm(power->firstChild);
         return (base ? getPower(*base, exponent->constant) : std::nullopt);
     }
 
@@ -1275,6 +1276,78 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     }
 
     default:
+        return (std::nullopt);
+    }
+}
+
+std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getRelaxedLinearForm(const NonlinearExpressionPtr& expression)
+{
+    if(auto form = getLinearForm(expression))
+        return (form);
+
+    auto column = getEnclosureColumn(expression);
+
+    if(!column)
+        return (std::nullopt);
+
+    LinearForm result;
+    result.terms.push_back({ *column, 1.0 });
+    return (result);
+}
+
+std::optional<int> OBBTRelaxation::getEnclosureColumn(const NonlinearExpressionPtr& expression)
+{
+    if(auto found = enclosureColumns.find(expression.get()); found != enclosureColumns.end())
+        return (found->second);
+
+    VectorDouble lowerBounds(numberOfVariables);
+    VectorDouble upperBounds(numberOfVariables);
+
+    for(size_t i = 0; i < numberOfVariables; i++)
+    {
+        lowerBounds[i] = columns[i].lowerBound;
+        upperBounds[i] = columns[i].upperBound;
+    }
+
+    auto bounds = getEnclosureBounds(expression, lowerBounds, upperBounds);
+
+    if(!bounds)
+        return (std::nullopt);
+
+    int z = static_cast<int>(columns.size());
+    columns.push_back(
+        { "e_" + std::to_string(z), getColumnLowerBound(bounds->first), getColumnUpperBound(bounds->second) });
+
+    Definition definition;
+    definition.kind = Definition::Kind::Enclosure;
+    definition.expression = expression;
+    definitions.push_back(definition);
+
+    enclosureColumns.emplace(expression.get(), z);
+    numberOfEnclosureColumns++;
+    return (z);
+}
+
+std::optional<std::pair<double, double>> OBBTRelaxation::getEnclosureBounds(
+    const NonlinearExpressionPtr& expression, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
+{
+    IntervalVector intervals;
+    intervals.reserve(numberOfVariables);
+
+    for(size_t i = 0; i < numberOfVariables; i++)
+        intervals.emplace_back(lowerBounds[i], upperBounds[i]);
+
+    try
+    {
+        auto interval = expression->calculate(intervals);
+
+        if(!isValidInterval(interval))
+            return (std::nullopt);
+
+        return (std::make_pair(interval.l(), interval.u()));
+    }
+    catch(const IntervalError&)
+    {
         return (std::nullopt);
     }
 }
@@ -1366,7 +1439,7 @@ bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
 
         if(nonlinearConstraint->nonlinearExpression)
         {
-            auto expression = getLinearForm(nonlinearConstraint->nonlinearExpression);
+            auto expression = getRelaxedLinearForm(nonlinearConstraint->nonlinearExpression);
 
             if(!expression)
                 return (false);
@@ -1725,6 +1798,17 @@ void OBBTRelaxation::getValidColumnBounds(
             break;
         }
 
+        case Definition::Kind::Enclosure:
+        {
+            if(auto bounds = getEnclosureBounds(definition.expression, lowerBounds, upperBounds))
+            {
+                lower = bounds->first;
+                upper = bounds->second;
+            }
+
+            break;
+        }
+
         case Definition::Kind::Variable:
             break;
         }
@@ -1768,6 +1852,10 @@ VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) co
             values[j] = value;
             break;
         }
+
+        case Definition::Kind::Enclosure:
+            values[j] = definition.expression->calculate(point);
+            break;
 
         case Definition::Kind::Variable:
             break;

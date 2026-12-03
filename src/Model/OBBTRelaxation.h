@@ -30,7 +30,10 @@ class IMIPSolver;
 // columns, or a univariate function of a column, e.g., exp, sin or a power, with envelope rows that relax its
 // definition.
 // A nonlinear expression is relaxed recursively, e.g., x^2*y as u*y with u = x^2, and (x-y)*(x-y) as w^2 with
-// w = x - y. A constraint with a part without an envelope is left out, which keeps the relaxation valid.
+// w = x - y. A subexpression without an envelope, e.g., a power with a variable exponent, gets a column with only the
+// bounds of its interval enclosure over the bounds of the variables, so the rest of its constraint is kept. A
+// constraint whose enclosure cannot be calculated, e.g., with an external function, is left out, which keeps the
+// relaxation valid.
 //
 // Equal subexpressions share their column. A column is looked up by its operation and the columns of its arguments
 // in a hash table, so each node of an expression takes one lookup, and the relaxation is built in time linear in
@@ -108,6 +111,7 @@ public:
     int numberOfProductColumns = 0;
     int numberOfFunctionColumns = 0;
     int numberOfLinearColumns = 0;
+    int numberOfEnclosureColumns = 0;
 
 private:
     // The univariate functions with envelopes. A square root is a power of 1/2, an inverse a power of -1, and a square
@@ -179,7 +183,8 @@ private:
             Variable,
             Linear,
             Product,
-            Function
+            Function,
+            Enclosure
         };
 
         Kind kind = Kind::Variable;
@@ -188,6 +193,9 @@ private:
         Function function = Function::Exp;
         double parameter = 0.0;
         int linearForm = -1;
+
+        // The subexpression of an enclosure, whose interval over the bounds of the variables bounds the column
+        NonlinearExpressionPtr expression;
     };
 
     // The safe bound for the given dual values of the rows, see getSafeBound. The dual value of a row whose side for
@@ -209,9 +217,22 @@ private:
     // the sides
     void addEnvelopeRow(const std::string& name, std::vector<PairIndexValue> terms, double lower, double upper);
 
-    // The linear form of an expression, with auxiliary columns for its nonlinear parts, or nothing if a part has no
-    // envelope
+    // The linear form of an expression, with auxiliary columns for its nonlinear parts, or nothing if the expression
+    // itself has no envelope. A subexpression without an envelope gets an enclosure column.
     std::optional<LinearForm> getLinearForm(const NonlinearExpressionPtr& expression);
+
+    // The linear form of an expression, or its enclosure column if it has no envelope, or nothing if its enclosure
+    // cannot be calculated either
+    std::optional<LinearForm> getRelaxedLinearForm(const NonlinearExpressionPtr& expression);
+
+    // The column of an expression that is only bounded by its interval enclosure, or nothing if the enclosure cannot
+    // be calculated, e.g., for the logarithm of a variable without positive values
+    std::optional<int> getEnclosureColumn(const NonlinearExpressionPtr& expression);
+
+    // The interval enclosure of an expression over the given bounds of the variables, or nothing if it cannot be
+    // calculated
+    std::optional<std::pair<double, double>> getEnclosureBounds(const NonlinearExpressionPtr& expression,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
 
     // The linear form of the product of two linear forms
     std::optional<LinearForm> multiply(const LinearForm& first, const LinearForm& second);
@@ -248,6 +269,10 @@ private:
     std::unordered_map<std::uint64_t, int> productColumns;
     std::unordered_map<FunctionKey, int, FunctionKeyHash> functionColumns;
     std::unordered_map<LinearForm, int, LinearFormHash> linearColumns;
+    std::unordered_map<const NonlinearExpression*, int> enclosureColumns;
+
+    // The number of variables of the problem, which are the first columns
+    size_t numberOfVariables = 0;
 };
 
 } // namespace SHOT
