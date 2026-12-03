@@ -122,7 +122,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `exp(log(c)*y)`, e.g., `2^(x - y)` to `exp(0.693*x - 0.693*y)`, so that bound
   tightening and the relaxations handle it as the exponential function.
   Before, feasibility-based bound tightening gave no bounds through it, and the
-  LP relaxation of optimality-based bound tightening left out its constraint.
+  LP relaxation of optimality-based bound tightening left out its constraint
+  ([#361]).
 
 ### Fixed
 
@@ -591,6 +592,7 @@ Changes since SHOT 1.1.
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#358]: https://github.com/coin-or/SHOT/pull/358
+[#361]: https://github.com/coin-or/SHOT/pull/361
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
