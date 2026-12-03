@@ -73,6 +73,12 @@ public:
     // valid also when the LP problem has not been solved accurately. The column bounds are valid bounds of the problem,
     // also those that the relaxation leaves out. The bound is computed with the dual values and their negations, since
     // the sign convention depends on the MIP solver.
+    //
+    // The bound adds each reduced cost times a bound of its column. A reduced cost that is only a rounding error, e.g.,
+    // 1e-15, of a column without that bound gives no bound at all, and with a huge bound, e.g., 1e50, a useless one.
+    // The dual values that are tiny compared with the largest one are therefore set to zero, and the others are
+    // repaired: the dual value of a row with such a column is shifted so that the reduced cost becomes zero or gets the
+    // sign that uses the other bound of the column. Any dual values give a valid bound, so this only makes it stronger.
     std::optional<double> getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
         const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
 
@@ -183,6 +189,17 @@ private:
         double parameter = 0.0;
         int linearForm = -1;
     };
+
+    // The safe bound for the given dual values of the rows, see getSafeBound. The dual value of a row whose side for
+    // its sign is missing is set to zero, and the reduced costs of the columns are returned.
+    std::optional<double> calculateSafeBound(int target, bool isMinimize, VectorDouble& rowDuals,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds, VectorDouble& reducedCosts) const;
+
+    // Shifts the dual values of rows with columns whose reduced cost multiplies a missing or huge bound, see
+    // getSafeBound. Returns false if no dual value was changed.
+    bool repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+        const std::vector<std::vector<PairIndexValue>>& columnRows) const;
 
     // Adds lowerBound <= terms + constant <= upperBound
     void addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower, double upper,

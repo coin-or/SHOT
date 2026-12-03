@@ -1420,70 +1420,245 @@ bool OBBTRelaxation::build(IMIPSolver& solver) const
     return (solver.finalizeProblem());
 }
 
+std::optional<double> OBBTRelaxation::calculateSafeBound(int target, bool isMinimize, VectorDouble& rowDuals,
+    const VectorDouble& lowerBounds, const VectorDouble& upperBounds, VectorDouble& reducedCosts) const
+{
+    reducedCosts.assign(columns.size(), 0.0);
+    reducedCosts[target] = 1.0;
+    double bound = 0.0;
+    double magnitude = 0.0;
+
+    // A row whose side needed by the sign of its dual value is missing gets the dual value zero
+    for(size_t i = 0; i < rows.size(); i++)
+    {
+        double dual = rowDuals[i];
+
+        if(dual == 0.0)
+            continue;
+
+        double side = ((dual > 0.0) == isMinimize) ? rows[i].lowerBound : rows[i].upperBound;
+
+        if(!isFinite(side))
+        {
+            rowDuals[i] = 0.0;
+            continue;
+        }
+
+        bound += dual * side;
+        magnitude += std::abs(dual * side);
+
+        for(auto& T : rows[i].terms)
+            reducedCosts[T.index] -= dual * T.value;
+    }
+
+    bool isValid = true;
+
+    for(size_t j = 0; j < columns.size(); j++)
+    {
+        double reducedCost = reducedCosts[j];
+
+        if(reducedCost == 0.0)
+            continue;
+
+        double columnBound = ((reducedCost > 0.0) == isMinimize) ? lowerBounds[j] : upperBounds[j];
+
+        if(!isFinite(columnBound))
+        {
+            isValid = false;
+            continue;
+        }
+
+        bound += reducedCost * columnBound;
+        magnitude += std::abs(reducedCost * columnBound);
+    }
+
+    if(!isValid || !std::isfinite(bound))
+        return (std::nullopt);
+
+    // The rounding errors of the sum are covered by an allowance
+    return (bound + (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude);
+}
+
+bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
+    const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+    const std::vector<std::vector<PairIndexValue>>& columnRows) const
+{
+    // A bound at least as large as a missing bound of the relaxation is not useful in the safe bound
+    auto isUsable = [](double bound) { return (isFinite(bound) && std::abs(bound) < infiniteBound); };
+
+    // Whether a positive or negative reduced cost of a column multiplies a usable bound
+    auto isPositiveUsable
+        = [&](int column) { return (isUsable(isMinimize ? lowerBounds[column] : upperBounds[column])); };
+    auto isNegativeUsable
+        = [&](int column) { return (isUsable(isMinimize ? upperBounds[column] : lowerBounds[column])); };
+
+    // A reduced cost of a sign is kept this far from zero, so that its rounding errors in the sum that calculates it
+    // do not change its sign
+    auto getMargin = [&](int column)
+    {
+        double scale = 1.0;
+
+        for(auto& [row, coefficient] : columnRows[column])
+            scale += std::abs(rowDuals[row] * coefficient);
+
+        return (1e-12 * scale);
+    };
+
+    bool isRepaired = false;
+
+    for(size_t j = 0; j < columns.size(); j++)
+    {
+        int column = static_cast<int>(j);
+        double reducedCost = reducedCosts[j];
+
+        if(reducedCost == 0.0 || (reducedCost > 0.0 ? isPositiveUsable(column) : isNegativeUsable(column)))
+            continue;
+
+        // The shift of the dual value of a row changes the reduced cost r of each of its columns with coefficient a to
+        // r - shift*a. Each column whose reduced cost has a sign that multiplies a bound that is not usable limits the
+        // shift, as does the side of the row for the sign of its new dual value. The shift closest to zero within these
+        // limits is used, in the row where it is smallest, so that a repair does not move the residual to another
+        // column of the row.
+        int bestRow = -1;
+        double bestShift = 0.0;
+
+        for(auto& entry : columnRows[j])
+        {
+            int row = entry.index;
+            double lowest = -infinity;
+            double highest = infinity;
+
+            for(auto& T : rows[row].terms)
+            {
+                bool positiveUsable = isPositiveUsable(T.index);
+                bool negativeUsable = isNegativeUsable(T.index);
+
+                if(T.value == 0.0 || (positiveUsable && negativeUsable))
+                    continue;
+
+                // The new reduced cost must be in [low, high]: of the sign whose bound is usable, or zero if neither
+                // is. A reduced cost that is not zero already, e.g., of the column repaired, keeps a margin from zero.
+                double current = reducedCosts[T.index];
+                double margin = (T.index == column || current != 0.0) ? getMargin(T.index) : 0.0;
+                double low = 0.0;
+                double high = 0.0;
+
+                if(positiveUsable)
+                {
+                    low = margin;
+                    high = infinity;
+                }
+                else if(negativeUsable)
+                {
+                    low = -infinity;
+                    high = -margin;
+                }
+
+                // current - shift*a in [low, high]
+                double first = (current - low) / T.value;
+                double second = (current - high) / T.value;
+
+                lowest = std::max(lowest, std::min(first, second));
+                highest = std::min(highest, std::max(first, second));
+            }
+
+            // The side of the row for the sign of its new dual value must exist
+            double dual = rowDuals[row];
+
+            if(!isFinite(isMinimize ? rows[row].lowerBound : rows[row].upperBound))
+                highest = std::min(highest, -dual);
+
+            if(!isFinite(isMinimize ? rows[row].upperBound : rows[row].lowerBound))
+                lowest = std::max(lowest, -dual);
+
+            if(!(lowest <= highest))
+                continue;
+
+            double shift = std::clamp(0.0, lowest, highest);
+
+            if(!std::isfinite(shift) || shift == 0.0)
+                continue;
+
+            if(bestRow < 0 || std::abs(shift) < std::abs(bestShift))
+            {
+                bestRow = row;
+                bestShift = shift;
+            }
+        }
+
+        if(bestRow < 0)
+            continue;
+
+        rowDuals[bestRow] += bestShift;
+
+        // The reduced costs are updated so that the next columns see the shift; they are calculated again afterwards
+        for(auto& T : rows[bestRow].terms)
+            reducedCosts[T.index] -= bestShift * T.value;
+
+        isRepaired = true;
+    }
+
+    return (isRepaired);
+}
+
 std::optional<double> OBBTRelaxation::getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
     const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
 {
     if(duals.size() != rows.size())
         return (std::nullopt);
 
+    // Each repair can move a residual to a column of the shifted row, which the next round repairs
+    constexpr int maximumRepairRounds = 3;
+
     std::optional<double> best;
+    std::vector<std::vector<PairIndexValue>> columnRows;
+    VectorDouble rowDuals(rows.size());
+    VectorDouble reducedCosts;
 
     for(double sign : { 1.0, -1.0 })
     {
-        VectorDouble reducedCosts(columns.size(), 0.0);
-        reducedCosts[target] = 1.0;
-        double bound = 0.0;
-        double magnitude = 0.0;
-
-        // A row whose side needed by the sign of its dual value is missing gets the dual value zero
         for(size_t i = 0; i < rows.size(); i++)
+            rowDuals[i] = std::isfinite(duals[i]) ? sign * duals[i] : 0.0;
+
+        // The dual values that are tiny compared with the largest one are rounding errors of the LP solver, and are
+        // set to zero, since each of them needs a bound of every column in its row, e.g., a missing or huge one. The
+        // bound is valid for any dual values.
+        double largestDual = 0.0;
+
+        for(double D : rowDuals)
+            largestDual = std::max(largestDual, std::abs(D));
+
+        for(double& D : rowDuals)
         {
-            double dual = sign * duals[i];
-
-            if(dual == 0.0 || !std::isfinite(dual))
-                continue;
-
-            double side = ((dual > 0.0) == isMinimize) ? rows[i].lowerBound : rows[i].upperBound;
-
-            if(!isFinite(side))
-                continue;
-
-            bound += dual * side;
-            magnitude += std::abs(dual * side);
-
-            for(auto& T : rows[i].terms)
-                reducedCosts[T.index] -= dual * T.value;
+            if(std::abs(D) <= 1e-12 * largestDual)
+                D = 0.0;
         }
 
-        bool isValid = true;
-
-        for(size_t j = 0; j < columns.size(); j++)
+        for(int round = 0;; round++)
         {
-            double reducedCost = reducedCosts[j];
+            auto bound = calculateSafeBound(target, isMinimize, rowDuals, lowerBounds, upperBounds, reducedCosts);
 
-            if(reducedCost == 0.0)
-                continue;
+            if(bound && (!best || (isMinimize ? *bound > *best : *bound < *best)))
+                best = bound;
 
-            double columnBound = ((reducedCost > 0.0) == isMinimize) ? lowerBounds[j] : upperBounds[j];
-
-            if(!isFinite(columnBound))
-            {
-                isValid = false;
+            if(round == maximumRepairRounds)
                 break;
+
+            // The rows of each column, for both signs
+            if(columnRows.empty())
+            {
+                columnRows.resize(columns.size());
+
+                for(size_t i = 0; i < rows.size(); i++)
+                {
+                    for(auto& T : rows[i].terms)
+                        columnRows[T.index].push_back({ static_cast<int>(i), T.value });
+                }
             }
 
-            bound += reducedCost * columnBound;
-            magnitude += std::abs(reducedCost * columnBound);
+            if(!repairDuals(isMinimize, rowDuals, reducedCosts, lowerBounds, upperBounds, columnRows))
+                break;
         }
-
-        if(!isValid || !std::isfinite(bound))
-            continue;
-
-        // The rounding errors of the sum are covered by an allowance
-        bound += (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude;
-
-        if(!best || (isMinimize ? bound > *best : bound < *best))
-            best = bound;
     }
 
     return (best);

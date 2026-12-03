@@ -857,6 +857,58 @@ bool fixedSlopeRelaxationTest()
 
     return (passed);
 }
+
+// y = x + 1 with x in [0, 10] and y >= 1 without an upper bound, or with the upper bound 1e50, which is a valid bound
+// but too large to be useful. The upper bound of y is 11, with the dual value -1 of the equality row, but a dual value
+// with a rounding error, -1 + 1e-13, leaves the reduced cost 1e-13 on y, which multiplies its missing or huge upper
+// bound. The repaired dual values must give a safe bound of 11.
+bool dualRepairTest()
+{
+    auto solver = createSolver(getMIPSolvers().front().second, false);
+    auto env = solver->getEnvironment();
+    bool passed = true;
+
+    for(double yUpper : { SHOT_DBL_MAX, 1e50 })
+    {
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 1.0, yUpper);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        problem->add(linearConstraint("link", { { 1.0, x }, { -1.0, y } }, -1.0, -1.0));
+        problem->add(linearConstraint("cap", { { 1.0, x }, { 1.0, y } }, SHOT_DBL_MIN, 1e6));
+        problem->finalize();
+
+        OBBTRelaxation relaxation(problem);
+
+        for(auto& C : problem->numericConstraints)
+            relaxation.addConstraint(C);
+
+        VectorDouble lowerBounds;
+        VectorDouble upperBounds;
+        relaxation.getValidColumnBounds(problem, lowerBounds, upperBounds);
+
+        for(double error : { 0.0, 1e-13, -1e-13 })
+        {
+            auto bound = relaxation.getSafeBound(y->getIndex(), false, { -1.0 + error, 0.0 }, lowerBounds, upperBounds);
+
+            std::cout << "upper bound of y " << yUpper << ", dual error " << error << ": safe bound "
+                      << (bound ? std::to_string(*bound) : "none") << "\n";
+
+            if(!bound || *bound < 11.0 - 1e-9 || *bound > 11.0 + 1e-6)
+            {
+                std::cout << "  FAILED: expected a safe bound of 11.\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -899,6 +951,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 9:
         passed = fixedSlopeRelaxationTest();
+        break;
+    case 10:
+        passed = dualRepairTest();
         break;
     }
 

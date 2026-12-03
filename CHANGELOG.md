@@ -92,6 +92,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   problems of optimality-based bound tightening. The times and the size of the
   relaxation of optimality-based bound tightening are shown on the debug log
   level ([#358]).
+- The bounds of optimality-based bound tightening from the dual solution are
+  stronger. A rounding error in a dual value can leave a tiny reduced cost on
+  a column without the bound it needs, which gave no bound at all, or with a
+  huge bound, e.g., `1e50`, which gave a useless one. Dual values below
+  `1e-12` times the largest one are set to zero, and the dual value of a row
+  with such a column is shifted so that the reduced cost becomes zero or gets
+  the sign that uses the other bound of the column.
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
