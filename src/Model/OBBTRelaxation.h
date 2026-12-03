@@ -1,0 +1,209 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+*/
+
+#pragma once
+#include "../Structs.h"
+
+#include "NonlinearExpressions.h"
+#include "Variables.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace SHOT
+{
+
+class IMIPSolver;
+
+// The LP relaxation of optimality-based bound tightening. Its first columns are the variables of the problem, with the
+// same indexes. Each other column is an auxiliary variable for a subexpression: a linear form, the product of two
+// columns, or a univariate function of a column, e.g., exp or a power, with envelope rows that relax its definition.
+// A nonlinear expression is relaxed recursively, e.g., x^2*y as u*y with u = x^2, and (x-y)*(x-y) as w^2 with
+// w = x - y. A constraint with a part without an envelope is left out, which keeps the relaxation valid.
+//
+// Equal subexpressions share their column. A column is looked up by its operation and the columns of its arguments
+// in a hash table, so each node of an expression takes one lookup, and the relaxation is built in time linear in
+// the size of the expressions.
+class OBBTRelaxation
+{
+public:
+    // Bounds at least this large are treated as missing, both in the relaxation and when counting newly finite bounds
+    static constexpr double infiniteBound = 1e10;
+
+    struct Column
+    {
+        std::string name;
+        double lowerBound;
+        double upperBound;
+    };
+
+    struct Row
+    {
+        std::string name;
+        std::vector<PairIndexValue> terms;
+        double lowerBound;
+        double upperBound;
+
+        // Whether the row only relaxes the definition of an auxiliary column, and thus holds for any values of the
+        // variables and the values of the auxiliary columns given by their definitions
+        bool isDefinition;
+    };
+
+    explicit OBBTRelaxation(const ProblemPtr& problem);
+
+    // Adds the linear, quadratic and nonlinear constraints of the problem. Returns false for a constraint that is left
+    // out, since a part of it has no envelope.
+    bool addConstraint(const NumericConstraintPtr& constraint);
+
+    // Gives the relaxation to the MIP solver, with a zero objective function
+    bool build(IMIPSolver& solver) const;
+
+    // A bound on the target column that holds for any dual values of the rows (Neumaier and Shcherbina), so that it is
+    // valid also when the LP problem has not been solved accurately. The column bounds are valid bounds of the problem,
+    // also those that the relaxation leaves out. The bound is computed with the dual values and their negations, since
+    // the sign convention depends on the MIP solver.
+    std::optional<double> getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
+        const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
+
+    // Valid bounds of the columns for the safe bounds: the current bounds of the variables, also those the relaxation
+    // leaves out, and the bounds of the auxiliary columns over these, computed in the order the columns were created
+    void getValidColumnBounds(const ProblemPtr& problem, VectorDouble& lowerBounds, VectorDouble& upperBounds) const;
+
+    // The values of all columns at a point of the variables, from the definitions of the auxiliary columns, e.g., for
+    // checking that the definition rows hold
+    VectorDouble calculateColumnValues(const VectorDouble& point) const;
+
+    // The bounds of a variable in the relaxation: an artificial bound is not a bound of the problem, and a
+    // semi-variable can also be zero, so its relaxation is the interval hull including zero
+    static double getRelaxationLowerBound(const VariablePtr& variable);
+    static double getRelaxationUpperBound(const VariablePtr& variable);
+
+    std::vector<Column> columns;
+    std::vector<Row> rows;
+
+    int numberOfEnvelopeRows = 0;
+    int numberOfSkippedEnvelopeRows = 0;
+
+    int numberOfLinearConstraints = 0;
+    int numberOfQuadraticConstraints = 0;
+    int numberOfNonlinearConstraints = 0;
+
+    int numberOfProductColumns = 0;
+    int numberOfFunctionColumns = 0;
+    int numberOfLinearColumns = 0;
+
+private:
+    // The univariate functions with envelopes. A square root is a power of 1/2, an inverse a power of -1, and a square
+    // the product of a column with itself.
+    enum class Function
+    {
+        Exp,
+        Log,
+        Power,
+        SignPower,
+        Abs,
+        Cosh
+    };
+
+    // sum(terms) + constant, with the terms sorted by column and without zero coefficients once normalized
+    struct LinearForm
+    {
+        std::vector<PairIndexValue> terms;
+        double constant = 0.0;
+
+        void normalize();
+        bool operator==(const LinearForm& other) const;
+    };
+
+    struct LinearFormHash
+    {
+        size_t operator()(const LinearForm& form) const;
+    };
+
+    struct FunctionKey
+    {
+        Function function;
+        int argument;
+        double parameter;
+
+        bool operator==(const FunctionKey& other) const;
+    };
+
+    struct FunctionKeyHash
+    {
+        size_t operator()(const FunctionKey& key) const;
+    };
+
+    // How an auxiliary column is defined from other columns, which were all created before it
+    struct Definition
+    {
+        enum class Kind
+        {
+            Variable,
+            Linear,
+            Product,
+            Function
+        };
+
+        Kind kind = Kind::Variable;
+        int first = -1;
+        int second = -1;
+        Function function = Function::Exp;
+        double parameter = 0.0;
+        int linearForm = -1;
+    };
+
+    // Adds lowerBound <= terms + constant <= upperBound
+    void addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower, double upper,
+        bool isDefinition);
+
+    // Adds an envelope row, unless its coefficients differ too much, after moving terms with small contributions to
+    // the sides
+    void addEnvelopeRow(const std::string& name, std::vector<PairIndexValue> terms, double lower, double upper);
+
+    // The linear form of an expression, with auxiliary columns for its nonlinear parts, or nothing if a part has no
+    // envelope
+    std::optional<LinearForm> getLinearForm(const NonlinearExpressionPtr& expression);
+
+    // The linear form of the product of two linear forms
+    std::optional<LinearForm> multiply(const LinearForm& first, const LinearForm& second);
+
+    // The linear form of a constant power of a linear form
+    std::optional<LinearForm> getPower(const LinearForm& base, double power);
+
+    // The column that equals a linear form, which is a new column with a defining row unless the form is one column
+    int getColumn(const LinearForm& form);
+
+    // The column of the product of two columns, or of the square of a column
+    int getProductColumn(int first, int second);
+
+    // The column of a univariate function of a column, or nothing if the function has no envelope over the bounds of
+    // the column, e.g., the logarithm of a column without positive values
+    std::optional<int> getFunctionColumn(Function function, int argument, double parameter);
+
+    // The bounds of a product, function or linear form over the given column bounds
+    static std::pair<double, double> getProductBounds(double xL, double xU, double yL, double yU, bool isSquare);
+    static std::optional<std::pair<double, double>> getFunctionBounds(
+        Function function, double parameter, double lower, double upper);
+    std::pair<double, double> getLinearFormBounds(
+        const LinearForm& form, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const;
+
+    std::vector<Definition> definitions;
+    std::vector<LinearForm> linearForms;
+
+    std::unordered_map<std::uint64_t, int> productColumns;
+    std::unordered_map<FunctionKey, int, FunctionKeyHash> functionColumns;
+    std::unordered_map<LinearForm, int, LinearFormHash> linearColumns;
+};
+
+} // namespace SHOT

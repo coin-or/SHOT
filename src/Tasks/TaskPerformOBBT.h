@@ -29,6 +29,9 @@ public:
     void run() override;
     std::string getType() override;
 
+    // A variable with both bounds tightened counts once in numberOfTightenedVariables and twice in
+    // numberOfTightenedBounds
+    int numberOfTightenedVariables = 0;
     int numberOfTightenedBounds = 0;
 
     // An LP problem was reported infeasible. This stops the tightening, but it does not show that the problem is
