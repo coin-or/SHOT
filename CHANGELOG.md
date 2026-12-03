@@ -118,6 +118,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With Cbc as MIP solver, `Primal.Tolerance.TrustLinearConstraintValues` is
   turned off as a recommended value, which can be overridden, instead of
   whenever a Cbc instance is created ([#350]).
+- SHOT as a GAMS solver also uses the GAMS option `threads` for
+  `Primal.FixedInteger.NumberOfThreads` when it gives more than one thread;
+  otherwise, the NLP problems are still solved with one thread ([#355]).
 
 ### Fixed
 
@@ -585,6 +588,7 @@ Changes since SHOT 1.1.
 [#351]: https://github.com/coin-or/SHOT/pull/351
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
+[#355]: https://github.com/coin-or/SHOT/pull/355
 [#358]: https://github.com/coin-or/SHOT/pull/358
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
