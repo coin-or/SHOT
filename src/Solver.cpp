@@ -410,7 +410,11 @@ bool Solver::setProblem(std::string fileName)
             env->dualSolver->cutOffToUse = env->results->getPrimalBound();
         }
 
-        auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, env->problem);
+        if(!initializeStartingPoint())
+            return (false);
+
+        auto taskPerformBoundTightening
+            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -459,10 +463,6 @@ bool Solver::setProblem(std::string fileName)
 
         return (false);
     }
-
-    // The starting point in the model, e.g., the initial values in an AMPL .nl file
-    if(env->modelingSystem)
-        setStartingPoint(env->modelingSystem->getStartingPoint());
 
     setConvexityBasedSettings();
     verifySettings();
@@ -540,9 +540,13 @@ bool Solver::setProblem(
     // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
     // creates when Model.BoundTightening.InitialPOA.Use is active -- passes its problem that way, so it would
     // otherwise recurse indefinitely.
+    if(!initializeStartingPoint())
+        return (false);
+
     if(!reformulatedProblem)
     {
-        auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, env->problem);
+        auto taskPerformBoundTightening
+            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -592,10 +596,6 @@ bool Solver::setProblem(
         Utilities::writeStringToFile(filename.string(), problemText.str());
     }
 
-    // The starting point in the model, e.g., the levels of the variables when SHOT is called from GAMS
-    if(modelingSystem)
-        setStartingPoint(modelingSystem->getStartingPoint());
-
     setConvexityBasedSettings();
     verifySettings();
 
@@ -627,10 +627,21 @@ void Solver::setReformulationSettings()
 
 bool Solver::setStartingPoint(const VectorDouble& point)
 {
+    for(size_t i = 0; i < point.size(); i++)
+    {
+        if(!std::isfinite(point[i]))
+        {
+            env->output->outputError(fmt::format(" The starting point has the value {} for variable {}.", point[i],
+                env->problem ? env->problem->allVariables.at(i)->name : std::to_string(i)));
+            return (false);
+        }
+    }
+
+    // Kept for the next problem, whose size is not known yet
     if(!env->problem)
     {
-        env->output->outputError(" Cannot set a starting point before a problem has been set.");
-        return (false);
+        pendingStartingPoint = point;
+        return (true);
     }
 
     if(point.size() > 0 && point.size() != static_cast<size_t>(env->problem->properties.numberOfVariables))
@@ -640,17 +651,26 @@ bool Solver::setStartingPoint(const VectorDouble& point)
         return (false);
     }
 
-    for(size_t i = 0; i < point.size(); i++)
+    startingPoint = point;
+    return (true);
+}
+
+bool Solver::initializeStartingPoint()
+{
+    startingPoint.clear();
+
+    if(!pendingStartingPoint.empty())
     {
-        if(!std::isfinite(point[i]))
-        {
-            env->output->outputError(fmt::format(" The starting point has the value {} for variable {}.", point[i],
-                env->problem->allVariables[i]->name));
-            return (false);
-        }
+        auto point = std::move(pendingStartingPoint);
+        pendingStartingPoint.clear();
+        return (setStartingPoint(point));
     }
 
-    startingPoint = point;
+    // The starting point in the model, e.g., the initial values in an AMPL .nl file or the levels of the variables
+    // when SHOT is called from GAMS
+    if(env->modelingSystem)
+        setStartingPoint(env->modelingSystem->getStartingPoint());
+
     return (true);
 }
 

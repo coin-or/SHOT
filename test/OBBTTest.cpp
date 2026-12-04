@@ -1001,6 +1001,211 @@ bool enclosureRelaxationTest()
 
     return (passed);
 }
+
+// x*y >= 4, exp(x) + exp(y) <= 10000 and x, y in [0, 10], with min x + y or max -(x^2 + y^2), whose optimum is at
+// x = y = 2
+ProblemPtr createCutoffProblem(EnvironmentPtr env, bool isQuadraticObjective)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+    problem->add(Variables { x, y });
+
+    if(isQuadraticObjective)
+    {
+        auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<QuadraticTerm>(-1.0, x, x));
+        objective->add(std::make_shared<QuadraticTerm>(-1.0, y, y));
+        problem->add(objective);
+    }
+    else
+    {
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        objective->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(objective);
+    }
+
+    problem->add(quadraticConstraint("product", { { 1.0, x, y } }, 4.0, SHOT_DBL_MAX));
+    problem->add(std::make_shared<NonlinearConstraint>(
+        "exp", std::make_shared<ExpressionSum>(exp(x), exp(y)), SHOT_DBL_MIN, 10000.0));
+    problem->finalize();
+    return (problem);
+}
+
+// The cutoff of the dual problems, e.g., the objective value of a known solution, removes the points with a worse
+// objective value from the relaxation. With x*y >= 4, exp(x) + exp(y) <= 10000 and x, y in [0, 10], the optimum of
+// both objectives below is at x = y = 2: min x + y with the cutoff 4 gives x, y <= 3.6, since x, y >= 0.4, and
+// max -(x^2 + y^2) with the cutoff -8 relaxes the squares with their tangents, which also gives upper bounds below 10.
+bool objectiveCutoffTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isQuadraticObjective : { false, true })
+        {
+            for(bool useObjectiveCutoff : { true, false })
+            {
+                auto solver = createSolver(mipSolver, true);
+                solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
+                solver->updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
+                solver->updateSetting("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff", useObjectiveCutoff);
+                auto env = solver->getEnvironment();
+
+                auto problem = createCutoffProblem(env, isQuadraticObjective);
+                auto x = problem->allVariables[0];
+                auto y = problem->allVariables[1];
+
+                if(!solver->setProblem(problem))
+                {
+                    std::cout << name << ": the problem could not be set.\n";
+                    passed = false;
+                    continue;
+                }
+
+                std::cout << name << (isQuadraticObjective ? ", max -(x^2 + y^2)" : ", min x + y")
+                          << (useObjectiveCutoff ? ", with" : ", without") << " the cutoff: x in [" << x->lowerBound
+                          << ", " << x->upperBound << "], y in [" << y->lowerBound << ", " << y->upperBound << "]\n";
+
+                // The optimum x = y = 2 is kept, and only the cutoff gives upper bounds below log(10000) = 9.21
+                bool isValid
+                    = x->lowerBound <= 2.0 && x->upperBound >= 2.0 && y->lowerBound <= 2.0 && y->upperBound >= 2.0;
+                bool isTightened = x->upperBound < 5.0 && y->upperBound < 5.0;
+
+                if(!isValid || isTightened != useObjectiveCutoff)
+                {
+                    std::cout << "  FAILED: expected bounds containing 2"
+                              << (useObjectiveCutoff ? ", with upper bounds below 5.\n" : ", above 5.\n");
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    // A starting point set through the API before setProblem() gives the cutoff when it is feasible, and one with the
+    // wrong size is rejected by setProblem()
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(auto& point : { VectorDouble { 2.0, 2.0 }, VectorDouble { 0.5, 0.5 }, VectorDouble { 2.0 } })
+        {
+            bool isFeasible = point.size() == 2 && point[0] == 2.0;
+            bool isWrongSize = point.size() != 2;
+
+            auto solver = createSolver(mipSolver, true);
+            auto problem = createCutoffProblem(solver->getEnvironment(), false);
+
+            if(!solver->setStartingPoint(point))
+            {
+                std::cout << name << ": the starting point was not accepted before setProblem().\n";
+                passed = false;
+                continue;
+            }
+
+            bool isSet = solver->setProblem(problem);
+
+            if(isWrongSize)
+            {
+                std::cout << name << ", a starting point with one value: setProblem() returned " << isSet << "\n";
+
+                if(isSet)
+                {
+                    std::cout << "  FAILED: expected setProblem() to reject the starting point.\n";
+                    passed = false;
+                }
+
+                continue;
+            }
+
+            if(!isSet || solver->getStartingPoint() != point)
+            {
+                std::cout << name << ": the problem or the starting point was not set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto x = problem->allVariables[0];
+            auto y = problem->allVariables[1];
+
+            std::cout << name << ", min x + y with the " << (isFeasible ? "feasible" : "infeasible")
+                      << " starting point from the API: x in [" << x->lowerBound << ", " << x->upperBound << "], y in ["
+                      << y->lowerBound << ", " << y->upperBound << "]\n";
+
+            bool isValid = x->lowerBound <= 2.0 && x->upperBound >= 2.0 && y->lowerBound <= 2.0 && y->upperBound >= 2.0;
+            bool isTightened = x->upperBound < 5.0 && y->upperBound < 5.0;
+
+            if(!isValid || isTightened != isFeasible)
+            {
+                std::cout << "  FAILED: expected bounds containing 2"
+                          << (isFeasible ? ", with upper bounds below 5.\n" : ", above 5.\n");
+                passed = false;
+            }
+        }
+    }
+
+#ifdef HAS_AMPL
+    // A starting point set through the API takes precedence over the infeasible one of the model
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        solver->setStartingPoint({ 2.0, 2.0 });
+
+        if(!solver->setProblem("data/obbt_start_infeasible.nl"))
+        {
+            std::cout << name << ": the problem could not be read.\n";
+            passed = false;
+            continue;
+        }
+
+        auto x = solver->getEnvironment()->problem->allVariables[0];
+
+        std::cout << name << ", the model with the infeasible starting point and x = y = 2 from the API: x in ["
+                  << x->lowerBound << ", " << x->upperBound << "]\n";
+
+        if(solver->getStartingPoint() != VectorDouble { 2.0, 2.0 } || x->upperBound >= 5.0)
+        {
+            std::cout << "  FAILED: expected the starting point from the API and an upper bound below 5.\n";
+            passed = false;
+        }
+    }
+
+    // The starting point of a model gives the cutoff when it is feasible: x = y = 2 with the objective value 4 in one
+    // model of the problem above, and x = y = 0.5, which violates x*y >= 4, in the other
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isFeasible : { true, false })
+        {
+            auto solver = createSolver(mipSolver, true);
+
+            if(!solver->setProblem(isFeasible ? "data/obbt_start_feasible.nl" : "data/obbt_start_infeasible.nl"))
+            {
+                std::cout << name << ": the problem could not be read.\n";
+                passed = false;
+                continue;
+            }
+
+            auto x = solver->getEnvironment()->problem->allVariables[0];
+            auto y = solver->getEnvironment()->problem->allVariables[1];
+
+            std::cout << name << ", min x + y with the " << (isFeasible ? "feasible" : "infeasible")
+                      << " starting point: x in [" << x->lowerBound << ", " << x->upperBound << "], y in ["
+                      << y->lowerBound << ", " << y->upperBound << "]\n";
+
+            bool isValid = x->lowerBound <= 2.0 && x->upperBound >= 2.0 && y->lowerBound <= 2.0 && y->upperBound >= 2.0;
+            bool isTightened = x->upperBound < 5.0 && y->upperBound < 5.0;
+
+            if(!isValid || isTightened != isFeasible)
+            {
+                std::cout << "  FAILED: expected bounds containing 2"
+                          << (isFeasible ? ", with upper bounds below 5.\n" : ", above 5.\n");
+                passed = false;
+            }
+        }
+    }
+#endif
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -1049,6 +1254,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 11:
         passed = enclosureRelaxationTest();
+        break;
+    case 12:
+        passed = objectiveCutoffTest();
         break;
     }
 

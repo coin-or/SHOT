@@ -3241,13 +3241,15 @@ PYBIND11_MODULE(SHOTpy, m)
             { return self.setProblem(problem, reformulatedProblem, nullptr); }, "Set problem with reformulated problem",
             py::arg("problem"), py::arg("reformulatedProblem"))
         .def("setStartingPoint", &Solver::setStartingPoint, py::arg("point"),
-            "Set a starting point, with a value for each variable of the original problem in its order, after\n"
-            "setProblem(), which replaces it with the starting point in the problem file, e.g., the initial values\n"
-            "in an AMPL .nl file. A feasible point is the first primal solution and the MIP start of the dual\n"
-            "problems. A point that is not feasible is the starting point of an NLP problem with the discrete\n"
-            "variables fixed to their rounded values if Primal.FixedInteger.UseStartingPoint is True. An empty list\n"
-            "removes the starting point. Returns False if no problem has been set, or if the point has the wrong\n"
-            "size or a value that is not finite")
+            "Set a starting point, with a value for each variable of the original problem in its order. Set before\n"
+            "setProblem(), it is used for that problem instead of the starting point in the problem file, e.g., the\n"
+            "initial values in an AMPL .nl file, and if it is feasible, its objective value is also the cutoff of\n"
+            "optimality-based bound tightening; setProblem() returns False if it has the wrong size. Set after\n"
+            "setProblem(), it replaces the starting point of the problem. A feasible point is the first primal\n"
+            "solution and the MIP start of the dual problems. A point that is not feasible is the starting point of\n"
+            "an NLP problem with the discrete variables fixed to their rounded values if\n"
+            "Primal.FixedInteger.UseStartingPoint is True. An empty list removes the starting point. Returns False\n"
+            "if the point has the wrong size for the problem that has been set or a value that is not finite")
         .def("getStartingPoint", &Solver::getStartingPoint,
             "The starting point given to setStartingPoint() or in the problem file, or an empty list if there is none")
         // The GIL is released while the problem is solved, so that the MIP solver can call Python callbacks from its

@@ -3607,17 +3607,33 @@ bool TestTaskDeactivation()
 }
 
 // A starting point given with Solver::setStartingPoint() is checked when it is set and is the first primal
-// solution when the problem is solved. The point given last is used, and setProblem() removes it.
+// solution when the problem is solved. The point given last is used. A point given before setProblem() is kept for
+// the problem, whose size setProblem() checks, and a point given after it is removed by a later setProblem().
 bool TestStartingPoint()
 {
     bool passed = true;
 
-    SHOT::Solver solverWithoutProblem;
-    solverWithoutProblem.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    bool isAcceptedBeforeProblem = false;
+    auto [solverWithPoint, envWithPoint] = MakeEx1223bSolver(false,
+        [&isAcceptedBeforeProblem](SHOT::Solver& S)
+        {
+            S.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            isAcceptedBeforeProblem = S.setStartingPoint(VectorDouble(7, 0.0));
+        });
 
-    if(solverWithoutProblem.setStartingPoint(VectorDouble(7, 0.0)))
+    if(!isAcceptedBeforeProblem || solverWithPoint->getStartingPoint() != VectorDouble(7, 0.0))
     {
-        std::cout << "  A starting point was accepted before a problem was set\n";
+        std::cout << "  A starting point given before the problem was set is not its starting point\n";
+        passed = false;
+    }
+
+    SHOT::Solver solverWithWrongSize;
+    solverWithWrongSize.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    if(!solverWithWrongSize.setStartingPoint(VectorDouble(6, 0.0))
+        || solverWithWrongSize.setProblem(MakeEx1223bProblem(solverWithWrongSize.getEnvironment())))
+    {
+        std::cout << "  A starting point with the wrong number of values given before the problem was not rejected\n";
         passed = false;
     }
 

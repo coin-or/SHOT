@@ -2,8 +2,8 @@
 Tests for Solver.setStartingPoint and Solver.getStartingPoint.
 
 A starting point is checked when it is set and is the first primal solution when the problem is solved, if it is
-feasible. setProblem() replaces it with the starting point in the problem file, e.g., the initial values in an AMPL
-.nl file, or removes it.
+feasible. A point set before setProblem() is used for that problem instead of the starting point in the problem file,
+e.g., the initial values in an AMPL .nl file; a point set afterwards is replaced by a later setProblem().
 """
 
 import math
@@ -27,9 +27,17 @@ def solve_and_get_first_primal_solution(solver):
 
 
 class TestStartingPoint:
-    def test_rejected_before_set_problem(self, solver):
+    def test_set_before_set_problem(self, solver, env):
+        """A point set before setProblem() is kept for the problem, and its size is checked by setProblem()."""
         solver.updateSetting("Output.Console.LogLevel", 6)
-        assert solver.setStartingPoint([0.0] * 7) is False
+        assert solver.setStartingPoint([0.0] * 7)
+        assert solver.setProblem(build_ex1223b(env))
+        assert solver.getStartingPoint() == [0.0] * 7
+
+    def test_wrong_size_before_set_problem(self, solver, env):
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        assert solver.setStartingPoint([0.0] * 6)
+        assert solver.setProblem(build_ex1223b(env)) is False
 
     def test_rejected_with_wrong_size(self, solver, env):
         solver.updateSetting("Output.Console.LogLevel", 6)
@@ -85,6 +93,14 @@ class TestStartingPoint:
         point, _, source = first
         assert source == SHOTpy.PrimalSolutionSource.ExternalPrimalSolution
         assert point == pytest.approx([0.5, 0.1, 1.0])
+
+    def test_set_before_set_problem_replaces_initial_values(self, solver, data_dir):
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        assert solver.setStartingPoint([0.6, 0.2, 0.5])
+        if not solver.setProblem(str(data_dir / "ncvx_min_div.nl")):
+            pytest.skip("SHOTpy is built without AMPL support")
+
+        assert solver.getStartingPoint() == pytest.approx([0.6, 0.2, 0.5])
 
     def test_set_problem_replaces_it(self, solver, data_dir):
         solver.updateSetting("Output.Console.LogLevel", 6)

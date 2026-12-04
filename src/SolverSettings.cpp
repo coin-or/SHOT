@@ -397,6 +397,10 @@ void Solver::initializeSettings()
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.TimeLimit", 10.0,
         "Time limit for optimality-based bound tightening", 0.0, SHOT_DBL_MAX);
 
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff", true,
+        "Keep only the points whose objective value is at least as good as a cutoff in the relaxation: the objective "
+        "value of a feasible starting point of the model or Dual.MIP.CutOff.InitialValue, whichever is better");
+
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.Use", false,
         "Perform optimality-based bound tightening of the original problem, by minimizing and maximizing variables "
         "over an LP relaxation solved with the MIP solver");
