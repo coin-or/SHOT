@@ -386,6 +386,11 @@ void Solver::initializeSettings()
         "Skip the LP problem of a bound when the solution of an earlier LP problem is within the minimal improvement "
         "of the bound, since the LP problem cannot tighten it then");
 
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 1,
+        "Maximal number of rounds, each with a relaxation over the bounds tightened by the previous round, which "
+        "follows a round that tightened a bound and was not stopped",
+        1, SHOT_INT_MAX);
+
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
         "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
 

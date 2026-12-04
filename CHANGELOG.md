@@ -104,6 +104,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   bound, since the LP problem cannot tighten it then (filtering). The points
   are only used while they are within the tightened bounds. It can be turned
   off with `Model.BoundTightening.OptimalityBased.Filtering`.
+- Optimality-based bound tightening can be performed in several rounds, each
+  with a relaxation whose envelopes are over the bounds tightened by the
+  previous round (`Model.BoundTightening.OptimalityBased.MaxRounds`). A round
+  follows one that tightened a bound and was not stopped, e.g., by the time
+  limit, which is for all rounds together.
 
 ### Changed
 

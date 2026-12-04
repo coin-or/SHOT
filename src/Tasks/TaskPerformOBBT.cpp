@@ -106,7 +106,8 @@ void TaskPerformOBBT::run()
     env->timing->startTimer("BoundTighteningOBBT");
 
     double startTime = env->timing->getElapsedTime("Total");
-    double timeLimit = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.TimeLimit");
+    double timeLimit
+        = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.TimeLimit") - timeOfEarlierRounds;
     double solveTimeLimit = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.SolveTimeLimit");
     double totalTimeLimit = env->settings->getSetting<double>("Termination.TimeLimit");
     int maxVariables = env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxVariables");
@@ -483,6 +484,8 @@ void TaskPerformOBBT::run()
     }
 
     double totalTime = env->timing->getElapsedTime("Total") - startTime;
+    time = totalTime;
+    isCompleted = (stopReason == "all variables done");
 
     // The reason is only given when not all variables were done, e.g., at the time limit
     std::string stopped = (stopReason == "all variables done") ? "" : fmt::format(" (stopped: {})", stopReason);
@@ -490,7 +493,9 @@ void TaskPerformOBBT::run()
     // The objective cutoff is given since the bounds depend on it
     std::string cutoffText = objectiveCutoff ? fmt::format(" with the objective cutoff {}", *objectiveCutoff) : "";
 
-    env->output->outputInfo(fmt::format("  - Optimality-based: {} variables tightened in {} LP {}{}{}.",
+    std::string roundText = (round > 1) ? fmt::format(" (round {})", round) : "";
+
+    env->output->outputInfo(fmt::format("  - Optimality-based{}: {} variables tightened in {} LP {}{}{}.", roundText,
         numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", cutoffText, stopped));
 
     env->output->outputDebug(

@@ -1294,6 +1294,63 @@ bool filteringTest()
 
     return (passed);
 }
+
+// Another round has a relaxation over the bounds of the previous one, so its bounds are at least as tight, and they
+// still contain the optimum x = y = 2
+bool roundsTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isQuadraticObjective : { false, true })
+        {
+            auto createProblem = [isQuadraticObjective](EnvironmentPtr env)
+            { return (createCutoffProblem(env, isQuadraticObjective)); };
+
+            std::vector<std::vector<std::pair<double, double>>> boundsOfRounds;
+
+            for(int rounds : { 1, 5 })
+            {
+                boundsOfRounds.push_back(getBoundsAfterOBBT(mipSolver, createProblem,
+                    [&](Solver& solver)
+                    {
+                        solver.updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
+                        solver.updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
+                        solver.updateSetting("Model.BoundTightening.OptimalityBased.MaxRounds", rounds);
+                    }));
+            }
+
+            auto& one = boundsOfRounds[0];
+            auto& five = boundsOfRounds[1];
+
+            if(one.size() != 2 || five.size() != 2)
+            {
+                std::cout << name << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            std::cout << name << (isQuadraticObjective ? ", max -(x^2 + y^2)" : ", min x + y") << ": x in ["
+                      << one[0].first << ", " << one[0].second << "] after one round, [" << five[0].first << ", "
+                      << five[0].second << "] after at most five\n";
+
+            for(size_t i = 0; i < 2; i++)
+            {
+                bool isTighter = five[i].first >= one[i].first - 1e-9 && five[i].second <= one[i].second + 1e-9;
+                bool isValid = five[i].first <= 2.0 && five[i].second >= 2.0;
+
+                if(!isTighter || !isValid)
+                {
+                    std::cout << "  FAILED: expected bounds at least as tight as after one round, containing 2.\n";
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -1348,6 +1405,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 13:
         passed = filteringTest();
+        break;
+    case 14:
+        passed = roundsTest();
         break;
     }
 
