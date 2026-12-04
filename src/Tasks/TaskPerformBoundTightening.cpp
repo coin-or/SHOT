@@ -115,14 +115,31 @@ void TaskPerformBoundTightening::run()
 
     if(performOBBT)
     {
-        TaskPerformOBBT taskPerformOBBT(env, sourceProblem, startingPoint);
-        taskPerformOBBT.run();
-        isTightenedByOBBT = taskPerformOBBT.numberOfTightenedBounds > 0;
-        result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
+        int maxRounds = env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxRounds");
+        double timeOfEarlierRounds = 0.0;
 
-        // The tightened bounds are propagated to the other variables
-        if(isTightenedByOBBT && performBoundTightening)
-            result += sourceProblem->doFBBT("Feasibility-based after optimality-based");
+        for(int round = 1; round <= maxRounds; round++)
+        {
+            TaskPerformOBBT taskPerformOBBT(env, sourceProblem, startingPoint);
+            taskPerformOBBT.round = round;
+            taskPerformOBBT.timeOfEarlierRounds = timeOfEarlierRounds;
+            taskPerformOBBT.run();
+            timeOfEarlierRounds += taskPerformOBBT.time;
+
+            bool isTightenedInRound = taskPerformOBBT.numberOfTightenedBounds > 0;
+            isTightenedByOBBT = isTightenedByOBBT || isTightenedInRound;
+            result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
+
+            // The tightened bounds are propagated to the other variables
+            if(isTightenedInRound && performBoundTightening)
+                result += sourceProblem->doFBBT("Feasibility-based after optimality-based");
+
+            // Another round, whose relaxation has the envelopes over the tightened bounds, only follows a round that
+            // tightened a bound and was not stopped, e.g., by the time limit or a contradiction
+            if(!isTightenedInRound || !taskPerformOBBT.isCompleted
+                || sourceProblem->numberOfBoundContradictions > numberOfContradictionsBefore)
+                break;
+        }
     }
 
     bool isTightenedByCallback = applyBoundsFromCallbacks();

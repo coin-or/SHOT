@@ -99,6 +99,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   points that cannot improve on the cutoff, so the bounds hold for every
   solution at least as good. It can be turned off with
   `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff` ([#362]).
+- Optimality-based bound tightening skips the LP problem of a bound when the
+  solution of an earlier LP problem is within the minimal improvement of the
+  bound, since the LP problem cannot tighten it then (filtering). The points
+  are only used while they are within the tightened bounds. It can be turned
+  off with `Model.BoundTightening.OptimalityBased.Filtering` ([#363]).
+- Optimality-based bound tightening can be performed in several rounds, each
+  with a relaxation whose envelopes are over the bounds tightened by the
+  previous round (`Model.BoundTightening.OptimalityBased.MaxRounds`). A round
+  follows one that tightened a bound and was not stopped, e.g., by the time
+  limit, which is for all rounds together ([#363]).
 
 ### Changed
 
@@ -647,6 +657,7 @@ Changes since SHOT 1.1.
 [#360]: https://github.com/coin-or/SHOT/pull/360
 [#361]: https://github.com/coin-or/SHOT/pull/361
 [#362]: https://github.com/coin-or/SHOT/pull/362
+[#363]: https://github.com/coin-or/SHOT/pull/363
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

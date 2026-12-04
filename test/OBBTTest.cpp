@@ -1206,6 +1206,151 @@ bool objectiveCutoffTest()
 
     return (passed);
 }
+
+// The bounds of the variables after setProblem() with optimality-based bound tightening and the given settings
+std::vector<std::pair<double, double>> getBoundsAfterOBBT(ES_MIPSolver mipSolver,
+    const std::function<ProblemPtr(EnvironmentPtr)>& createProblem, const std::function<void(Solver&)>& updateSettings)
+{
+    auto solver = createSolver(mipSolver, true);
+    solver->updateSetting(
+        "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    updateSettings(*solver);
+
+    auto problem = createProblem(solver->getEnvironment());
+    std::vector<std::pair<double, double>> bounds;
+
+    if(!solver->setProblem(problem))
+        return (bounds);
+
+    for(auto& V : problem->allVariables)
+        bounds.emplace_back(V->lowerBound, V->upperBound);
+
+    return (bounds);
+}
+
+// Filtering skips LP problems that cannot tighten a bound, so the bounds are the same with and without it
+bool filteringTest()
+{
+    bool passed = true;
+
+    std::vector<std::pair<std::string, std::function<ProblemPtr(EnvironmentPtr)>>> problems = {
+        { "coupled linear", [](EnvironmentPtr env) { return (createCoupledLinearProblem(env)); } },
+        { "min x + y with x*y >= 4", [](EnvironmentPtr env) { return (createCutoffProblem(env, false)); } },
+        { "max -(x^2 + y^2) with x*y >= 4", [](EnvironmentPtr env) { return (createCutoffProblem(env, true)); } }
+    };
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(auto& [problemName, createProblem] : problems)
+        {
+            for(bool useCutoff : { false, true })
+            {
+                double cutoff = problemName.find("max") != std::string::npos ? -8.0 : 4.0;
+
+                auto setCutoff = [cutoff, useCutoff](Solver& solver)
+                {
+                    solver.updateSetting("Dual.MIP.CutOff.UseInitialValue", useCutoff);
+                    solver.updateSetting("Dual.MIP.CutOff.InitialValue", cutoff);
+                };
+
+                auto withFiltering = getBoundsAfterOBBT(mipSolver, createProblem,
+                    [&setCutoff](Solver& solver)
+                    {
+                        setCutoff(solver);
+                        solver.updateSetting("Model.BoundTightening.OptimalityBased.Filtering", true);
+                    });
+
+                auto withoutFiltering = getBoundsAfterOBBT(mipSolver, createProblem,
+                    [&setCutoff](Solver& solver)
+                    {
+                        setCutoff(solver);
+                        solver.updateSetting("Model.BoundTightening.OptimalityBased.Filtering", false);
+                    });
+
+                bool isEqual = !withFiltering.empty() && withFiltering.size() == withoutFiltering.size();
+
+                for(size_t i = 0; isEqual && i < withFiltering.size(); i++)
+                {
+                    auto tolerance = [](double value) { return (1e-9 * std::max(1.0, std::abs(value))); };
+
+                    isEqual = std::abs(withFiltering[i].first - withoutFiltering[i].first)
+                            <= tolerance(withoutFiltering[i].first)
+                        && std::abs(withFiltering[i].second - withoutFiltering[i].second)
+                            <= tolerance(withoutFiltering[i].second);
+                }
+
+                std::cout << name << ", " << problemName << (useCutoff ? " with" : " without")
+                          << " the cutoff: the bounds with and without filtering are "
+                          << (isEqual ? "equal" : "different") << "\n";
+
+                if(!isEqual)
+                {
+                    std::cout << "  FAILED\n";
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    return (passed);
+}
+
+// Another round has a relaxation over the bounds of the previous one, so its bounds are at least as tight, and they
+// still contain the optimum x = y = 2
+bool roundsTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isQuadraticObjective : { false, true })
+        {
+            auto createProblem = [isQuadraticObjective](EnvironmentPtr env)
+            { return (createCutoffProblem(env, isQuadraticObjective)); };
+
+            std::vector<std::vector<std::pair<double, double>>> boundsOfRounds;
+
+            for(int rounds : { 1, 5 })
+            {
+                boundsOfRounds.push_back(getBoundsAfterOBBT(mipSolver, createProblem,
+                    [&](Solver& solver)
+                    {
+                        solver.updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
+                        solver.updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
+                        solver.updateSetting("Model.BoundTightening.OptimalityBased.MaxRounds", rounds);
+                    }));
+            }
+
+            auto& one = boundsOfRounds[0];
+            auto& five = boundsOfRounds[1];
+
+            if(one.size() != 2 || five.size() != 2)
+            {
+                std::cout << name << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            std::cout << name << (isQuadraticObjective ? ", max -(x^2 + y^2)" : ", min x + y") << ": x in ["
+                      << one[0].first << ", " << one[0].second << "] after one round, [" << five[0].first << ", "
+                      << five[0].second << "] after at most five\n";
+
+            for(size_t i = 0; i < 2; i++)
+            {
+                bool isTighter = five[i].first >= one[i].first - 1e-9 && five[i].second <= one[i].second + 1e-9;
+                bool isValid = five[i].first <= 2.0 && five[i].second >= 2.0;
+
+                if(!isTighter || !isValid)
+                {
+                    std::cout << "  FAILED: expected bounds at least as tight as after one round, containing 2.\n";
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -1257,6 +1402,12 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 12:
         passed = objectiveCutoffTest();
+        break;
+    case 13:
+        passed = filteringTest();
+        break;
+    case 14:
+        passed = roundsTest();
         break;
     }
 

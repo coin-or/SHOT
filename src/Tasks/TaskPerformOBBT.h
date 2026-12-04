@@ -40,6 +40,17 @@ public:
     // infeasible, since the status of a badly scaled LP problem is not reliable.
     bool isStoppedByInfeasibleLP = false;
 
+    // Whether all variables were done, i.e., the tightening was not stopped, e.g., by the time limit
+    bool isCompleted = false;
+
+    // The round, which is shown in the output, and the time of the earlier rounds, which counts against the time
+    // limit of optimality-based bound tightening
+    int round = 1;
+    double timeOfEarlierRounds = 0.0;
+
+    // The time of this round
+    double time = 0.0;
+
 private:
     ProblemPtr sourceProblem;
     VectorDouble startingPoint;
