@@ -99,6 +99,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   points that cannot improve on the cutoff, so the bounds hold for every
   solution at least as good. It can be turned off with
   `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff` ([#362]).
+- Optimality-based bound tightening skips the LP problem of a bound when the
+  solution of an earlier LP problem is within the minimal improvement of the
+  bound, since the LP problem cannot tighten it then (filtering). The points
+  are only used while they are within the tightened bounds. It can be turned
+  off with `Model.BoundTightening.OptimalityBased.Filtering`.
 
 ### Changed
 

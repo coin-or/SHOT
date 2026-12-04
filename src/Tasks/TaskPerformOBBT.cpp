@@ -118,6 +118,7 @@ void TaskPerformOBBT::run()
         env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.VariableSelection"));
     bool useObjectiveCutoff
         = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff");
+    bool useFiltering = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Filtering");
 
     int numberOfSkippedRows = 0;
     int numberOfSolves = 0;
@@ -125,6 +126,7 @@ void TaskPerformOBBT::run()
     int numberOfNewlyFiniteBounds = 0;
     int numberOfMissingSafeBounds = 0;
     int numberOfDualSimplexSolves = 0;
+    int numberOfFilteredProblems = 0;
     std::string stopReason = "all variables done";
 
     OBBTRelaxation relaxation(sourceProblem);
@@ -218,6 +220,92 @@ void TaskPerformOBBT::run()
     VectorDouble validLowerBounds;
     VectorDouble validUpperBounds;
 
+    auto getMinimumImprovement = [&](const VariablePtr& V)
+    {
+        double width = V->upperBound - V->lowerBound;
+        return (std::max(minImprovementAbsolute, (width < infiniteBound) ? minImprovementRelative * width : 0.0));
+    };
+
+    // Filtering: the LP problem of a bound cannot tighten it if a point of the relaxation is within the minimum
+    // improvement of the bound, since the optimum of the LP problem is at least as close to it. The points of earlier
+    // LP problems are kept, and for each variable the point, if any, near its lower and its upper bound. A point
+    // outside a bound tightened later is no longer a point of the relaxation and is not used.
+    size_t numberOfVariables = sourceProblem->allVariables.size();
+    std::vector<VectorDouble> filterPoints;
+    std::vector<bool> isFilterPointValid;
+    std::vector<int> lowerFilterPoint(numberOfVariables, -1);
+    std::vector<int> upperFilterPoint(numberOfVariables, -1);
+
+    auto hasValidFilterPoint
+        = [&](int point) { return (point >= 0 && isFilterPointValid[static_cast<size_t>(point)]); };
+
+    // The minimum improvement shrinks with the width of the domain, so whether the point is still within it is checked
+    // again with the current bounds
+    auto canFilter = [&](const VariablePtr& V, bool isMinimize)
+    {
+        auto index = static_cast<size_t>(V->getIndex());
+        int point = (isMinimize ? lowerFilterPoint : upperFilterPoint)[index];
+
+        if(!hasValidFilterPoint(point))
+            return (false);
+
+        double value = filterPoints[static_cast<size_t>(point)][index];
+        double minimumImprovement = getMinimumImprovement(V);
+
+        return (isMinimize ? value <= V->lowerBound + minimumImprovement : value >= V->upperBound - minimumImprovement);
+    };
+
+    auto addFilterPoint = [&](const VectorDouble& solution)
+    {
+        if(solution.size() < numberOfVariables)
+            return;
+
+        int point = static_cast<int>(filterPoints.size());
+        bool isUsed = false;
+
+        for(auto& T : targets)
+        {
+            auto index = static_cast<size_t>(T->getIndex());
+            double value = solution[index];
+            double minimumImprovement = getMinimumImprovement(T);
+
+            if(!canFilter(T, true) && T->lowerBound > -infiniteBound && value <= T->lowerBound + minimumImprovement)
+            {
+                lowerFilterPoint[index] = point;
+                isUsed = true;
+            }
+
+            if(!canFilter(T, false) && T->upperBound < infiniteBound && value >= T->upperBound - minimumImprovement)
+            {
+                upperFilterPoint[index] = point;
+                isUsed = true;
+            }
+        }
+
+        if(isUsed)
+        {
+            filterPoints.emplace_back(solution.begin(), solution.begin() + static_cast<long>(numberOfVariables));
+            isFilterPointValid.push_back(true);
+        }
+    };
+
+    auto removeFilterPointsOutsideBounds = [&](const VariablePtr& V)
+    {
+        auto index = static_cast<size_t>(V->getIndex());
+        double lowerTolerance = 1e-9 * std::max(1.0, std::abs(V->lowerBound));
+        double upperTolerance = 1e-9 * std::max(1.0, std::abs(V->upperBound));
+
+        for(size_t k = 0; k < filterPoints.size(); k++)
+        {
+            if(isFilterPointValid[k]
+                && (filterPoints[k][index] < V->lowerBound - lowerTolerance
+                    || filterPoints[k][index] > V->upperBound + upperTolerance))
+            {
+                isFilterPointValid[k] = false;
+            }
+        }
+    };
+
     for(auto& V : targets)
     {
         bool isVariableTightened = false;
@@ -237,6 +325,12 @@ void TaskPerformOBBT::run()
             {
                 stopReason = "time limit";
                 break;
+            }
+
+            if(useFiltering && canFilter(V, isMinimize))
+            {
+                numberOfFilteredProblems++;
+                continue;
             }
 
             if(!solver->replaceLinearObjective({ { V->getIndex(), 1.0 } }, isMinimize))
@@ -263,6 +357,9 @@ void TaskPerformOBBT::run()
 
             numberOfOptimalSolves++;
 
+            if(useFiltering)
+                addFilterPoint(solver->getVariableSolution(0));
+
             // The objective value is only used where the safe bound is stronger, i.e., within the accuracy of the LP
             // solver, and the bound is relaxed outwards by a numerical allowance
             double value = solver->getObjectiveValue();
@@ -270,9 +367,7 @@ void TaskPerformOBBT::run()
             if(!std::isfinite(value))
                 continue;
 
-            double width = V->upperBound - V->lowerBound;
-            double minimumImprovement
-                = std::max(minImprovementAbsolute, (width < infiniteBound) ? minImprovementRelative * width : 0.0);
+            double minimumImprovement = getMinimumImprovement(V);
 
             double current = isMinimize ? V->lowerBound : V->upperBound;
             bool isCurrentFinite = isMinimize ? current > -infiniteBound : current < infiniteBound;
@@ -367,6 +462,9 @@ void TaskPerformOBBT::run()
             numberOfTightenedBounds++;
             isVariableTightened = true;
 
+            if(useFiltering)
+                removeFilterPointsOutsideBounds(V);
+
             if(!isCurrentFinite)
                 numberOfNewlyFiniteBounds++;
 
@@ -405,10 +503,11 @@ void TaskPerformOBBT::run()
             relaxation.numberOfSkippedEnvelopeRows, relaxation.numberOfEnclosureColumns));
 
     env->output->outputDebug(fmt::format("  - Optimality-based: {} bounds tightened, {} newly finite, {} of {} LP "
-                                         "problems solved to optimality, {} without a safe bound, {} solved again "
-                                         "with the dual simplex, in {:.2f} s ({:.2f} s construction).",
+                                         "problems solved to optimality, {} skipped by filtering, {} without a safe "
+                                         "bound, {} solved again with the dual simplex, in {:.2f} s ({:.2f} s "
+                                         "construction).",
         numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves,
-        numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime));
+        numberOfFilteredProblems, numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime));
 
     env->timing->stopTimer("BoundTighteningOBBT");
 }

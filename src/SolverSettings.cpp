@@ -382,6 +382,10 @@ void Solver::initializeSettings()
 
     // Bound tightening: optimality based
 
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Filtering", true,
+        "Skip the LP problem of a bound when the solution of an earlier LP problem is within the minimal improvement "
+        "of the bound, since the LP problem cannot tighten it then");
+
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
         "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
 
