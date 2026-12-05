@@ -225,6 +225,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The HiGHS callback of an auxiliary instance, e.g., for a convex bounding
   problem, set the interruption flags of the main dual MIP solver instead of
   its own ([#350]).
+- When SHOT itself solves the fixed-integer NLP problems, e.g., in a build
+  without Ipopt, `Primal.FixedInteger.SourceProblem` set to the original
+  problem, or to both problems as by default for nonconvex problems, now uses
+  the original problem. Before, the reformulated problem was always used, so
+  with both problems each NLP problem was solved twice in the same way. A MIP
+  solver supporting nonconvex quadratic constraints, e.g., Gurobi, can then
+  solve the bilinear terms of the original problem directly, instead of
+  failing on their reformulation.
 
 ## 2.0.0 — 2026-11-11
 

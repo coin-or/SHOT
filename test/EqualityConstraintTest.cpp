@@ -1354,10 +1354,10 @@ bool EqualityConstraintTestBilinear(ES_MIPSolver mipSolver, ES_QuadraticProblemS
     double error = maxError(env->problem, solution.point);
 
     std::cout << " Solution with objective value " << solution.objValue << ", dual bound "
-              << solver->getCurrentDualBound() << " and error " << error << "\n";
+              << solver->getGlobalDualBound() << " and error " << error << "\n";
 
     passed = expect(error < 1e-5, "the solution does not fulfill the constraints of the original problem") && passed;
-    passed = expect(solver->getCurrentDualBound() <= solution.objValue + 1e-6, "the dual bound is above the solution")
+    passed = expect(solver->getGlobalDualBound() <= solution.objValue + 1e-6, "the dual bound is above the solution")
         && passed;
 
     // The best solution on a grid, where z is given by the equality constraint, is an upper bound of the optimal
@@ -1386,13 +1386,13 @@ bool EqualityConstraintTestBilinear(ES_MIPSolver mipSolver, ES_QuadraticProblemS
 
     std::cout << " Best objective value on a grid: " << bestValue << "\n";
 
-    passed = expect(solver->getCurrentDualBound() <= bestValue + 1e-6, "the dual bound is above a feasible solution")
+    passed = expect(solver->getGlobalDualBound() <= bestValue + 1e-6, "the dual bound is above a feasible solution")
         && passed;
     passed = expect(solution.objValue >= bestValue - 1e-2, "the solution is better than the optimal one") && passed;
 
     if(isNative)
         passed
-            = expect(std::abs(solution.objValue - bestValue) < 1e-2 && solver->getCurrentDualBound() > bestValue - 2e-2,
+            = expect(std::abs(solution.objValue - bestValue) < 1e-2 && solver->getGlobalDualBound() > bestValue - 2e-2,
                   "the problem was not solved to global optimality")
             && passed;
 
@@ -1511,12 +1511,12 @@ bool EqualityConstraintTestNLPSources(ES_PrimalNLPSolver nlpSolver)
         auto solution = solver->getPrimalSolution();
 
         std::cout << "  Solution with objective value " << solution.objValue << " and dual bound "
-                  << solver->getCurrentDualBound() << ": x = " << solution.point[0] << ", y = " << solution.point[1]
+                  << solver->getGlobalDualBound() << ": x = " << solution.point[0] << ", y = " << solution.point[1]
                   << ", z = " << solution.point[2] << ", i = " << solution.point[3] << ", b = " << solution.point[4]
                   << "\n";
 
         passed
-            = expect(solver->getCurrentDualBound() <= solution.objValue + 1e-6, "the dual bound is above the solution")
+            = expect(solver->getGlobalDualBound() <= solution.objValue + 1e-6, "the dual bound is above the solution")
             && passed;
     }
 

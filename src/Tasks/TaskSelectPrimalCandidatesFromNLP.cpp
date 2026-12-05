@@ -170,15 +170,18 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 
     case(ES_PrimalNLPSolver::SHOT):
     {
-        // Always use the reformulated problem with SHOT
-        sourceProblem = env->reformulatedProblem;
-
         env->results->usedPrimalNLPSolver = ES_PrimalNLPSolver::SHOT;
-        sourceIsReformulatedProblem = true;
 
         try
         {
-            NLPSolver = std::make_shared<NLPSolverSHOT>(env, sourceProblem);
+            auto SHOTSolver = std::make_shared<NLPSolverSHOT>(env, sourceProblem);
+
+            // The hyperplanes of the nested solver are mapped to the main reformulated problem, whose auxiliary
+            // variables are not in a nested solver reformulating the original problem itself
+            if(!sourceIsReformulatedProblem)
+                SHOTSolver->reuseHyperplanes = false;
+
+            NLPSolver = SHOTSolver;
         }
         catch(const std::exception& e)
         {
