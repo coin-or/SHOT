@@ -90,7 +90,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   domains that contain zero, where they are neither convex nor concave, with
   their convex and concave envelopes: the line from a bound that touches the
   function, or the secant, and tangents. Before, such a power only had the
-  bounds of its column, e.g., in the signed powers of water network problems.
+  bounds of its column, e.g., in the signed powers of water network problems
+  ([#369]).
 - The LP relaxation of optimality-based bound tightening relaxes a positive
   constant to a variable power, `c^y`, as `exp(log(c)*y)`. Another
   subexpression without an envelope, e.g., `x^y`, gets a column bounded by its
@@ -693,6 +694,7 @@ Changes since SHOT 1.1.
 [#364]: https://github.com/coin-or/SHOT/pull/364
 [#365]: https://github.com/coin-or/SHOT/pull/365
 [#366]: https://github.com/coin-or/SHOT/pull/366
+[#369]: https://github.com/coin-or/SHOT/pull/369
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
