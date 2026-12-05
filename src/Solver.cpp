@@ -98,6 +98,7 @@ void Solver::createTimers()
     env->timing->createTimer("BoundTightening", "- bound tightening");
     env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
     env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
+    env->timing->createTimer("BoundTighteningOBBTReformulated", "  - optimality based (reformulated problem)");
     env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
     env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
 }
@@ -423,7 +424,7 @@ bool Solver::setProblem(std::string fileName)
         setConvexityBasedSettingsPreReformulation();
         verifySettings();
 
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
@@ -562,7 +563,7 @@ bool Solver::setProblem(
     }
     else
     {
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();

@@ -1351,6 +1351,148 @@ bool roundsTest()
 
     return (passed);
 }
+
+// |x| + |y| <= 1 as four rows, and the objective max exp(2x + y) + exp(x - 2y), either directly or as max z with the
+// nonconvex z <= exp(2x + y) + exp(x - 2y). The reformulation extracts the linear arguments of the exponential
+// functions to auxiliary variables, and makes the direct objective an epigraph constraint of a minimization problem.
+// The optimum is at the vertex x = 1, y = 0.
+ProblemPtr createExtractedArgumentProblem(EnvironmentPtr env, bool isDirectObjective)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -10.0, 10.0);
+    problem->add(Variables { x, y });
+
+    problem->add(linearConstraint("diamond1", { { 1.0, x }, { 1.0, y } }, SHOT_DBL_MIN, 1.0));
+    problem->add(linearConstraint("diamond2", { { 1.0, x }, { -1.0, y } }, SHOT_DBL_MIN, 1.0));
+    problem->add(linearConstraint("diamond3", { { -1.0, x }, { 1.0, y } }, SHOT_DBL_MIN, 1.0));
+    problem->add(linearConstraint("diamond4", { { -1.0, x }, { -1.0, y } }, SHOT_DBL_MIN, 1.0));
+
+    auto term = [](double coefficient, const VariablePtr& variable)
+    {
+        return (std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionConstant>(coefficient), std::make_shared<ExpressionVariable>(variable)));
+    };
+
+    auto first = std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(term(2.0, x), term(1.0, y)));
+    auto second = std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(term(1.0, x), term(-2.0, y)));
+    auto sum = std::make_shared<ExpressionSum>(first, second);
+
+    if(isDirectObjective)
+    {
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(sum);
+        problem->add(objective);
+    }
+    else
+    {
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 100.0);
+        problem->add(z);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<LinearTerm>(1.0, z));
+        problem->add(objective);
+
+        auto constraint
+            = std::make_shared<NonlinearConstraint>("exp", std::make_shared<ExpressionNegate>(sum), SHOT_DBL_MIN, 0.0);
+        constraint->add(std::make_shared<LinearTerm>(1.0, z));
+        problem->add(constraint);
+    }
+
+    problem->finalize();
+    return (problem);
+}
+
+// Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the extracted
+// arguments 2x + y and x - 2y from [-3, 3], their bounds from x, y in [-1, 1], to [-2, 2] over the diamond. With the
+// cutoff 10 of the optimal value e^2 + e, a few rounds tighten them further, also when the reformulated problem is a
+// minimization problem, where the cutoff has the opposite sign. The bounds contain their values at the optimum.
+bool reformulatedProblemTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isDirectObjective : { false, true })
+        {
+            for(bool useCutoff : { false, true })
+            {
+                std::vector<std::vector<std::pair<double, double>>> boundsOfStages;
+                VectorDouble optimum;
+
+                for(bool useReformulatedProblem : { false, true })
+                {
+                    auto solver = createSolver(mipSolver, true);
+                    solver->updateSetting(
+                        "Model.BoundTightening.OptimalityBased.ReformulatedProblem", useReformulatedProblem);
+                    solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", useCutoff);
+                    solver->updateSetting("Dual.MIP.CutOff.InitialValue", 10.0);
+                    solver->updateSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 3);
+
+                    auto env = solver->getEnvironment();
+
+                    if(!solver->setProblem(createExtractedArgumentProblem(env, isDirectObjective))
+                        || !env->reformulatedProblem)
+                        break;
+
+                    std::vector<std::pair<double, double>> bounds;
+
+                    for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+                        bounds.emplace_back(V->lowerBound, V->upperBound);
+
+                    boundsOfStages.push_back(bounds);
+
+                    optimum = { 1.0, 0.0 };
+
+                    if(!isDirectObjective)
+                        optimum.push_back(std::exp(2.0) + std::exp(1.0));
+                    env->reformulatedProblem->augmentAuxiliaryVariableValues(optimum);
+                }
+
+                std::string description = name + (isDirectObjective ? ", max f(x, y)" : ", max z with z <= f(x, y)")
+                    + (useCutoff ? " with the cutoff" : "");
+
+                if(boundsOfStages.size() != 2 || boundsOfStages[0].size() != 2 || boundsOfStages[1].size() != 2)
+                {
+                    std::cout << description << ": expected two auxiliary variables.\n";
+                    passed = false;
+                    continue;
+                }
+
+                for(size_t i = 0; i < 2; i++)
+                {
+                    auto [originalLower, originalUpper] = boundsOfStages[0][i];
+                    auto [lower, upper] = boundsOfStages[1][i];
+                    double value = optimum[(isDirectObjective ? 2 : 3) + i];
+
+                    std::cout << description << ": auxiliary variable " << i << " in [" << originalLower << ", "
+                              << originalUpper << "] without and [" << lower << ", " << upper
+                              << "] with the reformulated problem, value " << value << " at the optimum\n";
+
+                    bool isTightened = lower >= -2.0 - 1e-4 && upper <= 2.0 + 1e-4
+                        && (originalUpper - originalLower) > (upper - lower) + 1.0;
+                    bool isValid = lower <= value + 1e-6 && upper >= value - 1e-6;
+
+                    if(!isTightened || !isValid)
+                    {
+                        std::cout << "  FAILED: expected bounds within [-2, 2], tighter than without the reformulated "
+                                     "problem, containing the value at the optimum.\n";
+                        passed = false;
+                    }
+
+                    // The cutoff requires exp(2x + y) to be large, which only the cutoff in the right sense gives
+                    if(useCutoff && i == 0 && lower < 1.0)
+                    {
+                        std::cout << "  FAILED: expected a lower bound above 1 with the cutoff.\n";
+                        passed = false;
+                    }
+                }
+            }
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -1408,6 +1550,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 14:
         passed = roundsTest();
+        break;
+    case 15:
+        passed = reformulatedProblemTest();
         break;
     }
 

@@ -403,7 +403,7 @@ static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool rev
     return (copiedTerm);
 }
 
-TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase(envPtr)
+TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint) : TaskBase(envPtr)
 {
     env->timing->startTimer("ProblemReformulation");
 
@@ -582,7 +582,9 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
         Utilities::writeStringToFile(filename.str(), problem.str());
     }
 
-    auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, reformulatedProblem);
+    // The starting point of the original problem gives the objective cutoff of optimality-based bound tightening
+    auto taskPerformBoundTightening
+        = std::make_unique<TaskPerformBoundTightening>(env, reformulatedProblem, std::move(startingPoint));
     taskPerformBoundTightening->run();
 
     env->timing->stopTimer("ProblemReformulation");

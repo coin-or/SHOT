@@ -109,6 +109,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   previous round (`Model.BoundTightening.OptimalityBased.MaxRounds`). A round
   follows one that tightened a bound and was not stopped, e.g., by the time
   limit, which is for all rounds together ([#363]).
+- Optimality-based bound tightening can also tighten the auxiliary variables
+  of the reformulated problem, e.g., those of extracted arguments of nonlinear
+  functions, whose bounds are otherwise only from feasibility-based bound
+  tightening. It is turned on with
+  `Model.BoundTightening.OptimalityBased.ReformulatedProblem` (off by default)
+  and has its own time limit. Its time is shown separately in the timing
+  statistics.
 
 ### Changed
 
