@@ -70,7 +70,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   with a singular basis, is solved again from scratch.
   `IMIPSolver::getConstraintDualSolution()` gives the dual values of the
   linear constraints after an LP problem has been solved ([#351], [#353],
-  [#358]).
+  [#358], [#370]).
 - The LP relaxation of optimality-based bound tightening also relaxes
   constraints with monomial and signomial terms and nonlinear expressions:
   each product, power, division, `exp`, `log`, `sqrt`, `abs`, `cosh` and
@@ -695,6 +695,7 @@ Changes since SHOT 1.1.
 [#365]: https://github.com/coin-or/SHOT/pull/365
 [#366]: https://github.com/coin-or/SHOT/pull/366
 [#369]: https://github.com/coin-or/SHOT/pull/369
+[#370]: https://github.com/coin-or/SHOT/pull/370
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

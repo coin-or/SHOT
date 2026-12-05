@@ -1767,15 +1767,23 @@ bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, Vector
         = [&](int column) { return (isUsable(isMinimize ? upperBounds[column] : lowerBounds[column])); };
 
     // A reduced cost of a sign is kept this far from zero, so that its rounding errors in the sum that calculates it
-    // do not change its sign
+    // do not change its sign. A margin is calculated when first needed and again after a shift of one of the rows of
+    // its column, since a column can be in many rows with many columns.
+    VectorDouble margins(columns.size(), -1.0);
+
     auto getMargin = [&](int column)
     {
-        double scale = 1.0;
+        if(margins[column] < 0.0)
+        {
+            double scale = 1.0;
 
-        for(auto& [row, coefficient] : columnRows[column])
-            scale += std::abs(rowDuals[row] * coefficient);
+            for(auto& [row, coefficient] : columnRows[column])
+                scale += std::abs(rowDuals[row] * coefficient);
 
-        return (1e-12 * scale);
+            margins[column] = 1e-12 * scale;
+        }
+
+        return (margins[column]);
     };
 
     bool isRepaired = false;
@@ -1834,6 +1842,10 @@ bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, Vector
 
                 lowest = std::max(lowest, std::min(first, second));
                 highest = std::min(highest, std::max(first, second));
+
+                // The interval only shrinks, so the row cannot be used once it is empty or only contains zero
+                if(lowest > highest || (lowest >= 0.0 && highest <= 0.0))
+                    break;
             }
 
             // The side of the row for the sign of its new dual value must exist
@@ -1868,6 +1880,9 @@ bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, Vector
         // The reduced costs are updated so that the next columns see the shift; they are calculated again afterwards
         for(auto& T : rows[bestRow].terms)
             reducedCosts[T.index] -= bestShift * T.value;
+
+        for(auto& T : rows[bestRow].terms)
+            margins[T.index] = -1.0;
 
         isRepaired = true;
     }
