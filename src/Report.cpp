@@ -111,7 +111,7 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
         {
             combDualCuts = fmt::format("Obj.cut: {:<4g}", primalObjectiveValue);
         }
-        else if(dualCutsAdded > 0)
+        else if(dualCutsAdded > 0 && lineType != E_IterationLineType::BoundTightening)
         {
             combDualCuts = fmt::format("{:>4d} | {:<6d}", dualCutsAdded, dualCutsTotal);
         }
@@ -136,7 +136,13 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
 
         std::string combCurrSol;
 
-        if(std::isnan(currentObjectiveValue))
+        // The numbers of tightened variables of the original problem and of the dual problem are given instead of the
+        // current solution, short enough to fit the column for up to seven digits
+        if(lineType == E_IterationLineType::BoundTightening)
+        {
+            combCurrSol = fmt::format("{:>12s} | {} in dual", fmt::format("{} vars", dualCutsAdded), dualCutsTotal);
+        }
+        else if(std::isnan(currentObjectiveValue))
         {
             combCurrSol = fmt::format("{:>12s} | {}", "", "inf.");
         }

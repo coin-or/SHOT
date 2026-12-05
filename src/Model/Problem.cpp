@@ -1821,7 +1821,7 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-BoundTighteningResult Problem::doFBBT(const std::string& description)
+BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSummaryShown)
 {
     env->timing->startTimer("BoundTightening");
 
@@ -1923,19 +1923,27 @@ BoundTighteningResult Problem::doFBBT(const std::string& description)
 
     env->timing->stopTimer(timer);
 
-    env->output->outputInfo(fmt::format("  - {}: {} variables tightened in {} {}.", description,
+    auto outputSummary = [&](const std::string& message)
+    {
+        if(isSummaryShown)
+            env->output->outputInfo(message);
+        else
+            env->output->outputDebug(message);
+    };
+
+    outputSummary(fmt::format("  - {}: {} variables tightened in {} {}.", description,
         result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes"));
     env->output->outputDebug(
         fmt::format("  - {} bound tightening took {:.2f} s.", description, env->timing->getElapsedTime(timer)));
 
     if(result.numberOfContradictions > 0)
     {
-        env->output->outputInfo(
+        outputSummary(
             fmt::format("  - {} bounds would have emptied the domains of variables.", result.numberOfContradictions));
     }
 
     if(result.isInterrupted)
-        env->output->outputInfo("  - Bound tightening was stopped by its time limit.");
+        outputSummary("  - Bound tightening was stopped by its time limit.");
 
     env->timing->stopTimer("BoundTightening");
 

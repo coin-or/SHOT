@@ -386,6 +386,20 @@ void Solver::initializeSettings()
         "Skip the LP problem of a bound when the solution of an earlier LP problem is within the minimal improvement "
         "of the bound, since the LP problem cannot tighten it then");
 
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns", 5,
+        "Maximal number of times optimality-based bound tightening is performed with the primal bound as cutoff", 1,
+        SHOT_INT_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement", 0.01,
+        "Minimal improvement of the primal bound since the last optimality-based bound tightening, relative to the "
+        "primal bound, for it to be performed again",
+        0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", false,
+        "Perform optimality-based bound tightening of the original problem again during the solution process with "
+        "the primal bound as cutoff, when it has improved enough, and tighten the bounds of the dual problem (only the "
+        "multi-tree strategy)");
+
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 1,
         "Maximal number of rounds, each with a relaxation over the bounds tightened by the previous round, which "
         "follows a round that tightened a bound and was not stopped",

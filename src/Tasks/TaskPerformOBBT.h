@@ -51,6 +51,13 @@ public:
     // The time of this round
     double time = 0.0;
 
+    // The objective cutoff in the sense of the source problem, which is used instead of the cutoff of the dual
+    // problems, e.g., during the solution process, where a primal reduction cut can move that one past the primal bound
+    std::optional<double> givenCutoff;
+
+    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
+    bool isSummaryShown = true;
+
 private:
     ProblemPtr sourceProblem;
     VectorDouble startingPoint;

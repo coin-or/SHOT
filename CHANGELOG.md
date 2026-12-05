@@ -117,6 +117,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.BoundTightening.OptimalityBased.ReformulatedProblem` (off by default)
   and has its own time limit. Its time is shown separately in the timing
   statistics ([#364]).
+- Optimality-based bound tightening of the original problem can be performed
+  again during the solution process, with the primal bound as cutoff, when it
+  has improved by `Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement`
+  relative to the primal bound since the last time, at most
+  `Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns` times. The tightened
+  bounds are propagated to the reformulated problem and given to the dual
+  problem in the MIP solver. It is turned on with
+  `Model.BoundTightening.OptimalityBased.Incumbent.Use` (off by default), and it
+  is not used with the single-tree strategy. Each run is shown as an `OBBT` row
+  in the iteration output.
 
 ### Changed
 

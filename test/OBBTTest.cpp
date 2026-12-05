@@ -13,10 +13,12 @@
    solver. */
 
 #include "../src/Solver.h"
+#include "../src/DualSolver.h"
 #include "../src/Environment.h"
 #include "../src/Results.h"
 #include "../src/Settings.h"
 #include "../src/Structs.h"
+#include "../src/MIPSolver/IMIPSolver.h"
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/OBBTRelaxation.h"
@@ -24,6 +26,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
+#include "../src/Tasks/TaskPerformIncumbentOBBT.h"
 #include "../src/Tasks/TaskPerformOBBT.h"
 
 #include <algorithm>
@@ -1493,6 +1496,128 @@ bool reformulatedProblemTest()
 
     return (passed);
 }
+
+// When the primal bound has improved, optimality-based bound tightening is performed again with it as cutoff, and the
+// tightened bounds are passed to the reformulated problem and the dual problem. Without a cutoff before the solution
+// process, the bounds of min x + y with x*y >= 4 stay above 5, and the cutoff 4 of the optimum x = y = 2, followed by
+// feasibility-based bound tightening, gives upper bounds of about 3.3 for both variables.
+bool incumbentCutoffTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool useIncumbent : { false, true })
+        {
+            auto solver = createSolver(mipSolver, true);
+            solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
+            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", useIncumbent);
+
+            // A MIP solver that gets the product as a quadratic constraint can solve the problem in the first
+            // iteration, before a primal bound is used
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+            auto env = solver->getEnvironment();
+
+            auto problem = createCutoffProblem(env, false);
+
+            if(!solver->setProblem(problem) || !solver->solveProblem())
+            {
+                std::cout << name << ": the problem could not be solved.\n";
+                passed = false;
+                continue;
+            }
+
+            double primalBound = env->results->getPrimalBound();
+            auto originalBounds
+                = std::make_pair(problem->allVariables[0]->upperBound, problem->allVariables[1]->upperBound);
+            auto reformulatedBounds = std::make_pair(env->reformulatedProblem->allVariables[0]->upperBound,
+                env->reformulatedProblem->allVariables[1]->upperBound);
+            auto dualBounds = std::make_pair(env->dualSolver->MIPSolver->getCurrentVariableBounds(0).second,
+                env->dualSolver->MIPSolver->getCurrentVariableBounds(1).second);
+
+            std::cout << name << (useIncumbent ? ", with" : ", without") << " the primal bound as cutoff: primal bound "
+                      << primalBound << ", upper bounds of x and y " << originalBounds.first << " and "
+                      << originalBounds.second << ", in the reformulated problem " << reformulatedBounds.first
+                      << " and " << reformulatedBounds.second << ", in the dual problem " << dualBounds.first << " and "
+                      << dualBounds.second << "\n";
+
+            bool isOptimal = std::abs(primalBound - 4.0) < 1e-4;
+
+            // The optimum x = y = 2 is kept
+            bool isValid = std::min({ originalBounds.first, originalBounds.second, reformulatedBounds.first,
+                               reformulatedBounds.second, dualBounds.first, dualBounds.second })
+                >= 2.0 - 1e-6;
+
+            bool isTightened = std::max({ originalBounds.first, originalBounds.second, reformulatedBounds.first,
+                                   reformulatedBounds.second, dualBounds.first, dualBounds.second })
+                < 5.0;
+
+            if(!isOptimal || !isValid || isTightened != useIncumbent)
+            {
+                std::cout << "  FAILED: expected the primal bound 4 and upper bounds of at least 2"
+                          << (useIncumbent ? ", below 5.\n" : ", one of them above 5.\n");
+                passed = false;
+            }
+
+        }
+    }
+
+    // A primal reduction cut moves the cutoff of the dual problems past the primal bound. This must not be the cutoff
+    // of the bound tightening, since its bounds could then exclude the optimum, so the bounds are the same as when the
+    // cutoff is not moved.
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        std::vector<double> smallestUpperBounds;
+
+        for(bool isCutoffMoved : { false, true })
+        {
+            auto solver = createSolver(mipSolver, true);
+            solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
+            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", true);
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+            auto env = solver->getEnvironment();
+
+            auto problem = createCutoffProblem(env, false);
+
+            if(!solver->setProblem(problem) || !solver->solveProblem())
+            {
+                std::cout << name << ": the problem could not be solved.\n";
+                passed = false;
+                break;
+            }
+
+            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement", 0.0);
+            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns", 10);
+
+            if(isCutoffMoved)
+                env->dualSolver->cutOffToUse = env->results->getPrimalBound() - 0.1;
+
+            TaskPerformIncumbentOBBT task(env);
+            task.run();
+
+            smallestUpperBounds.push_back(std::min({ problem->allVariables[0]->upperBound,
+                problem->allVariables[1]->upperBound, env->reformulatedProblem->allVariables[0]->upperBound,
+                env->reformulatedProblem->allVariables[1]->upperBound,
+                env->dualSolver->MIPSolver->getCurrentVariableBounds(0).second,
+                env->dualSolver->MIPSolver->getCurrentVariableBounds(1).second }));
+        }
+
+        if(smallestUpperBounds.size() < 2)
+            continue;
+
+        std::cout << name << ": smallest upper bound after bound tightening again " << smallestUpperBounds[0]
+                  << ", with the cutoff of the dual problems moved past the primal bound " << smallestUpperBounds[1]
+                  << "\n";
+
+        if(std::abs(smallestUpperBounds[0] - smallestUpperBounds[1]) > 1e-6)
+        {
+            std::cout << "  FAILED: expected the same bounds.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int OBBTTest(int argc, char* argv[])
@@ -1553,6 +1678,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 15:
         passed = reformulatedProblemTest();
+        break;
+    case 16:
+        passed = incumbentCutoffTest();
         break;
     }
 
