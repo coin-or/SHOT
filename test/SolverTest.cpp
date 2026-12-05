@@ -41,6 +41,7 @@
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
+#include <chrono>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -5110,8 +5111,21 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 15.0);
 
-        if(!solver->setProblem("data/instances/MINLP-convex/ravempb.osil") || !solver->solveProblem()
-            || !solver->hasPrimalSolution())
+        // On Windows in CI, the test sometimes takes 12 s or runs into the time limit instead of taking 2 s. The debug
+        // log is written to the folder that CI uploads, so that a slow or failed run shows where the time is spent.
+        std::string logFile = "../Testing/Temporary/ScaledDualInfeasibilityRecovery_"
+            + std::to_string(static_cast<int>(backend)) + ".log";
+        solver->setLogFile(logFile);
+        solver->updateSetting("Output.File.LogLevel", static_cast<int>(E_LogLevel::Debug));
+
+        auto start = std::chrono::steady_clock::now();
+        bool isSolved = solver->setProblem("data/instances/MINLP-convex/ravempb.osil") && solver->solveProblem();
+        double wallTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+        std::cout << "Backend " << static_cast<int>(backend) << ": solved in " << wallTime << " s, log in " << logFile
+                  << std::endl;
+
+        if(!isSolved || !solver->hasPrimalSolution())
             return false;
 
         constexpr double reference = 269590.2;
