@@ -59,6 +59,9 @@ private:
     // AMPL or GAMS model, if it fulfills the bounds, the integrality and the constraints of the problem within the
     // primal tolerances
     std::optional<double> getStartingPointObjectiveValue();
+
+    // The problem whose sense the objective cutoff and the starting point are in
+    ProblemPtr getOriginalProblem();
 };
 
 } // namespace SHOT

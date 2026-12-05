@@ -103,7 +103,9 @@ TaskPerformOBBT::~TaskPerformOBBT() = default;
 
 void TaskPerformOBBT::run()
 {
-    env->timing->startTimer("BoundTighteningOBBT");
+    std::string timer
+        = sourceProblem->properties.isReformulated ? "BoundTighteningOBBTReformulated" : "BoundTighteningOBBT";
+    env->timing->startTimer(timer);
 
     double startTime = env->timing->getElapsedTime("Total");
     double timeLimit
@@ -147,7 +149,8 @@ void TaskPerformOBBT::run()
 
     if(useObjectiveCutoff)
     {
-        bool isMinimize = sourceProblem->objectiveFunction->properties.isMinimize;
+        // The cutoff and the starting point are in the sense of the original problem
+        bool isMinimize = getOriginalProblem()->objectiveFunction->properties.isMinimize;
         std::optional<double> cutoff;
 
         if((env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue") || env->results->hasPrimalSolution())
@@ -167,16 +170,40 @@ void TaskPerformOBBT::run()
             double tolerance = env->settings->getSetting<double>("Dual.MIP.CutOff.Tolerance");
             double relaxedCutoff = isMinimize ? *cutoff + tolerance : *cutoff - tolerance;
 
-            if(relaxation.addObjectiveCutoff(sourceProblem->objectiveFunction, relaxedCutoff))
+            // The objective function of a reformulated problem has the value of the original one, with the sign
+            // reversed if its direction is, e.g., when a maximization problem is reformulated as a minimization
+            double signFactor
+                = (sourceProblem->objectiveFunction->direction == getOriginalProblem()->objectiveFunction->direction)
+                ? 1.0
+                : -1.0;
+
+            if(relaxation.addObjectiveCutoff(sourceProblem->objectiveFunction, signFactor * relaxedCutoff))
                 objectiveCutoff = relaxedCutoff;
         }
     }
 
     // The variables with a missing bound first, then those with the widest domains, with the index as tie-breaker
+    // In a reformulated problem, the bounds of the variables of the original problem have been tightened already,
+    // so only the auxiliary variables of the reformulations are tightened
+    Variables candidates;
+
+    if(sourceProblem->properties.isReformulated)
+    {
+        for(auto& V : sourceProblem->auxiliaryVariables)
+            candidates.push_back(V);
+
+        if(sourceProblem->auxiliaryObjectiveVariable)
+            candidates.push_back(sourceProblem->auxiliaryObjectiveVariable);
+    }
+    else
+    {
+        candidates = (variableSelection == ES_OBBTVariableSelection::All) ? sourceProblem->allVariables
+                                                                          : sourceProblem->nonlinearVariables;
+    }
+
     std::vector<VariablePtr> targets;
 
-    for(auto& V : (variableSelection == ES_OBBTVariableSelection::All) ? sourceProblem->allVariables
-                                                                       : sourceProblem->nonlinearVariables)
+    for(auto& V : candidates)
     {
         if(V->properties.type == E_VariableType::Semicontinuous || V->properties.type == E_VariableType::Semiinteger
             || V->upperBound - V->lowerBound <= 0.0)
@@ -209,7 +236,7 @@ void TaskPerformOBBT::run()
     {
         env->output->outputWarning("  - Optimality-based bound tightening not performed, since its relaxation could "
                                    "not be created.");
-        env->timing->stopTimer("BoundTighteningOBBT");
+        env->timing->stopTimer(timer);
         return;
     }
 
@@ -514,14 +541,21 @@ void TaskPerformOBBT::run()
         numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves,
         numberOfFilteredProblems, numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime));
 
-    env->timing->stopTimer("BoundTighteningOBBT");
+    env->timing->stopTimer(timer);
+}
+
+ProblemPtr TaskPerformOBBT::getOriginalProblem()
+{
+    return ((sourceProblem->properties.isReformulated && env->problem) ? env->problem : sourceProblem);
 }
 
 std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
 {
+    // The starting point is one of the original problem, also when the reformulated problem is tightened
+    auto originalProblem = getOriginalProblem();
     auto& point = startingPoint;
 
-    if(point.size() != static_cast<size_t>(sourceProblem->properties.numberOfVariables))
+    if(point.size() != static_cast<size_t>(originalProblem->properties.numberOfVariables))
         return (std::nullopt);
 
     for(auto& value : point)
@@ -535,18 +569,18 @@ std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
 
     std::string violation;
 
-    if(!sourceProblem->areVariableBoundsFulfilled(point, linearTolerance))
+    if(!originalProblem->areVariableBoundsFulfilled(point, linearTolerance))
         violation = "the variable bounds";
-    else if(!sourceProblem->areIntegralityConstraintsFulfilled(
+    else if(!originalProblem->areIntegralityConstraintsFulfilled(
                 point, env->settings->getSetting<double>("Primal.Tolerance.Integer")))
         violation = "the integrality";
-    else if(!sourceProblem->areSpecialOrderedSetsFulfilled(point, linearTolerance))
+    else if(!originalProblem->areSpecialOrderedSetsFulfilled(point, linearTolerance))
         violation = "the special ordered sets";
-    else if(!sourceProblem->areLinearConstraintsFulfilled(point, linearTolerance)
-        || !sourceProblem->areQuadraticConstraintsFulfilled(point, nonlinearTolerance)
-        || !sourceProblem->areNonlinearConstraintsFulfilled(point, nonlinearTolerance))
+    else if(!originalProblem->areLinearConstraintsFulfilled(point, linearTolerance)
+        || !originalProblem->areQuadraticConstraintsFulfilled(point, nonlinearTolerance)
+        || !originalProblem->areNonlinearConstraintsFulfilled(point, nonlinearTolerance))
     {
-        auto mostDeviating = sourceProblem->getMaxNumericConstraintValue(point, sourceProblem->numericConstraints);
+        auto mostDeviating = originalProblem->getMaxNumericConstraintValue(point, originalProblem->numericConstraints);
         violation = fmt::format("the constraints, e.g., {} by {}", mostDeviating.constraint->name, mostDeviating.error);
     }
 
@@ -557,7 +591,7 @@ std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
         return (std::nullopt);
     }
 
-    double value = sourceProblem->objectiveFunction->calculateValue(point);
+    double value = originalProblem->objectiveFunction->calculateValue(point);
 
     if(!std::isfinite(value) || std::abs(value) >= infiniteBound)
         return (std::nullopt);

@@ -98,6 +98,7 @@ void Solver::createTimers()
     env->timing->createTimer("BoundTightening", "- bound tightening");
     env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
     env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
+    env->timing->createTimer("BoundTighteningOBBTReformulated", "  - optimality based (reformulated problem)");
     env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
     env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
 }
@@ -413,6 +414,8 @@ bool Solver::setProblem(std::string fileName)
         if(!initializeStartingPoint())
             return (false);
 
+        setConvexityBasedSettingsPreBoundTightening();
+
         auto taskPerformBoundTightening
             = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
@@ -423,7 +426,7 @@ bool Solver::setProblem(std::string fileName)
         setConvexityBasedSettingsPreReformulation();
         verifySettings();
 
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
@@ -545,6 +548,8 @@ bool Solver::setProblem(
 
     if(!reformulatedProblem)
     {
+        setConvexityBasedSettingsPreBoundTightening();
+
         auto taskPerformBoundTightening
             = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
@@ -562,7 +567,7 @@ bool Solver::setProblem(
     }
     else
     {
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
@@ -1288,6 +1293,15 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     }
 
     return (conditions);
+}
+
+void Solver::setConvexityBasedSettingsPreBoundTightening()
+{
+    // The bound tightening settings use the original problem, since bound tightening is performed before the
+    // reformulation
+    if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
+        env->settings->applyConditionalValues(
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()

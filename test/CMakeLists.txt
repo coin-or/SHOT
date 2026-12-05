@@ -341,6 +341,7 @@ set(OBBT_parts
     12
     13
     14
+    15
 )
 set(cpptests ${cpptests} OBBT)
 
