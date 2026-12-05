@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         # DIAGNOSTICS: four copies of the job, which may run on different hardware
-        copy: [1, 2, 3, 4]
+        copy: [1, 2]
         include:
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
