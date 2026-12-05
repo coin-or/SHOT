@@ -134,6 +134,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.BoundTightening.OptimalityBased.Incumbent.Use` (off by default), and it
   is not used with the single-tree strategy. Each run is shown as an `OBBT` row
   in the iteration output ([#365]).
+- The reformulation replaces complementarity constraints, `x*y = 0` or a sum
+  of products of continuous variables whose bounds make every term have the
+  same sign and the constraint force each term to zero, by the disjunction
+  `x = 0` or `y = 0`. A pair whose nonzero bounds are finite and at most
+  `Model.Reformulation.Complementarity.MaximumBigM` gets a binary variable with
+  linear constraints, and other pairs a SOS1 constraint when the MIP solver
+  supports it. The formulation is set by
+  `Model.Reformulation.Complementarity.Formulation`. The reformulated problem
+  is then linear in these constraints, so that MIP solvers without nonconvex
+  quadratic constraints solve such problems to global optimality.
 
 ### Changed
 

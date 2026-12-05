@@ -34,8 +34,11 @@ double AuxiliaryVariable::calculate(const VectorDouble& point) const
     if(properties.auxiliaryType == E_AuxiliaryVariableType::IntegerDiscretization && linearTerms.size() > 0)
         return std::max(1.0 - std::abs(constant + linearTerms.calculate(point)), 0.0);
 
-    // The sign binary of an absolute value is one if the argument is nonnegative and zero otherwise
-    if(properties.auxiliaryType == E_AuxiliaryVariableType::AbsoluteValueSign && nonlinearExpression)
+    // The sign binary of an absolute value is one if the argument is nonnegative and zero otherwise. The binary of a
+    // complementarity constraint x * y = 0 has the expression |x| - |y|, so that it is one if x may be nonzero.
+    if((properties.auxiliaryType == E_AuxiliaryVariableType::AbsoluteValueSign
+           || properties.auxiliaryType == E_AuxiliaryVariableType::Complementarity)
+        && nonlinearExpression)
         return (nonlinearExpression->calculate(point) >= 0.0 ? 1.0 : 0.0);
 
     double value = constant;
@@ -54,7 +57,8 @@ double AuxiliaryVariable::calculate(const VectorDouble& point) const
 Interval AuxiliaryVariable::calculate(const IntervalVector& intervalVector) const
 {
     if(properties.auxiliaryType == E_AuxiliaryVariableType::AbsoluteValueSign
-        || properties.auxiliaryType == E_AuxiliaryVariableType::IntegerDiscretization)
+        || properties.auxiliaryType == E_AuxiliaryVariableType::IntegerDiscretization
+        || properties.auxiliaryType == E_AuxiliaryVariableType::Complementarity)
         return (Interval(0.0, 1.0));
 
     Interval interval = constant;
@@ -224,6 +228,14 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
 
     case E_AuxiliaryVariableType::QuadraticArgument:
         auxtype << "quadratic argument ref.";
+        break;
+
+    case E_AuxiliaryVariableType::Complementarity:
+        auxtype << "complementarity ref.";
+        break;
+
+    case E_AuxiliaryVariableType::ComplementaritySOS1:
+        auxtype << "complementarity SOS1";
         break;
 
     default:

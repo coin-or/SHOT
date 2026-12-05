@@ -93,6 +93,38 @@ private:
 
     bool useIntegerBilinearTermReformulation = false; // integer term i1*i2 or i1*x2
 
+    // Model.Reformulation.Complementarity.Formulation and MaximumBigM, and whether the MIP solver supports SOS1
+    ES_ComplementarityFormulation complementarityFormulation = ES_ComplementarityFormulation::None;
+    double maximumComplementarityBigM = 0.0;
+    bool useComplementaritySOS1 = false;
+
+    // The pairs of continuous variables whose products a constraint forces to zero: x * y = 0, or a sum of products
+    // c * x * y without other terms whose signs, given by the bounds, are the same, with the side of the constraint
+    // that bounds them at zero. Nothing if the constraint is not of this kind.
+    std::optional<std::vector<std::pair<VariablePtr, VariablePtr>>> getComplementarityPairs(
+        const NumericConstraintPtr& constraint);
+
+    // Replaces the constraint with a binary formulation or a SOS1 constraint for each pair. Returns false, and counts
+    // the constraint, if a pair can be given neither, e.g., without bounds for the binary formulation.
+    bool reformulateComplementarityConstraint(const std::vector<std::pair<VariablePtr, VariablePtr>>& pairs);
+
+    // Whether the bounds of a variable can be big-M values in the binary formulation: each nonzero bound must be
+    // finite, not an artificial bound, and at most Model.Reformulation.Complementarity.MaximumBigM in absolute value
+    bool hasComplementarityBounds(const VariablePtr& variable);
+
+    // Adds xL * b <= x <= xU * b and yL * (1 - b) <= y <= yU * (1 - b) with a binary b
+    void addComplementarityBinary(const VariablePtr& first, const VariablePtr& second);
+
+    // Adds the SOS1 constraint {x, y}
+    void addComplementaritySOS1(const VariablePtr& first, const VariablePtr& second);
+
+    // The reformulated complementarity pairs, by the indexes of their variables, so that a pair in several
+    // constraints is reformulated once
+    std::set<std::pair<int, int>> complementarityPairs;
+
+    // The complementarity constraints that are not reformulated since a pair can be given neither formulation
+    int numberOfNonReformulatedComplementarityConstraints = 0;
+
     void reformulateObjectiveFunction();
     void createEpigraphConstraint();
 

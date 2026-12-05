@@ -97,6 +97,7 @@ bool ModelTestArgumentExtraction();
 bool ModelTestBoundTighteningOutcome();
 bool ModelTestKnownSignSimplification();
 bool ModelTestConstantPowerSimplification();
+bool ModelTestComplementarityReformulation();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -578,6 +579,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 81:
         passed = ModelTestConstantPowerSimplification();
+        break;
+    case 82:
+        passed = ModelTestComplementarityReformulation();
         break;
     default:
         passed = false;
@@ -14123,4 +14127,199 @@ bool ModelTestConstantPowerSimplification()
     }
 
     return passed;
+}
+
+bool ModelTestComplementarityReformulation()
+{
+    // Two complementarity constraints that share y: x * y = 0 and y * z = 0, or x * y + y * z <= 0 with nonnegative
+    // variables, in max x + 3y + z s.t. x + y + z <= 4. The optimum is 9 at (0, 3, 0), while the relaxation without
+    // the complementarity constraints gives 10. Each pair gets a binary with linear constraints, or a SOS1 constraint,
+    // so the reformulated problem is linear and solved to its global optimum with every MIP solver. The binary
+    // constraints must hold at the solution with the values of the binaries calculated from it. With bounds over the
+    // big-M limit, the automatic formulation uses SOS1 constraints, and the binary formulation reformulates nothing.
+    // HiGHS does not support SOS1 constraints.
+
+    bool passed = true;
+
+    struct TestProblem
+    {
+        std::string description;
+        bool isSum;
+        int formulation;
+        double maximumBigM;
+        int expectedBinaries;
+        int expectedSOS1;
+    };
+
+    using SHOT::ES_ComplementarityFormulation;
+    auto binary = static_cast<int>(ES_ComplementarityFormulation::Binary);
+    auto sos1 = static_cast<int>(ES_ComplementarityFormulation::SOS1);
+    auto automatic = static_cast<int>(ES_ComplementarityFormulation::Automatic);
+    auto none = static_cast<int>(ES_ComplementarityFormulation::None);
+
+    std::vector<TestProblem> problems = { { "x * y = 0 and y * z = 0", false, binary, 1e6, 2, 0 },
+        { "x * y + y * z <= 0", true, binary, 1e6, 2, 0 }, { "automatic, bounded", false, automatic, 1e6, 2, 0 },
+        { "SOS1", false, sos1, 1e6, 0, 2 }, { "automatic, bounds over the big-M limit", false, automatic, 2.5, 0, 2 },
+        { "binary, bounds over the big-M limit", false, binary, 2.5, 0, 0 },
+        { "no reformulation", false, none, 1e6, 0, 0 } };
+
+    auto createProblem = [&](const TestProblem& P, SHOT::EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<SHOT::Problem>(env);
+        auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, P.isSum ? 0.0 : -1.0, 2.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 3.0);
+        auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, 0.0, 2.0);
+        problem->add(SHOT::Variables { x, y, z });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        objective->add(std::make_shared<SHOT::LinearTerm>(3.0, y));
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, z));
+        problem->add(objective);
+
+        auto capacity = std::make_shared<SHOT::LinearConstraint>("capacity", SHOT_DBL_MIN, 4.0);
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, y));
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, z));
+        problem->add(capacity);
+
+        if(P.isSum)
+        {
+            auto constraint = std::make_shared<SHOT::QuadraticConstraint>("complementarity", SHOT_DBL_MIN, 0.0);
+            constraint->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x, y));
+            constraint->add(std::make_shared<SHOT::QuadraticTerm>(2.0, y, z));
+            problem->add(constraint);
+        }
+        else
+        {
+            auto first = std::make_shared<SHOT::QuadraticConstraint>("complementarity1", 0.0, 0.0);
+            first->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x, y));
+            problem->add(first);
+
+            auto second = std::make_shared<SHOT::QuadraticConstraint>("complementarity2", 0.0, 0.0);
+            second->add(std::make_shared<SHOT::QuadraticTerm>(-2.0, z, y));
+            problem->add(second);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<SHOT::ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(SHOT::ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        for(auto& P : problems)
+        {
+            auto solver = std::make_unique<SHOT::Solver>();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Termination.TimeLimit", 30.0);
+            solver->updateSetting("Model.Reformulation.Complementarity.Formulation", P.formulation);
+            solver->updateSetting("Model.Reformulation.Complementarity.MaximumBigM", P.maximumBigM);
+
+            std::string description = P.description + " with MIP solver " + std::to_string((int)mipSolver);
+
+            if(!solver->setProblem(createProblem(P, solver->getEnvironment())))
+            {
+                std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto reformulatedProblem = solver->getReformulatedProblem();
+            int numberOfBinaries = 0;
+
+            for(auto& V : reformulatedProblem->auxiliaryVariables)
+            {
+                if(V->properties.auxiliaryType == SHOT::E_AuxiliaryVariableType::Complementarity)
+                    numberOfBinaries++;
+            }
+
+            int numberOfSOS1 = static_cast<int>(reformulatedProblem->specialOrderedSets.size());
+            int expectedSOS1 = (mipSolver == SHOT::ES_MIPSolver::Highs) ? 0 : P.expectedSOS1;
+
+            std::cout << description << ": " << numberOfBinaries << " binaries, " << numberOfSOS1 << " SOS1\n";
+
+            if(numberOfBinaries != P.expectedBinaries || numberOfSOS1 != expectedSOS1)
+            {
+                std::cout << "  FAILED: expected " << P.expectedBinaries << " binaries and " << expectedSOS1
+                          << " SOS1 constraints.\n";
+                passed = false;
+            }
+
+            // The other problems are not solved to optimality by every MIP solver, since x * y = 0 is nonconvex
+            if(P.expectedBinaries == 0 && expectedSOS1 == 0)
+                continue;
+
+            if(reformulatedProblem->properties.numberOfQuadraticConstraints > 0
+                || reformulatedProblem->properties.numberOfNonlinearConstraints > 0)
+            {
+                std::cout << "  FAILED: the reformulated problem has quadratic or nonlinear constraints.\n";
+                passed = false;
+            }
+
+            if(!solver->solveProblem())
+            {
+                std::cout << "  FAILED: the problem could not be solved.\n";
+                passed = false;
+                continue;
+            }
+
+            auto primalSolutions = solver->getPrimalSolutions();
+            double dualBound = solver->getEnvironment()->results->getCurrentDualBound();
+
+            if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - 9.0) > 1e-4
+                || std::abs(dualBound - 9.0) > 1e-3)
+            {
+                std::cout << "  FAILED: expected the objective and dual bound 9, got "
+                          << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << " and "
+                          << dualBound << ".\n";
+                passed = false;
+                continue;
+            }
+
+            // The values of the auxiliary variables at the solution, in the order of their indexes
+            auto point = primalSolutions[0].point;
+
+            for(auto& V : reformulatedProblem->auxiliaryVariables)
+            {
+                point.resize(std::max(point.size(), (size_t)V->getIndex() + 1), 0.0);
+                point[V->getIndex()] = V->calculate(point);
+            }
+
+            for(auto& C : reformulatedProblem->linearConstraints)
+            {
+                if(C->name.rfind("s_compl_", 0) != 0)
+                    continue;
+
+                double value = C->calculateFunctionValue(point);
+
+                if(value < C->valueLHS - 1e-6 || value > C->valueRHS + 1e-6)
+                {
+                    std::cout << "  FAILED: the constraint " << C->name << " is violated at the solution: " << value
+                              << " not in [" << C->valueLHS << ", " << C->valueRHS << "].\n";
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    return (passed);
 }
