@@ -1558,7 +1558,6 @@ bool incumbentCutoffTest()
                           << (useIncumbent ? ", below 5.\n" : ", one of them above 5.\n");
                 passed = false;
             }
-
         }
     }
 
