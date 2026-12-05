@@ -8,6 +8,8 @@
    Please see the README and LICENSE files for more information.
 */
 
+#include <chrono>
+
 #include "../src/Solver.h"
 #include "../src/DualSolver.h"
 #include "../src/Environment.h"
@@ -5107,11 +5109,18 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
         solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        // DIAGNOSTICS: debug output and the wall time, to find what takes 10 s on Windows
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Debug));
         solver->updateSetting("Termination.TimeLimit", 15.0);
 
-        if(!solver->setProblem("data/instances/MINLP-convex/ravempb.osil") || !solver->solveProblem()
-            || !solver->hasPrimalSolution())
+        auto diagnosticsStart = std::chrono::steady_clock::now();
+        bool diagnosticsSolved = solver->setProblem("data/instances/MINLP-convex/ravempb.osil") && solver->solveProblem();
+        std::cout << "DIAGNOSTICS backend " << static_cast<int>(backend) << " wall time "
+                  << std::chrono::duration<double>(std::chrono::steady_clock::now() - diagnosticsStart).count()
+                  << " s, primal " << solver->getPrimalBound() << ", dual " << solver->getGlobalDualBound()
+                  << std::endl;
+
+        if(!diagnosticsSolved || !solver->hasPrimalSolution())
             return false;
 
         constexpr double reference = 269590.2;

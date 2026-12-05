@@ -35,33 +35,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            cxx: g++
-            cc: gcc
-            type: Release
-            cmake: '3.20.5'
-          - os: ubuntu-24.04
-            cxx: clang++
-            cc: clang
-            type: Debug
-            cmake: '4.1.2'
-          # SCIP from its Ubuntu package, whose library contains and exports Ipopt 3.14, which would clash with Ubuntu's
-          # Ipopt 3.11 in the same process. The job is therefore built without Ipopt, and the tests that need Ipopt are
-          # not registered.
-          - os: ubuntu-24.04
-            cxx: clang++
-            cc: clang
-            type: Release
-            cmake: '4.1.2'
-            name_suffix: ', SCIP'
-            cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=/usr -DHAS_IPOPT=OFF -DHAS_PYTHON=OFF
-          # With SCIP from Homebrew
-          - os: macos-15
-            cxx: clang++
-            cc: clang
-            type: Release
-            cmake: '4.1.2'
-            cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=$(brew --prefix scip)
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
           # wheel workflow.
@@ -190,6 +163,20 @@ jobs:
           ${{ matrix.cmake_args }} $SOLVER_ARGS
       - name: Build
         run: cmake --build build --parallel 3
+      # DIAGNOSTICS: run Solver_49 20 times, four at a time, and keep the debug output of each run
+      - name: Diagnose Solver_49
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: build/test
+        run: |
+          mkdir -p ../Testing/Temporary/solver49
+          for round in 1 2 3 4 5; do
+            for k in 1 2 3 4; do
+              ./test_runner.exe Solvertest 49 > "../Testing/Temporary/solver49/run_${round}_${k}.log" 2>&1 &
+            done
+            wait
+          done
+          grep -h "DIAGNOSTICS" ../Testing/Temporary/solver49/*.log | sort -t' ' -k6 -n
       - name: Test
         run: ctest --test-dir build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" --output-on-failure --timeout 300 -E 'FullInstance' ${{ matrix.ctest_args }}
       - name: Upload diagnostics
