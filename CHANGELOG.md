@@ -250,7 +250,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   with both problems each NLP problem was solved twice in the same way. A MIP
   solver supporting nonconvex quadratic constraints, e.g., Gurobi, can then
   solve the bilinear terms of the original problem directly, instead of
-  failing on their reformulation.
+  failing on their reformulation ([#366]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -686,6 +686,7 @@ Changes since SHOT 1.1.
 [#363]: https://github.com/coin-or/SHOT/pull/363
 [#364]: https://github.com/coin-or/SHOT/pull/364
 [#365]: https://github.com/coin-or/SHOT/pull/365
+[#366]: https://github.com/coin-or/SHOT/pull/366
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
