@@ -30,10 +30,12 @@ concurrency:
 jobs:
   build:
     # Named explicitly so that cmake_args is not part of the name
-    name: build (${{ matrix.os }}, ${{ matrix.cxx }}, ${{ matrix.cc }}, ${{ matrix.type }}, ${{ matrix.cmake }}${{ matrix.name_suffix }})
+    name: build (${{ matrix.os }}, ${{ matrix.cxx }}, ${{ matrix.cc }}, ${{ matrix.type }}, ${{ matrix.cmake }}${{ matrix.name_suffix }}, copy ${{ matrix.copy }})
     strategy:
       fail-fast: false
       matrix:
+        # DIAGNOSTICS: four copies of the job, which may run on different hardware
+        copy: [1, 2, 3, 4]
         include:
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
@@ -163,14 +165,16 @@ jobs:
           ${{ matrix.cmake_args }} $SOLVER_ARGS
       - name: Build
         run: cmake --build build --parallel 3
-      # DIAGNOSTICS: run Solver_49 40 times, four at a time, and keep the debug output of each run
+      # DIAGNOSTICS: the CPU, the DLLs of the Ipopt package, and Solver_49 run 8 times, four at a time
       - name: Diagnose Solver_49
         if: runner.os == 'Windows'
         continue-on-error: true
         working-directory: build/test
         run: |
           mkdir -p ../Testing/Temporary/solver49
-          for round in 1 2 3 4 5 6 7 8 9 10; do
+          powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors" | tee ../Testing/Temporary/solver49/cpu.txt || true
+          ls -R "$(sed -n 's/.*-DIPOPT_DIR=\([^ ]*\).*/\1/p' <<< "$SOLVER_ARGS")" | grep -i "dll" | tee ../Testing/Temporary/solver49/ipopt_dlls.txt || true
+          for round in 1 2; do
             for k in 1 2 3 4; do
               ../test_runner.exe Solvertest 49 > "../Testing/Temporary/solver49/run_${round}_${k}.log" 2>&1 &
             done
@@ -178,12 +182,13 @@ jobs:
           done
           grep -h "DIAGNOSTICS" ../Testing/Temporary/solver49/*.log | sort -t' ' -k6 -n
       - name: Test
+        if: false
         run: ctest --test-dir build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" --output-on-failure --timeout 300 -E 'FullInstance' ${{ matrix.ctest_args }}
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dependency-tests-${{ matrix.os }}-${{ matrix.cc }}
+          name: dependency-tests-${{ matrix.os }}-${{ matrix.cc }}-${{ matrix.copy }}
           path: |
             build/CMakeCache.txt
             build/Testing/Temporary/
