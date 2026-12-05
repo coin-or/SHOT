@@ -483,6 +483,8 @@ bool envelopeValidityTest()
         std::make_shared<ExpressionCosh>(Z()),
         std::make_shared<ExpressionSignPower>(X(), 1.5),
         std::make_shared<ExpressionSignPower>(Z(), 0.5),
+        std::make_shared<ExpressionSignPower>(difference(X(), Y()), 1.852),
+        power(difference(X(), Y()), 5.0),
         power(X(), 3.0),
         power(Y(), 3.0),
         power(sum(Y(), constant(1.0)), -2.0),
@@ -669,8 +671,11 @@ bool nonlinearRelaxationTest()
 }
 
 // The rows with fixed slopes of the functions without a known curvature, e.g., sin, over domains with several periods,
-// partly outside the domain of the function, e.g., asin, and in different branches of tan. Each definition row must
-// hold at the points of a fine grid over the domain, and each function must get rows.
+// partly outside the domain of the function, e.g., asin, and in different branches of tan, and the envelopes of odd
+// powers and sign powers over domains that contain zero: where a line from a bound touches the function inside the
+// domain and where it does not, so that the envelope is the secant, and with a bound too large for the envelopes, so
+// that only one side has rows. Each definition row must hold at the points of a fine grid over the domain, and each
+// function must get rows.
 bool fixedSlopeEnvelopeTest()
 {
     auto solver = createSolver(getMIPSolvers().front().second, false);
@@ -680,6 +685,15 @@ bool fixedSlopeEnvelopeTest()
 
     auto make = [](auto type) -> Maker
     { return [](NonlinearExpressionPtr child) { return (std::make_shared<decltype(type)>(child)); }; };
+
+    auto makePower = [](double exponent) -> Maker
+    { return [exponent](NonlinearExpressionPtr child) { return (power(child, exponent)); }; };
+
+    auto makeSignPower = [](double exponent) -> Maker
+    {
+        return [exponent](NonlinearExpressionPtr child)
+        { return (std::make_shared<ExpressionSignPower>(child, exponent)); };
+    };
 
     struct Case
     {
@@ -720,6 +734,14 @@ bool fixedSlopeEnvelopeTest()
         { "tanh", make(ExpressionTanh()), -0.5, 4.0 },
         { "erf", make(ExpressionErrorFunction()), -2.0, 1.5 },
         { "erf", make(ExpressionErrorFunction()), 0.5, 3.0 },
+        { "x^3", makePower(3.0), -2.0, 3.0 },
+        { "x^3", makePower(3.0), -1.0, 0.3 },
+        { "x^3", makePower(3.0), -0.3, 1.0 },
+        { "x^3", makePower(3.0), -2.0, 1e7 },
+        { "x^3", makePower(3.0), -1e7, 2.0 },
+        { "x^5", makePower(5.0), -2.0, 1.0 },
+        { "signpower(x, 1.852)", makeSignPower(1.852), -3.0, 2.0 },
+        { "signpower(x, 2)", makeSignPower(2.0), -0.5, 4.0 },
     };
 
     bool passed = true;
@@ -1619,6 +1641,54 @@ bool incumbentCutoffTest()
 }
 } // namespace
 
+// x^3 + y^3 >= 8 with x, y in [-2, 2], where the odd powers are neither convex nor concave, and the redundant
+// x^5 - y^3 <= 40, which shares y^3. The line from (2, 8) that touches x^3 at -1 overestimates it, x^3 <= 3x + 2, so
+// the first constraint gives 8 <= 3x + 2 + y^3 <= 3x + 10, i.e., x >= -2/3, and in the same way y >= -2/3. The feasible
+// points have x, y >= 0. Without envelopes, the columns of the powers only have bounds, and no bound is tightened.
+// FBBT is not used.
+bool oddPowerRelaxationTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 2.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 2.0);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        problem->add(std::make_shared<NonlinearConstraint>(
+            "sum", sum(power(variable(x), 3.0), power(variable(y), 3.0)), 8.0, SHOT_DBL_MAX));
+        problem->add(std::make_shared<NonlinearConstraint>(
+            "difference", difference(power(variable(x), 5.0), power(variable(y), 3.0)), SHOT_DBL_MIN, 40.0));
+        problem->finalize();
+
+        TaskPerformOBBT task(env, problem);
+        task.run();
+
+        std::cout << name << ": x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
+                  << ", " << y->upperBound << "]\n";
+
+        bool isValid = x->lowerBound <= 0.0 && y->lowerBound <= 0.0 && x->upperBound >= 2.0 && y->upperBound >= 2.0;
+        bool isTightened = x->lowerBound > -0.7 && y->lowerBound > -0.7;
+
+        if(!isValid || !isTightened)
+        {
+            std::cout << "  FAILED: expected valid bounds, with x, y >= -0.7.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int OBBTTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -1680,6 +1750,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 16:
         passed = incumbentCutoffTest();
+        break;
+    case 17:
+        passed = oddPowerRelaxationTest();
         break;
     }
 

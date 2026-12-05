@@ -272,6 +272,12 @@ private:
     void addFixedSlopeRows(
         const std::string& name, Function function, int column, int argument, double lower, double upper);
 
+    // Adds the rows of the convex and concave envelopes of an odd power, e.g., x^3, or a sign power with an exponent
+    // above one over a domain that contains zero, where the function is neither convex nor concave. The underestimator
+    // needs a finite lower bound and the overestimator a finite upper bound.
+    void addOddPowerRows(const std::string& name, Function function, double parameter, int column, int argument,
+        double lower, double upper);
+
     // The bounds of a product, function or linear form over the given column bounds
     static std::pair<double, double> getProductBounds(double xL, double xU, double yL, double yU, bool isSquare);
     static std::optional<std::pair<double, double>> getFunctionBounds(

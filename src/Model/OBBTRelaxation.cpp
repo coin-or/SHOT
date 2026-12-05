@@ -59,6 +59,28 @@ namespace
 
     bool isFinite(double value) { return (value > SHOT_DBL_MIN && value < SHOT_DBL_MAX); }
 
+    // The line from (-1, f(-1)) that touches f(x) = sign(x)*|x|^p, p > 1, does so at the point c in (0, 1) where
+    // c^p + 1 = p*c^(p-1)*(c + 1), e.g., c = 1/2 for p = 3 (Liberti and Pantelides, 2003). Since f(k*x) = k^p*f(x), the
+    // line from (L, f(L)) with L < 0 touches f at -c*L. The difference of the sides is positive at zero and negative at
+    // one, and decreases in between, so the root is found by bisection.
+    double getOddPowerTangentRatio(double power)
+    {
+        double low = 0.0;
+        double high = 1.0;
+
+        for(int k = 0; k < 100; k++)
+        {
+            double middle = 0.5 * (low + high);
+
+            if(std::pow(middle, power) + 1.0 - power * std::pow(middle, power - 1.0) * (middle + 1.0) > 0.0)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        return (0.5 * (low + high));
+    }
+
     // A bound too large for the envelopes is missing, in its own direction, e.g., a lower bound of 1e7 is not a bound
     // at infinity
     double getEnvelopeLowerBound(double bound)
@@ -848,6 +870,17 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
         break;
     }
 
+    // An odd power or a sign power with an exponent above one is concave for x <= 0 and convex for x >= 0
+    bool isOddPower
+        = (function == Function::Power && isInteger(parameter) && parameter > 1.0 && !isEvenInteger(parameter))
+        || (function == Function::SignPower && parameter > 1.0);
+
+    if(isOddPower && L < 0.0 && U > 0.0)
+    {
+        addOddPowerRows(name, function, parameter, z, argument, getEnvelopeLowerBound(L), getEnvelopeUpperBound(U));
+        return (z);
+    }
+
     // |x| >= x and |x| >= -x everywhere
     if(function == Function::Abs)
     {
@@ -962,6 +995,90 @@ void OBBTRelaxation::addFixedSlopeRows(
         std::string suffix = std::to_string(k);
         addEnvelopeRow(name + "_l" + suffix, { { column, 1.0 }, { argument, -slope } }, minimum, SHOT_DBL_MAX);
         addEnvelopeRow(name + "_u" + suffix, { { column, 1.0 }, { argument, -slope } }, SHOT_DBL_MIN, maximum);
+    }
+}
+
+void OBBTRelaxation::addOddPowerRows(
+    const std::string& name, Function function, double parameter, int column, int argument, double lower, double upper)
+{
+    auto value = [&](double x) { return (getFunctionValue(function, parameter, x)); };
+    auto derivative = [&](double x) { return (getFunctionDerivative(function, parameter, x)); };
+
+    // The minimum or maximum of f(x) - s*x over the domain is at a finite bound or where f'(x) = p*|x|^(p-1) = s, so
+    // that the rows are valid also when the slope is rounded
+    auto getExtreme = [&](double slope, bool isMinimum)
+    {
+        double radius = std::pow(slope / parameter, 1.0 / (parameter - 1.0));
+        double extreme = isMinimum ? infinity : -infinity;
+
+        for(double x : { lower, upper, -radius, radius })
+        {
+            if(!isFinite(x) || x < lower || x > upper)
+                continue;
+
+            double difference = value(x) - slope * x;
+            extreme = isMinimum ? std::min(extreme, difference) : std::max(extreme, difference);
+        }
+
+        return (extreme);
+    };
+
+    auto addRows = [&](const std::string& suffix, const std::vector<double>& slopes, bool isUnderestimator)
+    {
+        for(size_t k = 0; k < slopes.size(); k++)
+        {
+            double slope = slopes[k];
+
+            if(!std::isfinite(slope) || slope <= 0.0)
+                continue;
+
+            double constant = getExtreme(slope, isUnderestimator);
+
+            if(!std::isfinite(constant))
+                continue;
+
+            if(isUnderestimator)
+            {
+                addEnvelopeRow(name + suffix + std::to_string(k), { { column, 1.0 }, { argument, -slope } }, constant,
+                    SHOT_DBL_MAX);
+            }
+            else
+            {
+                addEnvelopeRow(name + suffix + std::to_string(k), { { column, 1.0 }, { argument, -slope } },
+                    SHOT_DBL_MIN, constant);
+            }
+        }
+    };
+
+    double ratio = getOddPowerTangentRatio(parameter);
+
+    // The convex envelope is the line from (L, f(L)) that touches f at t = -c*L, and f itself from t on, or the secant
+    // if t >= U. Its rows are this line and the tangents at U and between t and U.
+    if(isFinite(lower))
+    {
+        double tangentPoint = -ratio * lower;
+
+        if(isFinite(upper) && tangentPoint >= upper)
+            addRows("_l", { (value(upper) - value(lower)) / (upper - lower) }, true);
+        else if(isFinite(upper))
+            addRows(
+                "_l", { derivative(tangentPoint), derivative(upper), derivative(0.5 * (tangentPoint + upper)) }, true);
+        else
+            addRows("_l", { derivative(tangentPoint) }, true);
+    }
+
+    // The concave envelope is its mirror image, with the line from (U, f(U)) that touches f at -c*U
+    if(isFinite(upper))
+    {
+        double tangentPoint = -ratio * upper;
+
+        if(isFinite(lower) && tangentPoint <= lower)
+            addRows("_u", { (value(upper) - value(lower)) / (upper - lower) }, false);
+        else if(isFinite(lower))
+            addRows(
+                "_u", { derivative(tangentPoint), derivative(lower), derivative(0.5 * (tangentPoint + lower)) }, false);
+        else
+            addRows("_u", { derivative(tangentPoint) }, false);
     }
 }
 

@@ -85,6 +85,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   minimum and maximum of `f(x) - s*x` over the bounds, found at the bounds and
   where `f'(x) = s`, so the rows are valid also where the function is neither
   convex nor concave ([#359]).
+- The LP relaxation of optimality-based bound tightening also relaxes odd
+  powers, e.g., `x^3`, and signed powers with an exponent above one over
+  domains that contain zero, where they are neither convex nor concave, with
+  their convex and concave envelopes: the line from a bound that touches the
+  function, or the secant, and tangents. Before, such a power only had the
+  bounds of its column, e.g., in the signed powers of water network problems.
 - The LP relaxation of optimality-based bound tightening relaxes a positive
   constant to a variable power, `c^y`, as `exp(log(c)*y)`. Another
   subexpression without an envelope, e.g., `x^y`, gets a column bounded by its
