@@ -143,7 +143,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   supports it. The formulation is set by
   `Model.Reformulation.Complementarity.Formulation`. The reformulated problem
   is then linear in these constraints, so that MIP solvers without nonconvex
-  quadratic constraints solve such problems to global optimality.
+  quadratic constraints solve such problems to global optimality ([#371]).
 
 ### Changed
 
@@ -706,6 +706,7 @@ Changes since SHOT 1.1.
 [#366]: https://github.com/coin-or/SHOT/pull/366
 [#369]: https://github.com/coin-or/SHOT/pull/369
 [#370]: https://github.com/coin-or/SHOT/pull/370
+[#371]: https://github.com/coin-or/SHOT/pull/371
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
