@@ -391,6 +391,9 @@ void Solver::initializeSettings()
         "follows a round that tightened a bound and was not stopped",
         1, SHOT_INT_MAX);
 
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.ReformulatedProblem", false,
+        "Also tighten the bounds of the auxiliary variables of the reformulated problem");
+
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
         "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
 

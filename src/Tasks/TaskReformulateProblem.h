@@ -40,7 +40,7 @@ struct Reformulation
 class TaskReformulateProblem : public TaskBase
 {
 public:
-    TaskReformulateProblem(EnvironmentPtr envPtr);
+    TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint = { });
     ~TaskReformulateProblem() override;
 
     void run() override;

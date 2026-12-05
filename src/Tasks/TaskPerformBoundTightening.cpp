@@ -71,9 +71,12 @@ void TaskPerformBoundTightening::run()
     bool performBoundTightening
         = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
 
-    // Optimality-based bound tightening is only performed for the original problem
+    // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
+    // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
     bool performOBBT = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use")
-        && !isSolvedByMIPSolver && !sourceProblem->properties.isReformulated
+        && !isSolvedByMIPSolver
+        && (!sourceProblem->properties.isReformulated
+            || env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.ReformulatedProblem"))
         && sourceProblem->properties.numberOfNonlinearVariables > 0;
 
     if(performBoundTightening || performOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))
