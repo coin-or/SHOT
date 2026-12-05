@@ -33,7 +33,9 @@ enum class E_AuxiliaryVariableType
     LDLDecomposition, // From performing an LDL decomposition on quadratic sums
     IntegerDiscretization, // One-hot binary for an integer value; constant + linearTerms gives the offset from it
     LinearArgument, // From extracting a linear argument of a nonlinear expression to an equality constraint
-    QuadraticArgument // From extracting a quadratic argument of a nonlinear expression to an equality constraint
+    QuadraticArgument, // From extracting a quadratic argument of a nonlinear expression to an equality constraint
+    Complementarity, // The binary of a complementarity constraint x * y = 0, which is one if x may be nonzero
+    ComplementaritySOS1 // Counts complementarity constraints given as special ordered sets, which have no variable
 };
 
 // The outcome of bound tightening, from least to most significant. Infeasible: a bound would have emptied the domain of
@@ -440,6 +442,14 @@ enum class ES_ReformulateBilinearInteger
     No,
     NoIfQuadraticSupport,
     Yes
+};
+
+enum class ES_ComplementarityFormulation
+{
+    None,
+    Binary,
+    SOS1,
+    Automatic
 };
 
 enum class ES_ReformulateBilinearInverse

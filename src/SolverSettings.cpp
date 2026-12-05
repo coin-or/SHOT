@@ -566,6 +566,23 @@ void Solver::initializeSettings()
         "When to partition quadratic sums in constraints, also in nonlinear constraints", enumNonlinearTermPartitioning,
         0);
 
+    // Reformulations for complementarity constraints
+    VectorString enumComplementarityFormulation;
+    enumComplementarityFormulation.push_back("None");
+    enumComplementarityFormulation.push_back("Binary variable");
+    enumComplementarityFormulation.push_back("Special ordered set");
+    enumComplementarityFormulation.push_back("Binary variable if bounded, else special ordered set");
+    env->settings->createSetting("Model.Reformulation.Complementarity.Formulation",
+        static_cast<int>(ES_ComplementarityFormulation::Automatic),
+        "How to reformulate complementarity constraints x * y = 0. A binary variable needs bounded variables, a "
+        "special ordered set a MIP solver that supports them",
+        enumComplementarityFormulation, 0);
+    enumComplementarityFormulation.clear();
+
+    env->settings->createSetting("Model.Reformulation.Complementarity.MaximumBigM", 1e6,
+        "Largest variable bound used as big-M for a binary variable in a complementarity constraint", 0.0,
+        SHOT_DBL_MAX);
+
     // Reformulations for monomials
 
     env->settings->createSetting("Model.Reformulation.AbsoluteValue.MaximumBigM", 1e8,

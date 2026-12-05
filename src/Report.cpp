@@ -932,6 +932,13 @@ void Report::outputProblemInstanceReport()
             value > 0)
             env->output->outputInfo(
                 fmt::format(" {:56s}{:d}", " - quadratic arguments of nonlinear expressions:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity); value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (binary):", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
+            value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (SOS1):", value));
     }
 }
 
