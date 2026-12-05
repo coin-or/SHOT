@@ -48,6 +48,7 @@ private:
     // Sets the reformulation settings given by Model.Convexity.AssumeConvex and the MIP solver
     void setReformulationSettings();
 
+    void setConvexityBasedSettingsPreBoundTightening();
     void setConvexityBasedSettingsPreReformulation();
     void setConvexityBasedSettings();
 

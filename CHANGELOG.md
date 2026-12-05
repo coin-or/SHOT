@@ -55,10 +55,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   objective function of a finalized MIP solver problem with a linear one,
   without rebuilding the problem, in all MIP solver interfaces ([#350]).
 - Optimality-based bound tightening of the original problem, turned on with
-  `Model.BoundTightening.OptimalityBased.Use` (off by default): the variables
-  in nonlinear terms are minimized and maximized over an LP relaxation with the
-  linear constraints and McCormick envelopes of the quadratic constraints,
-  solved by the MIP solver. The settings in
+  `Model.BoundTightening.OptimalityBased.Use` (on by default for nonconvex
+  problems): the variables in nonlinear terms are minimized and maximized over
+  an LP relaxation with the linear constraints and McCormick envelopes of the
+  quadratic constraints, solved by the MIP solver. The settings in
   `Model.BoundTightening.OptimalityBased` limit the time and the variables.
   Each bound is computed from the dual solution of the LP problem
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved

@@ -416,6 +416,7 @@ void Solver::initializeSettings()
     env->settings->createSetting("Model.BoundTightening.OptimalityBased.Use", false,
         "Perform optimality-based bound tightening of the original problem, by minimizing and maximizing variables "
         "over an LP relaxation solved with the MIP solver");
+    env->settings->addConditionalValue("Model.BoundTightening.OptimalityBased.Use", nonconvex, true);
 
     VectorString enumOBBTVariableSelection;
     enumOBBTVariableSelection.push_back("Variables in nonlinear terms");

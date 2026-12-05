@@ -392,12 +392,14 @@ class TestMinimumAndMaximum:
         assert solver.setProblem(problem)
         assert solver.solveProblem()
 
-        assert solver.getPrimalBound() == pytest.approx(2.5, abs=1e-5)
+        # The primal solution can be from the MIP solver, where a binary variable of an absolute value within its
+        # integrality tolerance changes the objective value by more than 1e-5
+        assert solver.getPrimalBound() == pytest.approx(2.5, abs=1e-4)
         assert solver.getCurrentDualBound() == pytest.approx(2.5, abs=1e-4)
 
         point = list(solver.getPrimalSolution().point)
-        assert point[x.index] == pytest.approx(1.5, abs=1e-5)
-        assert point[y.index] == pytest.approx(-1.0, abs=1e-5)
+        assert point[x.index] == pytest.approx(1.5, abs=1e-4)
+        assert point[y.index] == pytest.approx(-1.0, abs=1e-4)
 
         # Every pair shares the absolute value |x - y|, which is maximized and needs a binary; the outer absolute
         # value in c1 is in a convex position
