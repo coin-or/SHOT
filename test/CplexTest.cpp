@@ -640,6 +640,10 @@ bool CplexQuadraticObjectiveAndConstraintsTest()
                     solver->updateSetting(
                         "Model.Reformulation.Quadratics.Strategy", static_cast<int>(quadraticStrategy));
                     solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    // The allowance of optimality-based bounds lets the relaxation give a point that violates the
+                    // constraints within their tolerance and is better than the optimum by more than the tolerance
+                    // of the test
+                    solver->updateSetting("Model.BoundTightening.OptimalityBased.Use", false);
                     solver->updateSetting("Primal.FixedInteger.Use", false);
                     solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                     solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-8);

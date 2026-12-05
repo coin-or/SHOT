@@ -414,6 +414,8 @@ bool Solver::setProblem(std::string fileName)
         if(!initializeStartingPoint())
             return (false);
 
+        setConvexityBasedSettingsPreBoundTightening();
+
         auto taskPerformBoundTightening
             = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
@@ -546,6 +548,8 @@ bool Solver::setProblem(
 
     if(!reformulatedProblem)
     {
+        setConvexityBasedSettingsPreBoundTightening();
+
         auto taskPerformBoundTightening
             = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
@@ -1289,6 +1293,15 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     }
 
     return (conditions);
+}
+
+void Solver::setConvexityBasedSettingsPreBoundTightening()
+{
+    // The bound tightening settings use the original problem, since bound tightening is performed before the
+    // reformulation
+    if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
+        env->settings->applyConditionalValues(
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()
