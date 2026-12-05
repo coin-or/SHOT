@@ -153,7 +153,12 @@ void TaskPerformOBBT::run()
         bool isMinimize = getOriginalProblem()->objectiveFunction->properties.isMinimize;
         std::optional<double> cutoff;
 
-        if((env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue") || env->results->hasPrimalSolution())
+        if(givenCutoff)
+        {
+            cutoff = givenCutoff;
+        }
+        else if((env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue")
+                    || env->results->hasPrimalSolution())
             && std::abs(env->dualSolver->cutOffToUse) < infiniteBound)
         {
             cutoff = env->dualSolver->cutOffToUse;
@@ -522,8 +527,13 @@ void TaskPerformOBBT::run()
 
     std::string roundText = (round > 1) ? fmt::format(" (round {})", round) : "";
 
-    env->output->outputInfo(fmt::format("  - Optimality-based{}: {} variables tightened in {} LP {}{}{}.", roundText,
-        numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", cutoffText, stopped));
+    std::string summary = fmt::format("  - Optimality-based{}: {} variables tightened in {} LP {}{}{}.", roundText,
+        numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", cutoffText, stopped);
+
+    if(isSummaryShown)
+        env->output->outputInfo(summary);
+    else
+        env->output->outputDebug(summary);
 
     env->output->outputDebug(
         fmt::format("  - Optimality-based relaxation: {} linear, {} quadratic and {} nonlinear constraints ({} left "

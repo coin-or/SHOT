@@ -98,7 +98,8 @@ enum class E_IterationLineType
     DualIntegerFixed,
     DualRepair,
     DualReductionCut,
-    PrimalNLP
+    PrimalNLP,
+    BoundTightening
 };
 
 enum class E_DualProblemClass

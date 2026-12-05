@@ -1148,6 +1148,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskReformulateProblem.cpp
