@@ -163,16 +163,16 @@ jobs:
           ${{ matrix.cmake_args }} $SOLVER_ARGS
       - name: Build
         run: cmake --build build --parallel 3
-      # DIAGNOSTICS: run Solver_49 20 times, four at a time, and keep the debug output of each run
+      # DIAGNOSTICS: run Solver_49 40 times, four at a time, and keep the debug output of each run
       - name: Diagnose Solver_49
         if: runner.os == 'Windows'
         continue-on-error: true
         working-directory: build/test
         run: |
           mkdir -p ../Testing/Temporary/solver49
-          for round in 1 2 3 4 5; do
+          for round in 1 2 3 4 5 6 7 8 9 10; do
             for k in 1 2 3 4; do
-              ./test_runner.exe Solvertest 49 > "../Testing/Temporary/solver49/run_${round}_${k}.log" 2>&1 &
+              ../test_runner.exe Solvertest 49 > "../Testing/Temporary/solver49/run_${round}_${k}.log" 2>&1 &
             done
             wait
           done
