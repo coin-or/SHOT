@@ -126,7 +126,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   problem in the MIP solver. It is turned on with
   `Model.BoundTightening.OptimalityBased.Incumbent.Use` (off by default), and it
   is not used with the single-tree strategy. Each run is shown as an `OBBT` row
-  in the iteration output.
+  in the iteration output ([#365]).
 
 ### Changed
 
@@ -685,6 +685,7 @@ Changes since SHOT 1.1.
 [#362]: https://github.com/coin-or/SHOT/pull/362
 [#363]: https://github.com/coin-or/SHOT/pull/363
 [#364]: https://github.com/coin-or/SHOT/pull/364
+[#365]: https://github.com/coin-or/SHOT/pull/365
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
