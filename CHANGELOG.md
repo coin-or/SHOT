@@ -56,10 +56,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   without rebuilding the problem, in all MIP solver interfaces ([#350]).
 - Optimality-based bound tightening of the original problem, turned on with
   `Model.BoundTightening.OptimalityBased.Use` (on by default for nonconvex
-  problems): the variables in nonlinear terms are minimized and maximized over
-  an LP relaxation with the linear constraints and McCormick envelopes of the
-  quadratic constraints, solved by the MIP solver. The settings in
-  `Model.BoundTightening.OptimalityBased` limit the time and the variables.
+  problems, [#364]): the variables in nonlinear terms are minimized and
+  maximized over an LP relaxation with the linear constraints and McCormick
+  envelopes of the quadratic constraints, solved by the MIP solver. The
+  settings in `Model.BoundTightening.OptimalityBased` limit the time and the
+  variables.
   Each bound is computed from the dual solution of the LP problem
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
   accurately, and envelope rows with large or very different coefficients are
@@ -115,7 +116,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tightening. It is turned on with
   `Model.BoundTightening.OptimalityBased.ReformulatedProblem` (off by default)
   and has its own time limit. Its time is shown separately in the timing
-  statistics.
+  statistics ([#364]).
 
 ### Changed
 
@@ -673,6 +674,7 @@ Changes since SHOT 1.1.
 [#361]: https://github.com/coin-or/SHOT/pull/361
 [#362]: https://github.com/coin-or/SHOT/pull/362
 [#363]: https://github.com/coin-or/SHOT/pull/363
+[#364]: https://github.com/coin-or/SHOT/pull/364
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
