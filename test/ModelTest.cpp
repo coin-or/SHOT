@@ -98,6 +98,7 @@ bool ModelTestBoundTighteningOutcome();
 bool ModelTestKnownSignSimplification();
 bool ModelTestConstantPowerSimplification();
 bool ModelTestComplementarityReformulation();
+bool ModelTestProductOfSums();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -582,6 +583,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 82:
         passed = ModelTestComplementarityReformulation();
+        break;
+    case 83:
+        passed = ModelTestProductOfSums();
         break;
     default:
         passed = false;
@@ -14322,4 +14326,151 @@ bool ModelTestComplementarityReformulation()
     }
 
     return (passed);
+}
+
+bool ModelTestProductOfSums()
+{
+    // Products of sums as written by a modeling system that does not expand them, e.g., AMPL, in
+    // min (x - 10) * (x - 10) + (y - 1) * (y - 1)
+    // s.t. (x + y) * (x + y) <= 20, (x + y) * (z + w) + (x + y) * (z - w) >= 1, sqrt((x - y) * (x - y) + 1) <= 5.
+    // The objective becomes a convex quadratic function and the second constraint the quadratic 2xz + 2yz >= 1. The
+    // equal factors in the first and the third constraint become squares, so that these stay convex. The optimum is
+    // (x - 10)^2 + 1 at x = sqrt(20), y = 0, where the third constraint is not active.
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 20.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 5.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 5.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 5.0);
+    problem->add(Variables { x, y, z, w });
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+    auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+    auto sum = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second)
+    { return (std::make_shared<ExpressionSum>(first, second)); };
+    auto product = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second)
+    { return (std::make_shared<ExpressionProduct>(first, second)); };
+    auto negate = [](NonlinearExpressionPtr child) { return (std::make_shared<ExpressionNegate>(child)); };
+
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(sum(product(sum(variable(x), constant(-10.0)), sum(variable(x), constant(-10.0))),
+        product(sum(variable(y), constant(-1.0)), sum(variable(y), constant(-1.0)))));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 20.0);
+    c1->add(product(sum(variable(x), variable(y)), sum(variable(x), variable(y))));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", 1.0, SHOT_DBL_MAX);
+    c2->add(sum(product(sum(variable(x), variable(y)), sum(variable(z), variable(w))),
+        product(sum(variable(x), variable(y)), sum(variable(z), negate(variable(w))))));
+    problem->add(c2);
+
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 5.0);
+    c3->add(std::make_shared<ExpressionSquareRoot>(
+        sum(product(sum(variable(x), negate(variable(y))), sum(variable(x), negate(variable(y)))), constant(1.0))));
+    problem->add(c3);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    auto& objectiveFunction = env->problem->objectiveFunction;
+
+    std::cout << "\nObjective: " << objectiveFunction << "\n";
+
+    if(objectiveFunction->properties.classification != E_ObjectiveFunctionClassification::Quadratic
+        || objectiveFunction->properties.convexity != E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the objective is not a convex quadratic function.\n";
+        passed = false;
+    }
+
+    // The values must not change: at (x, y, z, w)
+    std::vector<VectorDouble> points = { { 1.0, 2.0, 3.0, 4.0 }, { 4.5, 0.2, 0.0, 5.0 }, { 12.0, 3.5, 1.5, 0.5 } };
+
+    for(auto& P : points)
+    {
+        double value = objectiveFunction->calculateValue(P);
+        double expected = (P[0] - 10.0) * (P[0] - 10.0) + (P[1] - 1.0) * (P[1] - 1.0);
+
+        if(std::abs(value - expected) > 1e-10)
+        {
+            std::cout << "  FAILED: the objective is " << value << " instead of " << expected << ".\n";
+            passed = false;
+        }
+    }
+
+    for(auto& C : env->problem->numericConstraints)
+    {
+        std::cout << "Constraint: " << *C << "\n";
+
+        auto classification = C->properties.classification;
+        bool isQuadratic = (classification == E_ConstraintClassification::Quadratic);
+
+        if(C->name == "c2")
+        {
+            auto quadraticConstraint = std::dynamic_pointer_cast<QuadraticConstraint>(C);
+
+            if(!isQuadratic || !quadraticConstraint || quadraticConstraint->quadraticTerms.size() != 2)
+            {
+                std::cout << "  FAILED: c2 is not the quadratic constraint 2xz + 2yz >= 1.\n";
+                passed = false;
+            }
+
+            // The constraint can be stored as -2xz - 2yz <= -1
+            double sign = (C->valueRHS < SHOT_DBL_MAX) ? -1.0 : 1.0;
+
+            for(auto& P : points)
+            {
+                double value = C->calculateFunctionValue(P);
+                double expected = sign * 2.0 * (P[0] + P[1]) * P[2];
+
+                if(std::abs(value - expected) > 1e-10)
+                {
+                    std::cout << "  FAILED: c2 is " << value << " instead of " << expected << ".\n";
+                    passed = false;
+                }
+            }
+        }
+        else if(C->name == "c1" || C->name == "c3")
+        {
+            if(C->properties.convexity != E_Convexity::Convex)
+            {
+                std::cout << "  FAILED: " << C->name << " is not convex.\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    double optimum = (std::sqrt(20.0) - 10.0) * (std::sqrt(20.0) - 10.0) + 1.0;
+    double dualBound = env->results->getGlobalDualBound();
+
+    std::cout << "\nObjective " << solver->getPrimalBound() << ", dual bound " << dualBound << ", optimum " << optimum
+              << "\n";
+
+    // Within the termination gap
+    if(std::abs(solver->getPrimalBound() - optimum) > 1e-2 || std::abs(dualBound - optimum) > 1e-2)
+    {
+        std::cout << "  FAILED: the problem is not solved to the optimum.\n";
+        passed = false;
+    }
+
+    return passed;
 }
