@@ -72,7 +72,7 @@ void TaskPushBoundsToDualProblem::run()
 
     // The auxiliary variables of the reformulations get bounds from those of the original variables
     if(env->settings->getSetting<bool>("Presolve.FBBT.Use"))
-        env->reformulatedProblem->doFBBT("Feasibility-based of reformulated problem", false);
+        env->reformulatedProblem->doFBBT(record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
 
     if(env->reformulatedProblem->numberOfBoundContradictions > numberOfReformulatedContradictionsBefore)
     {

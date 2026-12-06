@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "../Structs.h"
 
@@ -33,8 +34,9 @@ struct PresolveRecord
     // one from the starting point or the dual problem, e.g., the primal bound during the solution process
     std::optional<double> cutoff;
 
-    // Whether the tasks show their results on the info log, or only on the debug log, e.g., during the solution process
-    bool isSummaryShown = true;
+    // Whether the tasks are run during the solution process, e.g., optimality-based bound tightening after the primal
+    // bound has improved. Their time then counts as bound tightening during the solution, and not as presolve.
+    bool isDuringSolution = false;
 
     // The tightenings used, set by TaskPresolveInitialize
     bool useFBBT = false;
@@ -58,6 +60,27 @@ struct PresolveRecord
 
     // The number of variables whose bounds were tightened in the dual problem
     int numberOfUpdatedDualVariables = 0;
+
+    // The steps run, in order, which the presolve report shows
+    std::vector<PresolveStep> steps;
+
+    // The bounds of the objective function after the tightening, in the sense of the problem
+    std::optional<double> objectiveLowerBound;
+    std::optional<double> objectiveUpperBound;
+
+    // What the tasks have done to the problem, without the time of the task list
+    PresolveProblemSummary getSummary() const
+    {
+        PresolveProblemSummary summary;
+        summary.isPerformed = true;
+        summary.steps = steps;
+        summary.numberOfTightenedVariables = result.numberOfTightenedVariables;
+        summary.numberOfContradictions = result.numberOfContradictions;
+        summary.outcome = result.getOutcome();
+        summary.objectiveLowerBound = objectiveLowerBound;
+        summary.objectiveUpperBound = objectiveUpperBound;
+        return (summary);
+    }
 };
 
 using PresolveRecordPtr = std::shared_ptr<PresolveRecord>;
