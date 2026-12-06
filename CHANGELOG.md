@@ -23,7 +23,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Presolve.FBBT.*`, with `MaxIterations` renamed to `MaxPasses`, and
   `Model.BoundTightening.InitialPOA.*` is `Presolve.InitialPOA.*`. An old name
   is not accepted, as for other unknown settings, and the message names the
-  new one.
+  new one ([#375]).
 
 ### Added
 
@@ -732,6 +732,7 @@ Changes since SHOT 1.1.
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#373]: https://github.com/coin-or/SHOT/pull/373
+[#375]: https://github.com/coin-or/SHOT/pull/375
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
