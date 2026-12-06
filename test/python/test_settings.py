@@ -106,6 +106,14 @@ class TestSettingsValidation:
         with pytest.raises(Exception):
             solver.getIntSetting("InvalidCategory.Console.LogLevel")
 
+    def test_renamed_setting(self, solver):
+        """A renamed setting is not found by its old name, and the error names the new one."""
+        with pytest.raises(Exception, match="Presolve.FBBT.Use"):
+            solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", False)
+
+        solver.updateSetting("Presolve.FBBT.Use", False)
+        assert solver.getBoolSetting("Presolve.FBBT.Use") is False
+
 
 class TestSettingsWithEnums:
     """Tests for using enum types with settings."""

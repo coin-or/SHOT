@@ -48,7 +48,7 @@ private:
     // Sets the reformulation settings given by Model.Convexity.AssumeConvex and the MIP solver
     void setReformulationSettings();
 
-    void setConvexityBasedSettingsPreBoundTightening();
+    void setConvexityBasedSettingsPrePresolve();
     void setConvexityBasedSettingsPreReformulation();
     void setConvexityBasedSettings();
 
@@ -108,6 +108,12 @@ public:
     };
 
     ProblemPtr getOriginalProblem() { return (env->problem); };
+
+    // The problem after presolve, which is reformulated, or empty if presolve has not started or was skipped since a
+    // reformulated problem was given. Presolve today only tightens bounds, which it does in the original problem, so
+    // this is the original problem.
+    ProblemPtr getPresolvedProblem() { return (env->isPresolved ? env->presolvedProblem : nullptr); };
+
     ProblemPtr getReformulatedProblem() { return (env->reformulatedProblem); };
 
     /**

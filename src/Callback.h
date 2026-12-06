@@ -89,8 +89,8 @@ public:
  * Values that are not available are reported as infinite: the dual bound before the first dual problem has been
  * solved, the primal bound before a primal solution has been found, and the gaps while either bound is missing.
  *
- * The problems returned by getOriginalProblem() and getReformulatedProblem() can be used to evaluate functions, but
- * must not be modified.
+ * The problems returned by getOriginalProblem(), getPresolvedProblem() and getReformulatedProblem() can be used to
+ * evaluate functions, but must not be modified.
  *
  * SHOT creates the contexts with std::make_shared, so that a context kept by the Python interface after the callback
  * has returned is still an object, whose methods throw CallbackContextExpired.
@@ -135,6 +135,11 @@ public:
     SolutionStatistics getSolutionStatistics() const;
 
     ProblemPtr getOriginalProblem() const;
+
+    /// The problem after presolve, which is reformulated; today the original problem, since presolve only tightens its
+    /// bounds. Empty before presolve has started, and when it is skipped since a reformulated problem was given.
+    ProblemPtr getPresolvedProblem() const;
+
     ProblemPtr getReformulatedProblem() const;
 
     bool hasPrimalSolution() const;
@@ -189,6 +194,7 @@ private:
 
     EnvironmentPtr env;
     ProblemPtr originalProblem;
+    ProblemPtr presolvedProblem;
     ProblemPtr reformulatedProblem;
 
     bool minimization = true;

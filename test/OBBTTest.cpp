@@ -28,6 +28,7 @@
 #include "../src/Model/Variables.h"
 #include "../src/Tasks/TaskPerformIncumbentOBBT.h"
 #include "../src/Tasks/TaskPerformOBBT.h"
+#include "../src/Tasks/TaskPushBoundsToDualProblem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,7 @@ std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver, bool useOBBT)
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-    solver->updateSetting("Model.BoundTightening.OptimalityBased.Use", useOBBT);
+    solver->updateSetting("Presolve.OBBT.Use", useOBBT);
     return (solver);
 }
 
@@ -283,7 +284,7 @@ bool infeasibleRelaxationTest()
         }
 
         auto solver = createSolver(mipSolver, true);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
         auto env = solver->getEnvironment();
         auto problem = createInfeasibleProblem(env);
 
@@ -312,8 +313,7 @@ bool infeasibleRelaxationTest()
 bool artificialBoundTest()
 {
     auto solver = createSolver(getMIPSolvers().front().second, true);
-    solver->updateSetting(
-        "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<Problem>(env);
@@ -946,8 +946,7 @@ bool enclosureRelaxationTest()
     for(auto& [name, mipSolver] : getMIPSolvers())
     {
         auto solver = createSolver(mipSolver, true);
-        solver->updateSetting(
-            "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+        solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
         auto env = solver->getEnvironment();
 
         auto problem = std::make_shared<Problem>(env);
@@ -1075,7 +1074,7 @@ bool objectiveCutoffTest()
                 auto solver = createSolver(mipSolver, true);
                 solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
                 solver->updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
-                solver->updateSetting("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff", useObjectiveCutoff);
+                solver->updateSetting("Presolve.OBBT.UseObjectiveCutoff", useObjectiveCutoff);
                 auto env = solver->getEnvironment();
 
                 auto problem = createCutoffProblem(env, isQuadraticObjective);
@@ -1237,8 +1236,7 @@ std::vector<std::pair<double, double>> getBoundsAfterOBBT(ES_MIPSolver mipSolver
     const std::function<ProblemPtr(EnvironmentPtr)>& createProblem, const std::function<void(Solver&)>& updateSettings)
 {
     auto solver = createSolver(mipSolver, true);
-    solver->updateSetting(
-        "Model.BoundTightening.OptimalityBased.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
     updateSettings(*solver);
 
     auto problem = createProblem(solver->getEnvironment());
@@ -1282,14 +1280,14 @@ bool filteringTest()
                     [&setCutoff](Solver& solver)
                     {
                         setCutoff(solver);
-                        solver.updateSetting("Model.BoundTightening.OptimalityBased.Filtering", true);
+                        solver.updateSetting("Presolve.OBBT.Filtering", true);
                     });
 
                 auto withoutFiltering = getBoundsAfterOBBT(mipSolver, createProblem,
                     [&setCutoff](Solver& solver)
                     {
                         setCutoff(solver);
-                        solver.updateSetting("Model.BoundTightening.OptimalityBased.Filtering", false);
+                        solver.updateSetting("Presolve.OBBT.Filtering", false);
                     });
 
                 bool isEqual = !withFiltering.empty() && withFiltering.size() == withoutFiltering.size();
@@ -1342,7 +1340,7 @@ bool roundsTest()
                     {
                         solver.updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
                         solver.updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
-                        solver.updateSetting("Model.BoundTightening.OptimalityBased.MaxRounds", rounds);
+                        solver.updateSetting("Presolve.OBBT.MaxRounds", rounds);
                     }));
             }
 
@@ -1448,11 +1446,10 @@ bool reformulatedProblemTest()
                 for(bool useReformulatedProblem : { false, true })
                 {
                     auto solver = createSolver(mipSolver, true);
-                    solver->updateSetting(
-                        "Model.BoundTightening.OptimalityBased.ReformulatedProblem", useReformulatedProblem);
+                    solver->updateSetting("Presolve.OBBT.ReformulatedProblem", useReformulatedProblem);
                     solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", useCutoff);
                     solver->updateSetting("Dual.MIP.CutOff.InitialValue", 10.0);
-                    solver->updateSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 3);
+                    solver->updateSetting("Presolve.OBBT.MaxRounds", 3);
 
                     auto env = solver->getEnvironment();
 
@@ -1533,7 +1530,7 @@ bool incumbentCutoffTest()
         {
             auto solver = createSolver(mipSolver, true);
             solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
-            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", useIncumbent);
+            solver->updateSetting("Presolve.OBBT.Incumbent.Use", useIncumbent);
 
             // A MIP solver that gets the product as a quadratic constraint can solve the problem in the first
             // iteration, before a primal bound is used
@@ -1594,7 +1591,7 @@ bool incumbentCutoffTest()
         {
             auto solver = createSolver(mipSolver, true);
             solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
-            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", true);
+            solver->updateSetting("Presolve.OBBT.Incumbent.Use", true);
             solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
             auto env = solver->getEnvironment();
 
@@ -1607,8 +1604,8 @@ bool incumbentCutoffTest()
                 break;
             }
 
-            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement", 0.0);
-            solver->updateSetting("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns", 10);
+            solver->updateSetting("Presolve.OBBT.Incumbent.MinImprovement", 0.0);
+            solver->updateSetting("Presolve.OBBT.Incumbent.MaxRuns", 10);
 
             if(isCutoffMoved)
                 env->dualSolver->cutOffToUse = env->results->getPrimalBound() - 0.1;
@@ -1646,6 +1643,74 @@ bool incumbentCutoffTest()
 // the first constraint gives 8 <= 3x + 2 + y^3 <= 3x + 10, i.e., x >= -2/3, and in the same way y >= -2/3. The feasible
 // points have x, y >= 0. Without envelopes, the columns of the powers only have bounds, and no bound is tightened.
 // FBBT is not used.
+// Bounds tightened during the solution process are passed to the dual problem only if neither they nor their
+// propagation in the reformulated problem give a contradiction there. A batch with a bound of x that contradicts its
+// bound in the reformulated problem, and a valid tighter bound of y, therefore updates no bound in the MIP solver,
+// while the valid bound alone updates y.
+bool boundPushContradictionTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isContradictory : { false, true })
+        {
+            auto solver = createSolver(mipSolver, false);
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+            auto env = solver->getEnvironment();
+
+            if(!solver->setProblem(createCutoffProblem(env, false)) || !solver->solveProblem())
+            {
+                std::cout << name << ": the problem could not be solved.\n";
+                passed = false;
+                break;
+            }
+
+            auto& MIPSolver = env->dualSolver->MIPSolver;
+            auto problem = env->presolvedProblem;
+            auto& reformulatedVariables = env->reformulatedProblem->allVariables;
+
+            auto record = std::make_shared<PresolveRecord>();
+            record->problem = problem;
+            record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
+            record->isTightenedByOBBT = true;
+
+            double upperBoundBefore = MIPSolver->getCurrentVariableBounds(1).second;
+            double newUpperBound = 0.5 * (reformulatedVariables[1]->lowerBound + reformulatedVariables[1]->upperBound);
+            problem->allVariables[1]->upperBound = newUpperBound;
+
+            if(isContradictory)
+                problem->allVariables[0]->lowerBound = reformulatedVariables[0]->upperBound + 1.0;
+
+            TaskPushBoundsToDualProblem(env, record).run();
+
+            double upperBoundAfter = MIPSolver->getCurrentVariableBounds(1).second;
+
+            std::cout << name << (isContradictory ? ", with" : ", without")
+                      << " a contradiction: " << record->numberOfUpdatedDualVariables
+                      << " variables updated in the dual problem, upper bound "
+                      << "of y " << upperBoundBefore << " before and " << upperBoundAfter << " after\n";
+
+            // Gurobi shows a changed bound only after its model is updated, e.g., by the next solve
+            bool isBoundShown = mipSolver != ES_MIPSolver::Gurobi;
+
+            bool isExpected = isContradictory
+                ? (record->numberOfUpdatedDualVariables == 0 && upperBoundAfter == upperBoundBefore)
+                : (record->numberOfUpdatedDualVariables > 0
+                      && (!isBoundShown || std::abs(upperBoundAfter - newUpperBound) < 1e-9));
+
+            if(!isExpected)
+            {
+                std::cout << "  FAILED: expected " << (isContradictory ? "no update" : "the new upper bound of y")
+                          << " in the dual problem.\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
 bool oddPowerRelaxationTest()
 {
     bool passed = true;
@@ -1753,6 +1818,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 17:
         passed = oddPowerRelaxationTest();
+        break;
+    case 18:
+        passed = boundPushContradictionTest();
         break;
     }
 

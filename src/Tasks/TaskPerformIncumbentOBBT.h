@@ -14,13 +14,16 @@
 #include <optional>
 #include <string>
 
+#include "../Presolve/PresolveRecord.h"
+
 namespace SHOT
 {
 
-// Optimality-based bound tightening of the original problem during the solution process, when the primal bound has
+// Optimality-based bound tightening of the presolved problem during the solution process, when the primal bound has
 // improved enough since the last time. The primal bound is the objective cutoff of the relaxation, so the bounds hold
 // for every solution at least as good. The tightened bounds are propagated to the reformulated problem and the dual
-// problem in the MIP solver.
+// problem in the MIP solver. The tightening is done by the presolve tasks for one round of optimality-based and
+// feasibility-based bound tightening, followed by TaskPushBoundsToDualProblem, with a presolve record of its own.
 class TaskPerformIncumbentOBBT : public TaskBase
 {
 public:
@@ -40,15 +43,13 @@ private:
 
     int numberOfRuns = 0;
 
+    PresolveRecordPtr record;
+    TaskPtr tightenBounds;
+
     // The primal bound, or the cutoff given by the user if it is better, in the sense of the original problem. This is
     // not the cutoff of the dual problems, which a primal reduction cut can move past the primal bound, so that bounds
     // from it could exclude the optimal solutions.
     std::optional<double> getCutoff();
-
-    // Passes the bounds of the original problem to the reformulated problem, and the bounds of the reformulated
-    // problem that have changed to the MIP solver. Returns the number of variables with tightened bounds in the MIP
-    // solver.
-    int updateBounds();
 };
 
 } // namespace SHOT

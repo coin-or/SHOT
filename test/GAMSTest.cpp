@@ -99,7 +99,7 @@ bool TestGAMSNLPLicenseFailures()
     std::ostringstream warnings;
     auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(warnings));
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
     solver->updateSetting("Subsolver.GAMS.NLP.Solver", std::string("conopt"));
     solver->updateSetting("Subsolver.GAMS.NLP.OptionsFilename", std::string("unavailable.opt"));
     auto fail = [&](int line)
@@ -532,7 +532,9 @@ bool TestReformulateProblemGAMS(const std::string& problemFile)
         std::cout << problem << "\n\n";
     }
 
+    // The reformulation starts from the presolved problem, which setProblem() otherwise sets
     env->problem = problem;
+    env->presolvedProblem = problem;
     auto taskReformulate = std::make_unique<TaskReformulateProblem>(env);
 
     taskReformulate->run();

@@ -246,7 +246,7 @@ cut`, the number of primal improvements associated with those strategies.
 
 ### Bound tightening rows
 
-With `Model.BoundTightening.OptimalityBased.Incumbent.Use=true`, an `OBBT` row
+With `Presolve.OBBT.Incumbent.Use=true`, an `OBBT` row
 reports optimality-based bound tightening of the original problem performed
 again during the main iterations, after the primal bound has improved. The
 number is the count of these runs. The bound and gap columns are as in an NLP

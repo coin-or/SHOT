@@ -10,6 +10,8 @@
 
 #include "TaskHandler.h"
 
+#include "Output.h"
+
 #include <algorithm>
 
 namespace SHOT
@@ -76,6 +78,24 @@ void TaskHandler::setNextTask(std::string taskID)
         // Cannot find the specified task
         TaskExceptionNotFound e(env, taskID);
         throw(e);
+    }
+}
+
+void TaskHandler::run()
+{
+    TaskPtr task;
+
+    while(getNextTask(task))
+    {
+#ifdef SIMPLE_OUTPUT_CHARS
+        env->output->outputTrace("---- Started task:  " + task->getType());
+        task->run();
+        env->output->outputTrace("---- Finished task: " + task->getType());
+#else
+        env->output->outputTrace("┌─── Started task:  " + task->getType());
+        task->run();
+        env->output->outputTrace("└─── Finished task: " + task->getType());
+#endif
     }
 }
 

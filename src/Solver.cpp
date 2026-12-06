@@ -33,7 +33,8 @@
 #include "SolutionStrategy/SolutionStrategyMIQCQP.h"
 #include "SolutionStrategy/SolutionStrategyNLP.h"
 
-#include "Tasks/TaskPerformBoundTightening.h"
+#include "Presolve/PresolveStrategy.h"
+
 #include "Tasks/TaskReformulateProblem.h"
 
 #include <map>
@@ -169,6 +170,7 @@ Solver::~Solver()
     env->results.reset();
     env->callbacks.reset();
     env->reformulatedProblem.reset();
+    env->presolvedProblem.reset();
     env->problem.reset();
 }
 
@@ -252,6 +254,10 @@ void Solver::updateLogLevels()
 bool Solver::setProblem(std::string fileName)
 {
     startingPoint.clear();
+
+    // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
+    env->presolvedProblem.reset();
+    env->isPresolved = false;
 
     // The solution time starts here and not when the solver was created, since the time in between is spent in the
     // caller's code, e.g., waiting between the cells of a notebook, and would count against the time limit
@@ -414,11 +420,12 @@ bool Solver::setProblem(std::string fileName)
         if(!initializeStartingPoint())
             return (false);
 
-        setConvexityBasedSettingsPreBoundTightening();
+        env->presolvedProblem = env->problem;
 
-        auto taskPerformBoundTightening
-            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
-        taskPerformBoundTightening->run();
+        setConvexityBasedSettingsPrePresolve();
+
+        env->isPresolved = true;
+        PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
@@ -483,6 +490,10 @@ bool Solver::setProblem(
 {
     startingPoint.clear();
 
+    // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
+    env->presolvedProblem.reset();
+    env->isPresolved = false;
+
     // The solution time starts here for a problem built through the API, e.g. in Python, since the time since the
     // solver was created is spent in the caller's code, or waiting between the cells of a notebook, and would count
     // against the time limit. A caller that read the problem itself, as the GAMS entry point does, has timed that as
@@ -537,22 +548,23 @@ bool Solver::setProblem(
 
     // Bound tightening is performed here as well as in the overload that reads the problem from a file, so that
     // a problem provided directly through the API (e.g. from the Python interface or the GAMS entry point) is
-    // treated the same way. It is controlled by Model.BoundTightening.FeasibilityBased.Use like everywhere else.
+    // treated the same way. It is controlled by Presolve.FBBT.Use like everywhere else.
     //
     // It is skipped when the caller supplies its own reformulated problem: no reformulation is performed in that
     // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
-    // creates when Model.BoundTightening.InitialPOA.Use is active -- passes its problem that way, so it would
+    // creates when Presolve.InitialPOA.Use is active -- passes its problem that way, so it would
     // otherwise recurse indefinitely.
     if(!initializeStartingPoint())
         return (false);
 
+    env->presolvedProblem = env->problem;
+
     if(!reformulatedProblem)
     {
-        setConvexityBasedSettingsPreBoundTightening();
+        setConvexityBasedSettingsPrePresolve();
 
-        auto taskPerformBoundTightening
-            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
-        taskPerformBoundTightening->run();
+        env->isPresolved = true;
+        PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
@@ -1295,21 +1307,20 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     return (conditions);
 }
 
-void Solver::setConvexityBasedSettingsPreBoundTightening()
+void Solver::setConvexityBasedSettingsPrePresolve()
 {
-    // The bound tightening settings use the original problem, since bound tightening is performed before the
-    // reformulation
+    // The presolve settings use the original problem, since presolve is performed before the reformulation
     if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
         env->settings->applyConditionalValues(
-            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Presolve", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()
 {
-    // The reformulation settings use the original problem, since they decide the reformulation
+    // The reformulation settings use the presolved problem, since it is the one that is reformulated
     if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
-        env->settings->applyConditionalValues(
-            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.Reformulation", true);
+        env->settings->applyConditionalValues(getSettingConditions(env->presolvedProblem),
+            E_SettingPriority::RecommendedInternal, "Model.Reformulation", true);
 }
 
 void Solver::setConvexityBasedSettings()

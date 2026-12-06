@@ -282,6 +282,7 @@ class TestContextClasses:
             "absoluteGap",
             "solutionStatistics",
             "originalProblem",
+            "presolvedProblem",
             "reformulatedProblem",
             "hasPrimalSolution",
             "primalSolution",
@@ -1910,11 +1911,90 @@ class TestBoundTighteningCallback:
         assert calls[1][0] is True and calls[1][1] is False and calls[1][2] >= 7
         assert calls[0][3] == pytest.approx(1.2) and calls[1][3] == pytest.approx(1.2)
 
+    def test_presolved_problem_is_the_original_problem(self, solver, env):
+        """Presolve only tightens bounds, which it does in the original problem, so it is the presolved problem."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        calls = []
+
+        def callback(ctx):
+            calls.append(
+                (
+                    [V.name for V in ctx.originalProblem.allVariables],
+                    [V.name for V in ctx.presolvedProblem.allVariables],
+                    ctx.presolvedProblem.allVariables[0].upperBound,
+                )
+            )
+
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundTightening, callback)
+        solver.setProblem(build_ex1223b(env))
+
+        assert len(calls) == 2
+        for originalNames, presolvedNames, upperBound in calls:
+            assert presolvedNames == originalNames
+            assert upperBound == pytest.approx(1.2)
+
+        presolvedNames = [V.name for V in solver.getPresolvedProblem().allVariables]
+        assert presolvedNames == [V.name for V in solver.getOriginalProblem().allVariables]
+        assert solver.getPresolvedProblem().allVariables[0].upperBound == pytest.approx(1.2)
+
+    def test_presolved_problem_is_empty_when_presolve_does_not_run(self, solver, env):
+        """The presolved problem of an earlier problem is not shown after another problem could not be set, and there is
+        none when presolve is skipped since a reformulated problem is given."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        assert solver.getPresolvedProblem() is None
+
+        assert solver.setProblem(build_ex1223b(env))
+        assert solver.getPresolvedProblem() is not None
+
+        # A problem without an objective function cannot be set
+        withoutObjective = SHOTpy.Problem(env)
+        withoutObjective.addVariable(SHOTpy.Variable("x", SHOTpy.VariableType.Real, 0.0, 1.0))
+        assert not solver.setProblem(withoutObjective)
+        assert solver.getOriginalProblem().allVariables[0].name == "x"
+        assert solver.getPresolvedProblem() is None
+
+        presolvedProblems = []
+        solver.registerCallback(
+            SHOTpy.CallbackLocation.BoundTightening, lambda ctx: presolvedProblems.append(ctx.presolvedProblem)
+        )
+
+        # Without the reformulation the quadratic constraints are passed on to the MIP solver, which not all support,
+        # so only that presolve is skipped is checked
+        problem = build_ex1223b(env)
+        solver.setProblem(problem, problem)
+        assert solver.getPresolvedProblem() is None
+        assert presolvedProblems == []
+
+        assert solver.setProblem(build_ex1223b(env))
+        assert solver.getPresolvedProblem() is not None
+        assert len(presolvedProblems) == 2 and all(P is not None for P in presolvedProblems)
+
+    def test_callback_after_terminate_in_presolve(self, solver, env):
+        """terminate() in the call for the original problem does not stop presolve: the callback is also called for the
+        reformulated problem, where the termination is pending."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        calls = []
+
+        def callback(ctx):
+            calls.append((ctx.isReformulatedProblem, ctx.isTerminationPending))
+            if not ctx.isReformulatedProblem:
+                ctx.terminate()
+
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundTightening, callback)
+        assert solver.setProblem(build_ex1223b(env))
+        assert calls == [(False, False), (True, True)]
+
     def test_only_bounds_from_callback_without_bound_tightening(self, solver, env):
         import SHOTpy
 
         solver.updateSetting("Output.Console.LogLevel", 6)
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", False)
+        solver.updateSetting("Presolve.FBBT.Use", False)
         seen = {}
 
         def callback(ctx):
