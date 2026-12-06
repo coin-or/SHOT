@@ -8552,10 +8552,10 @@ bool ModelTestProductBoundTighteningResult()
 
 bool ModelTestBoundTighteningTimeLimit()
 {
-    // The bound tightening timer accumulates over all uses of bound tightening, e.g. on the original and then on the
-    // reformulated problem, so the time limit is relative to its value when bound tightening starts. The time already
-    // spent was compared with the remaining time, which stopped the tightening of the terms immediately once more time
-    // than the limit had been spent before.
+    // The timers of bound tightening accumulate over all its uses, e.g., over the rounds of optimality-based bound
+    // tightening, so the time limit is measured from when the tightening starts. The time already spent was compared
+    // with the remaining time, which stopped the tightening of the terms immediately once more time than the limit
+    // had been spent before.
 
     bool passed = true;
 
@@ -8580,9 +8580,9 @@ bool ModelTestBoundTighteningTimeLimit()
     problem->finalize();
 
     // Time spent in an earlier use of bound tightening, more than the limit but not more than twice it
-    env->timing->startTimer("BoundTightening");
+    env->timing->startTimer("PresolveFBBTOriginal");
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));
-    env->timing->stopTimer("BoundTightening");
+    env->timing->stopTimer("PresolveFBBTOriginal");
 
     problem->doFBBT();
 
