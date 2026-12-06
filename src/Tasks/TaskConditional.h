@@ -18,6 +18,7 @@ namespace SHOT
 class TaskConditional : public TaskBase
 {
 public:
+    // A task that is not given, e.g., the task if the condition is false, is not run
     TaskConditional(
         EnvironmentPtr envPtr, std::function<bool()> conditionFunct, TaskPtr taskIfTrue, TaskPtr taskIfFalse);
     TaskConditional(EnvironmentPtr envPtr);
@@ -35,7 +36,6 @@ private:
 
     TaskPtr taskIfTrue;
     TaskPtr taskIfFalse;
-    bool taskFalseIsSet;
 
 protected:
 };

@@ -67,7 +67,7 @@ callback receives the context class of the location, and its return value is ign
 | `BoundsUpdated` | `BoundsUpdatedContext` | After a primal, current dual, or global dual bound changes during the solve | All | – | – |
 | `TerminationCheck` | `TerminationCheckContext` | `TaskCheckUserTermination`, once per iteration; the termination checks inside the MIP solvers (Cbc, CPLEX, Gurobi, HiGHS, SCIP) and the single-tree callbacks | All | – | – |
 | `HyperplaneSelection` | `HyperplaneSelectionContext` | `TaskSelectHyperplanesExternal`, before the first dual solve and before gap checks for multi-tree MILPs; after SHOT selects its own hyperplanes for other iterative models; the single-tree callbacks | Multi-tree, single-tree, NLP | `getSolutionPoints()`: reformulated | `addHyperplane(hyperplane)` |
-| `BoundTightening` | `BoundTighteningContext` | `TaskPerformBoundTightening` in `setProblem()`, after the bound tightening of the original problem and again after that of the reformulated problem | All | – | `setVariableBounds(index, lower, upper)`, `setVariableBounds(lowers, uppers)` |
+| `BoundTightening` | `BoundTighteningContext` | `TaskBoundTighteningCallback` in the presolve (`PresolveStrategy`) in `setProblem()`, after the bound tightening of the original problem and again after that of the reformulated problem | All | – | `setVariableBounds(index, lower, upper)`, `setVariableBounds(lowers, uppers)` |
 
 `BoundTightening` is called twice in `setProblem()`, so the callback must be registered before it: first for the
 original problem, then for the reformulated problem, which is created from the bounds of the original problem. For
@@ -144,7 +144,9 @@ All contexts derive from `CallbackContext`, which has:
 - `getGlobalDualBound()`: the dual bound valid for the whole problem
 - `getPrimalBound()`, `getRelativeGap()`, `getAbsoluteGap()` (the gaps use the current dual bound)
 - `getSolutionStatistics()`: a copy of the statistics
-- `getOriginalProblem()`, `getReformulatedProblem()`
+- `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
+  reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given; presolve
+  today only tightens bounds, which it does in the original problem, so it is the original problem
 - `hasPrimalSolution()`, `getPrimalSolution()`: the best solution, in the variables of the original problem
 - `isTerminationPending()`: termination was requested before SHOT reached the location, e.g., by a callback at
   another location, so SHOT is stopping; it stays true while the solution is finalized

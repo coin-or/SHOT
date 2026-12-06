@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <list>
 #include <string>
 #include <utility>
@@ -34,8 +35,11 @@ public:
 
     TaskPtr getTask(std::string taskID);
 
+    /// Runs the tasks from the next one until none is left, with a trace line before and after each
+    void run();
+
     void terminate() { terminated = true; }
-    inline bool isTerminated() { return terminated; }
+    inline bool isTerminated() const { return terminated; }
 
     /// Whether the solution is being finalized, i.e., the FinalizeSolution task or the Terminate task after it runs
     inline bool isFinalizing() const { return finalizing; }
@@ -47,7 +51,8 @@ private:
 
     EnvironmentPtr env;
 
-    bool terminated = false;
+    // Atomic, so that tasks running in parallel can read it
+    std::atomic<bool> terminated = false;
     bool finalizing = false;
 };
 }

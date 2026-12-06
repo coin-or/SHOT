@@ -283,11 +283,11 @@ in this codebase — add to this list as you find more.
   consider a constructor flag to scope the fix to the role that's actually
   broken, the way `TaskAddPrimalReductionCut`'s `isFinalAttempt` does.
 
-### Nested/recursive solves (`NLPSolverSHOT`, `TaskPerformBoundTightening`)
+### Nested/recursive solves (`NLPSolverSHOT`, `TaskPresolveInitialPOA`)
 
 - Some code paths construct an entire second `Solver` internally
   (`NLPSolverSHOT` for the SHOT-as-NLP primal heuristic,
-  `TaskPerformBoundTightening`'s `POASolver`). These deliberately call
+  `TaskPresolveInitialPOA`'s `POASolver`). These deliberately call
   `Problem::createCopy(..., copyAuxiliary=false)` and pass the *same*
   problem object as both `problem` and `reformulatedProblem` to
   `setProblem()`, which skips `TaskReformulateProblem` — this is
@@ -457,7 +457,7 @@ in this codebase — add to this list as you find more.
   with `f(x)` marginally below `U` gives the cut for `L <= f(x)`, which cuts
   off feasible points. Do not pass a constraint of the original problem
   with both bounds as the source of a hyperplane; the initial outer
-  approximation (`TaskPerformBoundTightening::createPOA()`) uses the
+  approximation (`TaskPresolveInitialPOA::createPOA()`) uses the
   constraints of the convex relaxation, which has the convex side only.
 - An NLP problem for the original problem can have as many equality
   constraints as free variables, e.g. with complementarity constraints or

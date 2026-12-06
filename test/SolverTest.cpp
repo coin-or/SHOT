@@ -34,10 +34,12 @@
 
 #include "../src/RootsearchMethod/RootsearchMethodBoost.h"
 
-#include "../src/Tasks/TaskPerformBoundTightening.h"
+#include "../src/Presolve/PresolveStrategy.h"
 #include "../src/Tasks/TaskReformulateProblem.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../src/Tasks/TaskCalculateSolutionChangeNorm.h"
+#include "../src/Tasks/TaskConditional.h"
+#include "../src/Tasks/TaskGoto.h"
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
@@ -1811,7 +1813,7 @@ bool TestCallbackBoundTightening()
             [](BoundTighteningContext& context) { context.setVariableBounds(3, 1.0, 1.0); });
 
         env->problem = MakeEx1223bProblem(env);
-        TaskPerformBoundTightening(env, env->problem).run();
+        PresolveStrategy(env, env->problem).run();
 
         double expectedUpperBound = useAfterCallback ? 0.2 : 1.2;
 
@@ -3601,6 +3603,67 @@ bool TestTaskDeactivation()
     if(taskA->numberOfRuns != 2 || taskB->numberOfRuns != 2 || taskC->numberOfRuns != 3)
     {
         std::cout << "TaskSequential did not skip the deactivated tasks\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// A conditional task without a task for the outcome of its condition does nothing, and a goto task given a task
+// handler of its own moves that handler, e.g., for the rounds of a presolve, without keeping it alive
+bool TestTaskConditionalAndGoto()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+
+    auto taskTrue = std::make_shared<TaskCountRuns>(env);
+    bool condition = false;
+
+    auto conditional = std::make_shared<TaskConditional>(env, [&condition] { return (condition); }, taskTrue, nullptr);
+    conditional->run();
+    condition = true;
+    conditional->run();
+
+    // The task for a false condition was not set at all
+    auto conditionalWithoutFalseTask = std::make_shared<TaskConditional>(env);
+    conditionalWithoutFalseTask->setCondition([] { return (false); });
+    conditionalWithoutFalseTask->setTaskIfTrue(taskTrue);
+    conditionalWithoutFalseTask->run();
+
+    if(taskTrue->numberOfRuns != 1)
+    {
+        std::cout << fmt::format("The conditional task ran its task {} times, expected once\n", taskTrue->numberOfRuns);
+        passed = false;
+    }
+
+    // A loop over A that runs it three times, followed by C, in a task handler that is not env->tasks
+    auto handler = std::make_shared<TaskHandler>(env);
+    auto taskA = std::make_shared<TaskCountRuns>(env);
+    auto taskC = std::make_shared<TaskCountRuns>(env);
+
+    handler->addTask(taskA, "A");
+    handler->addTask(
+        std::make_shared<TaskConditional>(
+            env, [taskA] { return (taskA->numberOfRuns < 3); }, std::make_shared<TaskGoto>(env, "A", handler), nullptr),
+        "Loop");
+    handler->addTask(taskC, "C");
+    handler->run();
+
+    if(taskA->numberOfRuns != 3 || taskC->numberOfRuns != 1)
+    {
+        std::cout << fmt::format("The loop with a goto task ran A {} times and C {} times, expected 3 and 1\n",
+            taskA->numberOfRuns, taskC->numberOfRuns);
+        passed = false;
+    }
+
+    std::weak_ptr<TaskHandler> weakHandler = handler;
+    handler.reset();
+
+    if(!weakHandler.expired())
+    {
+        std::cout << "The goto task kept its task handler alive\n";
         passed = false;
     }
 
@@ -5571,6 +5634,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the projection of binary variables to their bounds" << std::endl;
         passed = TestPrimalSolutionBinaryProjectionToBounds();
         std::cout << "Finished test for the projection of binary variables to their bounds." << std::endl;
+        break;
+    case 56:
+        std::cout << "Starting test for conditional and goto tasks" << std::endl;
+        passed = TestTaskConditionalAndGoto();
+        std::cout << "Finished test for conditional and goto tasks." << std::endl;
         break;
     default:
         passed = false;

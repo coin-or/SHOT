@@ -144,6 +144,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.Reformulation.Complementarity.Formulation`. The reformulated problem
   is then linear in these constraints, so that MIP solvers without nonconvex
   quadratic constraints solve such problems to global optimality ([#371]).
+- `Solver::getPresolvedProblem()` and `CallbackContext::getPresolvedProblem()`
+  in C++, and `Solver.getPresolvedProblem()` and the callback property
+  `presolvedProblem` in SHOTpy, give the problem after presolve, which is the
+  one that is reformulated, or none when presolve is skipped since a
+  reformulated problem is given. Presolve today only tightens bounds, which it
+  does in the original problem, so this is still the original problem.
 
 ### Changed
 

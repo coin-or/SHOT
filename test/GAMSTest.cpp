@@ -532,7 +532,9 @@ bool TestReformulateProblemGAMS(const std::string& problemFile)
         std::cout << problem << "\n\n";
     }
 
+    // The reformulation starts from the presolved problem, which setProblem() otherwise sets
     env->problem = problem;
+    env->presolvedProblem = problem;
     auto taskReformulate = std::make_unique<TaskReformulateProblem>(env);
 
     taskReformulate->run();

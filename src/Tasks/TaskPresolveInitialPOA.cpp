@@ -1,4 +1,4 @@
-/** getCurrentDualBound() getCurrentDualBound() getCurrentDualBound()
+/**
    The Supporting Hyperplane Optimization Toolkit (SHOT).
 
    @author Andreas Lundell, Åbo Akademi University
@@ -8,9 +8,8 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "TaskPerformBoundTightening.h"
+#include "TaskPresolveInitialPOA.h"
 
-#include "../Callback.h"
 #include "../DualSolver.h"
 #include "../MIPSolver/IMIPSolver.h"
 #include "../MIPSolver/MIPSolverBase.h"
@@ -28,260 +27,36 @@
 
 #include "../NLPSolver/NLPSolverSHOT.h"
 
-#include "TaskPerformOBBT.h"
-
 namespace SHOT
 {
 
-TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
-    : TaskBase(envPtr), startingPoint(std::move(point))
+TaskPresolveInitialPOA::TaskPresolveInitialPOA(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord)
+    : TaskBase(envPtr), record(std::move(presolveRecord))
 {
-    env->timing->startTimer("BoundTightening");
-
-    sourceProblem = source;
-
-    env->timing->stopTimer("BoundTightening");
 }
 
-TaskPerformBoundTightening::~TaskPerformBoundTightening() = default;
+TaskPresolveInitialPOA::~TaskPresolveInitialPOA() = default;
 
-void TaskPerformBoundTightening::run()
+void TaskPresolveInitialPOA::run()
 {
-    // E.g., bound tightening of the original problem has shown that the problem is infeasible, so tightening the
-    // reformulated problem shows nothing more
-    if(env->results->isInfeasibilityProven)
-        return;
-
-    env->timing->startTimer("BoundTightening");
-
-    if(env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
-        && (sourceProblem->properties.numberOfNonlinearConstraints > 0
-            || sourceProblem->objectiveFunction->properties.classification
-                > E_ObjectiveFunctionClassification::Quadratic))
-        createPOA();
-
-    auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
-        env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
-
-    // Do not do bound tightening on problems solved by MIP solver
-    bool isSolvedByMIPSolver = sourceProblem->properties.isLPProblem || sourceProblem->properties.isMILPProblem
-        || (sourceProblem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        || (sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear);
-
-    bool performBoundTightening
-        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
-
-    // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
-    // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
-    bool performOBBT = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use")
-        && !isSolvedByMIPSolver
-        && (!sourceProblem->properties.isReformulated
-            || env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.ReformulatedProblem"))
-        && sourceProblem->properties.numberOfNonlinearVariables > 0;
-
-    if(performBoundTightening || performOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))
-    {
-        env->output->outputInfo("");
-        env->output->outputInfo(sourceProblem->properties.isReformulated
-                ? " Performing bound tightening on reformulated problem."
-                : " Performing bound tightening on original problem.");
-    }
-
-    int numberOfContradictionsBefore = sourceProblem->numberOfBoundContradictions;
-
-    if(performBoundTightening)
-    {
-        // Updating implicit variable bounds from signomials and nonlinear expressions
-
-        auto infiniteInterval = Interval(-SHOT_DBL_MAX, SHOT_DBL_MAX);
-
-        if(sourceProblem->objectiveFunction->properties.hasSignomialTerms)
-        {
-            for(auto& ST :
-                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->signomialTerms)
-            {
-                for(auto& SE : ST->elements)
-                    SE->tightenBounds(infiniteInterval);
-            }
-        }
-
-        if(sourceProblem->objectiveFunction->properties.hasNonlinearExpression)
-        {
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)
-                ->nonlinearExpression->tightenBounds(infiniteInterval);
-        }
-
-        result += sourceProblem->doFBBT();
-    }
-
-    bool isTightenedByOBBT = false;
-
-    if(performOBBT)
-    {
-        int maxRounds = env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxRounds");
-        double timeOfEarlierRounds = 0.0;
-
-        for(int round = 1; round <= maxRounds; round++)
-        {
-            TaskPerformOBBT taskPerformOBBT(env, sourceProblem, startingPoint);
-            taskPerformOBBT.round = round;
-            taskPerformOBBT.timeOfEarlierRounds = timeOfEarlierRounds;
-            taskPerformOBBT.run();
-            timeOfEarlierRounds += taskPerformOBBT.time;
-
-            bool isTightenedInRound = taskPerformOBBT.numberOfTightenedBounds > 0;
-            isTightenedByOBBT = isTightenedByOBBT || isTightenedInRound;
-            result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
-
-            // The tightened bounds are propagated to the other variables
-            if(isTightenedInRound && performBoundTightening)
-                result += sourceProblem->doFBBT("Feasibility-based after optimality-based");
-
-            // Another round, whose relaxation has the envelopes over the tightened bounds, only follows a round that
-            // tightened a bound and was not stopped, e.g., by the time limit or a contradiction
-            if(!isTightenedInRound || !taskPerformOBBT.isCompleted
-                || sourceProblem->numberOfBoundContradictions > numberOfContradictionsBefore)
-                break;
-        }
-    }
-
-    bool isTightenedByCallback = applyBoundsFromCallbacks();
-
-    if(isTightenedByCallback && performBoundTightening
-        && env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseAfterCallback"))
-        result += sourceProblem->doFBBT("Feasibility-based after callback");
-
-    // Also the contradictions found outside FBBT, e.g., by the implicit bounds of the objective function above
-    result.numberOfContradictions = sourceProblem->numberOfBoundContradictions - numberOfContradictionsBefore;
-
-    if(result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
-        terminateIfInfeasible();
-
-    // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled.
-    // They are not needed when the problem is infeasible.
-    if((performBoundTightening || isTightenedByOBBT || isTightenedByCallback) && !env->results->isInfeasibilityProven)
-        updateObjectiveBounds();
-
-    env->timing->stopTimer("BoundTightening");
+    sourceProblem = record->problem;
+    createPOA();
 }
 
-bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
+bool TaskPresolveInitialPOA::isUsed(EnvironmentPtr env, ProblemPtr problem)
 {
-    if(!env->callbacks->isActive(E_CallbackLocation::BoundTightening))
-        return (false);
-
-    auto context = std::make_shared<BoundTighteningContext>(env, sourceProblem);
-    env->callbacks->invoke(*context);
-
-    // The actions have been discarded if a callback failed
-    auto& lowerBounds = context->getProposedVariableLowerBounds();
-    auto& upperBounds = context->getProposedVariableUpperBounds();
-
-    int numberOfTightenedVariables = 0;
-
-    // The context reports a missing bound as infinite, which SHOT stores as the largest double
-    for(size_t i = 0; i < lowerBounds.size(); i++)
-    {
-        auto bound = Interval(std::max(lowerBounds[i], SHOT_DBL_MIN), std::min(upperBounds[i], SHOT_DBL_MAX));
-
-        if(sourceProblem->allVariables[i]->tightenBounds(bound))
-            numberOfTightenedVariables++;
-    }
-
-    context->invalidate();
-
-    if(numberOfTightenedVariables == 0)
-        return (false);
-
-    env->output->outputInfo(fmt::format("  - Callback: {} variables tightened.", numberOfTightenedVariables));
-
-    // As in the bound tightening of the reformulated problem, the bounds of its original variables are also bounds in
-    // the original problem
-    sourceProblem->copyTightenedBoundsToOriginalProblem();
-
-    return (true);
+    return (env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
+        && (problem->properties.numberOfNonlinearConstraints > 0
+            || problem->objectiveFunction->properties.classification > E_ObjectiveFunctionClassification::Quadratic));
 }
 
-void TaskPerformBoundTightening::terminateIfInfeasible()
-{
-    if(!env->settings->getSetting<bool>("Model.BoundTightening.TerminateIfInfeasible"))
-    {
-        env->output->outputWarning("  - Bound tightening shows that the problem is infeasible, but SHOT continues "
-                                   "since Model.BoundTightening.TerminateIfInfeasible is off.");
-        return;
-    }
-
-    // An artificial bound is not a bound of the problem, so a bound contradicting it shows nothing
-    if(env->problem->hasArtificialBounds() || sourceProblem->hasArtificialBounds())
-    {
-        env->output->outputInfo("  - Bound tightening gives bounds that would empty the domains of variables, but "
-                                "this does not show that the problem is infeasible, since there are artificial "
-                                "bounds.");
-        return;
-    }
-
-    env->output->outputInfo("  - Bound tightening shows that the problem is infeasible.");
-
-    // Solver::solveProblem() then finalizes the solution without solving the problem
-    env->results->isInfeasibilityProven = true;
-    env->results->terminationReason = E_TerminationReason::InfeasibleProblem;
-    env->results->terminationReasonDescription
-        = "Terminated since bound tightening shows that the problem is infeasible.";
-}
-
-void TaskPerformBoundTightening::updateObjectiveBounds()
-{
-    auto objectiveBoundsAfter = sourceProblem->objectiveFunction->getBounds(); // To get objecive variable bounds
-    env->output->outputInfo(
-        fmt::format("  - Objective bounds are: [{:g}, {:g}]", objectiveBoundsAfter.l(), objectiveBoundsAfter.u()));
-
-    // sourceProblem is either env->problem or env->reformulatedProblem, and the latter's objective can
-    // have a different direction than env->problem's (e.g. a maximize objective reformulated into an
-    // equivalent minimize one, with its expression negated to match). objectiveBoundsAfter is then an
-    // interval of the *negated* function, so translate it back to env->problem's sense (negating and
-    // swapping l()/u()) before using it as a DualSolution value or cutoff, both of which are always
-    // interpreted in env->problem's sense.
-    bool sourceIsSignReversed
-        = sourceProblem->objectiveFunction->direction != env->problem->objectiveFunction->direction;
-
-    // A huge interval upper bound is also an unsafe cutoff row, even when the objective variable itself is unbounded
-    // in the MIP model. Keep the interval in the problem, but only pass its numerically useful sides to the solver.
-    auto boundsForSolver = MIPSolverBase::getAuxiliaryVariableBoundsForSolver(
-        objectiveBoundsAfter.l(), objectiveBoundsAfter.u(), SHOT_DBL_MAX);
-    Interval originalSenseBounds = sourceIsSignReversed ? Interval(-boundsForSolver.second, -boundsForSolver.first)
-                                                        : Interval(boundsForSolver.first, boundsForSolver.second);
-
-    if(env->problem->objectiveFunction->properties.isMinimize)
-    {
-        DualSolution sol = { { }, E_DualSolutionSource::MIPSolverBound, originalSenseBounds.l(), 0, false };
-        env->dualSolver->addDualSolutionCandidate(sol);
-
-        if(originalSenseBounds.u() < env->dualSolver->cutOffToUse) // Update MIP cutoff
-        {
-            env->dualSolver->cutOffToUse = originalSenseBounds.u();
-            env->dualSolver->useCutOff = true;
-        }
-    }
-    else if(env->problem->objectiveFunction->properties.isMaximize)
-    {
-        DualSolution sol = { { }, E_DualSolutionSource::MIPSolverBound, originalSenseBounds.u(), 0, false };
-        env->dualSolver->addDualSolutionCandidate(sol);
-
-        if(originalSenseBounds.l() > env->dualSolver->cutOffToUse) // Update MIP cutoff
-        {
-            env->dualSolver->cutOffToUse = originalSenseBounds.l();
-            env->dualSolver->useCutOff = true;
-        }
-    }
-}
-
-std::string TaskPerformBoundTightening::getType()
+std::string TaskPresolveInitialPOA::getType()
 {
     std::string type = typeid(this).name();
     return (type);
 }
 
-std::shared_ptr<NLPSolverSHOT> TaskPerformBoundTightening::createPOASolver(ProblemPtr problem)
+std::shared_ptr<NLPSolverSHOT> TaskPresolveInitialPOA::createPOASolver(ProblemPtr problem)
 {
     auto solver = std::make_shared<NLPSolverSHOT>(env, problem);
 
@@ -318,7 +93,7 @@ std::shared_ptr<NLPSolverSHOT> TaskPerformBoundTightening::createPOASolver(Probl
     return (solver);
 }
 
-double TaskPerformBoundTightening::getPOATimeLeft()
+double TaskPresolveInitialPOA::getPOATimeLeft()
 {
     double timeLeft = env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.TimeLimit")
         - env->timing->getElapsedTime("BoundTighteningPOA");
@@ -330,7 +105,7 @@ double TaskPerformBoundTightening::getPOATimeLeft()
     return (std::max(0.0, timeLeft));
 }
 
-void TaskPerformBoundTightening::solvePOAProblem(std::shared_ptr<NLPSolverSHOT> solver)
+void TaskPresolveInitialPOA::solvePOAProblem(std::shared_ptr<NLPSolverSHOT> solver)
 {
     for(auto& V : sourceProblem->allVariables)
     {
@@ -345,7 +120,7 @@ void TaskPerformBoundTightening::solvePOAProblem(std::shared_ptr<NLPSolverSHOT> 
     solver->solveProblem();
 }
 
-void TaskPerformBoundTightening::addPOACuts(std::shared_ptr<NLPSolverSHOT> solver,
+void TaskPresolveInitialPOA::addPOACuts(std::shared_ptr<NLPSolverSHOT> solver,
     const std::map<std::string, NonlinearConstraintPtr>& convexConstraints, std::set<std::string>& constraintsWithCuts,
     int& hyperplaneCounter)
 {
@@ -430,7 +205,7 @@ void TaskPerformBoundTightening::addPOACuts(std::shared_ptr<NLPSolverSHOT> solve
     }
 }
 
-void TaskPerformBoundTightening::createPOA()
+void TaskPresolveInitialPOA::createPOA()
 {
     env->timing->startTimer("BoundTighteningPOA");
 

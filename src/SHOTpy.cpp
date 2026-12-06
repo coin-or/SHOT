@@ -88,7 +88,6 @@ static CppADErrorHandlerRegistrar cppad_error_handler_registrar;
 #include "SolutionStrategy/SolutionStrategyMIQCQP.h"
 #include "SolutionStrategy/SolutionStrategyNLP.h"
 
-#include "../Tasks/TaskPerformBoundTightening.h"
 #include "../Tasks/TaskReformulateProblem.h"
 
 #include <map>
@@ -3132,6 +3131,10 @@ PYBIND11_MODULE(SHOTpy, m)
             "in it with Problem(solver)")
         .def("getOriginalProblem", &Solver::getOriginalProblem,
             "The problem given to setProblem(), or None before it has been set")
+        .def("getPresolvedProblem", &Solver::getPresolvedProblem,
+            "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
+            "is skipped since a reformulated problem is given. Presolve today only tightens bounds, which it does\n"
+            "in the original problem, so this is the original problem")
         .def("getReformulatedProblem", &Solver::getReformulatedProblem,
             "The problem that SHOT solves, created from the original problem by setProblem(), e.g., with\n"
             "auxiliary variables for nonlinear terms, or None before the problem has been set")
@@ -3630,6 +3633,10 @@ PYBIND11_MODULE(SHOTpy, m)
             "A copy of the statistics of the solution process")
         .def_property_readonly(
             "originalProblem", &CallbackContext::getOriginalProblem, "The problem given to the solver")
+        .def_property_readonly("presolvedProblem", &CallbackContext::getPresolvedProblem,
+            "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
+            "is skipped since a reformulated problem is given; today the original problem, since presolve only\n"
+            "tightens its bounds")
         .def_property_readonly("reformulatedProblem", &CallbackContext::getReformulatedProblem,
             "The problem that SHOT solves, created from the original one by the reformulation")
         .def_property_readonly(

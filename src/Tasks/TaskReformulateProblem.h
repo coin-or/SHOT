@@ -328,6 +328,9 @@ private:
     // The auxiliary variables w = b1 * ... * bn of the products of binary variables, found by the variable indexes
     std::unordered_map<std::vector<int>, AuxiliaryVariablePtr, BinaryMonomialKeyHash> binaryMonomialAuxVariables;
 
+    // The problem that is reformulated, i.e., the presolved problem
+    ProblemPtr sourceProblem;
+
     ProblemPtr reformulatedProblem;
 };
 } // namespace SHOT

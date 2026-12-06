@@ -26,7 +26,7 @@
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/Problem.h"
 
-#include "../src/Tasks/TaskPerformBoundTightening.h"
+#include "../src/Presolve/PresolveStrategy.h"
 
 #include <cmath>
 #include <functional>
@@ -1085,8 +1085,7 @@ bool EqualityConstraintTestConvexRelaxation()
         if(C.isForOriginalProblem)
         {
             solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
-            auto task = std::make_unique<TaskPerformBoundTightening>(env, env->problem);
-            task->run();
+            PresolveStrategy(env, env->problem).run();
         }
 
         auto problemWithCuts = C.isForOriginalProblem ? env->problem : env->reformulatedProblem;

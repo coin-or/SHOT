@@ -28,6 +28,15 @@ public:
     ResultsPtr results;
     SettingsPtr settings;
     ProblemPtr problem;
+
+    // The problem after presolve, which the reformulation starts from. Presolve today only tightens bounds, which it
+    // does in the original problem, so this is the original problem. It is also the original problem when presolve is
+    // skipped since a reformulated problem is given, so that the code paths stay the same.
+    ProblemPtr presolvedProblem;
+
+    // Whether presolve has started for the current problem, i.e., whether presolvedProblem is shown to the user
+    bool isPresolved = false;
+
     ProblemPtr reformulatedProblem;
     ModelingSystemPtr modelingSystem;
     DualSolverPtr dualSolver;
