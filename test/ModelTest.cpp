@@ -6996,12 +6996,12 @@ bool ModelTestInitialPOAConvexRelaxation()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
+    solver->updateSetting("Presolve.InitialPOA.Use", true);
 
     // Feasibility-based bound tightening shrinks the bounds of x and y until exp(x) + y = 5 at the corners of the
     // variable bounds, so the outer approximation problems end in points already fulfilling the convex constraint and
     // need no cuts for it
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     if(!solver->setProblem(createProblem(env, E_ObjectiveFunctionDirection::Minimize)))
     {
@@ -8037,9 +8037,8 @@ void tighten(ProblemPtr problem)
 {
     auto env = problem->env;
 
-    int numberOfIterations = env->settings->getSetting<int>("Model.BoundTightening.FeasibilityBased.MaxIterations");
-    bool useNonlinearBoundTightening
-        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseNonlinear");
+    int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
+    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FBBT.UseNonlinear");
 
     for(int i = 0; i < numberOfIterations; i++)
     {
@@ -8066,7 +8065,7 @@ void tighten(ProblemPtr problem)
 // Bound tightening must not stop on its time limit when compared with the reference, which has none
 void DisableBoundTighteningTimeLimit(EnvironmentPtr env)
 {
-    env->settings->updateSetting("Model.BoundTightening.FeasibilityBased.TimeLimit", 1e9);
+    env->settings->updateSetting("Presolve.FBBT.TimeLimit", 1e9);
 }
 
 bool AreBoundsEqual(double first, double second)
@@ -8410,8 +8409,8 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             {
                 auto env = solver->getEnvironment();
                 DisableBoundTighteningTimeLimit(env);
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+                solver->updateSetting("Presolve.FBBT.Use", false);
+                solver->updateSetting("Presolve.InitialPOA.Use", false);
                 return (solver->setProblem(file));
             };
 
@@ -8562,7 +8561,7 @@ bool ModelTestBoundTighteningTimeLimit()
 
     auto solver = std::make_unique<Solver>();
     auto env = solver->getEnvironment();
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.TimeLimit", 1.0);
+    solver->updateSetting("Presolve.FBBT.TimeLimit", 1.0);
 
     auto problem = std::make_shared<Problem>(env);
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
@@ -13066,7 +13065,7 @@ bool ModelTestAntiEpigraphEligibility()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
-                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.FBBT.Use", false);
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -13225,7 +13224,7 @@ bool ModelTestAntiEpigraphReconstruction()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
-                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.FBBT.Use", false);
                                 setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
                                 setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                                 setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
@@ -13503,7 +13502,7 @@ bool ModelTestArgumentExtraction()
 
 // Verifies the outcome of FBBT: unchanged, reduced, and infeasible when a bound would empty the domain of a continuous
 // or an integer variable. Such a bound is not applied and the problem keeps its bounds. The solver then terminates
-// without iterations, unless Model.BoundTightening.TerminateIfInfeasible is off.
+// without iterations, unless Presolve.TerminateIfInfeasible is off.
 bool ModelTestBoundTighteningOutcome()
 {
     bool passed = true;
@@ -13610,7 +13609,7 @@ bool ModelTestBoundTighteningOutcome()
     {
         auto solver = std::make_unique<SHOT::Solver>();
         auto env = solver->getEnvironment();
-        solver->updateSetting("Model.BoundTightening.TerminateIfInfeasible", terminateIfInfeasible);
+        solver->updateSetting("Presolve.TerminateIfInfeasible", terminateIfInfeasible);
         solver->updateSetting("Termination.IterationLimit", 5);
         auto problem = std::make_shared<SHOT::Problem>(env);
 

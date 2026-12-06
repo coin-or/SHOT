@@ -45,7 +45,7 @@ void TaskPresolveInitialPOA::run()
 
 bool TaskPresolveInitialPOA::isUsed(EnvironmentPtr env, ProblemPtr problem)
 {
-    return (env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
+    return (env->settings->getSetting<bool>("Presolve.InitialPOA.Use") && env->reformulatedProblem
         && (problem->properties.numberOfNonlinearConstraints > 0
             || problem->objectiveFunction->properties.classification > E_ObjectiveFunctionClassification::Quadratic));
 }
@@ -67,25 +67,24 @@ std::shared_ptr<NLPSolverSHOT> TaskPresolveInitialPOA::createPOASolver(ProblemPt
     solver->useCutOff = false;
 
     solver->updateSetting("Termination.ConstraintTolerance",
-        env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.ConstraintTolerance"));
+        env->settings->getSetting<double>("Presolve.InitialPOA.ConstraintTolerance"));
     solver->updateSetting("Termination.ObjectiveConstraintTolerance",
-        env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.ObjectiveConstraintTolerance"));
+        env->settings->getSetting<double>("Presolve.InitialPOA.ObjectiveConstraintTolerance"));
 
     solver->updateSetting("Termination.DualStagnation.ConstraintTolerance",
-        env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.StagnationConstraintTolerance"));
+        env->settings->getSetting<double>("Presolve.InitialPOA.StagnationConstraintTolerance"));
     solver->updateSetting("Termination.DualStagnation.IterationLimit",
-        env->settings->getSetting<int>("Model.BoundTightening.InitialPOA.StagnationIterationLimit"));
-
-    solver->updateSetting("Termination.IterationLimit",
-        env->settings->getSetting<int>("Model.BoundTightening.InitialPOA.IterationLimit"));
-
-    solver->updateSetting("Termination.ObjectiveGap.Absolute",
-        env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.ObjectiveGapAbsolute"));
-    solver->updateSetting("Termination.ObjectiveGap.Relative",
-        env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.ObjectiveGapRelative"));
+        env->settings->getSetting<int>("Presolve.InitialPOA.StagnationIterationLimit"));
 
     solver->updateSetting(
-        "Dual.CutStrategy", env->settings->getSetting<int>("Model.BoundTightening.InitialPOA.CutStrategy"));
+        "Termination.IterationLimit", env->settings->getSetting<int>("Presolve.InitialPOA.IterationLimit"));
+
+    solver->updateSetting("Termination.ObjectiveGap.Absolute",
+        env->settings->getSetting<double>("Presolve.InitialPOA.ObjectiveGapAbsolute"));
+    solver->updateSetting("Termination.ObjectiveGap.Relative",
+        env->settings->getSetting<double>("Presolve.InitialPOA.ObjectiveGapRelative"));
+
+    solver->updateSetting("Dual.CutStrategy", env->settings->getSetting<int>("Presolve.InitialPOA.CutStrategy"));
 
     solver->updateSetting(
         "Dual.ESH.InteriorPoint.UsePrimalSolution", static_cast<int>(ES_AddPrimalPointAsInteriorPoint::KeepOriginal));
@@ -95,7 +94,7 @@ std::shared_ptr<NLPSolverSHOT> TaskPresolveInitialPOA::createPOASolver(ProblemPt
 
 double TaskPresolveInitialPOA::getPOATimeLeft()
 {
-    double timeLeft = env->settings->getSetting<double>("Model.BoundTightening.InitialPOA.TimeLimit")
+    double timeLeft = env->settings->getSetting<double>("Presolve.InitialPOA.TimeLimit")
         - env->timing->getElapsedTime("BoundTighteningPOA");
 
     // The outer approximation is generated when the problem is set, so it also stops at the time limit of the solver
@@ -298,7 +297,7 @@ void TaskPresolveInitialPOA::createPOA()
         }
     }
 
-    int maxDirectionalSolves = env->settings->getSetting<int>("Model.BoundTightening.InitialPOA.DirectionalSolves");
+    int maxDirectionalSolves = env->settings->getSetting<int>("Presolve.InitialPOA.DirectionalSolves");
     int numberOfDirectionalSolves = 0;
 
     for(int variableIndex : directionalVariables)

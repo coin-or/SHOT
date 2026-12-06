@@ -422,7 +422,7 @@ bool Solver::setProblem(std::string fileName)
 
         env->presolvedProblem = env->problem;
 
-        setConvexityBasedSettingsPreBoundTightening();
+        setConvexityBasedSettingsPrePresolve();
 
         env->isPresolved = true;
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
@@ -548,11 +548,11 @@ bool Solver::setProblem(
 
     // Bound tightening is performed here as well as in the overload that reads the problem from a file, so that
     // a problem provided directly through the API (e.g. from the Python interface or the GAMS entry point) is
-    // treated the same way. It is controlled by Model.BoundTightening.FeasibilityBased.Use like everywhere else.
+    // treated the same way. It is controlled by Presolve.FBBT.Use like everywhere else.
     //
     // It is skipped when the caller supplies its own reformulated problem: no reformulation is performed in that
     // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
-    // creates when Model.BoundTightening.InitialPOA.Use is active -- passes its problem that way, so it would
+    // creates when Presolve.InitialPOA.Use is active -- passes its problem that way, so it would
     // otherwise recurse indefinitely.
     if(!initializeStartingPoint())
         return (false);
@@ -561,7 +561,7 @@ bool Solver::setProblem(
 
     if(!reformulatedProblem)
     {
-        setConvexityBasedSettingsPreBoundTightening();
+        setConvexityBasedSettingsPrePresolve();
 
         env->isPresolved = true;
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
@@ -1307,13 +1307,12 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     return (conditions);
 }
 
-void Solver::setConvexityBasedSettingsPreBoundTightening()
+void Solver::setConvexityBasedSettingsPrePresolve()
 {
-    // The bound tightening settings use the original problem, since bound tightening is performed before the
-    // reformulation
+    // The presolve settings use the original problem, since presolve is performed before the reformulation
     if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
         env->settings->applyConditionalValues(
-            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Presolve", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()

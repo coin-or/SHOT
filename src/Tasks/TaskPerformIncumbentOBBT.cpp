@@ -45,7 +45,7 @@ TaskPerformIncumbentOBBT::TaskPerformIncumbentOBBT(EnvironmentPtr envPtr)
 
     // Bound tightening before the solution process has used this cutoff already, if it had one. An objective bound
     // from feasibility-based bound tightening is also a cutoff of the dual problems, but it is not used there.
-    if(env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use"))
+    if(env->settings->getSetting<bool>("Presolve.OBBT.Use"))
         lastCutoff = getCutoff();
 }
 
@@ -54,7 +54,7 @@ TaskPerformIncumbentOBBT::~TaskPerformIncumbentOBBT() = default;
 void TaskPerformIncumbentOBBT::run()
 {
     if(!env->results->hasPrimalSolution()
-        || numberOfRuns >= env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns"))
+        || numberOfRuns >= env->settings->getSetting<int>("Presolve.OBBT.Incumbent.MaxRuns"))
         return;
 
     auto givenCutoff = getCutoff();
@@ -71,8 +71,7 @@ void TaskPerformIncumbentOBBT::run()
 
         // The same measure as the relative objective gap
         if(improvement
-            < env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement")
-                * (1e-10 + std::abs(cutoff)))
+            < env->settings->getSetting<double>("Presolve.OBBT.Incumbent.MinImprovement") * (1e-10 + std::abs(cutoff)))
             return;
     }
 
@@ -90,7 +89,7 @@ void TaskPerformIncumbentOBBT::run()
     record->problem = env->presolvedProblem;
     record->cutoff = cutoff;
     record->isSummaryShown = false;
-    record->useFBBT = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use");
+    record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use");
     record->useOBBT = true;
     record->numberOfContradictionsBefore = record->problem->numberOfBoundContradictions;
 
@@ -130,8 +129,8 @@ std::optional<double> TaskPerformIncumbentOBBT::getCutoff()
 
 bool TaskPerformIncumbentOBBT::isUsed(EnvironmentPtr env)
 {
-    return (env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Incumbent.Use")
-        && env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff")
+    return (env->settings->getSetting<bool>("Presolve.OBBT.Incumbent.Use")
+        && env->settings->getSetting<bool>("Presolve.OBBT.UseObjectiveCutoff")
         && env->problem->properties.numberOfNonlinearVariables > 0);
 }
 

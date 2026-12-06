@@ -39,15 +39,12 @@ void TaskPresolveInitialize::run()
         || (problem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
         || (problem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear);
 
-    record->useFBBT
-        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
+    record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use") && !isSolvedByMIPSolver;
 
     // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
     // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
-    record->useOBBT = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use")
-        && !isSolvedByMIPSolver
-        && (!problem->properties.isReformulated
-            || env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.ReformulatedProblem"))
+    record->useOBBT = env->settings->getSetting<bool>("Presolve.OBBT.Use") && !isSolvedByMIPSolver
+        && (!problem->properties.isReformulated || env->settings->getSetting<bool>("Presolve.OBBT.ReformulatedProblem"))
         && problem->properties.numberOfNonlinearVariables > 0;
 
     if(record->useFBBT || record->useOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))

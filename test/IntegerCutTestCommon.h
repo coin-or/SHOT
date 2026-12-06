@@ -42,7 +42,7 @@ inline bool integerCutsBetweenSingleTreeSolves(SHOT::ES_MIPSolver mipSolver)
     solver->updateSetting("Dual.HyperplaneCuts.UseIntegerCuts", true);
     solver->updateSetting("Dual.HyperplaneCuts.Delay", false);
     solver->updateSetting("Primal.FixedInteger.Use", false);
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     // An external-cut callback selects the single-tree integration for this otherwise complete MILP.

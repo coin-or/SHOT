@@ -204,7 +204,7 @@ class TestInfeasibility:
 
     def test_continues_when_turned_off(self):
         solver = make_solver()
-        solver.updateSetting("Model.BoundTightening.TerminateIfInfeasible", False)
+        solver.updateSetting("Presolve.TerminateIfInfeasible", False)
         solver.updateSetting("Termination.IterationLimit", 5)
         problem = self.make_problem(solver)
 

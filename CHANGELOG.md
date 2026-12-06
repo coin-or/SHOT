@@ -17,6 +17,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `ES_MIPSolver::NotUsed`, and `SHOTpy.MIPSolver.NotUsed`, has the value 5
   instead of 4, which is now `SCIP`. Code that compares the value of the used
   MIP solver with 4 uses the name instead ([#342]).
+- The bound tightening settings are in a group `Presolve` of their own instead
+  of `Model.BoundTightening`, since bound tightening is now the first part of
+  a presolve: `Model.BoundTightening.FeasibilityBased.*` is
+  `Presolve.FBBT.*`, with `MaxIterations` renamed to `MaxPasses`, and
+  `Model.BoundTightening.InitialPOA.*` is `Presolve.InitialPOA.*`. An old name
+  is not accepted, as for other unknown settings, and the message names the
+  new one ([#375]).
 
 ### Added
 
@@ -55,11 +62,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   objective function of a finalized MIP solver problem with a linear one,
   without rebuilding the problem, in all MIP solver interfaces ([#350]).
 - Optimality-based bound tightening of the original problem, turned on with
-  `Model.BoundTightening.OptimalityBased.Use` (on by default for nonconvex
+  `Presolve.OBBT.Use` (on by default for nonconvex
   problems, [#364]): the variables in nonlinear terms are minimized and
   maximized over an LP relaxation with the linear constraints and McCormick
   envelopes of the quadratic constraints, solved by the MIP solver. The
-  settings in `Model.BoundTightening.OptimalityBased` limit the time and the
+  settings in `Presolve.OBBT` limit the time and the
   variables.
   Each bound is computed from the dual solution of the LP problem
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
@@ -106,32 +113,32 @@ for how to add entries. Changes in versions before 2.0 are described in the
   model. The objective function is relaxed as a constraint. This removes
   points that cannot improve on the cutoff, so the bounds hold for every
   solution at least as good. It can be turned off with
-  `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff` ([#362]).
+  `Presolve.OBBT.UseObjectiveCutoff` ([#362]).
 - Optimality-based bound tightening skips the LP problem of a bound when the
   solution of an earlier LP problem is within the minimal improvement of the
   bound, since the LP problem cannot tighten it then (filtering). The points
   are only used while they are within the tightened bounds. It can be turned
-  off with `Model.BoundTightening.OptimalityBased.Filtering` ([#363]).
+  off with `Presolve.OBBT.Filtering` ([#363]).
 - Optimality-based bound tightening can be performed in several rounds, each
   with a relaxation whose envelopes are over the bounds tightened by the
-  previous round (`Model.BoundTightening.OptimalityBased.MaxRounds`). A round
+  previous round (`Presolve.OBBT.MaxRounds`). A round
   follows one that tightened a bound and was not stopped, e.g., by the time
   limit, which is for all rounds together ([#363]).
 - Optimality-based bound tightening can also tighten the auxiliary variables
   of the reformulated problem, e.g., those of extracted arguments of nonlinear
   functions, whose bounds are otherwise only from feasibility-based bound
   tightening. It is turned on with
-  `Model.BoundTightening.OptimalityBased.ReformulatedProblem` (off by default)
+  `Presolve.OBBT.ReformulatedProblem` (off by default)
   and has its own time limit. Its time is shown separately in the timing
   statistics ([#364]).
 - Optimality-based bound tightening of the original problem can be performed
   again during the solution process, with the primal bound as cutoff, when it
-  has improved by `Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement`
+  has improved by `Presolve.OBBT.Incumbent.MinImprovement`
   relative to the primal bound since the last time, at most
-  `Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns` times. The tightened
+  `Presolve.OBBT.Incumbent.MaxRuns` times. The tightened
   bounds are propagated to the reformulated problem and given to the dual
   problem in the MIP solver. It is turned on with
-  `Model.BoundTightening.OptimalityBased.Incumbent.Use` (off by default), and it
+  `Presolve.OBBT.Incumbent.Use` (off by default), and it
   is not used with the single-tree strategy. Each run is shown as an `OBBT` row
   in the iteration output ([#365]).
 - The reformulation replaces complementarity constraints, `x*y = 0` or a sum
@@ -196,7 +203,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - SHOT terminates with an infeasible problem when bound tightening gives a
   bound that would empty the domain of a variable, e.g., from constraints that
   cannot be satisfied within the variable bounds. This can be turned off with
-  `Model.BoundTightening.TerminateIfInfeasible`. Such a bound, also from a
+  `Presolve.TerminateIfInfeasible`. Such a bound, also from a
   `BoundTightening` callback, is not applied; before, one of its sides could
   still be applied ([#348]).
 - The reformulation rewrites functions whose argument has a known sign
@@ -725,6 +732,7 @@ Changes since SHOT 1.1.
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#373]: https://github.com/coin-or/SHOT/pull/373
+[#375]: https://github.com/coin-or/SHOT/pull/375
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

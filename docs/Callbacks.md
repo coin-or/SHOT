@@ -71,9 +71,9 @@ callback receives the context class of the location, and its return value is ign
 
 `BoundTightening` is called twice in `setProblem()`, so the callback must be registered before it: first for the
 original problem, then for the reformulated problem, which is created from the bounds of the original problem. For
-each problem, SHOT first performs its own bound tightening, if `Model.BoundTightening.FeasibilityBased.Use` (and, for
-the original problem, `Model.BoundTightening.OptimalityBased.Use`, and for the reformulated problem,
-`Model.BoundTightening.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
+each problem, SHOT first performs its own bound tightening, if `Presolve.FBBT.Use` (and, for
+the original problem, `Presolve.OBBT.Use`, and for the reformulated problem,
+`Presolve.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
 be tightened and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
 the call for the original problem. `getVariableLowerBounds()` and `getVariableUpperBounds()` are SHOT's bounds of the
 variables of the problem at that point, i.e., those of the model if bound tightening is disabled, with infinite values
@@ -82,10 +82,10 @@ for missing bounds. Bounds from another technique can thus be used together with
 The proposed bounds are intersected with SHOT's bounds, so a bound is never loosened, and an infinite value keeps a
 bound. The bounds of binary and integer variables are rounded inward. A proposed bound that would empty the domain of a
 variable is not applied, and SHOT terminates with an infeasible problem, unless
-`Model.BoundTightening.TerminateIfInfeasible` is off or there are artificial bounds. A bound of an original variable given for the
+`Presolve.TerminateIfInfeasible` is off or there are artificial bounds. A bound of an original variable given for the
 reformulated problem is also a bound in the original problem, as for SHOT's own bound tightening. After the callbacks,
 the objective bounds over the new variable bounds give a dual bound and a MIP cutoff. With
-`Model.BoundTightening.FeasibilityBased.UseAfterCallback` (off by default), SHOT's bound tightening is performed again
+`Presolve.FBBT.UseAfterCallback` (off by default), SHOT's bound tightening is performed again
 to propagate the new bounds. The user is responsible for the validity of the bounds: bounds that cut off the optimal
 solution give a wrong solution and wrong dual bounds. A failing callback makes `setProblem()` throw the exception;
 `terminate()` stops `solveProblem()` at its first termination check.

@@ -62,8 +62,7 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
         [environment, presolveRecord]
         {
             return (presolveRecord->useOBBT
-                && presolveRecord->OBBTRound
-                    < environment->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxRounds"));
+                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds"));
         },
         std::make_shared<TaskPresolveOBBTRound>(env, presolveRecord), nullptr);
     tasks->addTask(tOBBT, "OBBT");
@@ -85,8 +84,7 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             return (presolveRecord->useOBBT && presolveRecord->numberOfTightenedBoundsInOBBTRound > 0
                 && presolveRecord->isOBBTRoundCompleted
                 && presolveRecord->problem->numberOfBoundContradictions <= presolveRecord->numberOfContradictionsBefore
-                && presolveRecord->OBBTRound
-                    < environment->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxRounds"));
+                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds"));
         },
         std::make_shared<TaskGoto>(env, "OBBT", tasks), nullptr);
     tasks->addTask(tNextOBBTRound, "NextOBBTRound");
@@ -102,7 +100,7 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
         [environment, presolveRecord]
         {
             return (presolveRecord->isTightenedByCallback && presolveRecord->useFBBT
-                && environment->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseAfterCallback"));
+                && environment->settings->getSetting<bool>("Presolve.FBBT.UseAfterCallback"));
         },
         std::make_shared<TaskPerformFBBT>(env, presolveRecord, "Feasibility-based after callback"), nullptr);
     tasks->addTask(tCallbackFBBT, "CallbackFBBT");

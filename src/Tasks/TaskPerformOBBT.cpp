@@ -108,20 +108,16 @@ void TaskPerformOBBT::run()
     env->timing->startTimer(timer);
 
     double startTime = env->timing->getElapsedTime("Total");
-    double timeLimit
-        = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.TimeLimit") - timeOfEarlierRounds;
-    double solveTimeLimit = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.SolveTimeLimit");
+    double timeLimit = env->settings->getSetting<double>("Presolve.OBBT.TimeLimit") - timeOfEarlierRounds;
+    double solveTimeLimit = env->settings->getSetting<double>("Presolve.OBBT.SolveTimeLimit");
     double totalTimeLimit = env->settings->getSetting<double>("Termination.TimeLimit");
-    int maxVariables = env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxVariables");
-    double minImprovementAbsolute
-        = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.MinImprovement.Absolute");
-    double minImprovementRelative
-        = env->settings->getSetting<double>("Model.BoundTightening.OptimalityBased.MinImprovement.Relative");
-    auto variableSelection = static_cast<ES_OBBTVariableSelection>(
-        env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.VariableSelection"));
-    bool useObjectiveCutoff
-        = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff");
-    bool useFiltering = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Filtering");
+    int maxVariables = env->settings->getSetting<int>("Presolve.OBBT.MaxVariables");
+    double minImprovementAbsolute = env->settings->getSetting<double>("Presolve.OBBT.MinImprovement.Absolute");
+    double minImprovementRelative = env->settings->getSetting<double>("Presolve.OBBT.MinImprovement.Relative");
+    auto variableSelection
+        = static_cast<ES_OBBTVariableSelection>(env->settings->getSetting<int>("Presolve.OBBT.VariableSelection"));
+    bool useObjectiveCutoff = env->settings->getSetting<bool>("Presolve.OBBT.UseObjectiveCutoff");
+    bool useFiltering = env->settings->getSetting<bool>("Presolve.OBBT.Filtering");
 
     int numberOfSkippedRows = 0;
     int numberOfSolves = 0;

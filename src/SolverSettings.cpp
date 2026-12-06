@@ -353,133 +353,140 @@ void Solver::initializeSettings()
         "These settings control various aspects of SHOT's representation for and handling of the provided "
         "optimization model.");
 
-    // Bound tightening
+    // Presolve
 
-    env->settings->createSettingGroup("Model", "BoundTightening", "Bound tightening",
-        "SHOT performs bound tightening to strengthen the internal representation of the problem. These settings "
-        "control how and when bound tightening is performed.");
+    env->settings->createSettingGroup("Presolve", "", "Presolve",
+        "Before the problem is reformulated, SHOT presolves it, which today means that it tightens the bounds of the "
+        "variables, and it tightens the bounds of the reformulated problem as well. These settings control how and "
+        "when this is performed.");
 
-    // Bound tightening: feasibility based
+    // Presolve: feasibility-based bound tightening
 
-    env->settings->createSetting(
-        "Model.BoundTightening.FeasibilityBased.MaxIterations", 5, "Maximal number of bound tightening iterations");
+    env->settings->createSettingGroup("Presolve", "FBBT", "Feasibility-based bound tightening",
+        "The bounds of the variables are tightened by propagating the bounds through the constraints.");
 
-    env->settings->createSetting(
-        "Model.BoundTightening.FeasibilityBased.TimeLimit", 2.0, "Time limit for bound tightening", 0.0, SHOT_DBL_MAX);
+    env->settings->createSetting("Presolve.FBBT.MaxPasses", 5, "Maximal number of passes over the constraints");
 
-    env->settings->createSetting(
-        "Model.BoundTightening.FeasibilityBased.Use", true, "Perform feasibility-based bound tightening");
+    env->settings->createSetting("Presolve.FBBT.TimeLimit", 2.0, "Time limit for bound tightening", 0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.FeasibilityBased.UseAfterCallback", false,
+    env->settings->createSetting("Presolve.FBBT.Use", true, "Perform feasibility-based bound tightening");
+
+    env->settings->createSetting("Presolve.FBBT.UseAfterCallback", false,
         "Perform feasibility-based bound tightening again after a BoundTightening callback has tightened bounds");
 
-    env->settings->createSetting("Model.BoundTightening.FeasibilityBased.UseNonlinear", true,
-        "Perform feasibility-based bound tightening on nonlinear expressions");
+    env->settings->createSetting(
+        "Presolve.FBBT.UseNonlinear", true, "Perform feasibility-based bound tightening on nonlinear expressions");
 
-    env->settings->createSetting("Model.BoundTightening.TerminateIfInfeasible", true,
+    env->settings->createSetting("Presolve.TerminateIfInfeasible", true,
         "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
         "would empty the domain of a variable");
 
-    // Bound tightening: optimality based
+    // Presolve: optimality-based bound tightening
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Filtering", true,
+    env->settings->createSettingGroup("Presolve", "OBBT", "Optimality-based bound tightening",
+        "The bounds of the variables are tightened by minimizing and maximizing them over an LP relaxation of the "
+        "problem.");
+
+    env->settings->createSetting("Presolve.OBBT.Filtering", true,
         "Skip the LP problem of a bound when the solution of an earlier LP problem is within the minimal improvement "
         "of the bound, since the LP problem cannot tighten it then");
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns", 5,
+    env->settings->createSetting("Presolve.OBBT.Incumbent.MaxRuns", 5,
         "Maximal number of times optimality-based bound tightening is performed with the primal bound as cutoff", 1,
         SHOT_INT_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement", 0.01,
+    env->settings->createSetting("Presolve.OBBT.Incumbent.MinImprovement", 0.01,
         "Minimal improvement of the primal bound since the last optimality-based bound tightening, relative to the "
         "primal bound, for it to be performed again",
         0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", false,
+    env->settings->createSetting("Presolve.OBBT.Incumbent.Use", false,
         "Perform optimality-based bound tightening of the original problem again during the solution process with "
         "the primal bound as cutoff, when it has improved enough, and tighten the bounds of the dual problem (only the "
         "multi-tree strategy)");
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 1,
+    env->settings->createSetting("Presolve.OBBT.MaxRounds", 1,
         "Maximal number of rounds, each with a relaxation over the bounds tightened by the previous round, which "
         "follows a round that tightened a bound and was not stopped",
         1, SHOT_INT_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.ReformulatedProblem", false,
+    env->settings->createSetting("Presolve.OBBT.ReformulatedProblem", false,
         "Also tighten the bounds of the auxiliary variables of the reformulated problem");
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
+    env->settings->createSetting("Presolve.OBBT.MaxVariables", 0,
         "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Absolute", 1e-6,
+    env->settings->createSetting("Presolve.OBBT.MinImprovement.Absolute", 1e-6,
         "Minimal improvement of a bound for it to be tightened", 0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Relative", 1e-3,
+    env->settings->createSetting("Presolve.OBBT.MinImprovement.Relative", 1e-3,
         "Minimal improvement of a bound for it to be tightened, relative to the width of the domain", 0.0, 1.0);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.SolveTimeLimit", 1.0,
-        "Time limit for minimizing or maximizing one variable", 0.0, SHOT_DBL_MAX);
+    env->settings->createSetting(
+        "Presolve.OBBT.SolveTimeLimit", 1.0, "Time limit for minimizing or maximizing one variable", 0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.TimeLimit", 10.0,
-        "Time limit for optimality-based bound tightening", 0.0, SHOT_DBL_MAX);
+    env->settings->createSetting(
+        "Presolve.OBBT.TimeLimit", 10.0, "Time limit for optimality-based bound tightening", 0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff", true,
+    env->settings->createSetting("Presolve.OBBT.UseObjectiveCutoff", true,
         "Keep only the points whose objective value is at least as good as a cutoff in the relaxation: the objective "
         "value of a feasible starting point of the model or Dual.MIP.CutOff.InitialValue, whichever is better");
 
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Use", false,
+    env->settings->createSetting("Presolve.OBBT.Use", false,
         "Perform optimality-based bound tightening of the original problem, by minimizing and maximizing variables "
         "over an LP relaxation solved with the MIP solver");
-    env->settings->addConditionalValue("Model.BoundTightening.OptimalityBased.Use", nonconvex, true);
+    env->settings->addConditionalValue("Presolve.OBBT.Use", nonconvex, true);
 
     VectorString enumOBBTVariableSelection;
     enumOBBTVariableSelection.push_back("Variables in nonlinear terms");
     enumOBBTVariableSelection.push_back("All variables");
-    env->settings->createSetting("Model.BoundTightening.OptimalityBased.VariableSelection",
+    env->settings->createSetting("Presolve.OBBT.VariableSelection",
         static_cast<int>(ES_OBBTVariableSelection::Nonlinear), "The variables whose bounds are tightened",
         enumOBBTVariableSelection, 0);
     enumOBBTVariableSelection.clear();
 
-    // Bound tightening: initial POA
+    // Presolve: initial polyhedral outer approximation
+
+    env->settings->createSettingGroup("Presolve", "InitialPOA", "Initial polyhedral outer approximation",
+        "Linear constraints from cuts for the convex nonlinear constraints of the reformulated problem, generated by "
+        "solving a convex relaxation.");
 
     // The bounds are those of the Termination settings of the outer approximation solver the values are copied into
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.ConstraintTolerance", 1e-1,
-        "Constraint termination tolerance", 0, SHOT_DBL_MAX);
+    env->settings->createSetting(
+        "Presolve.InitialPOA.ConstraintTolerance", 1e-1, "Constraint termination tolerance", 0, SHOT_DBL_MAX);
 
     VectorString enumCutStrategy;
     enumCutStrategy.push_back("ESH");
     enumCutStrategy.push_back("ECP");
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.CutStrategy",
-        static_cast<int>(ES_HyperplaneCutStrategy::ECP), "Dual cut strategy", enumCutStrategy, 0);
+    env->settings->createSetting("Presolve.InitialPOA.CutStrategy", static_cast<int>(ES_HyperplaneCutStrategy::ECP),
+        "Dual cut strategy", enumCutStrategy, 0);
     enumCutStrategy.clear();
 
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.DirectionalSolves", 10,
+    env->settings->createSetting("Presolve.InitialPOA.DirectionalSolves", 10,
         "Maximum number of additional solves minimizing or maximizing a variable in a convex constraint without "
         "cuts",
         0, SHOT_INT_MAX);
 
-    env->settings->createSetting(
-        "Model.BoundTightening.InitialPOA.IterationLimit", 50, "Iteration limit for POA", 1, SHOT_INT_MAX);
+    env->settings->createSetting("Presolve.InitialPOA.IterationLimit", 50, "Iteration limit for POA", 1, SHOT_INT_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.ObjectiveConstraintTolerance", 1e-3,
+    env->settings->createSetting("Presolve.InitialPOA.ObjectiveConstraintTolerance", 1e-3,
         "Objective constraint termination tolerance", 0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.ObjectiveGapAbsolute", 1e-1,
-        "Absolute objective gap termination level", 0, SHOT_DBL_MAX);
-
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.ObjectiveGapRelative", 1e-1,
-        "Relative objective gap termination level", 0, SHOT_DBL_MAX);
-
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.StagnationConstraintTolerance", 1e-2,
-        "Tolerance factor for when no progress is made", 0, SHOT_DBL_MAX);
-
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.StagnationIterationLimit", 5,
-        "Limit for iterations without significant progress", 0, SHOT_INT_MAX);
+    env->settings->createSetting(
+        "Presolve.InitialPOA.ObjectiveGapAbsolute", 1e-1, "Absolute objective gap termination level", 0, SHOT_DBL_MAX);
 
     env->settings->createSetting(
-        "Model.BoundTightening.InitialPOA.Use", false, "Create an initial polyhedral outer approximation");
+        "Presolve.InitialPOA.ObjectiveGapRelative", 1e-1, "Relative objective gap termination level", 0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Model.BoundTightening.InitialPOA.TimeLimit", 5.0,
+    env->settings->createSetting("Presolve.InitialPOA.StagnationConstraintTolerance", 1e-2,
+        "Tolerance factor for when no progress is made", 0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Presolve.InitialPOA.StagnationIterationLimit", 5,
+        "Limit for iterations without significant progress", 0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Presolve.InitialPOA.Use", false, "Create an initial polyhedral outer approximation");
+
+    env->settings->createSetting("Presolve.InitialPOA.TimeLimit", 5.0,
         "Time limit for all the problems solved for the initial POA", 0, SHOT_DBL_MAX);
 
     // Convexity settings

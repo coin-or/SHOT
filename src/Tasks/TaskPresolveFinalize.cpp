@@ -48,10 +48,10 @@ void TaskPresolveFinalize::run()
 
 void TaskPresolveFinalize::terminateIfInfeasible()
 {
-    if(!env->settings->getSetting<bool>("Model.BoundTightening.TerminateIfInfeasible"))
+    if(!env->settings->getSetting<bool>("Presolve.TerminateIfInfeasible"))
     {
         env->output->outputWarning("  - Bound tightening shows that the problem is infeasible, but SHOT continues "
-                                   "since Model.BoundTightening.TerminateIfInfeasible is off.");
+                                   "since Presolve.TerminateIfInfeasible is off.");
         return;
     }
 

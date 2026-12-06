@@ -1707,7 +1707,7 @@ bool TestCallbackBoundTightening()
             [&](SHOT::Solver& setupSolver)
             {
                 silence(setupSolver);
-                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.updateSetting("Presolve.FBBT.Use", false);
                 setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
@@ -1783,7 +1783,7 @@ bool TestCallbackBoundTightening()
             [&](SHOT::Solver& setupSolver)
             {
                 silence(setupSolver);
-                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.updateSetting("Presolve.FBBT.Use", false);
                 setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
@@ -1808,7 +1808,7 @@ bool TestCallbackBoundTightening()
         SHOT::Solver solver;
         auto env = solver.getEnvironment();
         silence(solver);
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.UseAfterCallback", useAfterCallback);
+        solver.updateSetting("Presolve.FBBT.UseAfterCallback", useAfterCallback);
         solver.registerCallback<BoundTighteningContext>(
             [](BoundTighteningContext& context) { context.setVariableBounds(3, 1.0, 1.0); });
 
@@ -2519,7 +2519,7 @@ bool TestPrimalSolutionSlightlyOutsideBounds()
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     // The bound tightening would give a the upper bound 3.9 from e1, after which a would be projected as well
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "boundrelaxation";
@@ -2598,7 +2598,7 @@ bool TestPrimalSolutionIntegerProjectionToBounds()
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "integerprojection";
@@ -2667,7 +2667,7 @@ bool TestPrimalSolutionBinaryProjectionToBounds()
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "binaryprojection";
@@ -4470,7 +4470,7 @@ bool TestIntegerBilinearTermArtificialBounds()
         static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
     solver->updateSetting(
         "Model.Reformulation.Bilinear.IntegerFormulation", static_cast<int>(ES_ReformulateBilinearInteger::Yes));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     if(!solver->setProblem(MakeIntegerBilinearArtificialBoundsProblem(env)))
     {
@@ -4538,7 +4538,7 @@ bool TestIntegerBilinearDiscretizationValues()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
         solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
             static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
         solver->updateSetting(
@@ -4728,7 +4728,7 @@ bool TestMIPPrimalLinearConstraintValidation()
             auto solver = std::make_unique<Solver>();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-            solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+            solver->updateSetting("Presolve.FBBT.Use", false);
 
             auto problem = std::make_shared<Problem>(env);
             problem->name = "mipprimalvalidation";
@@ -4829,8 +4829,8 @@ bool TestIntegerCutsAfterFixedNLPCandidateCheck()
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Termination.TimeLimit", 10.0);
                 solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+                solver->updateSetting("Presolve.FBBT.Use", false);
+                solver->updateSetting("Presolve.InitialPOA.Use", false);
                 solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
                     static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
                 solver->updateSetting("Dual.HyperplaneCuts.UseIntegerCuts", true);
@@ -4927,8 +4927,8 @@ bool TestLargeAuxiliaryBounds()
         solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
         solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
         solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 1);
         solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
         solver->updateSetting("Subsolver.SHOT.UseFBBT", false);
@@ -5039,8 +5039,8 @@ bool TestLargeAuxiliaryBounds()
         productSolver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         productSolver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
         productSolver->updateSetting("Termination.TimeLimit", 5.0);
-        productSolver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        productSolver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        productSolver->updateSetting("Presolve.FBBT.Use", false);
+        productSolver->updateSetting("Presolve.InitialPOA.Use", false);
         productSolver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
         productSolver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy", 2);
         productSolver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
@@ -5120,7 +5120,7 @@ bool TestLargeAuxiliaryBoundInstances()
                 solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
                 solver->updateSetting("Termination.TimeLimit", 10.0);
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", useFBBT);
+                solver->updateSetting("Presolve.FBBT.Use", useFBBT);
                 solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
                 if(std::string(name) == "st_test3")
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 1);
@@ -5170,7 +5170,7 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 15.0);
 
@@ -5225,7 +5225,7 @@ bool TestBilinearLinearizationWithHugeBounds()
                     auto solver = std::make_unique<Solver>();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-                    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    solver->updateSetting("Presolve.FBBT.Use", false);
                     solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy", extraction);
                     solver->updateSetting("Model.Convexity.AssumeConvex", assumeConvex);
                     solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 0);
