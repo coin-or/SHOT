@@ -352,6 +352,7 @@ set(OBBT_parts
     15
     16
     17
+    18
 )
 set(cpptests ${cpptests} OBBT)
 
@@ -413,6 +414,7 @@ set(Solver_parts
     56
     57
     58
+    59
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)

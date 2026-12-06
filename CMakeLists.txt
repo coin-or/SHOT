@@ -277,7 +277,15 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectHyperplanesObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFindInteriorPoint.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
-    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFBBT.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskAddPrimalReductionCut.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h"
@@ -1142,8 +1150,23 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeIteration.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.h
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.cpp
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFBBT.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.cpp
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp

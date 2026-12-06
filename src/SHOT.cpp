@@ -10,6 +10,7 @@
 
 #include "Environment.h"
 #include "Output.h"
+#include "Settings.h"
 #include "Solver.h"
 #include "Utilities.h"
 
@@ -791,7 +792,14 @@ int main(int argc, char* argv[])
         env->output->outputWarning("");
 
         for(auto& option : rejectedOptions)
-            env->output->outputWarning("  - " + option);
+        {
+            auto dot = option.find('.');
+            std::string newName = (dot == std::string::npos)
+                ? ""
+                : getRenamedSettingName(option.substr(0, dot), option.substr(dot + 1));
+
+            env->output->outputWarning("  - " + option + (newName.empty() ? "" : " (renamed to " + newName + ")"));
+        }
 
         env->output->outputWarning("");
     }
