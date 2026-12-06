@@ -162,7 +162,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   SHOTpy give the steps of presolve on the original and the reformulated
   problem, with the variables each step tightened, its passes or LP problems,
   its time and why it stopped early, and the objective bounds after presolve.
-  The solution statistics have the time of presolve as `presolveTime`.
+  The solution statistics have the time of presolve as `presolveTime` ([#376]).
 
 ### Changed
 
@@ -174,7 +174,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `PresolveOBBTReformulated`, `PresolveFBBTOriginal` and
   `PresolveFBBTReformulated`), and bound tightening after the primal bound has
   improved is `bound tightening during the solution`
-  (`BoundTighteningDuringSolution`) instead of a part of it.
+  (`BoundTighteningDuringSolution`) instead of a part of it ([#376]).
 - The output of bound tightening is one line for each method, with the number
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the
@@ -252,7 +252,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - The time of bound tightening in the timing report included only the time
   until the first feasibility-based bound tightening had ended, which stopped
-  the timer, and could be less than the time of its own parts.
+  the timer, and could be less than the time of its own parts ([#376]).
 - A GAMS NLP solver used for the fixed-integer NLP problems keeps the variable
   bounds from SHOT's bound tightening after the first problem, instead of
   falling back to the bounds of the GAMS model ([#332]).
@@ -750,6 +750,7 @@ Changes since SHOT 1.1.
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#373]: https://github.com/coin-or/SHOT/pull/373
 [#375]: https://github.com/coin-or/SHOT/pull/375
+[#376]: https://github.com/coin-or/SHOT/pull/376
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
