@@ -20,7 +20,7 @@ Read the selected strategy in the **Options** section before comparing logs.
 | --- | --- |
 | Header | SHOT version, Git revision, and build date. Record these when reporting a problem. |
 | Modeling system | Input interface and, for file input, the problem filename. |
-| Bound tightening | Variable bounds tightened on the original and reformulated problems, passes, elapsed time, and initial objective bounds. These objective bounds do not mean a feasible solution has been found. |
+| Presolve | The steps of presolve on the original and the reformulated problem: the variables whose bounds each step tightened, its passes or LP problems, and its time, followed by the objective bounds after presolve. These objective bounds do not mean a feasible solution has been found. See [the presolve section](#presolve-section). |
 | Problem instance | Classification, objective direction and type, constraint and variable counts, and transformations. Compare **Original** and **Reformulated** to see the effect of auxiliary variables and rewritten expressions. |
 | Options | Non-default settings and their sources, dual strategy, cut algorithm, MIP solver and threads, and primal NLP solver. The selected primal solver can still be reported as unused if no NLP call is needed. |
 | Interior point search | An auxiliary search for a point strictly inside the nonlinear constraints, used to generate ESH hyperplanes. Its objective and iteration counter belong to that auxiliary problem. |
@@ -39,6 +39,40 @@ The source tags in **Non-default options** explain why an effective value differ
 from its default. For example, `[solver (compatibility)]` beside
 `Dual.TreeStrategy = 0` means that backend capabilities required multi-tree.
 See [configuration and precedence](Configuration.md#which-setting-value-wins).
+
+## Presolve section
+
+Presolve tightens the variable bounds of the original problem before it is
+reformulated, and then those of the reformulated problem. Each problem has a
+table with one row per step:
+
+```text
+ Original problem                                    Variables tightened   Work                  Time (s)
+  - Feasibility-based                                                  8   5 passes                  0.00
+  - Optimality-based                                                   8   20 LP problems            0.03
+  - Feasibility-based after optimality-based                           0   2 passes                  0.00
+  - Optimality-based, round 2                                          7   20 LP problems            0.01
+  - Feasibility-based after optimality-based                           0   2 passes                  0.00
+  - Objective bounds: [0, 1.22279e+06]
+```
+
+- **Feasibility-based** rows (`Presolve.FBBT`) propagate the bounds through
+  the constraints; **Work** is the number of passes over the constraints.
+- **Optimality-based** rows (`Presolve.OBBT`) minimize and maximize variables
+  over an LP relaxation; **Work** is the number of LP problems. A further
+  round, with envelopes over the tightened bounds, follows a round that
+  tightened a bound, up to `Presolve.OBBT.MaxRounds`.
+- A **Callback** row shows the bounds given by a `BoundTightening` callback.
+- A note under a row gives the objective cutoff of optimality-based bound
+  tightening, the number of bounds that would have emptied the domains of
+  variables, or why the step stopped early, e.g., `stopped: time limit`.
+
+A variable tightened by several steps is counted by each of them. The initial
+polyhedral outer approximation (`Presolve.InitialPOA.Use`) is reported between
+the two tables. `Solver::getPresolveSummary()`, and `getPresolveSummary()` in
+SHOTpy, give the same steps. The time of presolve is `presolve` in the timing
+report and `presolveTime` in the solution statistics; bound tightening during
+the main iterations is reported as `bound tightening during the solution`.
 
 ## Interior-point table
 
@@ -255,7 +289,8 @@ that it tightened and the number of variables whose bounds were then tightened
 in the dual problem, e.g., `33 vars | 127 in dual`. The second
 number includes auxiliary variables of the reformulated problem. With
 `Output.Console.LogLevel=1` (Debug), the details of the tightening are shown
-before the row.
+before the row. Its time is `bound tightening during the solution` in the timing
+report, and not part of `presolve`.
 
 ```text
      6: NLPFEASP-R   2.51                           0 | 19.4567      1.9e+01 | 1.0e+00      19.4567 | 204: 1.00e-08

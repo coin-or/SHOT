@@ -48,6 +48,13 @@ enum class E_BoundTighteningOutcome
     Infeasible
 };
 
+enum class E_PresolveStepType
+{
+    FBBT,
+    OBBT,
+    Callback
+};
+
 enum class E_Convexity
 {
     Linear,

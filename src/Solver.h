@@ -252,6 +252,10 @@ public:
 
     SolutionStatistics getSolutionStatistics() { return env->solutionStatistics; };
 
+    // What presolve did to the original and the reformulated problem; a problem has isPerformed false if presolve was
+    // not run on it, e.g., since a reformulated problem was given
+    PresolveSummary getPresolveSummary() { return env->presolveSummary; };
+
     E_TerminationReason getTerminationReason();
     E_ModelReturnStatus getModelReturnStatus();
 

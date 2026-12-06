@@ -103,8 +103,9 @@ TaskPerformOBBT::~TaskPerformOBBT() = default;
 
 void TaskPerformOBBT::run()
 {
-    std::string timer
-        = sourceProblem->properties.isReformulated ? "BoundTighteningOBBTReformulated" : "BoundTighteningOBBT";
+    if(timer.empty())
+        timer = sourceProblem->properties.isReformulated ? "PresolveOBBTReformulated" : "PresolveOBBTOriginal";
+
     env->timing->startTimer(timer);
 
     double startTime = env->timing->getElapsedTime("Total");
@@ -120,13 +121,11 @@ void TaskPerformOBBT::run()
     bool useFiltering = env->settings->getSetting<bool>("Presolve.OBBT.Filtering");
 
     int numberOfSkippedRows = 0;
-    int numberOfSolves = 0;
     int numberOfOptimalSolves = 0;
     int numberOfNewlyFiniteBounds = 0;
     int numberOfMissingSafeBounds = 0;
     int numberOfDualSimplexSolves = 0;
     int numberOfFilteredProblems = 0;
-    std::string stopReason = "all variables done";
 
     OBBTRelaxation relaxation(sourceProblem);
 
@@ -141,8 +140,6 @@ void TaskPerformOBBT::run()
     // cutoff of the dual problems when it is given by the user or a known solution, or the objective value of a
     // feasible starting point, whichever is better. An objective bound from feasibility-based bound tightening holds
     // over the whole domain, so it is not used. The cutoff is relaxed by the same tolerance as in the dual problems.
-    std::optional<double> objectiveCutoff;
-
     if(useObjectiveCutoff)
     {
         // The cutoff and the starting point are in the sense of the original problem
@@ -237,6 +234,7 @@ void TaskPerformOBBT::run()
     {
         env->output->outputWarning("  - Optimality-based bound tightening not performed, since its relaxation could "
                                    "not be created.");
+        stopReason = "no relaxation";
         env->timing->stopTimer(timer);
         return;
     }
@@ -507,16 +505,16 @@ void TaskPerformOBBT::run()
         if(isVariableTightened)
             numberOfTightenedVariables++;
 
-        if(stopReason != "all variables done")
+        if(!stopReason.empty())
             break;
     }
 
     double totalTime = env->timing->getElapsedTime("Total") - startTime;
     time = totalTime;
-    isCompleted = (stopReason == "all variables done");
+    isCompleted = stopReason.empty();
 
     // The reason is only given when not all variables were done, e.g., at the time limit
-    std::string stopped = (stopReason == "all variables done") ? "" : fmt::format(" (stopped: {})", stopReason);
+    std::string stopped = stopReason.empty() ? "" : fmt::format(" (stopped: {})", stopReason);
 
     // The objective cutoff is given since the bounds depend on it
     std::string cutoffText = objectiveCutoff ? fmt::format(" with the objective cutoff {}", *objectiveCutoff) : "";
@@ -526,10 +524,7 @@ void TaskPerformOBBT::run()
     std::string summary = fmt::format("  - Optimality-based{}: {} variables tightened in {} LP {}{}{}.", roundText,
         numberOfTightenedVariables, numberOfSolves, numberOfSolves == 1 ? "problem" : "problems", cutoffText, stopped);
 
-    if(isSummaryShown)
-        env->output->outputInfo(summary);
-    else
-        env->output->outputDebug(summary);
+    env->output->outputDebug(summary);
 
     env->output->outputDebug(
         fmt::format("  - Optimality-based relaxation: {} linear, {} quadratic and {} nonlinear constraints ({} left "

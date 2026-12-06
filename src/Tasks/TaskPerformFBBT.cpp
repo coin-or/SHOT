@@ -24,7 +24,21 @@ TaskPerformFBBT::TaskPerformFBBT(EnvironmentPtr envPtr, PresolveRecordPtr presol
 
 TaskPerformFBBT::~TaskPerformFBBT() = default;
 
-void TaskPerformFBBT::run() { record->result += record->problem->doFBBT(description, record->isSummaryShown); }
+void TaskPerformFBBT::run()
+{
+    auto result = record->problem->doFBBT(record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
+    record->result += result;
+
+    PresolveStep step;
+    step.type = E_PresolveStepType::FBBT;
+    step.description = description;
+    step.numberOfTightenedVariables = result.numberOfTightenedVariables;
+    step.numberOfPasses = result.numberOfPasses;
+    step.numberOfContradictions = result.numberOfContradictions;
+    step.stopReason = result.isInterrupted ? "time limit" : "";
+    step.time = result.time;
+    record->steps.push_back(step);
+}
 
 std::string TaskPerformFBBT::getType()
 {

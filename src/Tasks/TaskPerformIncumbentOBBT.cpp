@@ -75,8 +75,6 @@ void TaskPerformIncumbentOBBT::run()
             return;
     }
 
-    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
-
     numberOfRuns++;
     lastCutoff = cutoff;
 
@@ -88,7 +86,7 @@ void TaskPerformIncumbentOBBT::run()
     *record = PresolveRecord();
     record->problem = env->presolvedProblem;
     record->cutoff = cutoff;
-    record->isSummaryShown = false;
+    record->isDuringSolution = true;
     record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use");
     record->useOBBT = true;
     record->numberOfContradictionsBefore = record->problem->numberOfBoundContradictions;

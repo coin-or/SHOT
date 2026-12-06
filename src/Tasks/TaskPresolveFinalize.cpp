@@ -12,6 +12,7 @@
 
 #include "../DualSolver.h"
 #include "../Output.h"
+#include "../Report.h"
 #include "../Results.h"
 #include "../Settings.h"
 
@@ -35,6 +36,8 @@ void TaskPresolveFinalize::run()
     // Also the contradictions found outside FBBT, e.g., by the implicit bounds of the objective function
     record->result.numberOfContradictions
         = record->problem->numberOfBoundContradictions - record->numberOfContradictionsBefore;
+
+    env->report->outputPresolveReport(record->steps, record->problem->properties.isReformulated);
 
     if(record->result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
         terminateIfInfeasible();
@@ -76,8 +79,11 @@ void TaskPresolveFinalize::terminateIfInfeasible()
 void TaskPresolveFinalize::updateObjectiveBounds()
 {
     auto objectiveBoundsAfter = record->problem->objectiveFunction->getBounds(); // To get objecive variable bounds
+    record->objectiveLowerBound = objectiveBoundsAfter.l();
+    record->objectiveUpperBound = objectiveBoundsAfter.u();
+
     env->output->outputInfo(
-        fmt::format("  - Objective bounds are: [{:g}, {:g}]", objectiveBoundsAfter.l(), objectiveBoundsAfter.u()));
+        fmt::format("  - Objective bounds: [{:g}, {:g}]", objectiveBoundsAfter.l(), objectiveBoundsAfter.u()));
 
     // record->problem is either env->problem or env->reformulatedProblem, and the latter's objective can
     // have a different direction than env->problem's (e.g. a maximize objective reformulated into an

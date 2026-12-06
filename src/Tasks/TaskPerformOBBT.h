@@ -55,8 +55,15 @@ public:
     // problems, e.g., during the solution process, where a primal reduction cut can move that one past the primal bound
     std::optional<double> givenCutoff;
 
-    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
-    bool isSummaryShown = true;
+    // The timer that counts the time, or the presolve timer of the problem if empty
+    std::string timer;
+
+    // The LP problems solved, and why the tightening stopped before all variables were done, or empty if they were
+    int numberOfSolves = 0;
+    std::string stopReason;
+
+    // The objective cutoff of the relaxation, in the sense of the original problem, if one was used
+    std::optional<double> objectiveCutoff;
 
 private:
     ProblemPtr sourceProblem;
