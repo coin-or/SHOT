@@ -95,7 +95,7 @@ std::shared_ptr<NLPSolverSHOT> TaskPresolveInitialPOA::createPOASolver(ProblemPt
 double TaskPresolveInitialPOA::getPOATimeLeft()
 {
     double timeLeft = env->settings->getSetting<double>("Presolve.InitialPOA.TimeLimit")
-        - env->timing->getElapsedTime("BoundTighteningPOA");
+        - env->timing->getElapsedTime("PresolveInitialPOA");
 
     // The outer approximation is generated when the problem is set, so it also stops at the time limit of the solver
     timeLeft = std::min(
@@ -206,17 +206,19 @@ void TaskPresolveInitialPOA::addPOACuts(std::shared_ptr<NLPSolverSHOT> solver,
 
 void TaskPresolveInitialPOA::createPOA()
 {
-    env->timing->startTimer("BoundTighteningPOA");
+    env->timing->startTimer("PresolveInitialPOA");
 
     // Copying the problem and creating the solver is not worth it when no time is left to solve it
     if(getPOATimeLeft() <= 0.0)
     {
+        env->output->outputInfo("");
         env->output->outputInfo(" Initial polyhedral outer approximation not generated since the time limit has been "
                                 "reached.");
-        env->timing->stopTimer("BoundTighteningPOA");
+        env->timing->stopTimer("PresolveInitialPOA");
         return;
     }
 
+    env->output->outputInfo("");
     env->output->outputInfo(" Generating initial polyhedral outer approximation of nonlinear feasible set.");
 
     std::set<std::string> constraintsWithCuts;
@@ -248,7 +250,7 @@ void TaskPresolveInitialPOA::createPOA()
     {
         env->output->outputWarning(
             fmt::format("  - Initial polyhedral outer approximation not generated: {}", e.what()));
-        env->timing->stopTimer("BoundTighteningPOA");
+        env->timing->stopTimer("PresolveInitialPOA");
         return;
     }
 
@@ -358,10 +360,10 @@ void TaskPresolveInitialPOA::createPOA()
         sourceProblem->properties.numberOfLinearConstraints = static_cast<int>(sourceProblem->linearConstraints.size());
     }
 
-    env->timing->stopTimer("BoundTighteningPOA");
+    env->timing->stopTimer("PresolveInitialPOA");
 
     env->output->outputInfo(fmt::format("  - {} linear constraints generated in {:.2f} s ({} directional solves).",
-        hyperplaneCounter, env->timing->getElapsedTime("BoundTighteningPOA"), numberOfDirectionalSolves));
+        hyperplaneCounter, env->timing->getElapsedTime("PresolveInitialPOA"), numberOfDirectionalSolves));
 }
 
 } // namespace SHOT

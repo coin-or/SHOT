@@ -12,6 +12,7 @@
 
 #include "../Callback.h"
 #include "../Output.h"
+#include "../Timing.h"
 
 #include "../Model/Problem.h"
 
@@ -31,6 +32,7 @@ TaskBoundTighteningCallback::~TaskBoundTighteningCallback() = default;
 void TaskBoundTighteningCallback::run()
 {
     auto& problem = record->problem;
+    double startTime = env->timing->getElapsedTime("Total");
 
     auto context = std::make_shared<BoundTighteningContext>(env, problem);
     env->callbacks->invoke(*context);
@@ -52,12 +54,19 @@ void TaskBoundTighteningCallback::run()
 
     context->invalidate();
 
+    PresolveStep step;
+    step.type = E_PresolveStepType::Callback;
+    step.description = "Callback";
+    step.numberOfTightenedVariables = numberOfTightenedVariables;
+    step.time = env->timing->getElapsedTime("Total") - startTime;
+    record->steps.push_back(step);
+
+    env->output->outputDebug(fmt::format("  - Callback: {} variables tightened.", numberOfTightenedVariables));
+
     if(numberOfTightenedVariables == 0)
         return;
 
     record->isTightenedByCallback = true;
-
-    env->output->outputInfo(fmt::format("  - Callback: {} variables tightened.", numberOfTightenedVariables));
 
     // As in the bound tightening of the reformulated problem, the bounds of its original variables are also bounds in
     // the original problem

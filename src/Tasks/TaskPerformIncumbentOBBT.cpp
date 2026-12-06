@@ -75,8 +75,6 @@ void TaskPerformIncumbentOBBT::run()
             return;
     }
 
-    env->timing->startTimer("BoundTightening");
-
     numberOfRuns++;
     lastCutoff = cutoff;
 
@@ -88,14 +86,12 @@ void TaskPerformIncumbentOBBT::run()
     *record = PresolveRecord();
     record->problem = env->presolvedProblem;
     record->cutoff = cutoff;
-    record->isSummaryShown = false;
+    record->isDuringSolution = true;
     record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use");
     record->useOBBT = true;
     record->numberOfContradictionsBefore = record->problem->numberOfBoundContradictions;
 
     tightenBounds->run();
-
-    env->timing->stopTimer("BoundTightening");
 
     // A row in the iteration output, like those of the primal NLP problems
     env->report->outputIterationDetail(numberOfRuns, "OBBT", env->timing->getElapsedTime("Total"),

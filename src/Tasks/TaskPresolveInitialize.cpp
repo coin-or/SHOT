@@ -10,7 +10,6 @@
 
 #include "TaskPresolveInitialize.h"
 
-#include "../Callback.h"
 #include "../Enums.h"
 #include "../Output.h"
 #include "../Settings.h"
@@ -46,14 +45,6 @@ void TaskPresolveInitialize::run()
     record->useOBBT = env->settings->getSetting<bool>("Presolve.OBBT.Use") && !isSolvedByMIPSolver
         && (!problem->properties.isReformulated || env->settings->getSetting<bool>("Presolve.OBBT.ReformulatedProblem"))
         && problem->properties.numberOfNonlinearVariables > 0;
-
-    if(record->useFBBT || record->useOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))
-    {
-        env->output->outputInfo("");
-        env->output->outputInfo(problem->properties.isReformulated
-                ? " Performing bound tightening on reformulated problem."
-                : " Performing bound tightening on original problem.");
-    }
 
     record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
 

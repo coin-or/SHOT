@@ -857,6 +857,14 @@ PYBIND11_MODULE(SHOTpy, m)
     py::class_<Solver> solverClass(m, "Solver");
     py::class_<PrimalSolution> primalSolutionClass(m, "PrimalSolution");
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
+    py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
+    py::enum_<E_PresolveStepType> presolveStepTypeEnum(m, "PresolveStepType");
+    py::class_<PresolveStep> presolveStepClass(
+        m, "PresolveStep", "One step of presolve, e.g., a round of optimality-based bound tightening, and what it did");
+    py::class_<PresolveProblemSummary> presolveProblemSummaryClass(
+        m, "PresolveProblemSummary", "What presolve did to one problem, the original or the reformulated one");
+    py::class_<PresolveSummary> presolveSummaryClass(
+        m, "PresolveSummary", "What presolve did, first to the original problem and then to the reformulated problem");
     py::enum_<E_CallbackLocation> callbackLocation(m, "CallbackLocation");
     py::class_<CallbackContext, std::shared_ptr<CallbackContext>> callbackContextClass(m, "CallbackContext",
         "The state of the solver and the actions available to a callback. Values that are not available yet, e.g.,\n"
@@ -3197,6 +3205,9 @@ PYBIND11_MODULE(SHOTpy, m)
 
         .def("getSolutionStatistics", &Solver::getSolutionStatistics,
             "Statistics of the solution process, e.g., the number of iterations and of solved subproblems")
+        .def("getPresolveSummary", &Solver::getPresolveSummary,
+            "What presolve did to the original and the reformulated problem, as a PresolveSummary. A problem has\n"
+            "isPerformed False if presolve was not run on it, e.g., since a reformulated problem was given")
         .def("getSettingsAsMarkup", &Solver::getSettingsAsMarkup,
             "All the settings, with descriptions, valid values and defaults, as Markdown")
 
@@ -3476,6 +3487,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of LP problems solved in the search for an interior point")
         .def_readwrite("numberOfProblemsFixedNLP", &SolutionStatistics::numberOfProblemsFixedNLP,
             "The number of NLP problems with fixed integer variables solved to find primal solutions")
+        .def_readwrite("presolveTime", &SolutionStatistics::presolveTime,
+            "The time of presolve, of the original and the reformulated problem, before the solution process")
         .def_readwrite("hasFixedIntegerEnumerationBeenRun", &SolutionStatistics::hasFixedIntegerEnumerationBeenRun,
             "Whether NLP problems have been solved for all combinations of the discrete variables")
         .def_readwrite("hasFixedIntegerEnumerationFallbackBeenRun",
@@ -3565,6 +3578,52 @@ PYBIND11_MODULE(SHOTpy, m)
             "Whether a primal reduction cut has been added since the primal bound last improved")
         .def("getNumberOfTotalDualProblems", &SolutionStatistics::getNumberOfTotalDualProblems,
             "The total number of dual problems solved");
+
+    // ===== Presolve summary =====
+    // Read-only copies, since changing the summary changes nothing in the solver
+    boundTighteningOutcomeEnum.value("Unchanged", E_BoundTighteningOutcome::Unchanged)
+        .value("Reduced", E_BoundTighteningOutcome::Reduced)
+        .value("Interrupted", E_BoundTighteningOutcome::Interrupted)
+        .value("Infeasible", E_BoundTighteningOutcome::Infeasible);
+
+    presolveStepTypeEnum.value("FBBT", E_PresolveStepType::FBBT)
+        .value("OBBT", E_PresolveStepType::OBBT)
+        .value("Callback", E_PresolveStepType::Callback);
+
+    presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
+        .def_readonly("description", &PresolveStep::description,
+            "The name of the step in the output, e.g., 'Feasibility-based after optimality-based'")
+        .def_readonly("numberOfTightenedVariables", &PresolveStep::numberOfTightenedVariables,
+            "The number of variables whose bounds were tightened")
+        .def_readonly("numberOfPasses", &PresolveStep::numberOfPasses,
+            "The passes over the constraints of feasibility-based bound tightening, or the LP problems solved in\n"
+            "optimality-based bound tightening")
+        .def_readonly("numberOfContradictions", &PresolveStep::numberOfContradictions,
+            "The number of bounds that would have emptied the domain of a variable, which were not applied")
+        .def_readonly("stopReason", &PresolveStep::stopReason,
+            "Why the step stopped before it was completed, e.g., 'time limit', or empty if it was completed")
+        .def_readonly("objectiveCutoff", &PresolveStep::objectiveCutoff,
+            "The objective cutoff of optimality-based bound tightening, in the sense of the original problem,\n"
+            "or None if none was used")
+        .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
+
+    presolveProblemSummaryClass
+        .def_readonly("isPerformed", &PresolveProblemSummary::isPerformed, "Whether presolve was run on the problem")
+        .def_readonly("steps", &PresolveProblemSummary::steps, "The steps run, in order, as a list of PresolveStep")
+        .def_readonly("numberOfTightenedVariables", &PresolveProblemSummary::numberOfTightenedVariables,
+            "The number of variables whose bounds were tightened, counting a variable once for each step that\n"
+            "tightened it")
+        .def_readonly("numberOfContradictions", &PresolveProblemSummary::numberOfContradictions,
+            "The number of bounds that would have emptied the domain of a variable, which were not applied")
+        .def_readonly("outcome", &PresolveProblemSummary::outcome, "The outcome of the bound tightening")
+        .def_readonly("objectiveLowerBound", &PresolveProblemSummary::objectiveLowerBound,
+            "The lower bound of the objective function after presolve, in the sense of the problem, or None")
+        .def_readonly("objectiveUpperBound", &PresolveProblemSummary::objectiveUpperBound,
+            "The upper bound of the objective function after presolve, in the sense of the problem, or None")
+        .def_readonly("time", &PresolveProblemSummary::time, "The time of presolve of the problem in seconds");
+
+    presolveSummaryClass.def_readonly("originalProblem", &PresolveSummary::originalProblem, "A PresolveProblemSummary")
+        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary");
 
     // -------------------------------------------------------------------------
     // Supporting types for callbacks

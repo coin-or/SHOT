@@ -521,6 +521,55 @@ void Report::outputModelingSystemReport(ES_ModelingSystem system, std::string fi
     env->output->outputInfo("");
 }
 
+void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool isReformulatedProblem)
+{
+    std::string problem = isReformulatedProblem ? "reformulated problem" : "original problem";
+
+    env->output->outputInfo("");
+
+    if(steps.empty())
+    {
+        env->output->outputInfo(fmt::format(" Presolve is not used on the {}.", problem));
+        return;
+    }
+
+    env->output->outputInfo(
+        fmt::format(" {:<51}{:>20}   {:<20}{:>10}", isReformulatedProblem ? "Reformulated problem" : "Original problem",
+            "Variables tightened", "Work", "Time (s)"));
+
+    for(auto& S : steps)
+    {
+        std::string work;
+
+        switch(S.type)
+        {
+        case E_PresolveStepType::FBBT:
+            work = fmt::format("{} {}", S.numberOfPasses, S.numberOfPasses == 1 ? "pass" : "passes");
+            break;
+        case E_PresolveStepType::OBBT:
+            work = fmt::format("{} LP {}", S.numberOfPasses, S.numberOfPasses == 1 ? "problem" : "problems");
+            break;
+        case E_PresolveStepType::Callback:
+            break;
+        }
+
+        env->output->outputInfo(fmt::format(
+            "  - {:<48}{:>20}   {:<20}{:>10.2f}", S.description, S.numberOfTightenedVariables, work, S.time));
+
+        if(S.objectiveCutoff)
+            env->output->outputInfo(fmt::format("      with the objective cutoff {:g}", *S.objectiveCutoff));
+
+        if(S.numberOfContradictions > 0)
+        {
+            env->output->outputInfo(
+                fmt::format("      {} bounds would have emptied the domains of variables", S.numberOfContradictions));
+        }
+
+        if(!S.stopReason.empty())
+            env->output->outputInfo(fmt::format("      stopped: {}", S.stopReason));
+    }
+}
+
 void Report::outputProblemInstanceReport()
 {
     bool isReformulated = (env->problem == env->reformulatedProblem) ? false : true;

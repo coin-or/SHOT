@@ -29,6 +29,9 @@ public:
 
     void outputProblemInstanceReport();
 
+    // The steps of presolve of the original or the reformulated problem
+    void outputPresolveReport(const std::vector<PresolveStep>& steps, bool isReformulatedProblem);
+
     void outputInteriorPointPreReport();
 
     void outputPreReport();

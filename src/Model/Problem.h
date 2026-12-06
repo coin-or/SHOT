@@ -13,6 +13,7 @@
 
 #include "../Structs.h"
 #include "../Environment.h"
+#include "../Timer.h"
 
 #include "Variables.h"
 #include "AuxiliaryVariables.h"
@@ -319,11 +320,12 @@ public:
 
     void saveProblemToFile(std::string filename);
 
-    // The description names the tightening in the output, e.g., when it propagates bounds from another method
-    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
-    BoundTighteningResult doFBBT(const std::string& description = "Feasibility-based", bool isSummaryShown = true);
-    // The bounds are tightened until the BoundTightening timer reaches timeEnd
-    bool doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd);
+    // The time is counted in the given timer, or in the presolve timer of the problem if none is given. The result is
+    // shown on the debug log; the presolve report shows it on the info log.
+    BoundTighteningResult doFBBT(const std::string& timer = "");
+    // The bounds are tightened until the stopwatch of doFBBT() reaches timeEnd. It is a timer of its own, since a timer
+    // shared with the caller would be stopped when the tightening ends.
+    bool doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd);
 
     void augmentAuxiliaryVariableValues(VectorDouble& point);
 
