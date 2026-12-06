@@ -23,6 +23,7 @@
 #include "../Model/Problem.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 
 namespace SHOT
@@ -907,6 +908,100 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionSum> 
     return (sum);
 }
 
+// An affine expression, with the coefficients of its variables by their indexes, so that their order does not depend
+// on memory addresses
+struct AffineParts
+{
+    double constant = 0.0;
+    std::map<int, std::pair<VariablePtr, double>> linear;
+
+    inline bool operator==(const AffineParts& other) const
+    {
+        if(constant != other.constant || linear.size() != other.linear.size())
+            return (false);
+
+        for(auto it = linear.begin(), otherIt = other.linear.begin(); it != linear.end(); ++it, ++otherIt)
+        {
+            if(it->first != otherIt->first || it->second.second != otherIt->second.second)
+                return (false);
+        }
+
+        return (true);
+    }
+};
+
+// Adds the expression times the factor to the affine parts, if the expression is affine
+inline bool addAffineParts(const NonlinearExpressionPtr& expression, double factor, AffineParts& parts)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+        parts.constant += factor * std::dynamic_pointer_cast<ExpressionConstant>(expression)->constant;
+        return (true);
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        auto variable = std::dynamic_pointer_cast<ExpressionVariable>(expression)->variable;
+
+        if(variable->getIndex() < 0)
+            return (false);
+
+        auto [it, isNew] = parts.linear.try_emplace(variable->getIndex(), variable, 0.0);
+        it->second.second += factor;
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Negate:
+        return (addAffineParts(std::dynamic_pointer_cast<ExpressionNegate>(expression)->child, -factor, parts));
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(expression)->children)
+        {
+            if(!addAffineParts(C, factor, parts))
+                return (false);
+        }
+
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        double coefficient = factor;
+        NonlinearExpressionPtr affineFactor;
+
+        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+            else if(affineFactor)
+                return (false);
+            else
+                affineFactor = C;
+        }
+
+        if(!affineFactor)
+        {
+            parts.constant += coefficient;
+            return (true);
+        }
+
+        return (addAffineParts(affineFactor, coefficient, parts));
+    }
+    default:
+        return (false);
+    }
+}
+
+inline std::optional<AffineParts> getAffineParts(const NonlinearExpressionPtr& expression)
+{
+    AffineParts parts;
+
+    if(!addAffineParts(expression, 1.0, parts))
+        return (std::nullopt);
+
+    for(auto it = parts.linear.begin(); it != parts.linear.end();)
+        it = (it->second.second == 0.0) ? parts.linear.erase(it) : std::next(it);
+
+    return (parts);
+}
+
 inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProduct> expression)
 {
     if(expression->getNumberOfChildren() == 1)
@@ -957,6 +1052,42 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProdu
         {
             children.add(C);
         }
+    }
+
+    // Two equal affine factors, e.g., (x - 10) * (x - 10) from a modeling system that does not write it as a square,
+    // become the square of the factor, so that its convexity is known
+    if(unaddedChildren.size() > 1)
+    {
+        std::vector<std::optional<AffineParts>> affineParts;
+        affineParts.reserve(unaddedChildren.size());
+
+        for(auto& C : unaddedChildren)
+            affineParts.push_back(getAffineParts(C));
+
+        std::vector<bool> isSquared(unaddedChildren.size(), false);
+        NonlinearExpressions remainingChildren;
+
+        for(size_t i = 0; i < unaddedChildren.size(); i++)
+        {
+            if(isSquared[i])
+                continue;
+
+            for(size_t j = i + 1; j < unaddedChildren.size() && affineParts[i]; j++)
+            {
+                if(!isSquared[j] && affineParts[j] && affineParts[i].value() == affineParts[j].value())
+                {
+                    isSquared[i] = true;
+                    isSquared[j] = true;
+                    children.add(simplify(std::make_shared<ExpressionSquare>(unaddedChildren[i])));
+                    break;
+                }
+            }
+
+            if(!isSquared[i])
+                remainingChildren.add(unaddedChildren[i]);
+        }
+
+        unaddedChildren = remainingChildren;
     }
 
     if(unaddedChildren.size() == 1)
@@ -1525,6 +1656,72 @@ inline std::optional<std::tuple<QuadraticTermPtr, LinearTermPtr, double>> conver
     return resultingExpression;
 }
 
+// The terms of a product of two affine factors of which at least one is a sum, e.g., (x + y) * (z - 1), as given by a
+// modeling system that does not expand it. A product of more factors is not quadratic, and a square is not expanded
+// here, so that a square of a sum is treated in the same way, whether it is written as a product or as a square.
+inline std::optional<std::tuple<LinearTerms, QuadraticTerms, double>> convertProductToQuadraticExpression(
+    std::shared_ptr<ExpressionProduct> product)
+{
+    double coefficient = 1.0;
+    std::vector<AffineParts> factors;
+    bool hasSum = false;
+
+    for(auto& C : product->children)
+    {
+        if(C->getType() == E_NonlinearExpressionTypes::Constant)
+        {
+            coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+            continue;
+        }
+
+        auto parts = getAffineParts(C);
+
+        if(!parts)
+            return (std::nullopt);
+
+        if(parts->linear.empty())
+        {
+            coefficient *= parts->constant;
+            continue;
+        }
+
+        hasSum = hasSum || C->getType() == E_NonlinearExpressionTypes::Sum;
+        factors.push_back(std::move(parts.value()));
+    }
+
+    if(!hasSum || factors.size() != 2)
+        return (std::nullopt);
+
+    auto& first = factors[0];
+    auto& second = factors[1];
+
+    LinearTerms linearTerms;
+    QuadraticTerms quadraticTerms;
+
+    auto addLinearTerms = [&](const AffineParts& parts, double factor)
+    {
+        for(auto& [index, term] : parts.linear)
+        {
+            if(double value = coefficient * factor * term.second; value != 0.0)
+                linearTerms.add(std::make_shared<LinearTerm>(value, term.first));
+        }
+    };
+
+    addLinearTerms(first, second.constant);
+    addLinearTerms(second, first.constant);
+
+    for(auto& [firstIndex, firstTerm] : first.linear)
+    {
+        for(auto& [secondIndex, secondTerm] : second.linear)
+        {
+            quadraticTerms.add(std::make_shared<QuadraticTerm>(
+                coefficient * firstTerm.second * secondTerm.second, firstTerm.first, secondTerm.first));
+        }
+    }
+
+    return (std::make_tuple(linearTerms, quadraticTerms, coefficient * first.constant * second.constant));
+}
+
 inline std::optional<QuadraticTermPtr> convertPowerToQuadraticTerm(std::shared_ptr<ExpressionPower> power)
 {
     std::optional<QuadraticTermPtr> resultingQuadraticTerm;
@@ -2023,6 +2220,19 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
         {
             quadraticTerms.add(quadraticTerm.value());
         }
+        else if(auto quadraticExpression = convertProductToQuadraticExpression(product);
+            quadraticExpression && extractQuadratics && extractLinears)
+        {
+            auto& [productLinearTerms, productQuadraticTerms, productConstant] = quadraticExpression.value();
+
+            for(auto& T : productLinearTerms)
+                linearTerms.push_back(T);
+
+            for(auto& T : productQuadraticTerms)
+                quadraticTerms.push_back(T);
+
+            constant += productConstant;
+        }
         else if(auto monomialTerm = convertProductToMonomialTerm(product); monomialTerm && extractMonomials)
         {
             monomialTerms.add(monomialTerm.value());
@@ -2290,6 +2500,15 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
         else
             addSignomialTerm(std::make_shared<SignomialTerm>(coefficient, elements));
     }
+
+    // Terms that cancel, e.g., x*w - x*w from expanded products of sums, are removed as well
+    newLinearTerms.erase(std::remove_if(newLinearTerms.begin(), newLinearTerms.end(),
+                             [](const LinearTermPtr& term) { return term->coefficient == 0.0; }),
+        newLinearTerms.end());
+
+    newQuadraticTerms.erase(std::remove_if(newQuadraticTerms.begin(), newQuadraticTerms.end(),
+                                [](const QuadraticTermPtr& term) { return term->coefficient == 0.0; }),
+        newQuadraticTerms.end());
 
     newMonomialTerms.erase(std::remove_if(newMonomialTerms.begin(), newMonomialTerms.end(),
                                [](const MonomialTermPtr& term) { return term->coefficient == 0.0; }),
