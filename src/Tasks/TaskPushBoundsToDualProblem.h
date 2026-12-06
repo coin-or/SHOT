@@ -20,7 +20,8 @@ namespace SHOT
 
 // Passes the bounds of the original problem, e.g., tightened during the solution process, to the reformulated problem,
 // and the bounds of the reformulated problem that have been tightened to the dual problem in the MIP solver. Nothing is
-// passed on if the tightening found a contradiction.
+// passed to the MIP solver if the tightening, or the copying and propagation in the reformulated problem, found a
+// contradiction.
 class TaskPushBoundsToDualProblem : public TaskBase
 {
 public:
