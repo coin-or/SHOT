@@ -1962,8 +1962,10 @@ class TestBoundTighteningCallback:
             SHOTpy.CallbackLocation.BoundTightening, lambda ctx: presolvedProblems.append(ctx.presolvedProblem)
         )
 
+        # Without the reformulation the quadratic constraints are passed on to the MIP solver, which not all support,
+        # so only that presolve is skipped is checked
         problem = build_ex1223b(env)
-        assert solver.setProblem(problem, problem)
+        solver.setProblem(problem, problem)
         assert solver.getPresolvedProblem() is None
         assert presolvedProblems == []
 
