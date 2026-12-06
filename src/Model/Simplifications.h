@@ -945,7 +945,7 @@ inline bool addAffineParts(const NonlinearExpressionPtr& expression, double fact
         if(variable->getIndex() < 0)
             return (false);
 
-        auto [it, isNew] = parts.linear.try_emplace(variable->getIndex(), variable, 0.0);
+        auto it = parts.linear.try_emplace(variable->getIndex(), variable, 0.0).first;
         it->second.second += factor;
         return (true);
     }
@@ -2223,15 +2223,15 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
         else if(auto quadraticExpression = convertProductToQuadraticExpression(product);
             quadraticExpression && extractQuadratics && extractLinears)
         {
-            auto& [productLinearTerms, productQuadraticTerms, productConstant] = quadraticExpression.value();
+            auto& [expandedLinearTerms, expandedQuadraticTerms, expandedConstant] = quadraticExpression.value();
 
-            for(auto& T : productLinearTerms)
+            for(auto& T : expandedLinearTerms)
                 linearTerms.push_back(T);
 
-            for(auto& T : productQuadraticTerms)
+            for(auto& T : expandedQuadraticTerms)
                 quadraticTerms.push_back(T);
 
-            constant += productConstant;
+            constant += expandedConstant;
         }
         else if(auto monomialTerm = convertProductToMonomialTerm(product); monomialTerm && extractMonomials)
         {

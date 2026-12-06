@@ -14350,7 +14350,7 @@ bool ModelTestProductOfSums()
     auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 5.0);
     problem->add(Variables { x, y, z, w });
 
-    auto variable = [](const VariablePtr& variable) { return (std::make_shared<ExpressionVariable>(variable)); };
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
     auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
     auto sum = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second)
     { return (std::make_shared<ExpressionSum>(first, second)); };
