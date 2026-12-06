@@ -389,8 +389,8 @@ bool EqualityConstraintTestPreserved()
         auto solver = createSolver(C.mipSolver);
         auto env = solver->getEnvironment();
         solver->updateSetting("Model.Reformulation.Quadratics.Strategy", static_cast<int>(C.quadraticStrategy));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
 
         auto problem = createProblem(env);
         problem->finalize();
@@ -691,8 +691,8 @@ bool EqualityConstraintTestPartitioning()
         auto env = solver->getEnvironment();
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(strategy));
         solver->updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms", static_cast<int>(strategy));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
 
         auto problem = std::make_shared<Problem>(env);
 
@@ -1068,9 +1068,9 @@ bool EqualityConstraintTestConvexRelaxation()
     {
         auto solver = createSolver();
         auto env = solver->getEnvironment();
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", !C.isForOriginalProblem);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.DirectionalSolves", 20);
+        solver->updateSetting("Presolve.InitialPOA.Use", !C.isForOriginalProblem);
+        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.DirectionalSolves", 20);
 
         if(!C.usePartitioning)
             solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -1084,7 +1084,7 @@ bool EqualityConstraintTestConvexRelaxation()
 
         if(C.isForOriginalProblem)
         {
-            solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
+            solver->updateSetting("Presolve.InitialPOA.Use", true);
             PresolveStrategy(env, env->problem).run();
         }
 
@@ -1208,8 +1208,8 @@ bool EqualityConstraintTestBilinear(ES_MIPSolver mipSolver, ES_QuadraticProblemS
     solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
         static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
 
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-    solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", false);
 
     auto problem = std::make_shared<Problem>(env);
 

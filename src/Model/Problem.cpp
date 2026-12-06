@@ -1830,10 +1830,9 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
     std::string timer = properties.isReformulated ? "BoundTighteningFBBTReformulated" : "BoundTighteningFBBTOriginal";
     env->timing->startTimer(timer);
 
-    int numberOfIterations = env->settings->getSetting<int>("Model.BoundTightening.FeasibilityBased.MaxIterations");
-    double timeLimit = env->settings->getSetting<double>("Model.BoundTightening.FeasibilityBased.TimeLimit");
-    bool useNonlinearBoundTightening
-        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseNonlinear");
+    int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
+    double timeLimit = env->settings->getSetting<double>("Presolve.FBBT.TimeLimit");
+    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FBBT.UseNonlinear");
 
     bool stopTightening = false;
 

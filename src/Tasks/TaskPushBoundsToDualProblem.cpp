@@ -68,7 +68,7 @@ void TaskPushBoundsToDualProblem::run()
         return;
 
     // The auxiliary variables of the reformulations get bounds from those of the original variables
-    if(env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use"))
+    if(env->settings->getSetting<bool>("Presolve.FBBT.Use"))
         env->reformulatedProblem->doFBBT("Feasibility-based of reformulated problem", false);
 
     // A bound in the MIP solver is only tightened, and not to a huge value, which can destabilize its presolve as

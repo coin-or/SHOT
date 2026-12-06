@@ -332,8 +332,8 @@ in this codebase — add to this list as you find more.
   settings, the infeasibility is wrong.
 - If the first dual problem is already infeasible, before any cut, suspect
   the bound tightening: rerun with
-  `Model.BoundTightening.FeasibilityBased.Use=false`, and with
-  `Model.BoundTightening.FeasibilityBased.UseNonlinear=false` to see if the
+  `Presolve.FBBT.Use=false`, and with
+  `Presolve.FBBT.UseNonlinear=false` to see if the
   nonlinear constraints are the cause.
 - To find the invalid bound, take a feasible point (`primal_solpt*.txt` from a
   run without the bound tightening) and compare it with the bounds in the
@@ -367,7 +367,7 @@ in this codebase — add to this list as you find more.
   bound the unbounded objective variables
   (`MIPSolverBase::getTemporaryBoundsForUnboundedVariable`) and solve again to
   get a point to generate cuts in. Run with
-  `Model.BoundTightening.FeasibilityBased.Use=false` to exercise this path, and
+  `Presolve.FBBT.Use=false` to exercise this path, and
   look for `dualiter*_unbounded.lp` in the debug directory (Cbc). LP solvers
   treat values from `1e20` as infinite, so larger temporary bounds do not help,
   and cuts for square terms generated at points far away are badly scaled.

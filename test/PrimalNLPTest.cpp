@@ -71,7 +71,7 @@ bool defaultsTest()
             {
                 Solver solver;
                 solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                solver.updateSetting("Presolve.FBBT.Use", false);
                 solver.updateSetting("Primal.FixedInteger.Use", false);
                 auto env = solver.getEnvironment();
 

@@ -26,11 +26,23 @@
 namespace SHOT
 {
 
+// The new name of a setting that has been renamed, by its old name, or an empty string. It is only used in the
+// messages for an unknown setting: a setting is never found by its old name.
+DllExport std::string getRenamedSettingName(const std::string& category, const std::string& name);
+
+// " It has been renamed to <new name>." for a renamed setting, otherwise an empty string
+inline std::string getSettingRenameHint(const std::string& category, const std::string& name)
+{
+    auto newName = getRenamedSettingName(category, name);
+    return (newName.empty() ? "" : " It has been renamed to " + newName + ".");
+}
+
 class SettingKeyNotFoundException : public std::runtime_error
 {
 public:
     SettingKeyNotFoundException(const std::string& key, const std::string& category)
-        : std::runtime_error(fmt::format("Setting {}.{} not found!", category, key))
+        : std::runtime_error(
+              fmt::format("Setting {}.{} not found!{}", category, key, getSettingRenameHint(category, key)))
     {
     }
 };

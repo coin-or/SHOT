@@ -1994,7 +1994,7 @@ class TestBoundTighteningCallback:
         import SHOTpy
 
         solver.updateSetting("Output.Console.LogLevel", 6)
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", False)
+        solver.updateSetting("Presolve.FBBT.Use", False)
         seen = {}
 
         def callback(ctx):

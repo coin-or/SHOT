@@ -149,7 +149,7 @@ bool GurobiLazyCutScalingTest()
     // bound, and without the relaxation first solved without integer variables, the first cuts are lazy cuts
     solver->updateSetting("Dual.CutStrategy", static_cast<int>(ES_HyperplaneCutStrategy::ECP));
     solver->updateSetting("Dual.Relaxation.Use", false);
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FBBT.Use", false);
 
     // min t + y + b s.t. x^2/y <= t, which has the optimum 2 in x = y = 1, b = 0
     auto problem = std::make_shared<Problem>(env);
@@ -669,7 +669,7 @@ bool GurobiPrimalValidationAfterUnboundedLPTest(const std::string& filename)
         solver->updateSetting(
             "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
         solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
         solver->updateSetting("Primal.Tolerance.TrustLinearConstraintValues", true);
 
         if(!solver->setProblem(filename) || !solver->solveProblem())
