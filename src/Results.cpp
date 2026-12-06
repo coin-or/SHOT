@@ -990,6 +990,24 @@ std::string Results::getResultsOSrL()
         otherResultsNode->InsertEndChild(otherNode);
     }
 
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfComplementarityReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Complementarity constraints reformulated with a binary variable");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfComplementaritySOS1Reformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Complementarity constraints reformulated as special ordered sets");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
     generalNode->InsertFirstChild(otherResultsNode);
 
     osrlNode->InsertFirstChild(generalNode);

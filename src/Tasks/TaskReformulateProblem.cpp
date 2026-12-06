@@ -463,6 +463,13 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     maxBilinearIntegerReformulationDomain
         = env->settings->getSetting<int>("Model.Reformulation.Bilinear.IntegerFormulation.MaxDomain");
 
+    complementarityFormulation = static_cast<ES_ComplementarityFormulation>(
+        env->settings->getSetting<int>("Model.Reformulation.Complementarity.Formulation"));
+    maximumComplementarityBigM = env->settings->getSetting<double>("Model.Reformulation.Complementarity.MaximumBigM");
+    useComplementaritySOS1 = capabilities->SOS1
+        && (complementarityFormulation == ES_ComplementarityFormulation::SOS1
+            || complementarityFormulation == ES_ComplementarityFormulation::Automatic);
+
     argumentExtraction = static_cast<ES_NonlinearArgumentExtraction>(
         env->settings->getSetting<int>("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments"));
 
@@ -518,6 +525,14 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     createBilinearReformulations();
 
     reportBilinearReformulations();
+
+    if(numberOfNonReformulatedComplementarityConstraints > 0)
+    {
+        env->output->outputInfo(fmt::format(" {} complementarity constraints not reformulated: a variable bound is "
+                                            "missing or over Complementarity.MaximumBigM = {}, and SOS1 constraints "
+                                            "are not used.",
+            numberOfNonReformulatedComplementarityConstraints, maximumComplementarityBigM));
+    }
 
     reformulatedProblem->properties.isReformulated = true;
     reformulatedProblem->properties.numberOfAddedLinearizations = env->problem->properties.numberOfAddedLinearizations;
@@ -1440,6 +1455,13 @@ void TaskReformulateProblem::reformulateConstraints()
         if(C->getIndex() == firstLinearizationIndex)
             addLowerSides();
 
+        // A complementarity constraint is replaced by linear constraints with binary variables or SOS1 constraints
+        if(complementarityFormulation != ES_ComplementarityFormulation::None)
+        {
+            if(auto pairs = getComplementarityPairs(C); pairs && reformulateComplementarityConstraint(*pairs))
+                continue;
+        }
+
         NumericConstraints reformulatedConstraints;
 
         bool isQuadraticConstraint = C->properties.classification == E_ConstraintClassification::Quadratic
@@ -1482,6 +1504,156 @@ void TaskReformulateProblem::reformulateConstraints()
     }
 
     addLowerSides();
+}
+
+std::optional<std::vector<std::pair<VariablePtr, VariablePtr>>> TaskReformulateProblem::getComplementarityPairs(
+    const NumericConstraintPtr& C)
+{
+    if(C->properties.hasNonlinearExpression || C->properties.hasMonomialTerms || C->properties.hasSignomialTerms
+        || !C->properties.hasQuadraticTerms)
+        return (std::nullopt);
+
+    auto constraint = std::dynamic_pointer_cast<QuadraticConstraint>(C);
+
+    if(!constraint || constraint->linearTerms.size() > 0 || constraint->quadraticTerms.size() == 0)
+        return (std::nullopt);
+
+    double lower = C->valueLHS - C->constant;
+    double upper = C->valueRHS - C->constant;
+
+    // The sign of each term c * x * y over the bounds: 1 if nonnegative, -1 if nonpositive and 0 if not known
+    std::vector<std::pair<VariablePtr, VariablePtr>> pairs;
+    std::vector<int> signs;
+
+    for(auto& T : constraint->quadraticTerms)
+    {
+        if(!T->isBilinear || T->coefficient == 0.0 || T->firstVariable->properties.type != E_VariableType::Real
+            || T->secondVariable->properties.type != E_VariableType::Real)
+            return (std::nullopt);
+
+        auto first = reformulatedProblem->getVariable(T->firstVariable->getIndex());
+        auto second = reformulatedProblem->getVariable(T->secondVariable->getIndex());
+
+        int productSign = 0;
+
+        if((first->lowerBound >= 0.0 && second->lowerBound >= 0.0)
+            || (first->upperBound <= 0.0 && second->upperBound <= 0.0))
+            productSign = 1;
+        else if((first->lowerBound >= 0.0 && second->upperBound <= 0.0)
+            || (first->upperBound <= 0.0 && second->lowerBound >= 0.0))
+            productSign = -1;
+
+        pairs.emplace_back(first, second);
+        signs.push_back(T->coefficient > 0.0 ? productSign : -productSign);
+    }
+
+    // A single product equal to zero, whatever the signs of the variables, or terms of the same sign that the side of
+    // the constraint at zero forces to zero
+    bool isComplementarity = (pairs.size() == 1 && lower == 0.0 && upper == 0.0)
+        || (upper == 0.0 && lower <= 0.0 && std::all_of(signs.begin(), signs.end(), [](int s) { return (s == 1); }))
+        || (lower == 0.0 && upper >= 0.0 && std::all_of(signs.begin(), signs.end(), [](int s) { return (s == -1); }));
+
+    if(!isComplementarity)
+        return (std::nullopt);
+
+    return (pairs);
+}
+
+bool TaskReformulateProblem::reformulateComplementarityConstraint(
+    const std::vector<std::pair<VariablePtr, VariablePtr>>& pairs)
+{
+    bool useBinary = complementarityFormulation == ES_ComplementarityFormulation::Binary
+        || complementarityFormulation == ES_ComplementarityFormulation::Automatic;
+
+    auto isBinaryPossible = [&](const std::pair<VariablePtr, VariablePtr>& pair)
+    { return (useBinary && hasComplementarityBounds(pair.first) && hasComplementarityBounds(pair.second)); };
+
+    if(!useComplementaritySOS1 && !std::all_of(pairs.begin(), pairs.end(), isBinaryPossible))
+    {
+        numberOfNonReformulatedComplementarityConstraints++;
+        return (false);
+    }
+
+    for(auto& P : pairs)
+    {
+        if(!complementarityPairs.insert(std::minmax(P.first->getIndex(), P.second->getIndex())).second)
+            continue;
+
+        if(isBinaryPossible(P))
+            addComplementarityBinary(P.first, P.second);
+        else
+            addComplementaritySOS1(P.first, P.second);
+    }
+
+    return (true);
+}
+
+bool TaskReformulateProblem::hasComplementarityBounds(const VariablePtr& variable)
+{
+    auto isUsable = [&](double bound)
+    { return (bound == 0.0 || (std::isfinite(bound) && std::abs(bound) <= maximumComplementarityBigM)); };
+
+    if(!isUsable(variable->lowerBound) || !isUsable(variable->upperBound))
+        return (false);
+
+    // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the original
+    // problem have the same indexes
+    if(variable->getIndex() < env->problem->properties.numberOfVariables)
+    {
+        auto originalVariable = env->problem->getVariable(variable->getIndex());
+
+        if((originalVariable->properties.hasArtificialLowerBound && variable->lowerBound != 0.0)
+            || (originalVariable->properties.hasArtificialUpperBound && variable->upperBound != 0.0))
+            return (false);
+    }
+
+    return (true);
+}
+
+void TaskReformulateProblem::addComplementarityBinary(const VariablePtr& first, const VariablePtr& second)
+{
+    // The binary b is one if x may be nonzero and zero if y may be. Its value in a point is one if |x| >= |y|.
+    auto binary = std::make_shared<AuxiliaryVariable>(
+        "s_complb_" + std::to_string(auxVariableCounter + 1), E_VariableType::Binary, 0.0, 1.0);
+    binary->properties.auxiliaryType = E_AuxiliaryVariableType::Complementarity;
+    binary->nonlinearExpression = std::make_shared<ExpressionSum>(
+        NonlinearExpressions { std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(first)),
+            std::make_shared<ExpressionNegate>(
+                std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(second))) });
+    auxVariableCounter++;
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity);
+    reformulatedProblem->add(binary);
+
+    // lower <= variable + coefficient * b <= upper, for a nonzero coefficient
+    auto addRow = [&](const VariablePtr& variable, double coefficient, double lower, double upper)
+    {
+        if(coefficient == 0.0)
+            return;
+
+        auto constraint
+            = std::make_shared<LinearConstraint>("s_compl_" + std::to_string(auxConstraintCounter), lower, upper);
+        auxConstraintCounter++;
+
+        constraint->add(std::make_shared<LinearTerm>(1.0, variable));
+        constraint->add(std::make_shared<LinearTerm>(coefficient, binary));
+        reformulatedProblem->add(std::move(constraint));
+    };
+
+    // x - xU * b <= 0 and x - xL * b >= 0
+    addRow(first, -first->upperBound, SHOT_DBL_MIN, 0.0);
+    addRow(first, -first->lowerBound, 0.0, SHOT_DBL_MAX);
+
+    // y + yU * b <= yU and y + yL * b >= yL
+    addRow(second, second->upperBound, SHOT_DBL_MIN, second->upperBound);
+    addRow(second, second->lowerBound, second->lowerBound, SHOT_DBL_MAX);
+}
+
+void TaskReformulateProblem::addComplementaritySOS1(const VariablePtr& first, const VariablePtr& second)
+{
+    // Some MIP solvers require distinct weights
+    reformulatedProblem->add(
+        std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { first, second }, VectorDouble { 1.0, 2.0 }));
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
 }
 
 void TaskReformulateProblem::reformulateLowerSide(const NumericConstraintPtr& C, std::set<std::string>& usedNames)
