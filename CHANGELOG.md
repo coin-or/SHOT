@@ -149,7 +149,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `presolvedProblem` in SHOTpy, give the problem after presolve, which is the
   one that is reformulated, or none when presolve is skipped since a
   reformulated problem is given. Presolve today only tightens bounds, which it
-  does in the original problem, so this is still the original problem.
+  does in the original problem, so this is still the original problem
+  ([#373]).
 
 ### Changed
 
@@ -723,6 +724,7 @@ Changes since SHOT 1.1.
 [#370]: https://github.com/coin-or/SHOT/pull/370
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
+[#373]: https://github.com/coin-or/SHOT/pull/373
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
