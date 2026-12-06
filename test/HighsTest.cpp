@@ -81,7 +81,7 @@ bool HighsLargeIntegerDomainWithoutPresolveTest()
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Subsolver.Highs.Presolve", presolve ? 1 : 0);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FBBT.Use", false);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         auto problem = std::make_shared<Problem>(env);
         double upper = static_cast<double>(std::numeric_limits<HighsInt>::max());

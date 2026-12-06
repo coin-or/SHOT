@@ -16,15 +16,26 @@
 namespace SHOT
 {
 
-TaskGoto::TaskGoto(EnvironmentPtr envPtr, std::string taskID) : TaskBase(envPtr), gotoTaskID(taskID) { }
+TaskGoto::TaskGoto(EnvironmentPtr envPtr, std::string taskID, const TaskHandlerPtr& handler)
+    : TaskBase(envPtr), gotoTaskID(taskID), taskHandler(handler), isHandlerGiven(handler != nullptr)
+{
+}
 
 TaskGoto::~TaskGoto() = default;
 
 void TaskGoto::run()
 {
+    auto handler = isHandlerGiven ? taskHandler.lock() : env->tasks;
+
+    if(!handler)
+    {
+        env->output->outputError("Could not go to task " + gotoTaskID + ", since its task handler no longer exists.");
+        return;
+    }
+
     try
     {
-        env->tasks->setNextTask(gotoTaskID);
+        handler->setNextTask(gotoTaskID);
     }
     catch(TaskExceptionNotFound&)
     {

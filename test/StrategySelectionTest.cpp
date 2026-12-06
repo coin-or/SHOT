@@ -520,7 +520,7 @@ bool testExplicitQuadraticStrategies(ES_MIPSolver backend)
                         auto env = solver.getEnvironment();
                         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                         solver.updateSetting("Model.Reformulation.Quadratics.Strategy", strategy);
-                        solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                        solver.updateSetting("Presolve.FBBT.Use", false);
                         solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                         solver.updateSetting("Output.File.LogLevel", static_cast<int>(E_LogLevel::Off));
                         auto problem = makeProblem(env, test, discrete, maximize);
@@ -587,7 +587,7 @@ bool testForcedIntegerBilinearReformulation(ES_MIPSolver backend)
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 solver.updateSetting("Model.Reformulation.Bilinear.IntegerFormulation",
                     static_cast<int>(ES_ReformulateBilinearInteger::Yes));
-                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                solver.updateSetting("Presolve.FBBT.Use", false);
                 solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver.updateSetting("Output.File.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -798,7 +798,7 @@ bool testMixedPolynomialQuadratics(ES_MIPSolver backend)
         auto env = solver.getEnvironment();
         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver.updateSetting("Presolve.FBBT.Use", false);
         solver.updateSetting("Primal.FixedInteger.Use", false);
         solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
         solver.updateSetting("Termination.TimeLimit", 5.0);

@@ -82,6 +82,7 @@ CallbackContext::CallbackContext(EnvironmentPtr envPtr, E_CallbackLocation locat
     : location(location)
     , env(envPtr)
     , originalProblem(envPtr->problem)
+    , presolvedProblem(envPtr->isPresolved ? envPtr->presolvedProblem : nullptr)
     , reformulatedProblem(envPtr->reformulatedProblem)
 {
     const double infinity = std::numeric_limits<double>::infinity();
@@ -195,6 +196,12 @@ ProblemPtr CallbackContext::getOriginalProblem() const
     return (originalProblem);
 }
 
+ProblemPtr CallbackContext::getPresolvedProblem() const
+{
+    checkValid();
+    return (presolvedProblem);
+}
+
 ProblemPtr CallbackContext::getReformulatedProblem() const
 {
     checkValid();
@@ -247,6 +254,7 @@ void CallbackContext::invalidate()
 
     env.reset();
     originalProblem.reset();
+    presolvedProblem.reset();
     reformulatedProblem.reset();
 
     releaseData();
