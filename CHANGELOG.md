@@ -265,7 +265,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `(x - 10)*(x - 10)`, becomes a square. Before, they were nonlinear
   expressions of unknown convexity, so that, e.g., a convex quadratic objective
   function was treated as nonconvex, while the same problem from a GAMS file
-  was quadratic. Linear and quadratic terms that cancel are also removed.
+  was quadratic. Linear and quadratic terms that cancel are also removed
+  ([#372]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -704,6 +705,7 @@ Changes since SHOT 1.1.
 [#366]: https://github.com/coin-or/SHOT/pull/366
 [#369]: https://github.com/coin-or/SHOT/pull/369
 [#370]: https://github.com/coin-or/SHOT/pull/370
+[#372]: https://github.com/coin-or/SHOT/pull/372
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
