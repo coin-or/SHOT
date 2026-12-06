@@ -144,6 +144,10 @@ struct BoundTighteningResult
     // Whether a time limit stopped the tightening before it converged or reached its iteration limit
     bool isInterrupted = false;
 
+    // The passes over the constraints of feasibility-based bound tightening and their time
+    int numberOfPasses = 0;
+    double time = 0.0;
+
     E_BoundTighteningOutcome getOutcome() const
     {
         if(numberOfContradictions > 0)
@@ -161,8 +165,64 @@ struct BoundTighteningResult
         numberOfTightenedVariables += other.numberOfTightenedVariables;
         numberOfContradictions += other.numberOfContradictions;
         isInterrupted = isInterrupted || other.isInterrupted;
+        numberOfPasses += other.numberOfPasses;
+        time += other.time;
         return (*this);
     }
+};
+
+// One step of presolve, e.g., a round of optimality-based bound tightening, and what it did
+struct PresolveStep
+{
+    E_PresolveStepType type = E_PresolveStepType::FBBT;
+
+    // E.g., "feasibility-based after optimality-based"
+    std::string description;
+
+    int numberOfTightenedVariables = 0;
+
+    // The passes over the constraints of feasibility-based bound tightening, or the LP problems solved in
+    // optimality-based bound tightening
+    int numberOfPasses = 0;
+
+    // Bounds that would have emptied the domain of a variable, which were not applied
+    int numberOfContradictions = 0;
+
+    // Why the step stopped before it was completed, e.g., "time limit", or empty if it was completed
+    std::string stopReason;
+
+    // The objective cutoff used by optimality-based bound tightening, in the sense of the original problem
+    std::optional<double> objectiveCutoff;
+
+    double time = 0.0;
+};
+
+// What presolve did to one problem, the original or the reformulated one
+struct PresolveProblemSummary
+{
+    // Whether presolve was run on the problem
+    bool isPerformed = false;
+
+    std::vector<PresolveStep> steps;
+
+    // The variables whose bounds were tightened, counting a variable tightened by several steps once for each step
+    int numberOfTightenedVariables = 0;
+
+    int numberOfContradictions = 0;
+    E_BoundTighteningOutcome outcome = E_BoundTighteningOutcome::Unchanged;
+
+    // The bounds of the objective function after presolve, in the sense of the problem, if presolve has given them
+    std::optional<double> objectiveLowerBound;
+    std::optional<double> objectiveUpperBound;
+
+    double time = 0.0;
+};
+
+// What presolve did, first to the original problem and then to the reformulated problem
+struct PresolveSummary
+{
+    PresolveProblemSummary originalProblem;
+    PresolveProblemSummary reformulatedProblem;
 };
 
 struct SolutionPoint
@@ -314,6 +374,9 @@ struct SolutionStatistics
     int numberOfProblemsMinimaxLP = 0;
 
     int numberOfProblemsFixedNLP = 0;
+
+    // The time of presolve, of the original and the reformulated problem, before the solution process
+    double presolveTime = 0.0;
 
     // The exhaustive search of the combinations of the discrete variables in the fixed-integer strategy. A combination
     // is feasible if a solution was returned for its NLP problem, infeasible if the NLP problem was returned as

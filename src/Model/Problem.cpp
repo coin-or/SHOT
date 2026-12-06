@@ -1821,14 +1821,17 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSummaryShown)
+BoundTighteningResult Problem::doFBBT(const std::string& timer)
 {
-    env->timing->startTimer("BoundTightening");
+    std::string usedTimer = timer;
 
-    double startTime = env->timing->getElapsedTime("BoundTightening");
+    if(usedTimer.empty())
+        usedTimer = properties.isReformulated ? "PresolveFBBTReformulated" : "PresolveFBBTOriginal";
 
-    std::string timer = properties.isReformulated ? "BoundTighteningFBBTReformulated" : "BoundTighteningFBBTOriginal";
-    env->timing->startTimer(timer);
+    env->timing->startTimer(usedTimer);
+    // A new timer is not running until it is restarted
+    Timer stopwatch("FBBT");
+    stopwatch.restart();
 
     int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
     double timeLimit = env->settings->getSetting<double>("Presolve.FBBT.TimeLimit");
@@ -1839,7 +1842,7 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
     // The bound tightening is also stopped by the time limit of the solver, since it is performed when the problem is
     // set, and the solution time would otherwise run over the limit before the solution has even started
     double timeLeft = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
-    double timeEnd = startTime + std::min(timeLimit, std::max(timeLeft, 0.0));
+    double timeEnd = std::min(timeLimit, std::max(timeLeft, 0.0));
 
     int numberOfTightenedVariablesBefore = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
         [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
@@ -1857,13 +1860,13 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
 
         for(auto& C : linearConstraints)
         {
-            if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+            if(stopwatch.elapsed() > timeEnd)
             {
                 stopTightening = true;
                 break;
             }
 
-            boundsUpdated = doFBBTOnConstraint(C, timeEnd) || boundsUpdated;
+            boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
         }
 
         anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
@@ -1873,13 +1876,13 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
 
         for(auto& C : quadraticConstraints)
         {
-            if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+            if(stopwatch.elapsed() > timeEnd)
             {
                 stopTightening = true;
                 break;
             }
 
-            boundsUpdated = doFBBTOnConstraint(C, timeEnd) || boundsUpdated;
+            boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
         }
 
         anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
@@ -1891,13 +1894,13 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
         {
             for(auto& C : nonlinearConstraints)
             {
-                if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+                if(stopwatch.elapsed() > timeEnd)
                 {
                     stopTightening = true;
                     break;
                 }
 
-                boundsUpdated = doFBBTOnConstraint(C, timeEnd) || boundsUpdated;
+                boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
             }
         }
 
@@ -1919,32 +1922,16 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
     result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore;
     result.numberOfContradictions = numberOfBoundContradictions - numberOfContradictionsBefore;
     result.isInterrupted = stopTightening;
+    result.numberOfPasses = numberOfPasses;
 
-    env->timing->stopTimer(timer);
+    stopwatch.stop();
+    result.time = stopwatch.elapsed();
+    env->timing->stopTimer(usedTimer);
 
-    auto outputSummary = [&](const std::string& message)
-    {
-        if(isSummaryShown)
-            env->output->outputInfo(message);
-        else
-            env->output->outputDebug(message);
-    };
-
-    outputSummary(fmt::format("  - {}: {} variables tightened in {} {}.", description,
-        result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes"));
-    env->output->outputDebug(
-        fmt::format("  - {} bound tightening took {:.2f} s.", description, env->timing->getElapsedTime(timer)));
-
-    if(result.numberOfContradictions > 0)
-    {
-        outputSummary(
-            fmt::format("  - {} bounds would have emptied the domains of variables.", result.numberOfContradictions));
-    }
-
-    if(result.isInterrupted)
-        outputSummary("  - Bound tightening was stopped by its time limit.");
-
-    env->timing->stopTimer("BoundTightening");
+    env->output->outputDebug(fmt::format("  - Feasibility-based: {} variables tightened in {} {}, {} contradicting "
+                                         "bounds, in {:.2f} s{}.",
+        result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes",
+        result.numberOfContradictions, result.time, result.isInterrupted ? " (stopped: time limit)" : ""));
 
     return (result);
 }
@@ -2155,7 +2142,7 @@ namespace
     };
 } // namespace
 
-bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd)
+bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd)
 {
     bool boundsUpdated = false;
 
@@ -2188,7 +2175,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             {
                 auto& T = terms[i];
 
-                if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+                if(stopwatch.elapsed() > timeEnd)
                     break;
 
                 if(Utilities::isAlmostZero(T->coefficient))
@@ -2212,7 +2199,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             }
         }
 
-        if(constraint->properties.hasQuadraticTerms && env->timing->getElapsedTime("BoundTightening") < timeEnd)
+        if(constraint->properties.hasQuadraticTerms && stopwatch.elapsed() < timeEnd)
         {
             Interval otherTermsBound(constraint->constant);
 
@@ -2239,7 +2226,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             {
                 auto& T = terms[i];
 
-                if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+                if(stopwatch.elapsed() > timeEnd)
                     break;
 
                 if(Utilities::isAlmostZero(T->coefficient))
@@ -2293,7 +2280,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             }
         }
 
-        if(constraint->properties.hasMonomialTerms && env->timing->getElapsedTime("BoundTightening") < timeEnd)
+        if(constraint->properties.hasMonomialTerms && stopwatch.elapsed() < timeEnd)
         {
             Interval otherTermsBound(constraint->constant);
 
@@ -2319,7 +2306,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             {
                 auto& T = terms[i];
 
-                if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+                if(stopwatch.elapsed() > timeEnd)
                     break;
 
                 if(Utilities::isAlmostZero(T->coefficient))
@@ -2361,7 +2348,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             }
         }
 
-        if(constraint->properties.hasSignomialTerms && env->timing->getElapsedTime("BoundTightening") < timeEnd)
+        if(constraint->properties.hasSignomialTerms && stopwatch.elapsed() < timeEnd)
         {
             Interval otherTermsBound(constraint->constant);
 
@@ -2387,7 +2374,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             {
                 auto& T = terms[i];
 
-                if(env->timing->getElapsedTime("BoundTightening") > timeEnd)
+                if(stopwatch.elapsed() > timeEnd)
                     break;
 
                 if(Utilities::isAlmostZero(T->coefficient))
@@ -2430,7 +2417,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd
             }
         }
 
-        if(constraint->properties.hasNonlinearExpression && env->timing->getElapsedTime("BoundTightening") < timeEnd)
+        if(constraint->properties.hasNonlinearExpression && stopwatch.elapsed() < timeEnd)
         {
             Interval otherTermsBound(constraint->constant);
 

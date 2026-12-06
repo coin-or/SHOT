@@ -37,6 +37,9 @@ public:
     // Whether presolve has started for the current problem, i.e., whether presolvedProblem is shown to the user
     bool isPresolved = false;
 
+    // What presolve did to the original and the reformulated problem
+    PresolveSummary presolveSummary;
+
     ProblemPtr reformulatedProblem;
     ModelingSystemPtr modelingSystem;
     DualSolverPtr dualSolver;

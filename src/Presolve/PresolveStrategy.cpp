@@ -117,9 +117,23 @@ void PresolveStrategy::run()
     if(env->results->isInfeasibilityProven)
         return;
 
-    env->timing->startTimer("BoundTightening");
+    env->timing->startTimer("Presolve");
+    double startTime = env->timing->getElapsedTime("Presolve");
+
     tasks->run();
-    env->timing->stopTimer("BoundTightening");
+
+    env->timing->stopTimer("Presolve");
+
+    // Also when a task has terminated the task list, e.g., a callback that has terminated SHOT
+    auto summary = record->getSummary();
+    summary.time = env->timing->getElapsedTime("Presolve") - startTime;
+
+    if(record->problem->properties.isReformulated)
+        env->presolveSummary.reformulatedProblem = summary;
+    else
+        env->presolveSummary.originalProblem = summary;
+
+    env->solutionStatistics.presolveTime = env->timing->getElapsedTime("Presolve");
 }
 
 } // namespace SHOT

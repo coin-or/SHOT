@@ -12,6 +12,8 @@
 
 #include "TaskPerformOBBT.h"
 
+#include "../Output.h"
+
 #include <utility>
 
 namespace SHOT
@@ -32,7 +34,10 @@ void TaskPresolveOBBTRound::run()
     taskPerformOBBT.round = record->OBBTRound;
     taskPerformOBBT.timeOfEarlierRounds = record->OBBTTime;
     taskPerformOBBT.givenCutoff = record->cutoff;
-    taskPerformOBBT.isSummaryShown = record->isSummaryShown;
+
+    if(record->isDuringSolution)
+        taskPerformOBBT.timer = "BoundTighteningDuringSolution";
+
     taskPerformOBBT.run();
 
     record->OBBTTime += taskPerformOBBT.time;
@@ -42,6 +47,17 @@ void TaskPresolveOBBTRound::run()
 
     record->isTightenedByOBBT = record->isTightenedByOBBT || taskPerformOBBT.numberOfTightenedBounds > 0;
     record->result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
+
+    PresolveStep step;
+    step.type = E_PresolveStepType::OBBT;
+    step.description
+        = (record->OBBTRound > 1) ? fmt::format("Optimality-based, round {}", record->OBBTRound) : "Optimality-based";
+    step.numberOfTightenedVariables = taskPerformOBBT.numberOfTightenedVariables;
+    step.numberOfPasses = taskPerformOBBT.numberOfSolves;
+    step.stopReason = taskPerformOBBT.stopReason;
+    step.objectiveCutoff = taskPerformOBBT.objectiveCutoff;
+    step.time = taskPerformOBBT.time;
+    record->steps.push_back(step);
 }
 
 std::string TaskPresolveOBBTRound::getType()

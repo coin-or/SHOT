@@ -213,3 +213,97 @@ class TestInfeasibility:
 
         assert solver.getSolutionStatistics().numberOfIterations > 0
         assert not solver.hasPrimalSolution()
+
+
+class TestPresolveSummary:
+    """getPresolveSummary() shows the steps of presolve on the original and the reformulated problem."""
+
+    def make_problem(self, solver):
+        """2*i1 >= 3 gives i1 >= 2, and i1 + 3*i2 <= 4.5 then gives i2 <= 0. i2 is also in the nonlinear constraint,
+        so that the problem is not solved by the MIP solver alone and its bounds are tightened."""
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        i1 = problem.addVariable("i1", SHOTpy.VariableType.Integer, -10.0, 10.0)
+        i2 = problem.addVariable("i2", SHOTpy.VariableType.Integer, -10.0, 10.0)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.1, 5.0)
+
+        problem.setObjective(i1 - i2 + SHOTpy.exp(x))
+        problem.addConstraint(2 * i1 >= 3, "c1")
+        problem.addConstraint(i1 + 3 * i2 <= 4.5, "c2")
+        problem.addConstraint(SHOTpy.exp(x) + SHOTpy.square(i2) - x * i1 <= 20, "c3")
+        problem.finalize()
+        return problem
+
+    def test_summary_of_bound_tightening(self):
+        """Feasibility-based bound tightening tightens i1 and i2 in the original problem, followed by the rounds of
+        optimality-based bound tightening."""
+        import SHOTpy
+
+        solver = make_solver()
+        solver.updateSetting("Presolve.OBBT.Use", True)
+        solver.updateSetting("Presolve.OBBT.MaxRounds", 2)
+
+        summary = solver.getPresolveSummary()
+        assert not summary.originalProblem.isPerformed
+        assert not summary.reformulatedProblem.isPerformed
+
+        assert solver.setProblem(self.make_problem(solver))
+        summary = solver.getPresolveSummary()
+
+        original = summary.originalProblem
+        assert original.isPerformed
+        assert original.steps[0].type == SHOTpy.PresolveStepType.FBBT
+        assert original.steps[0].description == "Feasibility-based"
+        assert original.steps[0].numberOfTightenedVariables >= 2
+        assert original.steps[0].numberOfPasses >= 1
+        assert original.steps[1].type == SHOTpy.PresolveStepType.OBBT
+        assert original.steps[1].numberOfPasses >= 1
+        assert original.numberOfTightenedVariables == sum(S.numberOfTightenedVariables for S in original.steps)
+        assert original.numberOfContradictions == 0
+        assert original.outcome == SHOTpy.BoundTighteningOutcome.Reduced
+        assert original.objectiveLowerBound is not None and original.objectiveUpperBound is not None
+        assert original.objectiveLowerBound <= original.objectiveUpperBound
+
+        reformulated = summary.reformulatedProblem
+        assert reformulated.isPerformed
+        assert reformulated.steps[0].type == SHOTpy.PresolveStepType.FBBT
+
+        # The time of presolve is that of both problems, and the steps are part of it
+        presolveTime = solver.getSolutionStatistics().presolveTime
+        assert presolveTime == pytest.approx(original.time + reformulated.time, abs=1e-6)
+        assert sum(S.time for S in original.steps) <= original.time + 1e-6
+
+    def test_summary_is_reset(self):
+        """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is
+        given."""
+        solver = make_solver()
+
+        assert solver.setProblem(self.make_problem(solver))
+        assert solver.getPresolveSummary().originalProblem.isPerformed
+
+        problem = self.make_problem(solver)
+        assert solver.setProblem(problem, problem)
+        summary = solver.getPresolveSummary()
+        assert not summary.originalProblem.isPerformed
+        assert not summary.reformulatedProblem.isPerformed
+        assert summary.originalProblem.steps == []
+
+    def test_summary_of_callback(self):
+        """A bound from a callback is a step of its own."""
+        import SHOTpy
+
+        solver = make_solver()
+
+        def callback(ctx):
+            if not ctx.isReformulatedProblem:
+                ctx.setVariableBounds(2, float("-inf"), 4.0)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundTightening, callback)
+        assert solver.setProblem(self.make_problem(solver))
+
+        steps = solver.getPresolveSummary().originalProblem.steps
+        callbackSteps = [S for S in steps if S.type == SHOTpy.PresolveStepType.Callback]
+        assert len(callbackSteps) == 1
+        assert callbackSteps[0].description == "Callback"
+        assert callbackSteps[0].numberOfTightenedVariables == 1

@@ -96,12 +96,13 @@ void Solver::createTimers()
     env->timing->createTimer("ProblemReformulation", "- problem reformulation");
     env->timing->createTimer("ProblemReformulationEigenDecomp", "  - eigenvalue decomposition");
     env->timing->createTimer("ProblemReformulationLDLDecomp", "  - LDL decomposition");
-    env->timing->createTimer("BoundTightening", "- bound tightening");
-    env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
-    env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
-    env->timing->createTimer("BoundTighteningOBBTReformulated", "  - optimality based (reformulated problem)");
-    env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
-    env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
+    env->timing->createTimer("Presolve", "- presolve");
+    env->timing->createTimer("PresolveInitialPOA", "  - initial outer approximation");
+    env->timing->createTimer("PresolveOBBTOriginal", "  - optimality-based (original problem)");
+    env->timing->createTimer("PresolveOBBTReformulated", "  - optimality-based (reformulated problem)");
+    env->timing->createTimer("PresolveFBBTOriginal", "  - feasibility-based (original problem)");
+    env->timing->createTimer("PresolveFBBTReformulated", "  - feasibility-based (reformulated problem)");
+    env->timing->createTimer("BoundTighteningDuringSolution", "- bound tightening during the solution");
 }
 
 Solver::Solver()
@@ -258,6 +259,7 @@ bool Solver::setProblem(std::string fileName)
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
     env->presolvedProblem.reset();
     env->isPresolved = false;
+    env->presolveSummary = PresolveSummary();
 
     // The solution time starts here and not when the solver was created, since the time in between is spent in the
     // caller's code, e.g., waiting between the cells of a notebook, and would count against the time limit
@@ -395,13 +397,13 @@ bool Solver::setProblem(std::string fileName)
             env->problem->name = problemName.string();
 
 #ifdef SIMPLE_OUTPUT_CHARS
-        env->output->outputInfo(
-            "- Bound tightening "
-            "----------------------------------------------------------------------------------------------------");
+        env->output->outputInfo("- Presolve "
+                                "------------------------------------------------------"
+                                "------------------------------------------------------");
 #else
-        env->output->outputInfo(
-            "- Bound tightening "
-            "───────────────────────────────────────────────────────────────────────────────────────────────────╴");
+        env->output->outputInfo("- Presolve "
+                                "──────────────────────────────────────────────────────"
+                                "─────────────────────────────────────────────────────╴");
 #endif
 
         if(env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue")
@@ -493,6 +495,7 @@ bool Solver::setProblem(
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
     env->presolvedProblem.reset();
     env->isPresolved = false;
+    env->presolveSummary = PresolveSummary();
 
     // The solution time starts here for a problem built through the API, e.g. in Python, since the time since the
     // solver was created is spent in the caller's code, or waiting between the cells of a notebook, and would count
