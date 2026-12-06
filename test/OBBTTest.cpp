@@ -28,6 +28,7 @@
 #include "../src/Model/Variables.h"
 #include "../src/Tasks/TaskPerformIncumbentOBBT.h"
 #include "../src/Tasks/TaskPerformOBBT.h"
+#include "../src/Tasks/TaskPushBoundsToDualProblem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1642,6 +1643,74 @@ bool incumbentCutoffTest()
 // the first constraint gives 8 <= 3x + 2 + y^3 <= 3x + 10, i.e., x >= -2/3, and in the same way y >= -2/3. The feasible
 // points have x, y >= 0. Without envelopes, the columns of the powers only have bounds, and no bound is tightened.
 // FBBT is not used.
+// Bounds tightened during the solution process are passed to the dual problem only if neither they nor their
+// propagation in the reformulated problem give a contradiction there. A batch with a bound of x that contradicts its
+// bound in the reformulated problem, and a valid tighter bound of y, therefore updates no bound in the MIP solver,
+// while the valid bound alone updates y.
+bool boundPushContradictionTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(bool isContradictory : { false, true })
+        {
+            auto solver = createSolver(mipSolver, false);
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+            auto env = solver->getEnvironment();
+
+            if(!solver->setProblem(createCutoffProblem(env, false)) || !solver->solveProblem())
+            {
+                std::cout << name << ": the problem could not be solved.\n";
+                passed = false;
+                break;
+            }
+
+            auto& MIPSolver = env->dualSolver->MIPSolver;
+            auto problem = env->presolvedProblem;
+            auto& reformulatedVariables = env->reformulatedProblem->allVariables;
+
+            auto record = std::make_shared<PresolveRecord>();
+            record->problem = problem;
+            record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
+            record->isTightenedByOBBT = true;
+
+            double upperBoundBefore = MIPSolver->getCurrentVariableBounds(1).second;
+            double newUpperBound = 0.5 * (reformulatedVariables[1]->lowerBound + reformulatedVariables[1]->upperBound);
+            problem->allVariables[1]->upperBound = newUpperBound;
+
+            if(isContradictory)
+                problem->allVariables[0]->lowerBound = reformulatedVariables[0]->upperBound + 1.0;
+
+            TaskPushBoundsToDualProblem(env, record).run();
+
+            double upperBoundAfter = MIPSolver->getCurrentVariableBounds(1).second;
+
+            std::cout << name << (isContradictory ? ", with" : ", without")
+                      << " a contradiction: " << record->numberOfUpdatedDualVariables
+                      << " variables updated in the dual problem, upper bound "
+                      << "of y " << upperBoundBefore << " before and " << upperBoundAfter << " after\n";
+
+            // Gurobi shows a changed bound only after its model is updated, e.g., by the next solve
+            bool isBoundShown = mipSolver != ES_MIPSolver::Gurobi;
+
+            bool isExpected = isContradictory
+                ? (record->numberOfUpdatedDualVariables == 0 && upperBoundAfter == upperBoundBefore)
+                : (record->numberOfUpdatedDualVariables > 0
+                      && (!isBoundShown || std::abs(upperBoundAfter - newUpperBound) < 1e-9));
+
+            if(!isExpected)
+            {
+                std::cout << "  FAILED: expected " << (isContradictory ? "no update" : "the new upper bound of y")
+                          << " in the dual problem.\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
 bool oddPowerRelaxationTest()
 {
     bool passed = true;
@@ -1749,6 +1818,9 @@ int OBBTTest(int argc, char* argv[])
         break;
     case 17:
         passed = oddPowerRelaxationTest();
+        break;
+    case 18:
+        passed = boundPushContradictionTest();
         break;
     }
 

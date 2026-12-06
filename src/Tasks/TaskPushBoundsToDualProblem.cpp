@@ -49,6 +49,9 @@ void TaskPushBoundsToDualProblem::run()
 
     auto& reformulatedVariables = env->reformulatedProblem->allVariables;
 
+    // Copying the bounds and propagating them in the reformulated problem can also give contradictions there
+    int numberOfReformulatedContradictionsBefore = env->reformulatedProblem->numberOfBoundContradictions;
+
     std::vector<std::pair<double, double>> boundsBefore;
     boundsBefore.reserve(reformulatedVariables.size());
 
@@ -70,6 +73,13 @@ void TaskPushBoundsToDualProblem::run()
     // The auxiliary variables of the reformulations get bounds from those of the original variables
     if(env->settings->getSetting<bool>("Presolve.FBBT.Use"))
         env->reformulatedProblem->doFBBT("Feasibility-based of reformulated problem", false);
+
+    if(env->reformulatedProblem->numberOfBoundContradictions > numberOfReformulatedContradictionsBefore)
+    {
+        env->output->outputDebug("        The bounds are not passed to the dual problem, since they give bounds in the "
+                                 "reformulated problem that would empty the domains of variables.");
+        return;
+    }
 
     // A bound in the MIP solver is only tightened, and not to a huge value, which can destabilize its presolve as
     // when the dual problem is created
