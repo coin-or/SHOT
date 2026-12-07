@@ -54,7 +54,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   of substitutions, is limited by `Presolve.ProportionalVariables.MaxFactor`.
   A variable in a monomial or signomial term is not substituted, since the
   term would become an expression whose convexity SHOT may not show. The
-  solution gets values for the substituted variables from the equalities.
+  solution gets values for the substituted variables from the equalities
+  ([#381]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -303,7 +304,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Primal.Tolerance.Integer`, could relax a big-M constraint and be reported
   with an objective value better than the optimum ([#380]). Such an
   incumbent is now also replaced, if a solution integral to the tolerance is
-  within the gap tolerances of it.
+  within the gap tolerances of it ([#381]).
 - The time of bound tightening in the timing report included only the time
   until the first feasibility-based bound tightening had ended, which stopped
   the timer, and could be less than the time of its own parts ([#376]).
@@ -809,6 +810,7 @@ Changes since SHOT 1.1.
 [#378]: https://github.com/coin-or/SHOT/pull/378
 [#379]: https://github.com/coin-or/SHOT/pull/379
 [#380]: https://github.com/coin-or/SHOT/pull/380
+[#381]: https://github.com/coin-or/SHOT/pull/381
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
