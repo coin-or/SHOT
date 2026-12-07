@@ -49,9 +49,16 @@ void TaskPresolveApplyEdits::run()
 
     auto result = problem->applyPresolveEdits(buffer->edits);
 
-    if(buffer->hasStep)
+    if(result.numberOfAppliedEdits > 0)
+        record->isChangedInRound = true;
+
+    // A step in a later round of the reductions is only shown if it has changed the problem
+    if(buffer->hasStep && (buffer->step.round <= 1 || result.numberOfAppliedEdits > 0))
     {
         buffer->step.numberOfTightenedVariables = result.numberOfTightenedVariables;
+        buffer->step.numberOfFoldedVariables = result.numberOfFoldedVariables;
+        buffer->step.numberOfRemovedConstraints = result.numberOfRemovedConstraints;
+        buffer->step.numberOfRemovedConstraintSides = result.numberOfRemovedConstraintSides;
         buffer->step.time += env->timing->getElapsedTime("Total") - startTime;
         record->steps.push_back(buffer->step);
     }

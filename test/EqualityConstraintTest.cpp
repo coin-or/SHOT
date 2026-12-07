@@ -390,6 +390,7 @@ bool EqualityConstraintTestPreserved()
         auto env = solver->getEnvironment();
         solver->updateSetting("Model.Reformulation.Quadratics.Strategy", static_cast<int>(C.quadraticStrategy));
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.RedundantConstraints.Use", false);
         solver->updateSetting("Presolve.InitialPOA.Use", false);
 
         auto problem = createProblem(env);
@@ -692,6 +693,7 @@ bool EqualityConstraintTestPartitioning()
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(strategy));
         solver->updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms", static_cast<int>(strategy));
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.RedundantConstraints.Use", false);
         solver->updateSetting("Presolve.InitialPOA.Use", false);
 
         auto problem = std::make_shared<Problem>(env);
