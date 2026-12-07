@@ -39,7 +39,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   (`Presolve.RedundantConstraints.Use`). A structural reduction needs a
   margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
   |bound|`, since the interval values are not rounded outwards. The presolve
-  report and `PresolveSummary` show what each round changed.
+  report and `PresolveSummary` show what each round changed ([#379]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -784,6 +784,7 @@ Changes since SHOT 1.1.
 [#376]: https://github.com/coin-or/SHOT/pull/376
 [#377]: https://github.com/coin-or/SHOT/pull/377
 [#378]: https://github.com/coin-or/SHOT/pull/378
+[#379]: https://github.com/coin-or/SHOT/pull/379
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
