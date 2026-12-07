@@ -3606,7 +3606,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("OptimalityBased", E_PresolveStepType::OptimalityBased)
         .value("Callback", E_PresolveStepType::Callback)
         .value("FoldFixedVariables", E_PresolveStepType::FoldFixedVariables)
-        .value("RedundantConstraints", E_PresolveStepType::RedundantConstraints);
+        .value("RedundantConstraints", E_PresolveStepType::RedundantConstraints)
+        .value("BigM", E_PresolveStepType::BigM);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
         .def_readonly("description", &PresolveStep::description,
@@ -3631,6 +3632,9 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of constraint sides removed since the bounds of the variables imply them, from constraints "
             "that\n"
             "keep their other side")
+        .def_readonly("numberOfTightenedCoefficients", &PresolveStep::numberOfTightenedCoefficients,
+            "The number of big-M coefficients of binary variables tightened, together with the side of their "
+            "constraint")
         .def_readonly("round", &PresolveStep::round,
             "The round of the reductions the step is in, or 0 for the bound tightening before them")
         .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
@@ -3650,6 +3654,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of constraints removed since the bounds of the variables imply them, in all rounds")
         .def_readonly("numberOfRemovedConstraintSides", &PresolveProblemSummary::numberOfRemovedConstraintSides,
             "The number of constraint sides removed since the bounds of the variables imply them, in all rounds")
+        .def_readonly("numberOfTightenedCoefficients", &PresolveProblemSummary::numberOfTightenedCoefficients,
+            "The number of big-M coefficients of binary variables tightened, in all rounds")
         .def_readonly("numberOfRounds", &PresolveProblemSummary::numberOfRounds,
             "The number of rounds of the reductions, 0 if they were not performed")
         .def_readonly("objectiveLowerBound", &PresolveProblemSummary::objectiveLowerBound,

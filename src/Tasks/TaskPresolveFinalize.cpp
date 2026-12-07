@@ -49,8 +49,8 @@ void TaskPresolveFinalize::run()
             || original.getClassification() != presolved.getClassification())
         {
             env->output->outputInfo(fmt::format("  - Presolved problem: {} -> {} constraints, {} -> {}",
-                original.numberOfNumericConstraints, presolved.numberOfNumericConstraints,
-                original.getClassification(), presolved.getClassification()));
+                original.numberOfNumericConstraints, presolved.numberOfNumericConstraints, original.getClassification(),
+                presolved.getClassification()));
         }
     }
 

@@ -52,6 +52,7 @@ void TaskPresolveInitialize::run()
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.FoldFixedVariables.Use");
     record->useRedundantConstraints
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.RedundantConstraints.Use");
+    record->useBigM = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.BigM.Use");
 
     if(!record->useFBBT)
         return;

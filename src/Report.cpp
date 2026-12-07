@@ -564,6 +564,10 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             work = fmt::format("{} removed, {} {}", S.numberOfRemovedConstraints, S.numberOfRemovedConstraintSides,
                 S.numberOfRemovedConstraintSides == 1 ? "side" : "sides");
             break;
+        case E_PresolveStepType::BigM:
+            work = fmt::format("{} {}", S.numberOfTightenedCoefficients,
+                S.numberOfTightenedCoefficients == 1 ? "coefficient" : "coefficients");
+            break;
         }
 
         // The first round of the reductions follows the bound tightening, and the later ones are numbered

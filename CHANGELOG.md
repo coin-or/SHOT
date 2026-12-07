@@ -40,6 +40,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
   |bound|`, since the interval values are not rounded outwards. The presolve
   report and `PresolveSummary` show what each round changed ([#379]).
+- Presolve tightens big-M coefficients of binary variables in one-sided
+  nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
+  terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
+  becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
+  to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
+  nonlinear constraints, since it only sees their linearizations.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license

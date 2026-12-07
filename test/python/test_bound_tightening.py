@@ -314,6 +314,38 @@ class TestPresolveSummary:
 
         assert solver.solveProblem()
 
+    def test_summary_of_big_m(self):
+        """Big-M tightening tightens the coefficients of the binary variables z1 and z2 in two nonlinear constraints that
+        share x, y and z1."""
+        import SHOTpy
+
+        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
+        # presolve does not reduce it
+        solver = make_solver()
+        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 2.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 2.0)
+        z1 = problem.addVariable("z1", SHOTpy.VariableType.Binary, 0.0, 1.0)
+        z2 = problem.addVariable("z2", SHOTpy.VariableType.Binary, 0.0, 1.0)
+
+        # With x^2 + y^2 <= 8 and x * y + 5 * z1 <= 9, these become x^2 + y^2 + 6 * z1 <= 8 and
+        # x * y + 5 * z1 - 6 * z2 <= 3
+        problem.setObjective(-x - y + z1 + 0.5 * z2)
+        problem.addConstraint(x * x + y * y + 8 * z1 <= 10, "c1")
+        problem.addConstraint(x * y + 5 * z1 - 20 * z2 <= 3, "c2")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+
+        assert original.numberOfTightenedCoefficients == 2
+        steps = [S for S in original.steps if S.type == SHOTpy.PresolveStepType.BigM]
+        assert sum(S.numberOfTightenedCoefficients for S in steps) == 2
+
+        assert solver.solveProblem()
+        assert abs(solver.getPrimalSolution().objValue - (-3.5)) < 1e-4
+
     def test_summary_is_reset(self):
         """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is
         given."""
