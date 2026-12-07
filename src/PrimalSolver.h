@@ -64,6 +64,9 @@ public:
 
 private:
     EnvironmentPtr env;
+
+    // Gives the variables eliminated by presolve their values in a point that SHOT has made
+    void recoverEliminatedVariables(VectorDouble& point, E_PrimalSolutionSource source) const;
 };
 
 } // namespace SHOT

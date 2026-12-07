@@ -30,13 +30,7 @@ void TaskPresolveInitialize::run()
 {
     auto& problem = record->problem;
 
-    auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
-        env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
-
-    // Do not do bound tightening on problems solved by MIP solver
-    bool isSolvedByMIPSolver = problem->properties.isLPProblem || problem->properties.isMILPProblem
-        || (problem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        || (problem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear);
+    bool isSolvedByMIPSolver = TaskPresolveInitialize::isSolvedByMIPSolver(env, problem);
 
     record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use") && !isSolvedByMIPSolver;
 
@@ -69,6 +63,16 @@ void TaskPresolveInitialize::run()
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(problem->objectiveFunction)
             ->nonlinearExpression->tightenBounds(infiniteInterval);
     }
+}
+
+bool TaskPresolveInitialize::isSolvedByMIPSolver(EnvironmentPtr env, ProblemPtr problem)
+{
+    auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
+        env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
+
+    return (problem->properties.isLPProblem || problem->properties.isMILPProblem
+        || (problem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
+        || (problem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear));
 }
 
 std::string TaskPresolveInitialize::getType()

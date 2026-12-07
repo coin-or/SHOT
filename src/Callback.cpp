@@ -539,6 +539,19 @@ void HyperplaneSelectionContext::addHyperplane(const ExternalHyperplane& hyperpl
     if(!std::isfinite(hyperplane.rhsValue))
         throw std::invalid_argument("The right-hand side of the hyperplane is not finite.");
 
+    // A variable eliminated by presolve is an unused column of the dual problem. Every elimination is affine, so the
+    // hyperplane on the variables that replaced it is still linear.
+    if(auto presolvedProblem = getPresolvedProblem(); presolvedProblem && presolvedProblem->hasEliminatedVariables())
+    {
+        auto translated = hyperplane;
+        double constant = 0.0;
+        presolvedProblem->translateLinearFunction(
+            translated.variableIndexes, translated.variableCoefficients, constant);
+        translated.rhsValue -= constant;
+        addedHyperplanes.push_back(translated);
+        return;
+    }
+
     addedHyperplanes.push_back(hyperplane);
 }
 

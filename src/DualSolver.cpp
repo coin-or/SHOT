@@ -546,6 +546,31 @@ bool DualSolver::hasHyperplaneBeenAdded(const VectorDouble& generatedPoint, int 
 
 void DualSolver::addIntegerCut(IntegerCut integerCut)
 {
+    // A discrete variable eliminated by presolve is a function of the others, and an unused column of the dual problem,
+    // so the cut leaves it out; otherwise it would cut off nothing
+    if(env->presolvedProblem && env->presolvedProblem->hasEliminatedVariables())
+    {
+        IntegerCut keptCut = integerCut;
+        keptCut.variableIndexes.clear();
+        keptCut.variableValues.clear();
+
+        for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
+        {
+            if(env->presolvedProblem->isEliminated(integerCut.variableIndexes[i]))
+                continue;
+
+            keptCut.variableIndexes.push_back(integerCut.variableIndexes[i]);
+
+            if(i < integerCut.variableValues.size())
+                keptCut.variableValues.push_back(integerCut.variableValues[i]);
+        }
+
+        if(keptCut.variableIndexes.empty())
+            return;
+
+        integerCut = std::move(keptCut);
+    }
+
     if(env->reformulatedProblem->properties.numberOfIntegerVariables > 0
         || env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0)
     {

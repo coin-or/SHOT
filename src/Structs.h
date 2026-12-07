@@ -215,6 +215,7 @@ struct PresolveProblemSummary
     std::optional<double> objectiveLowerBound;
     std::optional<double> objectiveUpperBound;
 
+    // The time of presolve, for the original problem including the time to copy it into the presolved problem
     double time = 0.0;
 };
 
@@ -223,6 +224,9 @@ struct PresolveSummary
 {
     PresolveProblemSummary originalProblem;
     PresolveProblemSummary reformulatedProblem;
+
+    // The time to copy the problem given by the user into the presolved problem, which presolve changes
+    double copyTime = 0.0;
 };
 
 struct SolutionPoint
