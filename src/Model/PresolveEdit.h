@@ -51,6 +51,7 @@ enum class E_PresolveEditStatus
     Applied,
     Unchanged, // valid, but the problem already had it, e.g., a bound that is not tighter
     Rejected, // a precondition does not hold, e.g., the constraint has been removed or the variable eliminated
+    Protected, // it would eliminate or change a variable or constraint that the user has protected
     Infeasible // it shows that the problem is infeasible, e.g., an empty bound
 };
 
@@ -150,6 +151,9 @@ struct PresolveEditResult
 
     int numberOfAppliedEdits = 0;
     int numberOfRejectedEdits = 0;
+
+    // The edits not applied since they would change a protected variable or constraint
+    int numberOfProtectedEdits = 0;
 
     // The variables whose bounds were tightened by bound edits or by a substitution, counted once each
     int numberOfTightenedVariables = 0;

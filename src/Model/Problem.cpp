@@ -2652,6 +2652,7 @@ ProblemPtr Problem::createCopy(
             variable->properties.hasArtificialUpperBound = V->properties.hasArtificialUpperBound;
             variable->properties.hasLowerBoundBeenTightened = V->properties.hasLowerBoundBeenTightened;
             variable->properties.hasUpperBoundBeenTightened = V->properties.hasUpperBoundBeenTightened;
+            variable->properties.isPresolveProtected = V->properties.isPresolveProtected;
             continue;
         }
 
@@ -2897,6 +2898,7 @@ ProblemPtr Problem::createCopy(
                     destinationConstraint = std::make_shared<LinearConstraint>(C->name, valueLHS, valueRHS);
 
                 destinationConstraint->properties.classification = C->properties.classification;
+                destinationConstraint->properties.isPresolveProtected = C->properties.isPresolveProtected;
             }
             else if(C->properties.classification == E_ConstraintClassification::Linear
                 || (!C->properties.hasNonlinearExpression && !C->properties.hasQuadraticTerms

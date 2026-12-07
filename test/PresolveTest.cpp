@@ -7,7 +7,8 @@
    This software is licensed under the Eclipse Public License 2.0.
    Please see the README and LICENSE files for more information.
 
-   Tests of the presolve infrastructure: the presolve copy of a problem and the edits presolve applies to it.
+   Tests of the presolve infrastructure: the presolve copy of a problem, the edits presolve applies to it, postsolve
+   and protection.
 */
 
 #include "../src/Solver.h"
@@ -29,7 +30,9 @@
 #include <memory>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace SHOT;
@@ -814,6 +817,168 @@ bool presolveSubstitutionOfFilesTest()
     return (passed && numberOfSubstitutions > 0);
 }
 
+// Postsolve of substitutions: a point of the presolved problem with the eliminated variables recovered is feasible in
+// the original problem exactly when it is feasible in the presolved one, and bounds and linear functions on eliminated
+// variables are translated to the variables that replaced them
+bool presolvePostsolveTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    auto presolved = problem->createPresolveCopy();
+    bool passed = true;
+
+    // x = 2z + 0.5, which removes the constraint x - 2z = 0.5
+    presolved->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 2, 2.0, 0.5),
+        PresolveEdit::removeConstraint(getConstraint(presolved, "c4")) });
+
+    std::mt19937 generator(3);
+    int numberOfFeasiblePoints = 0;
+    double tolerance = 1e-9;
+
+    for(int n = 0; n < 5000; n++)
+    {
+        auto point = getRandomPoint(presolved, generator);
+        presolved->recoverEliminatedVariables(point);
+
+        bool isPresolvedFeasible = presolved->areNumericConstraintsFulfilled(point, tolerance)
+            && presolved->areVariableBoundsFulfilled(point, tolerance);
+        bool isOriginalFeasible = problem->areNumericConstraintsFulfilled(point, tolerance)
+            && problem->areVariableBoundsFulfilled(point, tolerance);
+
+        if(isPresolvedFeasible != isOriginalFeasible)
+        {
+            std::cout << "  A recovered point is feasible in only one of the problems.\n";
+            passed = false;
+            break;
+        }
+
+        if(isOriginalFeasible)
+            numberOfFeasiblePoints++;
+    }
+
+    std::cout << "  " << numberOfFeasiblePoints << " of the points are feasible.\n";
+
+    if(numberOfFeasiblePoints == 0)
+        passed = false;
+
+    // A chain, z = 0.5w - 1, is recovered in the reverse order of elimination: w = 3 gives z = 0.5 and x = 1.5
+    presolved->applyPresolveEdits({ PresolveEdit::substituteVariable(2, 3, 0.5, -1.0) });
+
+    VectorDouble point(presolved->allVariables.size(), 0.0);
+    point[3] = 3.0;
+    presolved->recoverEliminatedVariables(point);
+
+    if(point[2] != 0.5 || point[0] != 1.5)
+    {
+        std::cout << "  The chain is recovered as z = " << point[2] << " and x = " << point[0] << ".\n";
+        passed = false;
+    }
+
+    // x in [0, 1] is z in [-0.25, 0.25], which is w in [1.5, 2.5]
+    auto [index, lowerBound, upperBound] = presolved->translateVariableBounds(0, 0.0, 1.0);
+
+    if(index != 3 || !isClose(lowerBound, 1.5) || !isClose(upperBound, 2.5))
+    {
+        std::cout << "  The bounds of x are translated to [" << lowerBound << ", " << upperBound << "] of variable "
+                  << index << ".\n";
+        passed = false;
+    }
+
+    // A variable that is not eliminated keeps its bounds
+    if(presolved->translateVariableBounds(1, 1.0, 2.0) != std::make_tuple(1, 1.0, 2.0))
+    {
+        std::cout << "  The bounds of y are translated.\n";
+        passed = false;
+    }
+
+    // x + z + 2w = (w - 1.5) + (0.5w - 1) + 2w = 3.5w - 2.5
+    std::vector<int> indexes = { 0, 2, 3 };
+    VectorDouble coefficients = { 1.0, 1.0, 2.0 };
+    double constant = 0.0;
+    presolved->translateLinearFunction(indexes, coefficients, constant);
+
+    if(indexes != std::vector<int> { 3 } || !isClose(coefficients[0], 3.5) || !isClose(constant, -2.5))
+    {
+        std::cout << "  The linear function is translated wrongly.\n";
+        passed = false;
+    }
+
+    // A negative factor swaps the ends, and an infinite end stays infinite: x = 3 - y with x >= 0 is y <= 3
+    auto negative = problem->createPresolveCopy();
+    negative->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 1, -1.0, 3.0) });
+
+    if(negative->translateVariableBounds(0, 0.0, SHOT_DBL_MAX) != std::make_tuple(1, SHOT_DBL_MIN, 3.0)
+        || negative->translateVariableBounds(0, 0.0, 1.0) != std::make_tuple(1, 2.0, 3.0))
+    {
+        std::cout << "  The bounds with a negative factor are translated wrongly.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// Presolve does not change protected variables and constraints, but still tightens the bounds of protected variables,
+// and the presolve copy keeps the protection
+bool presolveProtectionTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    problem->setVariablePresolveProtected(0);
+    getConstraint(problem, "c1")->setPresolveProtected();
+
+    bool passed = true;
+
+    try
+    {
+        problem->setVariablePresolveProtected(100);
+        std::cout << "  An index that is not one of a variable is accepted.\n";
+        passed = false;
+    }
+    catch(const std::out_of_range&)
+    {
+    }
+
+    auto copy = problem->createPresolveCopy();
+    auto c1 = getConstraint(copy, "c1");
+
+    if(!copy->allVariables[0]->properties.isPresolveProtected || !c1->properties.isPresolveProtected
+        || copy->allVariables[1]->properties.isPresolveProtected)
+    {
+        std::cout << "  The copy does not keep the protection.\n";
+        passed = false;
+    }
+
+    using S = E_PresolveEditStatus;
+
+    auto result = copy->applyPresolveEdits({
+        PresolveEdit::substituteVariable(0, 2, 2.0, 0.5), // a protected variable
+        PresolveEdit::tightenVariableBounds(0, -1.0, 2.0), // bounds of a protected variable
+        PresolveEdit::removeConstraint(c1), // a protected constraint
+        PresolveEdit::removeConstraintSide(c1, E_ConstraintSide::Upper), PresolveEdit::setLinearCoefficient(c1, 1, 3.0),
+        PresolveEdit::substituteVariable(2, 3, 0.5, -1.0), // z is in the protected constraint
+        PresolveEdit::substituteVariable(3, 1, 1.0, 0.0) // w is not
+    });
+
+    passed = hasStatuses(result,
+                 { S::Protected, S::Applied, S::Protected, S::Protected, S::Protected, S::Protected, S::Applied },
+                 "protection")
+        && passed;
+
+    if(result.numberOfProtectedEdits != 5 || result.numberOfRejectedEdits != 0 || !getConstraint(copy, "c1"))
+    {
+        std::cout << "  The protected edits are not counted.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -844,6 +1009,14 @@ int PresolveTest(int argc, char* argv[])
     case 5:
         std::cout << "Starting test of substituting variables in problems read from files:\n";
         passed = presolveSubstitutionOfFilesTest();
+        break;
+    case 6:
+        std::cout << "Starting test of postsolve of substitutions:\n";
+        passed = presolvePostsolveTest();
+        break;
+    case 7:
+        std::cout << "Starting test of protected variables and constraints:\n";
+        passed = presolveProtectionTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

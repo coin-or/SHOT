@@ -23,8 +23,22 @@
 namespace SHOT
 {
 
+void PrimalSolver::recoverEliminatedVariables(VectorDouble& point, E_PrimalSolutionSource source) const
+{
+    // A variable eliminated by presolve is an unused column of the reformulated problem, so a point that SHOT has made
+    // there has no value for it. A point from outside SHOT, e.g., from a callback, is used as given and checked in the
+    // original problem.
+    if(source == E_PrimalSolutionSource::ExternalPrimalSolution || !env->presolvedProblem
+        || !env->presolvedProblem->hasEliminatedVariables())
+        return;
+
+    env->presolvedProblem->recoverEliminatedVariables(point);
+}
+
 bool PrimalSolver::addPrimalSolutionCandidate(VectorDouble pt, E_PrimalSolutionSource source, int iter)
 {
+    recoverEliminatedVariables(pt, source);
+
     // Only keep variables from the original problem (remove auxiliary variables from reformulated problem)
     if((int)pt.size() > env->problem->properties.numberOfVariables)
         pt.resize(env->problem->properties.numberOfVariables);
@@ -65,6 +79,8 @@ void PrimalSolver::addPrimalSolutionCandidates(std::vector<VectorDouble> pts, E_
 
 bool PrimalSolver::addPrimalSolutionCandidate(SolutionPoint pt, E_PrimalSolutionSource source)
 {
+    recoverEliminatedVariables(pt.point, source);
+
     // Only keep variables from the original problem (remove auxiliary variables from reformulated problem)
     if((int)pt.point.size() > env->problem->properties.numberOfVariables)
         pt.point.resize(env->problem->properties.numberOfVariables);

@@ -272,6 +272,7 @@ class TestPresolveSummary:
         # The time of presolve is that of both problems, and the steps are part of it
         presolveTime = solver.getSolutionStatistics().presolveTime
         assert presolveTime == pytest.approx(original.time + reformulated.time, abs=1e-6)
+        assert 0.0 <= summary.copyTime <= original.time
         assert sum(S.time for S in original.steps) <= original.time + 1e-6
 
     def test_summary_is_reset(self):
@@ -307,3 +308,39 @@ class TestPresolveSummary:
         assert len(callbackSteps) == 1
         assert callbackSteps[0].description == "Callback"
         assert callbackSteps[0].numberOfTightenedVariables == 1
+
+
+class TestPresolveProtection:
+    """Variables and constraints the user protects stay in the presolved problem, which is a copy of the problem."""
+
+    def test_protection_is_kept_in_the_presolved_problem(self):
+        import SHOTpy
+
+        solver = make_solver()
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.1, 5.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 5.0)
+        i = problem.addVariable("i", SHOTpy.VariableType.Integer, 0.0, 10.0)
+
+        # x and y are in both nonlinear constraints
+        problem.setObjective(x + y + i)
+        problem.addConstraint(SHOTpy.exp(x) + x * y >= 2, "c1")
+        problem.addConstraint(SHOTpy.square(x) + SHOTpy.square(y) - i <= 20, "c2")
+        problem.finalize()
+
+        problem.setVariablePresolveProtected(1)
+        problem.getConstraint("c2").setPresolveProtected()
+        problem.getVariable(2).setPresolveProtected(False)
+
+        with pytest.raises(IndexError):
+            problem.setVariablePresolveProtected(3)
+
+        assert solver.setProblem(problem)
+        presolved = solver.getPresolvedProblem()
+
+        # The presolved problem is a copy, with the same protection
+        assert presolved is not None
+        assert presolved.getVariable(1) is not problem.getVariable(1)
+        assert [V.properties.isPresolveProtected for V in presolved.allVariables] == [False, True, False]
+        assert presolved.getConstraint("c2").properties.isPresolveProtected
+        assert not presolved.getConstraint("c1").properties.isPresolveProtected

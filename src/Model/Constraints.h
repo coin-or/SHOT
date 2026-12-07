@@ -78,6 +78,9 @@ struct ConstraintProperties
     bool hasSignomialTerms = false;
     bool hasNonlinearExpression = false;
     bool hasNonalgebraicPart = false; // E.g. for external functions
+
+    // Whether presolve keeps the constraint as it is, i.e., never removes it or one of its sides, or changes its terms
+    bool isPresolveProtected = false;
 };
 
 class Constraint
@@ -146,6 +149,10 @@ public:
     double valueLHS = SHOT_DBL_MIN;
     double valueRHS = SHOT_DBL_MAX;
     double constant = 0.0;
+
+    // Presolve never removes a protected constraint or one of its sides, or changes its terms, e.g., for a constraint
+    // whose value a callback uses
+    inline void setPresolveProtected(bool isProtected = true) { properties.isPresolveProtected = isProtected; }
 
     std::shared_ptr<Variables> gradientSparsityPattern;
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> hessianSparsityPattern;

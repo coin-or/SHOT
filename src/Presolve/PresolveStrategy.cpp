@@ -145,8 +145,9 @@ void PresolveStrategy::run()
     if(env->results->isInfeasibilityProven)
         return;
 
-    env->timing->startTimer("Presolve");
+    // Read before the timer starts, so that all the time it runs is in the time of the summary
     double startTime = env->timing->getElapsedTime("Presolve");
+    env->timing->startTimer("Presolve");
 
     tasks->run();
 

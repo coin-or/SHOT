@@ -17,6 +17,7 @@
 #include "../Model/Problem.h"
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace SHOT
@@ -42,11 +43,27 @@ void TaskBoundTighteningCallback::run()
     auto& lowerBounds = context->getProposedVariableLowerBounds();
     auto& upperBounds = context->getProposedVariableUpperBounds();
 
+    // A variable eliminated by presolve is an unused column of the reformulated problem, so its bound is one of the
+    // variable that replaced it
+    auto presolvedProblem = env->presolvedProblem;
+    bool isTranslated
+        = problem->properties.isReformulated && presolvedProblem && presolvedProblem->hasEliminatedVariables();
+
     // The context reports a missing bound as infinite, which SHOT stores as the largest double
     for(size_t i = 0; i < lowerBounds.size(); i++)
     {
-        buffer->edits.push_back(PresolveEdit::tightenVariableBounds(
-            static_cast<int>(i), std::max(lowerBounds[i], SHOT_DBL_MIN), std::min(upperBounds[i], SHOT_DBL_MAX)));
+        int index = static_cast<int>(i);
+        double lowerBound = std::max(lowerBounds[i], SHOT_DBL_MIN);
+        double upperBound = std::min(upperBounds[i], SHOT_DBL_MAX);
+
+        if(isTranslated && index < presolvedProblem->properties.numberOfVariables
+            && presolvedProblem->isEliminated(index))
+        {
+            std::tie(index, lowerBound, upperBound)
+                = presolvedProblem->translateVariableBounds(index, lowerBound, upperBound);
+        }
+
+        buffer->edits.push_back(PresolveEdit::tightenVariableBounds(index, lowerBound, upperBound));
     }
 
     context->invalidate();

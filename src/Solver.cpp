@@ -1322,8 +1322,9 @@ void Solver::createPresolvedProblem()
         return;
     }
 
-    env->timing->startTimer("Presolve");
+    // Read before the timer starts, so that all the time it runs is in the time of the copy
     double startTime = env->timing->getElapsedTime("Presolve");
+    env->timing->startTimer("Presolve");
 
     env->presolvedProblem = env->problem->createPresolveCopy();
 

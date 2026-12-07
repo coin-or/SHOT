@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <stdexcept>
 
 namespace SHOT
 {
@@ -40,6 +41,7 @@ namespace
 
         E_Convexity userFunctionConvexity = E_Convexity::NotSet;
         bool hasNonalgebraicPart = false;
+        bool isPresolveProtected = false;
     };
 
     FunctionParts getParts(const NumericConstraintPtr& constraint)
@@ -48,6 +50,7 @@ namespace
         parts.constant = &constraint->constant;
         parts.userFunctionConvexity = constraint->properties.userFunctionConvexity;
         parts.hasNonalgebraicPart = constraint->properties.hasNonalgebraicPart;
+        parts.isPresolveProtected = constraint->properties.isPresolveProtected;
 
         if(auto linear = std::dynamic_pointer_cast<LinearConstraint>(constraint))
             parts.linearTerms = &linear->linearTerms;
@@ -395,6 +398,92 @@ bool Problem::isEliminated(int variableIndex) const
         [variableIndex](const PresolveSubstitution& S) { return (S.variableIndex == variableIndex); }));
 }
 
+void Problem::setVariablePresolveProtected(int variableIndex, bool isProtected)
+{
+    if(variableIndex < 0 || variableIndex >= static_cast<int>(allVariables.size()))
+        throw std::out_of_range(fmt::format("There is no variable with the index {}.", variableIndex));
+
+    allVariables[variableIndex]->setPresolveProtected(isProtected);
+}
+
+void Problem::recoverEliminatedVariables(VectorDouble& point) const
+{
+    // A variable can be replaced by one that is eliminated later, which is then recovered first
+    for(auto S = eliminatedVariables.rbegin(); S != eliminatedVariables.rend(); ++S)
+    {
+        if(static_cast<size_t>(std::max(S->variableIndex, S->representativeIndex)) >= point.size())
+            continue;
+
+        point[S->variableIndex] = S->factor * point[S->representativeIndex] + S->offset;
+    }
+}
+
+std::tuple<int, double, double> Problem::translateVariableBounds(
+    int variableIndex, double lowerBound, double upperBound) const
+{
+    auto isFinite = [](double bound) { return (std::isfinite(bound) && std::abs(bound) < SHOT_DBL_MAX); };
+
+    // x_k = a * x_j + b in [l, u] is x_j in [(l - b) / a, (u - b) / a], with the ends swapped if a < 0. The
+    // representative can itself have been eliminated later.
+    for(auto& S : eliminatedVariables)
+    {
+        if(S.variableIndex != variableIndex)
+            continue;
+
+        auto transform = [&](double bound, double infinity)
+        { return (isFinite(bound) ? (bound - S.offset) / S.factor : infinity); };
+
+        double lower = (S.factor > 0.0) ? transform(lowerBound, SHOT_DBL_MIN) : transform(upperBound, SHOT_DBL_MIN);
+        double upper = (S.factor > 0.0) ? transform(upperBound, SHOT_DBL_MAX) : transform(lowerBound, SHOT_DBL_MAX);
+
+        return (translateVariableBounds(S.representativeIndex, lower, upper));
+    }
+
+    return (std::make_tuple(variableIndex, lowerBound, upperBound));
+}
+
+void Problem::translateLinearFunction(std::vector<int>& indexes, VectorDouble& coefficients, double& constant) const
+{
+    std::vector<int> translatedIndexes;
+    VectorDouble translatedCoefficients;
+
+    for(size_t i = 0; i < indexes.size(); i++)
+    {
+        int index = indexes[i];
+        double coefficient = coefficients[i];
+
+        // c * x_k = c * a * x_j + c * b, repeated while the representative has also been eliminated
+        for(bool isEliminatedIndex = true; isEliminatedIndex;)
+        {
+            auto S = std::find_if(eliminatedVariables.begin(), eliminatedVariables.end(),
+                [index](const PresolveSubstitution& E) { return (E.variableIndex == index); });
+
+            isEliminatedIndex = (S != eliminatedVariables.end());
+
+            if(!isEliminatedIndex)
+                break;
+
+            constant += coefficient * S->offset;
+            coefficient *= S->factor;
+            index = S->representativeIndex;
+        }
+
+        auto position = std::find(translatedIndexes.begin(), translatedIndexes.end(), index);
+
+        if(position != translatedIndexes.end())
+        {
+            translatedCoefficients[static_cast<size_t>(position - translatedIndexes.begin())] += coefficient;
+            continue;
+        }
+
+        translatedIndexes.push_back(index);
+        translatedCoefficients.push_back(coefficient);
+    }
+
+    indexes = std::move(translatedIndexes);
+    coefficients = std::move(translatedCoefficients);
+}
+
 size_t Problem::getStateHash() const
 {
     size_t hash = 0;
@@ -507,6 +596,12 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             if(!isInProblem(edit.constraint))
                 break;
 
+            if(edit.constraint->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
             removeFromProblem(edit.constraint);
             result.numberOfRemovedConstraints++;
             isStructureChanged = true;
@@ -517,6 +612,12 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         {
             if(!isInProblem(edit.constraint))
                 break;
+
+            if(edit.constraint->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
 
             auto& C = edit.constraint;
             bool isLower = (edit.side == E_ConstraintSide::Lower);
@@ -553,6 +654,12 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
             if(edit.constraint && !isInProblem(edit.constraint))
                 break;
+
+            if(edit.constraint && edit.constraint->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
 
             auto parts = edit.constraint ? getParts(edit.constraint) : getParts(objectiveFunction);
 
@@ -597,6 +704,12 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             auto& eliminated = allVariables[k];
             auto& representative = allVariables[j];
 
+            if(eliminated->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
             auto isSemi = [](const VariablePtr& V)
             {
                 return (V->properties.type == E_VariableType::Semicontinuous
@@ -623,9 +736,11 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                    { return (std::find(S->variables.begin(), S->variables.end(), eliminated) != S->variables.end()); }))
                 break;
 
-            // A function given by the user as convex or concave, or with a part SHOT cannot read, is not changed
+            // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected
+            // constraint is not changed
             std::vector<FunctionParts> functions;
             bool isAllowed = true;
+            bool isProtected = false;
 
             for(auto& C : numericConstraints)
                 functions.push_back(getParts(C));
@@ -634,13 +749,24 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
             for(auto& F : functions)
             {
-                if((F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet)
-                    && containsVariable(F, eliminated))
+                if(!containsVariable(F, eliminated))
+                    continue;
+
+                if(F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet)
                     isAllowed = false;
+
+                if(F.isPresolveProtected)
+                    isProtected = true;
             }
 
             if(!isAllowed)
                 break;
+
+            if(isProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
 
             // The bounds of x_k become bounds of x_j: (bounds of x_k - offset) / factor. An artificial bound of x_k is
             // not a bound of the problem.
@@ -686,12 +812,17 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             result.numberOfAppliedEdits++;
         else if(status == E_PresolveEditStatus::Rejected)
             result.numberOfRejectedEdits++;
+        else if(status == E_PresolveEditStatus::Protected)
+            result.numberOfProtectedEdits++;
 
         if(env->output && status != E_PresolveEditStatus::Applied && status != E_PresolveEditStatus::Unchanged)
         {
             env->output->outputDebug(
                 fmt::format("  - Presolve edit {}{} was {}.", i, edit.reason.empty() ? "" : " (" + edit.reason + ")",
-                    status == E_PresolveEditStatus::Rejected ? "rejected" : "infeasible"));
+                    status == E_PresolveEditStatus::Rejected        ? "rejected"
+                        : status == E_PresolveEditStatus::Protected ? "skipped, since it changes a protected variable "
+                                                                      "or constraint"
+                                                                    : "infeasible"));
         }
 
         if(status == E_PresolveEditStatus::Infeasible)

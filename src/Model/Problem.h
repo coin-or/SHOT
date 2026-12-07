@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "CppAD.h"
@@ -358,6 +359,26 @@ public:
     std::vector<PresolveSubstitution> eliminatedVariables;
 
     bool isEliminated(int variableIndex) const;
+
+    inline bool hasEliminatedVariables() const { return (!eliminatedVariables.empty()); }
+
+    // Presolve never eliminates a protected variable, but still tightens its bounds. Throws std::out_of_range for an
+    // index that is not one of a variable.
+    void setVariablePresolveProtected(int variableIndex, bool isProtected = true);
+
+    // Gives the eliminated variables of a point, whose first values are those of the variables of this problem, their
+    // values from the variables that replaced them, in the reverse order of elimination
+    void recoverEliminatedVariables(VectorDouble& point) const;
+
+    // The bounds on the variable that replaced an eliminated variable, given bounds on the eliminated one, i.e., the
+    // index of the representative and its bounds; for a variable that is not eliminated, the variable and the bounds
+    std::tuple<int, double, double> translateVariableBounds(
+        int variableIndex, double lowerBound, double upperBound) const;
+
+    // Replaces the eliminated variables in a linear function sum(coefficients[i] * x[indexes[i]]) + constant with the
+    // variables that replaced them, which keeps it linear since every elimination is affine. Merges the coefficients of
+    // the same variable.
+    void translateLinearFunction(std::vector<int>& indexes, VectorDouble& coefficients, double& constant) const;
 
     // Checks the edits in the order given and applies those whose preconditions hold, e.g., that a constraint has not
     // been removed or a variable not eliminated by an earlier edit. After an edit that shows that the problem is

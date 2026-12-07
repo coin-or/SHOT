@@ -158,6 +158,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   reformulated problem is given. Presolve today only tightens bounds, which it
   does in the original problem, so this is still the original problem
   ([#373]).
+- Variables and constraints can be protected from presolve, before
+  `setProblem()`, with `Problem::setVariablePresolveProtected()`,
+  `Variable::setPresolveProtected()` and
+  `NumericConstraint::setPresolveProtected()` in C++, and the same methods in
+  SHOTpy. Presolve never eliminates a protected variable, but still tightens
+  its bounds, and never removes, or changes the terms of, a protected
+  constraint. The callbacks get the values of variables that presolve has
+  eliminated in the points SHOT makes, and hyperplanes and bounds on them are
+  translated to the variables that replaced them; see the "Presolve" section
+  of `docs/Callbacks.md`.
 - `Solver::getPresolveSummary()` in C++ and `Solver.getPresolveSummary()` in
   SHOTpy give the steps of presolve on the original and the reformulated
   problem, with the variables each step tightened, its passes or LP problems,

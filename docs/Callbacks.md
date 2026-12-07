@@ -135,6 +135,25 @@ of their functions at the points; a Hessian only has its upper triangle. The fun
 can also be bounded over a box of variable bounds with interval arithmetic. A point of the reformulated problem can also
 be used for the functions of the original problem. The problems must not be modified.
 
+## Presolve
+
+Presolve changes the presolved problem, a copy of the original problem, which is then reformulated.
+`getOriginalProblem()` is always the problem as it was given, with all its constraints. Presolve can replace a variable
+by an affine function of another variable, `x_k = a * x_j + b`; the eliminated variable keeps its index, but no
+constraint or objective uses it, so it is an unused column of the reformulated and the dual problem. Then:
+
+- The points SHOT gives in the reformulated problem, e.g., by `HyperplaneSelection`, `InteriorPointSearch` and the
+  candidates of the primal solutions, have the value `a * x_j + b` for `x_k`. Points from a callback, e.g., from
+  `addPrimalSolution()`, are used as given and checked in the original problem.
+- A hyperplane from `HyperplaneSelection` on `x_k` is translated to one on `x_j`, which is still linear.
+- A bound on `x_k` from `BoundTightening` for the reformulated problem is translated to one on `x_j`.
+
+To keep a variable in the problem, e.g., one whose value a callback uses in the reformulated problem, protect it before
+`setProblem()` with `Problem::setVariablePresolveProtected(index)` or `Variable::setPresolveProtected()`
+(`problem.setVariablePresolveProtected(index)` in Python). Presolve never eliminates a protected variable, but still
+tightens its bounds. `NumericConstraint::setPresolveProtected()` protects a constraint: presolve never removes it or one
+of its sides, or changes its terms.
+
 ## Information available everywhere
 
 All contexts derive from `CallbackContext`, which has:
