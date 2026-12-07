@@ -57,6 +57,9 @@ struct VariableProperties
     bool hasArtificialLowerBound = false;
     bool hasArtificialUpperBound = false;
 
+    // Whether presolve keeps the variable in the problem, i.e., never eliminates it. Its bounds are still tightened.
+    bool isPresolveProtected = false;
+
     int nonlinearVariableIndex = -1;
 };
 
@@ -232,6 +235,10 @@ public:
     Interval getBound();
 
     bool tightenBounds(const Interval bound);
+
+    // Presolve never eliminates a protected variable, e.g., one whose value a callback uses in the reformulated
+    // problem, but still tightens its bounds
+    inline void setPresolveProtected(bool isProtected = true) { properties.isPresolveProtected = isProtected; }
 
     bool isUnbounded();
 

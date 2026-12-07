@@ -759,6 +759,10 @@ void Problem::updateProperties()
 
 void Problem::updateFactorableFunctions()
 {
+    // The functions are built again when presolve has changed the problem
+    factorableFunctions.clear();
+    constraintsWithNonlinearExpressions.clear();
+
     if(properties.numberOfVariablesInNonlinearExpressions == 0)
     {
         return;
@@ -1821,140 +1825,42 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-BoundTighteningResult Problem::doFBBT(const std::string& timer)
-{
-    std::string usedTimer = timer;
-
-    if(usedTimer.empty())
-        usedTimer = properties.isReformulated ? "PresolveFBBTReformulated" : "PresolveFBBTOriginal";
-
-    env->timing->startTimer(usedTimer);
-    // A new timer is not running until it is restarted
-    Timer stopwatch("FBBT");
-    stopwatch.restart();
-
-    int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
-    double timeLimit = env->settings->getSetting<double>("Presolve.FBBT.TimeLimit");
-    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FBBT.UseNonlinear");
-
-    bool stopTightening = false;
-
-    // The bound tightening is also stopped by the time limit of the solver, since it is performed when the problem is
-    // set, and the solution time would otherwise run over the limit before the solution has even started
-    double timeLeft = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
-    double timeEnd = std::min(timeLimit, std::max(timeLeft, 0.0));
-
-    int numberOfTightenedVariablesBefore = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
-        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
-
-    int numberOfContradictionsBefore = numberOfBoundContradictions;
-    int numberOfPasses = 0;
-    bool anyBoundsUpdated = false;
-
-    for(int i = 0; i < numberOfIterations; i++)
-    {
-        bool boundsUpdated = false;
-        numberOfPasses++;
-
-        env->output->outputDebug(fmt::format("  Bound tightening pass {} of {}.", i + 1, numberOfIterations));
-
-        for(auto& C : linearConstraints)
-        {
-            if(stopwatch.elapsed() > timeEnd)
-            {
-                stopTightening = true;
-                break;
-            }
-
-            boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
-        }
-
-        anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
-
-        if(stopTightening)
-            break;
-
-        for(auto& C : quadraticConstraints)
-        {
-            if(stopwatch.elapsed() > timeEnd)
-            {
-                stopTightening = true;
-                break;
-            }
-
-            boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
-        }
-
-        anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
-
-        if(stopTightening)
-            break;
-
-        if(useNonlinearBoundTightening)
-        {
-            for(auto& C : nonlinearConstraints)
-            {
-                if(stopwatch.elapsed() > timeEnd)
-                {
-                    stopTightening = true;
-                    break;
-                }
-
-                boundsUpdated = doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
-            }
-        }
-
-        anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
-
-        if(stopTightening || !boundsUpdated)
-            break;
-    }
-
-    // The bounds of the original variables tightened in the reformulated problem are also bounds in the original
-    // problem
-    if(anyBoundsUpdated)
-        copyTightenedBoundsToOriginalProblem();
-
-    int numberOfTightenedVariablesAfter = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
-        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
-
-    BoundTighteningResult result;
-    result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore;
-    result.numberOfContradictions = numberOfBoundContradictions - numberOfContradictionsBefore;
-    result.isInterrupted = stopTightening;
-    result.numberOfPasses = numberOfPasses;
-
-    stopwatch.stop();
-    result.time = stopwatch.elapsed();
-    env->timing->stopTimer(usedTimer);
-
-    env->output->outputDebug(fmt::format("  - Feasibility-based: {} variables tightened in {} {}, {} contradicting "
-                                         "bounds, in {:.2f} s{}.",
-        result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes",
-        result.numberOfContradictions, result.time, result.isInterrupted ? " (stopped: time limit)" : ""));
-
-    return (result);
-}
-
 int Problem::copyTightenedBoundsToOriginalProblem()
 {
     if(!properties.isReformulated || !env->problem || env->problem.get() == this)
         return (0);
 
+    if(env->presolvedProblem && env->presolvedProblem != env->problem && env->presolvedProblem.get() != this)
+        copyTightenedBoundsTo(env->presolvedProblem, false);
+
+    return (copyTightenedBoundsTo(env->problem, false));
+}
+
+int Problem::copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const
+{
     int numberOfChangedVariables = 0;
+    size_t numberOfVariables = std::min(destination->allVariables.size(), allVariables.size());
 
-    for(size_t k = 0; k < env->problem->allVariables.size(); k++)
+    for(size_t k = 0; k < numberOfVariables; k++)
     {
-        auto& original = env->problem->allVariables[k];
+        auto& variable = destination->allVariables[k];
 
-        double lowerBound = std::max(original->lowerBound, allVariables[k]->lowerBound);
-        double upperBound = std::min(original->upperBound, allVariables[k]->upperBound);
-
-        if(lowerBound != original->lowerBound || upperBound != original->upperBound)
+        if(copyFlags)
         {
-            env->problem->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
-            numberOfChangedVariables++;
+            variable->properties.hasLowerBoundBeenTightened = variable->properties.hasLowerBoundBeenTightened
+                || allVariables[k]->properties.hasLowerBoundBeenTightened;
+            variable->properties.hasUpperBoundBeenTightened = variable->properties.hasUpperBoundBeenTightened
+                || allVariables[k]->properties.hasUpperBoundBeenTightened;
         }
+
+        double lowerBound = std::max(variable->lowerBound, allVariables[k]->lowerBound);
+        double upperBound = std::min(variable->upperBound, allVariables[k]->upperBound);
+
+        if(lowerBound == variable->lowerBound && upperBound == variable->upperBound)
+            continue;
+
+        destination->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
+        numberOfChangedVariables++;
     }
 
     return (numberOfChangedVariables);
@@ -2688,7 +2594,23 @@ bool Problem::verifyOwnership()
 ProblemPtr Problem::createCopy(
     EnvironmentPtr destinationEnv, bool integerRelaxed, bool convexityRelaxed, bool copyAuxiliary)
 {
+    return (createCopy(destinationEnv, integerRelaxed, convexityRelaxed, copyAuxiliary, false));
+}
+
+ProblemPtr Problem::createPresolveCopy() { return (createCopy(env, false, false, true, true)); }
+
+ProblemPtr Problem::createCopy(
+    EnvironmentPtr destinationEnv, bool integerRelaxed, bool convexityRelaxed, bool copyAuxiliary, bool isExact)
+{
     auto destinationProblem = std::make_shared<Problem>(destinationEnv);
+
+    if(isExact)
+    {
+        destinationProblem->name = this->name;
+        destinationProblem->properties.name = this->properties.name;
+        destinationProblem->properties.description = this->properties.description;
+        destinationProblem->properties.isReformulated = this->properties.isReformulated;
+    }
 
     double minLBCont = destinationEnv->settings->getSetting<double>("Model.Variables.Continuous.MinimumLowerBound");
     double maxUBCont = destinationEnv->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound");
@@ -2723,6 +2645,16 @@ ProblemPtr Problem::createCopy(
         }
 
         variable->properties.type = integerRelaxed ? E_VariableType::Real : V->properties.type;
+
+        if(isExact)
+        {
+            variable->properties.hasArtificialLowerBound = V->properties.hasArtificialLowerBound;
+            variable->properties.hasArtificialUpperBound = V->properties.hasArtificialUpperBound;
+            variable->properties.hasLowerBoundBeenTightened = V->properties.hasLowerBoundBeenTightened;
+            variable->properties.hasUpperBoundBeenTightened = V->properties.hasUpperBoundBeenTightened;
+            variable->properties.isPresolveProtected = V->properties.isPresolveProtected;
+            continue;
+        }
 
         if(V->properties.type == E_VariableType::Real)
         {
@@ -2829,7 +2761,18 @@ ProblemPtr Problem::createCopy(
         && !this->objectiveFunction->properties.hasSignomialTerms
         && !this->objectiveFunction->properties.hasNonlinearExpression;
 
-    if(keepMonomialTerms || keptSignomialTerms.size() > 0 || keptNonlinearExpressions.size() > 0
+    // An exact copy has the same kind of objective function, also when, e.g., the nonlinear part of a nonlinear
+    // objective function has been simplified away
+    if(isExact)
+    {
+        if(std::dynamic_pointer_cast<NonlinearObjectiveFunction>(this->objectiveFunction))
+            destinationObjective = std::make_shared<NonlinearObjectiveFunction>();
+        else if(std::dynamic_pointer_cast<QuadraticObjectiveFunction>(this->objectiveFunction))
+            destinationObjective = std::make_shared<QuadraticObjectiveFunction>();
+        else
+            destinationObjective = std::make_shared<LinearObjectiveFunction>();
+    }
+    else if(keepMonomialTerms || keptSignomialTerms.size() > 0 || keptNonlinearExpressions.size() > 0
         || isQuadraticConsideredAsNonlinear)
         destinationObjective = std::make_shared<NonlinearObjectiveFunction>();
     else if(keepQuadraticTerms)
@@ -2904,7 +2847,7 @@ ProblemPtr Problem::createCopy(
     // Copy nonlinear expression to objective
     for(auto& NE : keptNonlinearExpressions)
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(destinationObjective)
-            ->add(copyNonlinearExpression(NE.get(), destinationProblem));
+            ->add(copyNonlinearExpression(NE.get(), destinationProblem, isExact));
 
     // A relaxed objective function has other terms, whose convexity is detected
     if(auto destinationQuadratic = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(destinationObjective);
@@ -2944,8 +2887,20 @@ ProblemPtr Problem::createCopy(
         }
         else
         {
+            // An exact copy has the same kind of constraint
+            if(isExact)
+            {
+                if(std::dynamic_pointer_cast<NonlinearConstraint>(C))
+                    destinationConstraint = std::make_shared<NonlinearConstraint>(C->name, valueLHS, valueRHS);
+                else if(std::dynamic_pointer_cast<QuadraticConstraint>(C))
+                    destinationConstraint = std::make_shared<QuadraticConstraint>(C->name, valueLHS, valueRHS);
+                else
+                    destinationConstraint = std::make_shared<LinearConstraint>(C->name, valueLHS, valueRHS);
 
-            if(C->properties.classification == E_ConstraintClassification::Linear
+                destinationConstraint->properties.classification = C->properties.classification;
+                destinationConstraint->properties.isPresolveProtected = C->properties.isPresolveProtected;
+            }
+            else if(C->properties.classification == E_ConstraintClassification::Linear
                 || (!C->properties.hasNonlinearExpression && !C->properties.hasQuadraticTerms
                     && !C->properties.hasMonomialTerms && !C->properties.hasSignomialTerms))
             {
@@ -3042,7 +2997,7 @@ ProblemPtr Problem::createCopy(
                 std::dynamic_pointer_cast<NonlinearConstraint>(destinationConstraint)
                     ->add(copyNonlinearExpression(
                         std::dynamic_pointer_cast<NonlinearConstraint>(C)->nonlinearExpression.get(),
-                        destinationProblem));
+                        destinationProblem, isExact));
 
             if(auto destinationQuadratic = std::dynamic_pointer_cast<QuadraticConstraint>(destinationConstraint))
                 destinationQuadratic->setFunctionConvexity(C->properties.userFunctionConvexity);
@@ -3063,6 +3018,9 @@ ProblemPtr Problem::createCopy(
 
         destinationProblem->add(std::move(SOS));
     }
+
+    if(isExact)
+        destinationProblem->eliminatedVariables = eliminatedVariables;
 
     // Note: We don't call finalize() here since the source problem was already simplified.
     // We only need to update properties and factorable functions for the copy.

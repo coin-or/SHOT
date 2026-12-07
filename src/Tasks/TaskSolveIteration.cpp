@@ -339,6 +339,14 @@ void TaskSolveIteration::run()
 
         currIter->objectiveValue = env->dualSolver->MIPSolver->getObjectiveValue();
 
+        // A variable eliminated by presolve is an unused column of the dual problem, whose value is given by the
+        // variable that replaced it, e.g., for the points given to the callbacks
+        if(env->presolvedProblem && env->presolvedProblem->hasEliminatedVariables())
+        {
+            for(auto& SOL : sols)
+                env->presolvedProblem->recoverEliminatedVariables(SOL.point);
+        }
+
         if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
         {
             for(auto& SOL : sols)

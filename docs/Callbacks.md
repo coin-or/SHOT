@@ -74,7 +74,7 @@ original problem, then for the reformulated problem, which is created from the b
 each problem, SHOT first performs its own bound tightening, if `Presolve.FBBT.Use` (and, for
 the original problem, `Presolve.OBBT.Use`, and for the reformulated problem,
 `Presolve.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
-be tightened and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
+be tightened, in the first call the presolved problem (see `getPresolvedProblem()` below) and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
 the call for the original problem. `getVariableLowerBounds()` and `getVariableUpperBounds()` are SHOT's bounds of the
 variables of the problem at that point, i.e., those of the model if bound tightening is disabled, with infinite values
 for missing bounds. Bounds from another technique can thus be used together with or instead of SHOT's.
@@ -135,6 +135,25 @@ of their functions at the points; a Hessian only has its upper triangle. The fun
 can also be bounded over a box of variable bounds with interval arithmetic. A point of the reformulated problem can also
 be used for the functions of the original problem. The problems must not be modified.
 
+## Presolve
+
+Presolve changes the presolved problem, a copy of the original problem, which is then reformulated.
+`getOriginalProblem()` is always the problem as it was given, with all its constraints. Presolve can replace a variable
+by an affine function of another variable, `x_k = a * x_j + b`; the eliminated variable keeps its index, but no
+constraint or objective uses it, so it is an unused column of the reformulated and the dual problem. Then:
+
+- The points SHOT gives in the reformulated problem, e.g., by `HyperplaneSelection`, `InteriorPointSearch` and the
+  candidates of the primal solutions, have the value `a * x_j + b` for `x_k`. Points from a callback, e.g., from
+  `addPrimalSolution()`, are used as given and checked in the original problem.
+- A hyperplane from `HyperplaneSelection` on `x_k` is translated to one on `x_j`, which is still linear.
+- A bound on `x_k` from `BoundTightening` for the reformulated problem is translated to one on `x_j`.
+
+To keep a variable in the problem, e.g., one whose value a callback uses in the reformulated problem, protect it before
+`setProblem()` with `Problem::setVariablePresolveProtected(index)` or `Variable::setPresolveProtected()`
+(`problem.setVariablePresolveProtected(index)` in Python). Presolve never eliminates a protected variable, but still
+tightens its bounds. `NumericConstraint::setPresolveProtected()` protects a constraint: presolve never removes it or one
+of its sides, or changes its terms.
+
 ## Information available everywhere
 
 All contexts derive from `CallbackContext`, which has:
@@ -145,8 +164,9 @@ All contexts derive from `CallbackContext`, which has:
 - `getPrimalBound()`, `getRelativeGap()`, `getAbsoluteGap()` (the gaps use the current dual bound)
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
-  reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given; presolve
-  today only tightens bounds, which it does in the original problem, so it is the original problem
+  reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a
+  copy of the original problem, which presolve changes, or the original problem itself when the MIP solver solves the
+  problem directly; the bounds presolve tightens are also bounds of the original problem
 - `hasPrimalSolution()`, `getPrimalSolution()`: the best solution, in the variables of the original problem
 - `isTerminationPending()`: termination was requested before SHOT reached the location, e.g., by a callback at
   another location, so SHOT is stopping; it stays true while the solution is finalized

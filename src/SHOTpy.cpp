@@ -1198,6 +1198,10 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("SingleTree", ES_TreeStrategy::SingleTree);
 
     // ===== Variable Class =====
+    variableClass.def("setPresolveProtected", &Variable::setPresolveProtected, py::arg("isProtected") = true,
+        "Presolve never eliminates the variable, e.g., one whose value a callback uses in the reformulated problem,\n"
+        "but still tightens its bounds");
+
     variableClass
         .def(py::init(
                  [](std::string name, E_VariableType type, double lowerBound, double upperBound)
@@ -1375,7 +1379,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("inQuadraticConstraints", &VariableProperties::inQuadraticConstraints,
             "Whether the variable is in a quadratic constraint")
         .def_readonly("inNonlinearConstraints", &VariableProperties::inNonlinearConstraints,
-            "Whether the variable is in a nonlinear constraint");
+            "Whether the variable is in a nonlinear constraint")
+        .def_readonly("isPresolveProtected", &VariableProperties::isPresolveProtected,
+            "Whether presolve never eliminates the variable, set with setPresolveProtected()");
 
     // ===== NonlinearExpression Base Class =====
     expressionClass
@@ -2089,7 +2095,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("hasMonomialTerms", &ConstraintProperties::hasMonomialTerms, "Whether it has monomial terms")
         .def_readonly("hasSignomialTerms", &ConstraintProperties::hasSignomialTerms, "Whether it has signomial terms")
         .def_readonly("hasNonlinearExpression", &ConstraintProperties::hasNonlinearExpression,
-            "Whether it has a nonlinear expression");
+            "Whether it has a nonlinear expression")
+        .def_readonly("isPresolveProtected", &ConstraintProperties::isPresolveProtected,
+            "Whether presolve keeps the constraint as it is, set with setPresolveProtected()");
 
     // ===== NumericConstraint Base Class =====
     py::class_<NumericConstraint, std::shared_ptr<NumericConstraint>>(m, "NumericConstraint")
@@ -2102,6 +2110,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readwrite("valueRHS", &NumericConstraint::valueRHS,
             "The upper bound U of the constraint L <= f(x) <= U, SHOT_DBL_MAX if there is none")
         .def_readwrite("constant", &NumericConstraint::constant, "The constant term of f(x)")
+        .def("setPresolveProtected", &NumericConstraint::setPresolveProtected, py::arg("isProtected") = true,
+            "Presolve never removes the constraint or one of its sides, or changes its terms, e.g., for a constraint\n"
+            "whose value a callback uses")
         .def_readonly("properties", &NumericConstraint::properties,
             "Properties of the constraint, e.g., its convexity, which finalize() calculates")
         .def(
@@ -2976,6 +2987,11 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("updateProperties", &Problem::updateProperties, "Update problem properties")
         // Getters
         .def("getVariable", &Problem::getVariable, py::arg("index"), "The variable with the index")
+        .def("setVariablePresolveProtected", &Problem::setVariablePresolveProtected, py::arg("index"),
+            py::arg("isProtected") = true,
+            "Presolve never eliminates the variable with the index, e.g., one whose value a callback uses in the\n"
+            "reformulated problem, but still tightens its bounds. Raises IndexError for an index that is not one of\n"
+            "a variable")
         .def(
             "getConstraint", [](Problem& self, int index)
             { return std::dynamic_pointer_cast<NumericConstraint>(self.getConstraint(index)); }, py::arg("index"),
@@ -3141,8 +3157,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The problem given to setProblem(), or None before it has been set")
         .def("getPresolvedProblem", &Solver::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given. Presolve today only tightens bounds, which it does\n"
-            "in the original problem, so this is the original problem")
+            "is skipped since a reformulated problem is given. It is a copy of the original problem, whose bounds\n"
+            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
         .def("getReformulatedProblem", &Solver::getReformulatedProblem,
             "The problem that SHOT solves, created from the original problem by setProblem(), e.g., with\n"
             "auxiliary variables for nonlinear terms, or None before the problem has been set")
@@ -3620,10 +3636,14 @@ PYBIND11_MODULE(SHOTpy, m)
             "The lower bound of the objective function after presolve, in the sense of the problem, or None")
         .def_readonly("objectiveUpperBound", &PresolveProblemSummary::objectiveUpperBound,
             "The upper bound of the objective function after presolve, in the sense of the problem, or None")
-        .def_readonly("time", &PresolveProblemSummary::time, "The time of presolve of the problem in seconds");
+        .def_readonly("time", &PresolveProblemSummary::time,
+            "The time of presolve of the problem in seconds, for the original problem including the time to copy it");
 
     presolveSummaryClass.def_readonly("originalProblem", &PresolveSummary::originalProblem, "A PresolveProblemSummary")
-        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary");
+        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary")
+        .def_readonly("copyTime", &PresolveSummary::copyTime,
+            "The time in seconds to copy the problem into the presolved problem, which presolve changes. The time of "
+            "the original problem includes it.");
 
     // -------------------------------------------------------------------------
     // Supporting types for callbacks
@@ -3694,8 +3714,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "originalProblem", &CallbackContext::getOriginalProblem, "The problem given to the solver")
         .def_property_readonly("presolvedProblem", &CallbackContext::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given; today the original problem, since presolve only\n"
-            "tightens its bounds")
+            "is skipped since a reformulated problem is given; a copy of the original problem, whose bounds\n"
+            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
         .def_property_readonly("reformulatedProblem", &CallbackContext::getReformulatedProblem,
             "The problem that SHOT solves, created from the original one by the reformulation")
         .def_property_readonly(
