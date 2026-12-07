@@ -25,11 +25,11 @@ std::string getRenamedSettingName(const std::string& category, const std::string
 {
     // The settings renamed since the last release, by their old names. Remove the table one or two releases later.
     static const std::map<std::string, std::string> renamedSettings = {
-        { "Model.BoundTightening.FeasibilityBased.MaxIterations", "Presolve.FBBT.MaxPasses" },
-        { "Model.BoundTightening.FeasibilityBased.TimeLimit", "Presolve.FBBT.TimeLimit" },
-        { "Model.BoundTightening.FeasibilityBased.Use", "Presolve.FBBT.Use" },
-        { "Model.BoundTightening.FeasibilityBased.UseAfterCallback", "Presolve.FBBT.UseAfterCallback" },
-        { "Model.BoundTightening.FeasibilityBased.UseNonlinear", "Presolve.FBBT.UseNonlinear" },
+        { "Model.BoundTightening.FeasibilityBased.MaxIterations", "Presolve.FeasibilityBased.MaxPasses" },
+        { "Model.BoundTightening.FeasibilityBased.TimeLimit", "Presolve.FeasibilityBased.TimeLimit" },
+        { "Model.BoundTightening.FeasibilityBased.Use", "Presolve.FeasibilityBased.Use" },
+        { "Model.BoundTightening.FeasibilityBased.UseAfterCallback", "Presolve.FeasibilityBased.UseAfterCallback" },
+        { "Model.BoundTightening.FeasibilityBased.UseNonlinear", "Presolve.FeasibilityBased.UseNonlinear" },
         { "Model.BoundTightening.InitialPOA.ConstraintTolerance", "Presolve.InitialPOA.ConstraintTolerance" },
         { "Model.BoundTightening.InitialPOA.CutStrategy", "Presolve.InitialPOA.CutStrategy" },
         { "Model.BoundTightening.InitialPOA.DirectionalSolves", "Presolve.InitialPOA.DirectionalSolves" },

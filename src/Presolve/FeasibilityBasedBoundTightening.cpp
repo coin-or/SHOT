@@ -8,7 +8,7 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "FBBT.h"
+#include "FeasibilityBasedBoundTightening.h"
 
 #include "../Output.h"
 #include "../Settings.h"
@@ -22,7 +22,7 @@
 namespace SHOT
 {
 
-BoundTighteningResult FBBT::run(ProblemPtr problem, const std::string& timer)
+BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, const std::string& timer)
 {
     auto& env = problem->env;
 
@@ -36,9 +36,9 @@ BoundTighteningResult FBBT::run(ProblemPtr problem, const std::string& timer)
     Timer stopwatch("FBBT");
     stopwatch.restart();
 
-    int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
-    double timeLimit = env->settings->getSetting<double>("Presolve.FBBT.TimeLimit");
-    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FBBT.UseNonlinear");
+    int numberOfIterations = env->settings->getSetting<int>("Presolve.FeasibilityBased.MaxPasses");
+    double timeLimit = env->settings->getSetting<double>("Presolve.FeasibilityBased.TimeLimit");
+    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseNonlinear");
 
     bool stopTightening = false;
 

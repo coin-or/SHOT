@@ -8,7 +8,7 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "OBBTRelaxation.h"
+#include "OptimalityBasedBoundTighteningRelaxation.h"
 
 #include "Problem.h"
 
@@ -153,7 +153,7 @@ namespace
     };
 } // namespace
 
-void OBBTRelaxation::LinearForm::normalize()
+void OptimalityBasedBoundTighteningRelaxation::LinearForm::normalize()
 {
     std::sort(terms.begin(), terms.end(),
         [](const PairIndexValue& first, const PairIndexValue& second) { return (first.index < second.index); });
@@ -178,7 +178,7 @@ void OBBTRelaxation::LinearForm::normalize()
         constant = 0.0;
 }
 
-bool OBBTRelaxation::LinearForm::operator==(const LinearForm& other) const
+bool OptimalityBasedBoundTighteningRelaxation::LinearForm::operator==(const LinearForm& other) const
 {
     if(constant != other.constant || terms.size() != other.terms.size())
         return (false);
@@ -192,7 +192,7 @@ bool OBBTRelaxation::LinearForm::operator==(const LinearForm& other) const
     return (true);
 }
 
-size_t OBBTRelaxation::LinearFormHash::operator()(const LinearForm& form) const
+size_t OptimalityBasedBoundTighteningRelaxation::LinearFormHash::operator()(const LinearForm& form) const
 {
     size_t seed = hashDouble(form.constant);
 
@@ -205,12 +205,12 @@ size_t OBBTRelaxation::LinearFormHash::operator()(const LinearForm& form) const
     return (seed);
 }
 
-bool OBBTRelaxation::FunctionKey::operator==(const FunctionKey& other) const
+bool OptimalityBasedBoundTighteningRelaxation::FunctionKey::operator==(const FunctionKey& other) const
 {
     return (function == other.function && argument == other.argument && parameter == other.parameter);
 }
 
-size_t OBBTRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
+size_t OptimalityBasedBoundTighteningRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
 {
     size_t seed = std::hash<int>()(static_cast<int>(key.function));
     hashCombine(seed, std::hash<int>()(key.argument));
@@ -218,7 +218,7 @@ size_t OBBTRelaxation::FunctionKeyHash::operator()(const FunctionKey& key) const
     return (seed);
 }
 
-double OBBTRelaxation::getFunctionValue(Function function, double parameter, double x)
+double OptimalityBasedBoundTighteningRelaxation::getFunctionValue(Function function, double parameter, double x)
 {
     switch(function)
     {
@@ -257,7 +257,7 @@ double OBBTRelaxation::getFunctionValue(Function function, double parameter, dou
     return (std::nan(""));
 }
 
-double OBBTRelaxation::getFunctionDerivative(Function function, double parameter, double x)
+double OptimalityBasedBoundTighteningRelaxation::getFunctionDerivative(Function function, double parameter, double x)
 {
     switch(function)
     {
@@ -296,7 +296,7 @@ double OBBTRelaxation::getFunctionDerivative(Function function, double parameter
     return (std::nan(""));
 }
 
-std::optional<std::vector<double>> OBBTRelaxation::getCriticalPoints(
+std::optional<std::vector<double>> OptimalityBasedBoundTighteningRelaxation::getCriticalPoints(
     Function function, double slope, double lower, double upper)
 {
     std::vector<double> points;
@@ -408,7 +408,7 @@ std::optional<std::vector<double>> OBBTRelaxation::getCriticalPoints(
     return (points);
 }
 
-std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
+std::optional<std::pair<double, double>> OptimalityBasedBoundTighteningRelaxation::getFunctionBounds(
     Function function, double parameter, double lower, double upper)
 {
     double L = toInfinity(lower);
@@ -543,7 +543,8 @@ std::optional<std::pair<double, double>> OBBTRelaxation::getFunctionBounds(
     return (std::make_pair(fromInfinity(bounds.first, true), fromInfinity(bounds.second, false)));
 }
 
-std::pair<double, double> OBBTRelaxation::getProductBounds(double xL, double xU, double yL, double yU, bool isSquare)
+std::pair<double, double> OptimalityBasedBoundTighteningRelaxation::getProductBounds(
+    double xL, double xU, double yL, double yU, bool isSquare)
 {
     if(isSquare)
     {
@@ -566,7 +567,7 @@ std::pair<double, double> OBBTRelaxation::getProductBounds(double xL, double xU,
     return (std::make_pair(SHOT_DBL_MIN, SHOT_DBL_MAX));
 }
 
-std::pair<double, double> OBBTRelaxation::getLinearFormBounds(
+std::pair<double, double> OptimalityBasedBoundTighteningRelaxation::getLinearFormBounds(
     const LinearForm& form, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
 {
     double lower = form.constant;
@@ -584,7 +585,7 @@ std::pair<double, double> OBBTRelaxation::getLinearFormBounds(
     return (std::make_pair(lower, upper));
 }
 
-double OBBTRelaxation::getRelaxationLowerBound(const VariablePtr& variable)
+double OptimalityBasedBoundTighteningRelaxation::getRelaxationLowerBound(const VariablePtr& variable)
 {
     double bound = variable->lowerBound;
 
@@ -595,7 +596,7 @@ double OBBTRelaxation::getRelaxationLowerBound(const VariablePtr& variable)
     return (bound <= -infiniteBound || variable->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : bound);
 }
 
-double OBBTRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
+double OptimalityBasedBoundTighteningRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
 {
     double bound = variable->upperBound;
 
@@ -606,7 +607,7 @@ double OBBTRelaxation::getRelaxationUpperBound(const VariablePtr& variable)
     return (bound >= infiniteBound || variable->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : bound);
 }
 
-OBBTRelaxation::OBBTRelaxation(const ProblemPtr& problem)
+OptimalityBasedBoundTighteningRelaxation::OptimalityBasedBoundTighteningRelaxation(const ProblemPtr& problem)
 {
     numberOfVariables = problem->allVariables.size();
     columns.reserve(numberOfVariables);
@@ -619,14 +620,14 @@ OBBTRelaxation::OBBTRelaxation(const ProblemPtr& problem)
     }
 }
 
-void OBBTRelaxation::addRow(const std::string& name, std::vector<PairIndexValue> terms, double constant, double lower,
-    double upper, bool isDefinition)
+void OptimalityBasedBoundTighteningRelaxation::addRow(const std::string& name, std::vector<PairIndexValue> terms,
+    double constant, double lower, double upper, bool isDefinition)
 {
     rows.push_back({ name, std::move(terms), isFinite(lower) ? lower - constant : SHOT_DBL_MIN,
         isFinite(upper) ? upper - constant : SHOT_DBL_MAX, isDefinition });
 }
 
-void OBBTRelaxation::addEnvelopeRow(
+void OptimalityBasedBoundTighteningRelaxation::addEnvelopeRow(
     const std::string& name, std::vector<PairIndexValue> terms, double lower, double upper)
 {
     if(!std::isfinite(lower) && lower != SHOT_DBL_MIN)
@@ -690,7 +691,7 @@ void OBBTRelaxation::addEnvelopeRow(
     numberOfEnvelopeRows++;
 }
 
-int OBBTRelaxation::getProductColumn(int first, int second)
+int OptimalityBasedBoundTighteningRelaxation::getProductColumn(int first, int second)
 {
     auto [x, y] = std::minmax(first, second);
     std::uint64_t key
@@ -767,7 +768,8 @@ int OBBTRelaxation::getProductColumn(int first, int second)
     return (z);
 }
 
-std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argument, double parameter)
+std::optional<int> OptimalityBasedBoundTighteningRelaxation::getFunctionColumn(
+    Function function, int argument, double parameter)
 {
     FunctionKey key { function, argument, parameter == 0.0 ? 0.0 : parameter };
 
@@ -949,7 +951,7 @@ std::optional<int> OBBTRelaxation::getFunctionColumn(Function function, int argu
     return (z);
 }
 
-void OBBTRelaxation::addFixedSlopeRows(
+void OptimalityBasedBoundTighteningRelaxation::addFixedSlopeRows(
     const std::string& name, Function function, int column, int argument, double lower, double upper)
 {
     std::vector<double> slopes;
@@ -998,7 +1000,7 @@ void OBBTRelaxation::addFixedSlopeRows(
     }
 }
 
-void OBBTRelaxation::addOddPowerRows(
+void OptimalityBasedBoundTighteningRelaxation::addOddPowerRows(
     const std::string& name, Function function, double parameter, int column, int argument, double lower, double upper)
 {
     auto value = [&](double x) { return (getFunctionValue(function, parameter, x)); };
@@ -1082,7 +1084,7 @@ void OBBTRelaxation::addOddPowerRows(
     }
 }
 
-int OBBTRelaxation::getColumn(const LinearForm& form)
+int OptimalityBasedBoundTighteningRelaxation::getColumn(const LinearForm& form)
 {
     if(form.terms.size() == 1 && form.terms[0].value == 1.0 && form.constant == 0.0)
         return (form.terms[0].index);
@@ -1126,7 +1128,8 @@ int OBBTRelaxation::getColumn(const LinearForm& form)
     return (w);
 }
 
-std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::multiply(const LinearForm& first, const LinearForm& second)
+std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm> OptimalityBasedBoundTighteningRelaxation::multiply(
+    const LinearForm& first, const LinearForm& second)
 {
     auto scale = [](LinearForm form, double factor)
     {
@@ -1149,7 +1152,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::multiply(const LinearF
     return (result);
 }
 
-std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getPower(const LinearForm& base, double power)
+std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm> OptimalityBasedBoundTighteningRelaxation::getPower(
+    const LinearForm& base, double power)
 {
     if(!std::isfinite(power))
         return (std::nullopt);
@@ -1190,7 +1194,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getPower(const LinearF
     return (result);
 }
 
-std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const NonlinearExpressionPtr& expression)
+std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm>
+    OptimalityBasedBoundTighteningRelaxation::getLinearForm(const NonlinearExpressionPtr& expression)
 {
     auto applyFunction
         = [&](Function function, const NonlinearExpressionPtr& child, double parameter) -> std::optional<LinearForm>
@@ -1433,7 +1438,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getLinearForm(const No
     }
 }
 
-std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getRelaxedLinearForm(const NonlinearExpressionPtr& expression)
+std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm>
+    OptimalityBasedBoundTighteningRelaxation::getRelaxedLinearForm(const NonlinearExpressionPtr& expression)
 {
     if(auto form = getLinearForm(expression))
         return (form);
@@ -1448,7 +1454,8 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getRelaxedLinearForm(c
     return (result);
 }
 
-std::optional<int> OBBTRelaxation::getEnclosureColumn(const NonlinearExpressionPtr& expression)
+std::optional<int> OptimalityBasedBoundTighteningRelaxation::getEnclosureColumn(
+    const NonlinearExpressionPtr& expression)
 {
     if(auto found = enclosureColumns.find(expression.get()); found != enclosureColumns.end())
         return (found->second);
@@ -1481,7 +1488,7 @@ std::optional<int> OBBTRelaxation::getEnclosureColumn(const NonlinearExpressionP
     return (z);
 }
 
-std::optional<std::pair<double, double>> OBBTRelaxation::getEnclosureBounds(
+std::optional<std::pair<double, double>> OptimalityBasedBoundTighteningRelaxation::getEnclosureBounds(
     const NonlinearExpressionPtr& expression, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
 {
     IntervalVector intervals;
@@ -1505,9 +1512,10 @@ std::optional<std::pair<double, double>> OBBTRelaxation::getEnclosureBounds(
     }
 }
 
-std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getFunctionForm(const LinearTerms& linearTerms,
-    const QuadraticTerms* quadraticTerms, const MonomialTerms* monomialTerms, const SignomialTerms* signomialTerms,
-    const NonlinearExpressionPtr& nonlinearExpression)
+std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm>
+    OptimalityBasedBoundTighteningRelaxation::getFunctionForm(const LinearTerms& linearTerms,
+        const QuadraticTerms* quadraticTerms, const MonomialTerms* monomialTerms, const SignomialTerms* signomialTerms,
+        const NonlinearExpressionPtr& nonlinearExpression)
 {
     LinearForm form;
 
@@ -1593,7 +1601,7 @@ std::optional<OBBTRelaxation::LinearForm> OBBTRelaxation::getFunctionForm(const 
     return (form);
 }
 
-bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
+bool OptimalityBasedBoundTighteningRelaxation::addConstraint(const NumericConstraintPtr& constraint)
 {
     auto linearConstraint = std::dynamic_pointer_cast<LinearConstraint>(constraint);
 
@@ -1635,7 +1643,8 @@ bool OBBTRelaxation::addConstraint(const NumericConstraintPtr& constraint)
     return (true);
 }
 
-bool OBBTRelaxation::addObjectiveCutoff(const std::shared_ptr<ObjectiveFunction>& objective, double cutoff)
+bool OptimalityBasedBoundTighteningRelaxation::addObjectiveCutoff(
+    const std::shared_ptr<ObjectiveFunction>& objective, double cutoff)
 {
     auto linearObjective = std::dynamic_pointer_cast<LinearObjectiveFunction>(objective);
 
@@ -1665,7 +1674,7 @@ bool OBBTRelaxation::addObjectiveCutoff(const std::shared_ptr<ObjectiveFunction>
     return (true);
 }
 
-bool OBBTRelaxation::build(IMIPSolver& solver) const
+bool OptimalityBasedBoundTighteningRelaxation::build(IMIPSolver& solver) const
 {
     for(auto& C : columns)
     {
@@ -1694,8 +1703,9 @@ bool OBBTRelaxation::build(IMIPSolver& solver) const
     return (solver.finalizeProblem());
 }
 
-std::optional<double> OBBTRelaxation::calculateSafeBound(int target, bool isMinimize, VectorDouble& rowDuals,
-    const VectorDouble& lowerBounds, const VectorDouble& upperBounds, VectorDouble& reducedCosts) const
+std::optional<double> OptimalityBasedBoundTighteningRelaxation::calculateSafeBound(int target, bool isMinimize,
+    VectorDouble& rowDuals, const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+    VectorDouble& reducedCosts) const
 {
     reducedCosts.assign(columns.size(), 0.0);
     reducedCosts[target] = 1.0;
@@ -1753,8 +1763,8 @@ std::optional<double> OBBTRelaxation::calculateSafeBound(int target, bool isMini
     return (bound + (isMinimize ? -1.0 : 1.0) * 1e-12 * magnitude);
 }
 
-bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, VectorDouble& reducedCosts,
-    const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
+bool OptimalityBasedBoundTighteningRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals,
+    VectorDouble& reducedCosts, const VectorDouble& lowerBounds, const VectorDouble& upperBounds,
     const std::vector<std::vector<PairIndexValue>>& columnRows) const
 {
     // A bound at least as large as a missing bound of the relaxation is not useful in the safe bound
@@ -1890,8 +1900,8 @@ bool OBBTRelaxation::repairDuals(bool isMinimize, VectorDouble& rowDuals, Vector
     return (isRepaired);
 }
 
-std::optional<double> OBBTRelaxation::getSafeBound(int target, bool isMinimize, const VectorDouble& duals,
-    const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
+std::optional<double> OptimalityBasedBoundTighteningRelaxation::getSafeBound(int target, bool isMinimize,
+    const VectorDouble& duals, const VectorDouble& lowerBounds, const VectorDouble& upperBounds) const
 {
     if(duals.size() != rows.size())
         return (std::nullopt);
@@ -1953,7 +1963,7 @@ std::optional<double> OBBTRelaxation::getSafeBound(int target, bool isMinimize, 
     return (best);
 }
 
-void OBBTRelaxation::getValidColumnBounds(
+void OptimalityBasedBoundTighteningRelaxation::getValidColumnBounds(
     const ProblemPtr& problem, VectorDouble& lowerBounds, VectorDouble& upperBounds) const
 {
     lowerBounds.clear();
@@ -2038,7 +2048,7 @@ void OBBTRelaxation::getValidColumnBounds(
     }
 }
 
-VectorDouble OBBTRelaxation::calculateColumnValues(const VectorDouble& point) const
+VectorDouble OptimalityBasedBoundTighteningRelaxation::calculateColumnValues(const VectorDouble& point) const
 {
     VectorDouble values(point);
     values.resize(columns.size(), 0.0);

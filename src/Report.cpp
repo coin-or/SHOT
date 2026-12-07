@@ -543,10 +543,10 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
 
         switch(S.type)
         {
-        case E_PresolveStepType::FBBT:
+        case E_PresolveStepType::FeasibilityBased:
             work = fmt::format("{} {}", S.numberOfPasses, S.numberOfPasses == 1 ? "pass" : "passes");
             break;
-        case E_PresolveStepType::OBBT:
+        case E_PresolveStepType::OptimalityBased:
             work = fmt::format("{} LP {}", S.numberOfPasses, S.numberOfPasses == 1 ? "problem" : "problems");
             break;
         case E_PresolveStepType::Callback:

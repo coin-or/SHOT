@@ -333,9 +333,9 @@ public:
     void saveProblemToFile(std::string filename);
 
     // Propagates the bounds of the variables through the constraint, which is one step of feasibility-based bound
-    // tightening (FBBT::run() in Presolve/FBBT.h). The bounds are tightened until the stopwatch of FBBT::run() reaches
-    // timeEnd. It is a timer of its own, since a timer shared with the caller would be stopped when the tightening
-    // ends.
+    // tightening (FeasibilityBasedBoundTightening::run() in Presolve/FeasibilityBasedBoundTightening.h). The bounds are
+    // tightened until the stopwatch of FeasibilityBasedBoundTightening::run() reaches timeEnd. It is a timer of its
+    // own, since a timer shared with the caller would be stopped when the tightening ends.
     bool doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd);
 
     void augmentAuxiliaryVariableValues(VectorDouble& point);

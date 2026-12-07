@@ -3602,8 +3602,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("Interrupted", E_BoundTighteningOutcome::Interrupted)
         .value("Infeasible", E_BoundTighteningOutcome::Infeasible);
 
-    presolveStepTypeEnum.value("FBBT", E_PresolveStepType::FBBT)
-        .value("OBBT", E_PresolveStepType::OBBT)
+    presolveStepTypeEnum.value("FeasibilityBased", E_PresolveStepType::FeasibilityBased)
+        .value("OptimalityBased", E_PresolveStepType::OptimalityBased)
         .value("Callback", E_PresolveStepType::Callback);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")

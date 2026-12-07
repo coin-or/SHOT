@@ -40,7 +40,7 @@ std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver = ES_MIPSolver::High
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
 
     // The bounds of the integer variable are otherwise tightened, which removes combinations
-    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     solver->updateSetting("Presolve.InitialPOA.Use", false);
     return (solver);
 }

@@ -1278,7 +1278,7 @@ bool testCutsAreGlobalOnlyForConvexConstraints(CutStrategy strategy, bool violat
     solver->updateSetting(
         "Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(ES_PartitionNonlinearSums::Never));
     // Bound tightening on the nonconvex constraints would move the solution points below outside the variable bounds
-    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     // Maximize x + y with x, y in [0, 3] subject to the convex exp(x) + exp(y) <= 4 and the nonconvex x * exp(y) <= 0.5
@@ -1395,7 +1395,7 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
-    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     solver->updateSetting("Presolve.InitialPOA.Use", true);
 
     if(!solver->setProblem("data/instances/minlp_tests_jl/nlp-cvx_204_010.jl.nl") || !solver->solveProblem())
@@ -1510,7 +1510,7 @@ bool testInfeasibilityWithArtificialBounds(ES_MIPSolver mipSolver)
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         solver->updateSetting("Presolve.InitialPOA.Use", false);
         solver->updateSetting("Termination.TimeLimit", 5.0);
 
