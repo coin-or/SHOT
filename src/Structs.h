@@ -188,6 +188,15 @@ struct PresolveStep
     // Bounds that would have emptied the domain of a variable, which were not applied
     int numberOfContradictions = 0;
 
+    // The fixed variables replaced by their values in the nonlinear terms, and the constraints and constraint sides
+    // removed since the bounds of the variables imply them
+    int numberOfFoldedVariables = 0;
+    int numberOfRemovedConstraints = 0;
+    int numberOfRemovedConstraintSides = 0;
+
+    // The round of the reductions the step is in, or 0 for the bound tightening before them
+    int round = 0;
+
     // Why the step stopped before it was completed, e.g., "time limit", or empty if it was completed
     std::string stopReason;
 
@@ -210,6 +219,12 @@ struct PresolveProblemSummary
 
     int numberOfContradictions = 0;
     E_BoundTighteningOutcome outcome = E_BoundTighteningOutcome::Unchanged;
+
+    // The totals of the reductions, and the number of rounds they were performed in
+    int numberOfFoldedVariables = 0;
+    int numberOfRemovedConstraints = 0;
+    int numberOfRemovedConstraintSides = 0;
+    int numberOfRounds = 0;
 
     // The bounds of the objective function after presolve, in the sense of the problem, if presolve has given them
     std::optional<double> objectiveLowerBound;

@@ -13591,6 +13591,7 @@ bool ModelTestAntiEpigraphEligibility()
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
                                 setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -13750,6 +13751,7 @@ bool ModelTestAntiEpigraphReconstruction()
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
                                 setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
                                 setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                                 setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
@@ -15405,6 +15407,10 @@ bool ModelTestSecondOrderConeReformulation()
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
             solver->updateSetting("Termination.TimeLimit", 30.0);
             solver->updateSetting("Model.Reformulation.Quadratics.SecondOrderCones", useConeReformulation);
+
+            // Presolve fixes y to 1 and would otherwise fold it, so that the rotated cone becomes a convex quadratic
+            // constraint that is not reformulated
+            solver->updateSetting("Presolve.FoldFixedVariables.Use", false);
 
             // The quadratic constraints would otherwise be given to MIP solvers that support nonconvex ones
             solver->updateSetting("Model.Reformulation.Quadratics.Strategy",

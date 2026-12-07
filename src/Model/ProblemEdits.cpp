@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <stdexcept>
 
 namespace SHOT
@@ -390,7 +392,247 @@ namespace
         return (isChanged);
     }
 
+    // Whether the fixed x_k can be replaced by its value in the signomial terms of the function, i.e., whether each
+    // power of the value is finite, which it is not for a negative power of zero
+    bool canFoldInFunction(const FunctionParts& parts, const VariablePtr& fixed, double value)
+    {
+        if(!parts.signomialTerms)
+            return (true);
+
+        for(auto& T : *parts.signomialTerms)
+        {
+            for(auto& E : T->elements)
+            {
+                if(E->variable == fixed && !std::isfinite(std::pow(value, E->power)))
+                    return (false);
+            }
+        }
+
+        return (true);
+    }
+
+    // Replaces the fixed x_k with its value in the quadratic, monomial and signomial terms and the nonlinear expression
+    // of the function, so that, e.g., x_k * x_m becomes the linear term value * x_m. Its linear terms are kept. Returns
+    // whether the function used x_k in these parts, and sets isExpressionChanged if the nonlinear expression did.
+    bool foldInFunction(FunctionParts& parts, const VariablePtr& fixed, double value, bool& isExpressionChanged)
+    {
+        bool isChanged = false;
+
+        // The terms are replaced by new ones, and the existing terms are not changed
+        LinearTerms addedLinearTerms;
+        QuadraticTerms addedQuadraticTerms;
+        SignomialTerms addedSignomialTerms;
+
+        // A product of the remaining variables with a coefficient, as a constant, linear, quadratic or monomial term
+        auto addProduct = [&](double coefficient, const Variables& variables)
+        {
+            if(coefficient == 0.0)
+                return;
+
+            if(variables.size() == 0)
+                *parts.constant += coefficient;
+            else if(variables.size() == 1)
+                addedLinearTerms.add(std::make_shared<LinearTerm>(coefficient, variables[0]));
+            else if(variables.size() == 2)
+                addedQuadraticTerms.add(std::make_shared<QuadraticTerm>(coefficient, variables[0], variables[1]));
+            else
+                parts.monomialTerms->add(std::make_shared<MonomialTerm>(coefficient, variables));
+        };
+
+        if(parts.quadraticTerms)
+        {
+            for(auto it = parts.quadraticTerms->begin(); it != parts.quadraticTerms->end();)
+            {
+                auto& T = *it;
+                bool isFirst = (T->firstVariable == fixed);
+                bool isSecond = (T->secondVariable == fixed);
+
+                if(!isFirst && !isSecond)
+                {
+                    ++it;
+                    continue;
+                }
+
+                if(isFirst && isSecond)
+                    addProduct(T->coefficient * value * value, { });
+                else
+                    addProduct(T->coefficient * value, { isFirst ? T->secondVariable : T->firstVariable });
+
+                it = parts.quadraticTerms->erase(it);
+                isChanged = true;
+            }
+        }
+
+        // New monomial terms are added to the end, and are without x_k
+        if(parts.monomialTerms)
+        {
+            size_t numberOfTerms = parts.monomialTerms->size();
+
+            for(size_t i = 0; i < numberOfTerms;)
+            {
+                auto T = (*parts.monomialTerms)[i];
+
+                if(std::none_of(T->variables.begin(), T->variables.end(),
+                       [&fixed](const VariablePtr& V) { return (V == fixed); }))
+                {
+                    i++;
+                    continue;
+                }
+
+                double coefficient = T->coefficient;
+                Variables remaining;
+
+                for(auto& V : T->variables)
+                {
+                    if(V == fixed)
+                        coefficient *= value;
+                    else
+                        remaining.push_back(V);
+                }
+
+                parts.monomialTerms->erase(parts.monomialTerms->begin() + static_cast<long>(i));
+                numberOfTerms--;
+                addProduct(coefficient, remaining);
+                isChanged = true;
+            }
+        }
+
+        if(parts.signomialTerms)
+        {
+            for(auto it = parts.signomialTerms->begin(); it != parts.signomialTerms->end();)
+            {
+                auto& T = *it;
+
+                if(std::none_of(T->elements.begin(), T->elements.end(),
+                       [&fixed](const SignomialElementPtr& E) { return (E->variable == fixed); }))
+                {
+                    ++it;
+                    continue;
+                }
+
+                double coefficient = T->coefficient;
+                SignomialElements remaining;
+
+                for(auto& E : T->elements)
+                {
+                    if(E->variable == fixed)
+                        coefficient *= std::pow(value, E->power);
+                    else
+                        remaining.push_back(std::make_shared<SignomialElement>(E->variable, E->power));
+                }
+
+                it = parts.signomialTerms->erase(it);
+                isChanged = true;
+
+                if(coefficient == 0.0)
+                    continue;
+
+                if(remaining.empty())
+                    *parts.constant += coefficient;
+                else if(remaining.size() == 1 && remaining[0]->power == 1.0)
+                    addedLinearTerms.add(std::make_shared<LinearTerm>(coefficient, remaining[0]->variable));
+                else
+                    addedSignomialTerms.push_back(std::make_shared<SignomialTerm>(coefficient, remaining));
+            }
+
+            // Added after the loop, so that the loop does not reach them
+            for(auto& T : addedSignomialTerms)
+                parts.signomialTerms->add(T);
+        }
+
+        if(parts.nonlinearExpression && containsVariable(*parts.nonlinearExpression, fixed))
+        {
+            *parts.nonlinearExpression = replaceVariable(*parts.nonlinearExpression, fixed,
+                [value]() -> NonlinearExpressionPtr { return (std::make_shared<ExpressionConstant>(value)); });
+            isChanged = true;
+            isExpressionChanged = true;
+        }
+
+        if(!isChanged)
+            return (false);
+
+        for(auto& T : addedLinearTerms)
+            parts.linearTerms->add(std::make_shared<LinearTerm>(T->coefficient, T->variable));
+
+        for(auto& T : addedQuadraticTerms)
+            parts.quadraticTerms->add(
+                std::make_shared<QuadraticTerm>(T->coefficient, T->firstVariable, T->secondVariable));
+
+        // Terms whose coefficients have cancelled are removed
+        parts.linearTerms->erase(std::remove_if(parts.linearTerms->begin(), parts.linearTerms->end(),
+                                     [](const LinearTermPtr& T) { return (T->coefficient == 0.0); }),
+            parts.linearTerms->end());
+
+        if(parts.quadraticTerms)
+        {
+            parts.quadraticTerms->erase(std::remove_if(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
+                                            [](const QuadraticTermPtr& T) { return (T->coefficient == 0.0); }),
+                parts.quadraticTerms->end());
+        }
+
+        parts.linearTerms->invalidateProperties();
+
+        if(parts.quadraticTerms)
+            parts.quadraticTerms->invalidateProperties();
+
+        if(parts.monomialTerms)
+            parts.monomialTerms->invalidateProperties();
+
+        if(parts.signomialTerms)
+            parts.signomialTerms->invalidateProperties();
+
+        return (true);
+    }
+
 } // namespace
+
+void Problem::convertConstraintsWithoutNonlinearTerms()
+{
+    std::set<NumericConstraintPtr> converted;
+    std::set<NumericConstraintPtr> linear(linearConstraints.begin(), linearConstraints.end());
+
+    for(auto& C : numericConstraints)
+    {
+        auto parts = getParts(C);
+
+        bool isLinear = (!parts.quadraticTerms || parts.quadraticTerms->size() == 0)
+            && (!parts.monomialTerms || parts.monomialTerms->size() == 0)
+            && (!parts.signomialTerms || parts.signomialTerms->size() == 0)
+            && (!parts.nonlinearExpression || !*parts.nonlinearExpression);
+
+        if(!isLinear || !std::dynamic_pointer_cast<QuadraticConstraint>(C))
+            continue;
+
+        auto linearConstraint = std::make_shared<LinearConstraint>(C->name, C->valueLHS, C->valueRHS);
+        linearConstraint->index = C->index;
+        linearConstraint->constant = C->constant;
+        linearConstraint->linearTerms = *parts.linearTerms;
+        linearConstraint->properties.isPresolveProtected = C->properties.isPresolveProtected;
+        linearConstraint->takeOwnership(shared_from_this());
+
+        auto isOld = [&C](const auto& D) { return (D == C); };
+
+        quadraticConstraints.erase(std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isOld),
+            quadraticConstraints.end());
+        nonlinearConstraints.erase(std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isOld),
+            nonlinearConstraints.end());
+
+        C = linearConstraint;
+        converted.insert(C);
+    }
+
+    if(converted.empty())
+        return;
+
+    // The linear constraints keep the order of the constraints
+    linearConstraints.clear();
+
+    for(auto& C : numericConstraints)
+    {
+        if(converted.count(C) > 0 || linear.count(C) > 0)
+            linearConstraints.push_back(std::dynamic_pointer_cast<LinearConstraint>(C));
+    }
+}
 
 bool Problem::isEliminated(int variableIndex) const
 {
@@ -539,25 +781,94 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
     auto isValidVariable = [this](int index) { return (index >= 0 && index < static_cast<int>(allVariables.size())); };
 
-    auto isInProblem = [this](const NumericConstraintPtr& constraint)
+    // The constraints are removed from the lists once, after all edits, since a presolve step can remove many of them.
+    // Until then, a removed constraint is only left out of the set of constraints in the problem.
+    std::unordered_set<NumericConstraintPtr> constraintsInProblem;
+    std::unordered_set<NumericConstraintPtr> removedConstraints;
+
+    for(auto& C : numericConstraints)
+        constraintsInProblem.insert(C);
+
+    auto isInProblem = [&constraintsInProblem](const NumericConstraintPtr& constraint)
+    { return (constraint && constraintsInProblem.count(constraint) > 0); };
+
+    auto removeFromProblem = [&](const NumericConstraintPtr& constraint)
     {
-        return (constraint
-            && std::any_of(numericConstraints.begin(), numericConstraints.end(),
-                [&constraint](const NumericConstraintPtr& C) { return (C == constraint); }));
+        constraintsInProblem.erase(constraint);
+        removedConstraints.insert(constraint);
     };
 
-    auto removeFromProblem = [this](const NumericConstraintPtr& constraint)
-    {
-        auto isSame = [&constraint](const auto& C) { return (C == constraint); };
+    // The functions that folding may change, with the variables in their nonlinear parts, found when the first variable
+    // is folded. Folding a variable does not add any variable to a function, so they stay valid for the later edits.
+    std::vector<std::pair<NumericConstraintPtr, FunctionParts>> foldableFunctions;
+    std::unordered_map<VariablePtr, std::vector<size_t>> foldableFunctionsOfVariable;
+    bool areFoldableFunctionsFound = false;
 
-        numericConstraints.erase(
-            std::remove_if(numericConstraints.begin(), numericConstraints.end(), isSame), numericConstraints.end());
-        linearConstraints.erase(
-            std::remove_if(linearConstraints.begin(), linearConstraints.end(), isSame), linearConstraints.end());
-        quadraticConstraints.erase(std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isSame),
-            quadraticConstraints.end());
-        nonlinearConstraints.erase(std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isSame),
-            nonlinearConstraints.end());
+    auto findFoldableFunctions = [&]()
+    {
+        areFoldableFunctionsFound = true;
+
+        auto add = [&](const NumericConstraintPtr& constraint, const FunctionParts& parts)
+        {
+            // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected
+            // constraint is not changed, and keeps the variable
+            if(parts.hasNonalgebraicPart || parts.userFunctionConvexity != E_Convexity::NotSet
+                || parts.isPresolveProtected)
+                return;
+
+            Variables variables;
+
+            if(parts.quadraticTerms)
+            {
+                for(auto& T : *parts.quadraticTerms)
+                {
+                    variables.push_back(T->firstVariable);
+                    variables.push_back(T->secondVariable);
+                }
+            }
+
+            if(parts.monomialTerms)
+            {
+                for(auto& T : *parts.monomialTerms)
+                {
+                    for(auto& V : T->variables)
+                        variables.push_back(V);
+                }
+            }
+
+            if(parts.signomialTerms)
+            {
+                for(auto& T : *parts.signomialTerms)
+                {
+                    for(auto& E : T->elements)
+                        variables.push_back(E->variable);
+                }
+            }
+
+            if(parts.nonlinearExpression && *parts.nonlinearExpression)
+                (*parts.nonlinearExpression)->appendNonlinearVariables(variables);
+
+            if(variables.size() == 0)
+                return;
+
+            size_t index = foldableFunctions.size();
+            foldableFunctions.emplace_back(constraint, parts);
+            std::unordered_set<VariablePtr> added;
+
+            for(auto& V : variables)
+            {
+                if(added.insert(V).second)
+                    foldableFunctionsOfVariable[V].push_back(index);
+            }
+        };
+
+        for(auto& C : numericConstraints)
+        {
+            if(isInProblem(C))
+                add(C, getParts(C));
+        }
+
+        add(nullptr, getParts(objectiveFunction));
     };
 
     // Applies a bound and tells whether it tightened the variable or emptied its domain
@@ -743,7 +1054,10 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             bool isProtected = false;
 
             for(auto& C : numericConstraints)
-                functions.push_back(getParts(C));
+            {
+                if(isInProblem(C))
+                    functions.push_back(getParts(C));
+            }
 
             functions.push_back(getParts(objectiveFunction));
 
@@ -804,6 +1118,60 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             status = E_PresolveEditStatus::Applied;
             break;
         }
+        case E_PresolveEditType::FoldFixedVariable:
+        {
+            if(!isValidVariable(edit.variableIndex) || isEliminated(edit.variableIndex))
+                break;
+
+            auto& fixed = allVariables[edit.variableIndex];
+            double value = fixed->lowerBound;
+
+            // An artificial bound is not a bound of the problem, and a semicontinuous variable with equal bounds can
+            // still be zero
+            if(fixed->lowerBound != fixed->upperBound || !std::isfinite(value) || std::abs(value) >= SHOT_DBL_MAX
+                || fixed->properties.hasArtificialLowerBound || fixed->properties.hasArtificialUpperBound
+                || fixed->properties.type == E_VariableType::Semicontinuous
+                || fixed->properties.type == E_VariableType::Semiinteger || fixed == auxiliaryObjectiveVariable
+                || fixed == antiEpigraphObjectiveVariable)
+                break;
+
+            if(!areFoldableFunctionsFound)
+                findFoldableFunctions();
+
+            std::vector<FunctionParts> functions;
+
+            for(size_t index : foldableFunctionsOfVariable[fixed])
+            {
+                auto& [constraint, parts] = foldableFunctions[index];
+
+                if(!constraint || constraintsInProblem.count(constraint) > 0)
+                    functions.push_back(parts);
+            }
+
+            if(!std::all_of(functions.begin(), functions.end(),
+                   [&fixed, value](const FunctionParts& F) { return (canFoldInFunction(F, fixed, value)); }))
+                break;
+
+            int numberOfFoldedFunctions = 0;
+
+            for(auto& F : functions)
+            {
+                if(foldInFunction(F, fixed, value, isExpressionChanged))
+                    numberOfFoldedFunctions++;
+            }
+
+            if(numberOfFoldedFunctions == 0)
+            {
+                status = E_PresolveEditStatus::Unchanged;
+                break;
+            }
+
+            result.numberOfFoldedVariables++;
+            result.numberOfFoldedFunctions += numberOfFoldedFunctions;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
         }
 
         result.statuses[i] = status;
@@ -837,6 +1205,26 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     // Bounds only change the variables, which keep the bound vectors of the problem up to date
     if(!isStructureChanged)
         return (result);
+
+    if(!removedConstraints.empty())
+    {
+        auto isRemoved = [&removedConstraints](const auto& C) { return (removedConstraints.count(C) > 0); };
+
+        numericConstraints.erase(
+            std::remove_if(numericConstraints.begin(), numericConstraints.end(), isRemoved), numericConstraints.end());
+        linearConstraints.erase(
+            std::remove_if(linearConstraints.begin(), linearConstraints.end(), isRemoved), linearConstraints.end());
+        quadraticConstraints.erase(std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isRemoved),
+            quadraticConstraints.end());
+        nonlinearConstraints.erase(std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isRemoved),
+            nonlinearConstraints.end());
+    }
+
+    // A constraint whose quadratic, monomial and signomial terms have all been folded is linear, and is replaced by a
+    // linear constraint, as the lists of constraints of each kind assume. One with a nonlinear expression is converted
+    // when the expressions are simplified below.
+    if(result.numberOfFoldedVariables > 0)
+        convertConstraintsWithoutNonlinearTerms();
 
     // The same update as when the problem was finalized. The expressions are only simplified if they have changed,
     // e.g., to extract the quadratic terms of a substituted expression.
