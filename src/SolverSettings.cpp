@@ -357,10 +357,9 @@ void Solver::initializeSettings()
 
     env->settings->createSettingGroup("Presolve", "", "Presolve",
         "Before the problem is reformulated, SHOT presolves it: it tightens the bounds of the variables, and then "
-        "reduces a copy of the problem in rounds, e.g., by folding fixed variables, removing redundant constraints "
-        "and tightening big-M coefficients. It also tightens the bounds of the reformulated problem. These settings "
-        "control how and when "
-        "this is performed.");
+        "reduces a copy of the problem in rounds, e.g., by substituting proportional variables, folding fixed "
+        "variables, removing redundant constraints and tightening big-M coefficients. It also tightens the bounds of "
+        "the reformulated problem. These settings control how and when this is performed.");
 
     // Presolve: feasibility-based bound tightening
 
@@ -461,6 +460,19 @@ void Solver::initializeSettings()
         static_cast<int>(ES_OptimalityBasedVariableSelection::Nonlinear), "The variables whose bounds are tightened",
         enumOptimalityBasedVariableSelection, 0);
     enumOptimalityBasedVariableSelection.clear();
+
+    // Presolve: proportional variables
+
+    env->settings->createSettingGroup("Presolve", "ProportionalVariables", "Proportional variables",
+        "A variable defined by a linear equality with one other variable, e.g., x = 2 * y + 1, is substituted in the "
+        "presolved problem if one of them is in a nonlinear term.");
+
+    env->settings->createSetting("Presolve.ProportionalVariables.Use", true,
+        "Substitute variables defined by a linear equality with one other variable in the presolved problem");
+
+    env->settings->createSetting("Presolve.ProportionalVariables.MaxFactor", 1000.0,
+        "The largest factor, or inverse factor, of a substitution, also through a chain of substitutions", 1.0,
+        SHOT_DBL_MAX);
 
     // Presolve: redundant constraints
 

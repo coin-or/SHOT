@@ -60,6 +60,7 @@ void TaskPresolveApplyEdits::run()
         buffer->step.numberOfRemovedConstraints = result.numberOfRemovedConstraints;
         buffer->step.numberOfRemovedConstraintSides = result.numberOfRemovedConstraintSides;
         buffer->step.numberOfTightenedCoefficients = result.numberOfChangedCoefficients;
+        buffer->step.numberOfSubstitutedVariables = result.numberOfSubstitutedVariables;
         buffer->step.time += env->timing->getElapsedTime("Total") - startTime;
         record->steps.push_back(buffer->step);
     }

@@ -796,6 +796,9 @@ bool testMixedPolynomialQuadratics(ES_MIPSolver backend)
         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver.updateSetting("Presolve.FeasibilityBased.Use", false);
+
+        // The continuous aliases of the binary variables in the convex terms would otherwise be substituted
+        solver.updateSetting("Presolve.ProportionalVariables.Use", false);
         solver.updateSetting("Primal.FixedInteger.Use", false);
         solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
         solver.updateSetting("Termination.TimeLimit", 5.0);

@@ -30,7 +30,7 @@ enum class E_PresolveEditType
     RemoveConstraintSide, // the side of the constraint is removed, and the constraint as well if it has no other side
     SetLinearCoefficient, // the coefficient of x_variableIndex in the linear terms of the constraint or the objective
     SubstituteVariable, // x_variableIndex = factor * x_representativeIndex + offset in all constraints and the
-                        // objective
+                        // objective, and the equality that defines it, if given, is removed
     FoldFixedVariable, // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
     TightenCoefficientAndSide // the coefficient of x_variableIndex in the linear terms of the one-sided constraint
                               // and the value of the side change together, to a side that is not looser
@@ -154,10 +154,13 @@ struct PresolveEdit
         return (edit);
     }
 
-    static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset)
+    // The defining constraint is removed only if the substitution is applied
+    static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset,
+        NumericConstraintPtr definingConstraint = nullptr)
     {
         PresolveEdit edit;
         edit.type = E_PresolveEditType::SubstituteVariable;
+        edit.constraint = std::move(definingConstraint);
         edit.variableIndex = variableIndex;
         edit.representativeIndex = representativeIndex;
         edit.factor = factor;

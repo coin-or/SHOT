@@ -45,7 +45,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
   becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
   to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
-  nonlinear constraints, since it only sees their linearizations.
+  nonlinear constraints, since it only sees their linearizations ([#380]).
+- Presolve substitutes a variable defined by a linear equality with one other
+  variable, `x = a*y + b`, if one of them is in a nonlinear term, e.g.,
+  `x*y` with `x = 2*y + 1` becomes `2*y^2 + y`, and removes the equality
+  (`Presolve.ProportionalVariables.Use`). An integer variable is only
+  substituted with integer `a` and `b`, and `|a|`, also composed along a chain
+  of substitutions, is limited by `Presolve.ProportionalVariables.MaxFactor`.
+  A variable in a monomial or signomial term is not substituted, since the
+  term would become an expression whose convexity SHOT may not show. The
+  solution gets values for the substituted variables from the equalities.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -292,7 +301,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
   a point with a binary variable of, e.g., 1e-6, within
   `Primal.Tolerance.Integer`, could relax a big-M constraint and be reported
-  with an objective value better than the optimum.
+  with an objective value better than the optimum ([#380]). Such an
+  incumbent is now also replaced, if a solution integral to the tolerance is
+  within the gap tolerances of it.
 - The time of bound tightening in the timing report included only the time
   until the first feasibility-based bound tightening had ended, which stopped
   the timer, and could be less than the time of its own parts ([#376]).
@@ -797,6 +808,7 @@ Changes since SHOT 1.1.
 [#377]: https://github.com/coin-or/SHOT/pull/377
 [#378]: https://github.com/coin-or/SHOT/pull/378
 [#379]: https://github.com/coin-or/SHOT/pull/379
+[#380]: https://github.com/coin-or/SHOT/pull/380
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

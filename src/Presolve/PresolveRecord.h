@@ -47,8 +47,12 @@ struct PresolveRecord
     bool useFoldFixedVariables = false;
     bool useRedundantConstraints = false;
     bool useBigM = false;
+    bool useProportionalVariables = false;
 
-    bool useReductions() const { return (useFoldFixedVariables || useRedundantConstraints || useBigM); }
+    bool useReductions() const
+    {
+        return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables);
+    }
 
     // The current round of the reductions, and whether it has changed the problem
     int round = 0;
@@ -99,6 +103,7 @@ struct PresolveRecord
             summary.numberOfRemovedConstraints += S.numberOfRemovedConstraints;
             summary.numberOfRemovedConstraintSides += S.numberOfRemovedConstraintSides;
             summary.numberOfTightenedCoefficients += S.numberOfTightenedCoefficients;
+            summary.numberOfSubstitutedVariables += S.numberOfSubstitutedVariables;
         }
 
         return (summary);

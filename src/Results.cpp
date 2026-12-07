@@ -69,14 +69,8 @@ void Results::addPrimalSolution(PrimalSolution solution)
     auto isBetter
         = [isMinimize](double first, double second) { return (isMinimize ? first < second : first > second); };
 
-    // A solution whose discrete variables are only integral to Primal.Tolerance.Integer can also have a better
-    // objective value than any feasible solution, e.g., a binary variable of 1e-6 that relaxes a big-M constraint. It
-    // has to be integral to the same tolerance as the constraints, unless its discrete variables were rounded.
-    double constraintTolerance = env->settings->getSetting<double>("Termination.ConstraintTolerance");
-
     if((!accuratePrimalSolution || isBetter(solution.objValue, accuratePrimalSolution->objValue))
-        && (solution.integerRoundingPerformed || solution.maxIntegerToleranceError <= constraintTolerance)
-        && getMaximumConstraintError(solution.point) <= constraintTolerance)
+        && isAccurate(solution))
         accuratePrimalSolution = solution;
 
     auto maxError = [](const PrimalSolution& S)
@@ -238,17 +232,25 @@ double Results::getMaximumConstraintError(const VectorDouble& point)
     return (env->problem->getMaxNumericConstraintValue(point, env->problem->numericConstraints).error);
 }
 
+bool Results::isAccurate(const PrimalSolution& solution)
+{
+    double constraintTolerance = env->settings->getSetting<double>("Termination.ConstraintTolerance");
+
+    return ((solution.integerRoundingPerformed || solution.maxIntegerToleranceError <= constraintTolerance)
+        && getMaximumConstraintError(solution.point) <= constraintTolerance);
+}
+
 void Results::useAccuratePrimalSolution()
 {
     if(!hasPrimalSolution() || !accuratePrimalSolution || primalSolutions.empty())
         return;
 
     // A point accepted with the primal tolerances, e.g. from a relaxation, can have a better objective value than any
-    // feasible solution when the objective is sensitive to the constraint violation. A solution that fulfils the
-    // constraints to Termination.ConstraintTolerance is then reported instead of an incumbent that does not, if its
-    // objective value is within the termination gap tolerances of the incumbent and an objective gap that has been
-    // closed stays closed.
-    auto constraintTolerance = env->settings->getSetting<double>("Termination.ConstraintTolerance");
+    // feasible solution when the objective is sensitive to the constraint violation, or to a discrete variable that is
+    // only integral to Primal.Tolerance.Integer, e.g., a binary variable of 1e-6 that relaxes a big-M constraint. A
+    // solution that fulfils the constraints and is integral to Termination.ConstraintTolerance is then reported instead
+    // of an incumbent that is not, if its objective value is within the termination gap tolerances of the incumbent and
+    // an objective gap that has been closed stays closed.
     auto absoluteGapTolerance = env->settings->getSetting<double>("Termination.ObjectiveGap.Absolute");
     auto relativeGapTolerance = env->settings->getSetting<double>("Termination.ObjectiveGap.Relative");
 
@@ -270,7 +272,7 @@ void Results::useAccuratePrimalSolution()
     if(solution.objValue == incumbent.objValue || !isWithinGapTolerances(solution.objValue, incumbent.objValue)
         || (isWithinGapTolerances(getGlobalDualBound(), incumbent.objValue)
             && !isWithinGapTolerances(getGlobalDualBound(), solution.objValue))
-        || getMaximumConstraintError(incumbent.point) <= constraintTolerance)
+        || isAccurate(incumbent))
     {
         // Otherwise, the solution is put back in the solution pool, from which better solutions that do not fulfil
         // the constraints to the tolerance may have removed it, but it does not replace the incumbent
