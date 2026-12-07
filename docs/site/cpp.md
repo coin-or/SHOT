@@ -140,7 +140,7 @@ occurs before SHOT can start; changing the selected solver does not resolve it.
 
 Call `setStartingPoint()` with a value for each variable of the original problem, in its order. If the point is feasible, it is the first primal solution, which gives the cutoff and the MIP start of the dual problems. If it is not feasible, an NLP problem with the discrete variables fixed is solved from it before the first dual problem instead, which may repair it (`Primal.FixedInteger.UseStartingPoint`, on by default). `getStartingPoint()` returns the point that will be used.
 
-Set before `setProblem()`, the point is used instead of the one in the problem file (the initial values in an AMPL `.nl` file or the levels of the variables in GAMS), and `setProblem()` returns false if it has the wrong size. Optimality-based bound tightening, which `setProblem()` performs, then also uses the objective value of a feasible point as cutoff (`Presolve.OBBT.UseObjectiveCutoff`). Set after `setProblem()`, it replaces the starting point of the problem, but bound tightening has already been performed.
+Set before `setProblem()`, the point is used instead of the one in the problem file (the initial values in an AMPL `.nl` file or the levels of the variables in GAMS), and `setProblem()` returns false if it has the wrong size. Optimality-based bound tightening, which `setProblem()` performs, then also uses the objective value of a feasible point as cutoff (`Presolve.OptimalityBased.UseObjectiveCutoff`). Set after `setProblem()`, it replaces the starting point of the problem, but bound tightening has already been performed.
 
 ```cpp
 solver.setStartingPoint(SHOT::VectorDouble { 0.0, 1.5, 1.0 });

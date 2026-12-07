@@ -23,7 +23,7 @@
 #include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/ObjectiveFunction.h"
 #include "../Model/Problem.h"
-#include "../Presolve/FBBT.h"
+#include "../Presolve/FeasibilityBasedBoundTightening.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -86,8 +86,8 @@ void NLPSolverSHOT::initializeMIPProblem()
     solver->updateSetting("Dual.MIP.Solver", env->settings->getSetting<int>("Dual.MIP.Solver"));
     solver->updateSetting("Dual.MIP.NumberOfThreads", env->settings->getSetting<int>("Dual.MIP.NumberOfThreads"));
 
-    solver->updateSetting("Presolve.FBBT.Use", false);
-    solver->updateSetting("Presolve.FBBT.MaxPasses", 0);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.MaxPasses", 0);
 
     solver->updateSetting("Output.Console.Iteration.Detail", 0);
 
@@ -106,7 +106,7 @@ void NLPSolverSHOT::initializeMIPProblem()
 
     solver->updateSetting("Termination.DualStagnation.IterationLimit", 20);
 
-    solver->updateSetting("Presolve.FBBT.Use", env->settings->getSetting<bool>("Subsolver.SHOT.UseFBBT"));
+    solver->updateSetting("Presolve.FeasibilityBased.Use", env->settings->getSetting<bool>("Subsolver.SHOT.UseFBBT"));
 
     // Set the debug path for the subsolver
     auto mainDebugPath = env->settings->getSetting<std::string>("Output.Debug.Path");
@@ -136,7 +136,8 @@ void NLPSolverSHOT::initializeMIPProblem()
     // main solver, but only when the discrete variables have been fixed in solveProblemInstance(). That uses the
     // settings of the nested solver, so it gets the number of passes of the main solver here.
     if(env->settings->getSetting<bool>("Subsolver.SHOT.UseFBBT"))
-        solver->updateSetting("Presolve.FBBT.MaxPasses", env->settings->getSetting<int>("Presolve.FBBT.MaxPasses"));
+        solver->updateSetting("Presolve.FeasibilityBased.MaxPasses",
+            env->settings->getSetting<int>("Presolve.FeasibilityBased.MaxPasses"));
 }
 
 void NLPSolverSHOT::setStartingPoint(VectorInteger /*variableIndexes*/, VectorDouble /*variableValues*/) { }
@@ -229,8 +230,9 @@ E_NLPSolutionStatus NLPSolverSHOT::solveProblemInstance()
         relaxedProblem->setVariableBounds(fixedVariableIndexes[i], fixedVariableValues[i], fixedVariableValues[i]);
 
     // Tighten the bounds if fixed
-    if(fixedVariableIndexes.size() > 0 && solver->getEnvironment()->settings->getSetting<bool>("Presolve.FBBT.Use"))
-        FBBT::run(relaxedProblem);
+    if(fixedVariableIndexes.size() > 0
+        && solver->getEnvironment()->settings->getSetting<bool>("Presolve.FeasibilityBased.Use"))
+        FeasibilityBasedBoundTightening::run(relaxedProblem);
 
     // Update the bounds to the MIP solver
     for(auto& VAR : relaxedProblem->allVariables)

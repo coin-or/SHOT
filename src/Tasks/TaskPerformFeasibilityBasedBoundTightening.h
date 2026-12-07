@@ -19,12 +19,12 @@ namespace SHOT
 {
 
 // Feasibility-based bound tightening of the problem of the presolve record
-class TaskPerformFBBT : public TaskBase
+class TaskPerformFeasibilityBasedBoundTightening : public TaskBase
 {
 public:
-    TaskPerformFBBT(
+    TaskPerformFeasibilityBasedBoundTightening(
         EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord, std::string FBBTDescription = "Feasibility-based");
-    ~TaskPerformFBBT() override;
+    ~TaskPerformFeasibilityBasedBoundTightening() override;
 
     void run() override;
     std::string getType() override;

@@ -8,30 +8,32 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "TaskPerformFBBT.h"
+#include "TaskPerformFeasibilityBasedBoundTightening.h"
 
 #include "../Model/Problem.h"
-#include "../Presolve/FBBT.h"
+#include "../Presolve/FeasibilityBasedBoundTightening.h"
 
 #include <utility>
 
 namespace SHOT
 {
 
-TaskPerformFBBT::TaskPerformFBBT(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord, std::string FBBTDescription)
+TaskPerformFeasibilityBasedBoundTightening::TaskPerformFeasibilityBasedBoundTightening(
+    EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord, std::string FBBTDescription)
     : TaskBase(envPtr), record(std::move(presolveRecord)), description(std::move(FBBTDescription))
 {
 }
 
-TaskPerformFBBT::~TaskPerformFBBT() = default;
+TaskPerformFeasibilityBasedBoundTightening::~TaskPerformFeasibilityBasedBoundTightening() = default;
 
-void TaskPerformFBBT::run()
+void TaskPerformFeasibilityBasedBoundTightening::run()
 {
-    auto result = FBBT::run(record->problem, record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
+    auto result = FeasibilityBasedBoundTightening::run(
+        record->problem, record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
     record->result += result;
 
     PresolveStep step;
-    step.type = E_PresolveStepType::FBBT;
+    step.type = E_PresolveStepType::FeasibilityBased;
     step.description = description;
     step.numberOfTightenedVariables = result.numberOfTightenedVariables;
     step.numberOfPasses = result.numberOfPasses;
@@ -41,7 +43,7 @@ void TaskPerformFBBT::run()
     record->steps.push_back(step);
 }
 
-std::string TaskPerformFBBT::getType()
+std::string TaskPerformFeasibilityBasedBoundTightening::getType()
 {
     std::string type = typeid(this).name();
     return (type);

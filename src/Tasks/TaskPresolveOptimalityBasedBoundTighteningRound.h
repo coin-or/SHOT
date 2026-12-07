@@ -20,11 +20,11 @@ namespace SHOT
 
 // One round of optimality-based bound tightening of the problem of the presolve record. The round number and the time
 // of the earlier rounds are taken from the record, and the results of the round are written to it.
-class TaskPresolveOBBTRound : public TaskBase
+class TaskPresolveOptimalityBasedBoundTighteningRound : public TaskBase
 {
 public:
-    TaskPresolveOBBTRound(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord);
-    ~TaskPresolveOBBTRound() override;
+    TaskPresolveOptimalityBasedBoundTighteningRound(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord);
+    ~TaskPresolveOptimalityBasedBoundTighteningRound() override;
 
     void run() override;
     std::string getType() override;

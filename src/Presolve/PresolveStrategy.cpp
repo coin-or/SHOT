@@ -22,12 +22,12 @@
 #include "../Tasks/TaskBoundTighteningCallback.h"
 #include "../Tasks/TaskConditional.h"
 #include "../Tasks/TaskGoto.h"
-#include "../Tasks/TaskPerformFBBT.h"
+#include "../Tasks/TaskPerformFeasibilityBasedBoundTightening.h"
 #include "../Tasks/TaskPresolveApplyEdits.h"
 #include "../Tasks/TaskPresolveFinalize.h"
 #include "../Tasks/TaskPresolveInitialPOA.h"
 #include "../Tasks/TaskPresolveInitialize.h"
-#include "../Tasks/TaskPresolveOBBTRound.h"
+#include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
 #include "../Tasks/TaskSequential.h"
 
 #include <utility>
@@ -54,7 +54,7 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
 
     auto tFBBT = std::make_shared<TaskConditional>(
         env, [presolveRecord] { return (presolveRecord->useFBBT); },
-        std::make_shared<TaskPerformFBBT>(env, presolveRecord), nullptr);
+        std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(env, presolveRecord), nullptr);
     tasks->addTask(tFBBT, "FBBT");
 
     // The rounds of optimality-based bound tightening, each followed by feasibility-based bound tightening if it
@@ -66,9 +66,10 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
         [environment, presolveRecord]
         {
             return (presolveRecord->useOBBT
-                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds"));
+                && presolveRecord->OBBTRound
+                    < environment->settings->getSetting<int>("Presolve.OptimalityBased.MaxRounds"));
         },
-        std::make_shared<TaskPresolveOBBTRound>(env, presolveRecord), nullptr);
+        std::make_shared<TaskPresolveOptimalityBasedBoundTighteningRound>(env, presolveRecord), nullptr);
     tasks->addTask(tOBBT, "OBBT");
 
     auto tOBBTFBBT = std::make_shared<TaskConditional>(
@@ -78,7 +79,9 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             return (presolveRecord->useOBBT && presolveRecord->useFBBT
                 && presolveRecord->numberOfTightenedBoundsInOBBTRound > 0);
         },
-        std::make_shared<TaskPerformFBBT>(env, presolveRecord, "Feasibility-based after optimality-based"), nullptr);
+        std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(
+            env, presolveRecord, "Feasibility-based after optimality-based"),
+        nullptr);
     tasks->addTask(tOBBTFBBT, "OBBTFBBT");
 
     auto tNextOBBTRound = std::make_shared<TaskConditional>(
@@ -88,7 +91,8 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             return (presolveRecord->useOBBT && presolveRecord->numberOfTightenedBoundsInOBBTRound > 0
                 && presolveRecord->isOBBTRoundCompleted
                 && presolveRecord->problem->numberOfBoundContradictions <= presolveRecord->numberOfContradictionsBefore
-                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds")
+                && presolveRecord->OBBTRound
+                    < environment->settings->getSetting<int>("Presolve.OptimalityBased.MaxRounds")
                 && !environment->tasks->isTerminated());
         },
         std::make_shared<TaskGoto>(env, "OBBT", tasks), nullptr);
@@ -128,9 +132,11 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
         [environment, presolveRecord]
         {
             return (presolveRecord->isTightenedByCallback && presolveRecord->useFBBT
-                && environment->settings->getSetting<bool>("Presolve.FBBT.UseAfterCallback"));
+                && environment->settings->getSetting<bool>("Presolve.FeasibilityBased.UseAfterCallback"));
         },
-        std::make_shared<TaskPerformFBBT>(env, presolveRecord, "Feasibility-based after callback"), nullptr);
+        std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(
+            env, presolveRecord, "Feasibility-based after callback"),
+        nullptr);
     tasks->addTask(tCallbackFBBT, "CallbackFBBT");
 
     tasks->addTask(std::make_shared<TaskPresolveFinalize>(env, presolveRecord), "Finalize");

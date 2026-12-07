@@ -22,12 +22,13 @@ namespace SHOT
 // Optimality-based bound tightening: the variables are minimized and maximized over an LP relaxation of the problem,
 // which has its linear constraints and McCormick envelopes of its quadratic constraints. The relaxation is solved by an
 // auxiliary instance of the MIP solver, whose objective function is replaced for each solve.
-class TaskPerformOBBT : public TaskBase
+class TaskPerformOptimalityBasedBoundTightening : public TaskBase
 {
 public:
     // The objective value of the starting point, if it is feasible, can be the cutoff of the relaxation
-    TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
-    ~TaskPerformOBBT() override;
+    TaskPerformOptimalityBasedBoundTightening(
+        EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
+    ~TaskPerformOptimalityBasedBoundTightening() override;
     void run() override;
     std::string getType() override;
 

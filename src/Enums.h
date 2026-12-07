@@ -50,8 +50,8 @@ enum class E_BoundTighteningOutcome
 
 enum class E_PresolveStepType
 {
-    FBBT,
-    OBBT,
+    FeasibilityBased,
+    OptimalityBased,
     Callback
 };
 
@@ -363,7 +363,7 @@ enum class ES_ModelingSystem
 };
 
 // The variables whose bounds optimality-based bound tightening tightens
-enum class ES_OBBTVariableSelection
+enum class ES_OptimalityBasedVariableSelection
 {
     Nonlinear,
     All
