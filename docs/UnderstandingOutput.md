@@ -69,7 +69,11 @@ the reformulated problem. Each problem has a table with one row per step:
   keeps all its constraints. A **Fixed variables folded** row
   (`Presolve.FoldFixedVariables`) counts the variables with equal bounds that
   were replaced by their values in the nonlinear terms, e.g., `x*y` with
-  `x = 2` becomes `2*y`. A **Redundant constraints** row
+  `x = 2` becomes `2*y`. A **Proportional variables** row
+  (`Presolve.ProportionalVariables`) counts the variables substituted by a
+  linear equality with one other variable, e.g., `x = 2*y + 1`, and its
+  tightened column the variables whose bounds the substituted variable
+  tightened. A **Redundant constraints** row
   (`Presolve.RedundantConstraints`) counts the constraints, and the sides of
   constraints, that the variable bounds imply and that were removed. A
   **Big-M coefficients** row (`Presolve.BigM`) counts the coefficients of

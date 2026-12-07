@@ -197,6 +197,9 @@ struct PresolveStep
     // The big-M coefficients of binary variables tightened, together with the side of their constraint
     int numberOfTightenedCoefficients = 0;
 
+    // The variables eliminated by substituting them with another variable
+    int numberOfSubstitutedVariables = 0;
+
     // The round of the reductions the step is in, or 0 for the bound tightening before them
     int round = 0;
 
@@ -228,6 +231,7 @@ struct PresolveProblemSummary
     int numberOfRemovedConstraints = 0;
     int numberOfRemovedConstraintSides = 0;
     int numberOfTightenedCoefficients = 0;
+    int numberOfSubstitutedVariables = 0;
     int numberOfRounds = 0;
 
     // The bounds of the objective function after presolve, in the sense of the problem, if presolve has given them

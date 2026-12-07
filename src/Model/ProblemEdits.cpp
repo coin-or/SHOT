@@ -116,40 +116,6 @@ namespace
         return (false);
     }
 
-    bool containsVariable(const FunctionParts& parts, const VariablePtr& variable)
-    {
-        if(parts.linearTerms
-            && std::any_of(parts.linearTerms->begin(), parts.linearTerms->end(),
-                [variable](const LinearTermPtr& T) { return (T->variable == variable); }))
-            return (true);
-
-        if(parts.quadraticTerms
-            && std::any_of(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
-                [variable](const QuadraticTermPtr& T)
-                { return (T->firstVariable == variable || T->secondVariable == variable); }))
-            return (true);
-
-        if(parts.monomialTerms
-            && std::any_of(parts.monomialTerms->begin(), parts.monomialTerms->end(),
-                [variable](const MonomialTermPtr& T)
-                {
-                    return (std::any_of(T->variables.begin(), T->variables.end(),
-                        [variable](const VariablePtr& V) { return (V == variable); }));
-                }))
-            return (true);
-
-        if(parts.signomialTerms
-            && std::any_of(parts.signomialTerms->begin(), parts.signomialTerms->end(),
-                [variable](const SignomialTermPtr& T)
-                {
-                    return (std::any_of(T->elements.begin(), T->elements.end(),
-                        [variable](const SignomialElementPtr& E) { return (E->variable == variable); }));
-                }))
-            return (true);
-
-        return (parts.nonlinearExpression && containsVariable(*parts.nonlinearExpression, variable));
-    }
-
     // Replaces the variable in an expression, in place, with a new copy of the replacement for each occurrence
     NonlinearExpressionPtr replaceVariable(const NonlinearExpressionPtr& expression, const VariablePtr& variable,
         const std::function<NonlinearExpressionPtr()>& createReplacement)
@@ -798,25 +764,26 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         removedConstraints.insert(constraint);
     };
 
-    // The functions that folding may change, with the variables in their nonlinear parts, found when the first variable
-    // is folded. Folding a variable does not add any variable to a function, so they stay valid for the later edits.
-    std::vector<std::pair<NumericConstraintPtr, FunctionParts>> foldableFunctions;
-    std::unordered_map<VariablePtr, std::vector<size_t>> foldableFunctionsOfVariable;
-    bool areFoldableFunctionsFound = false;
+    // The functions of the constraints and the objective, with the variables in them, found for the first edit that
+    // needs them. A substitution adds the functions of the eliminated variable to its representative, and folding a
+    // variable adds no variable, so they stay valid for the later edits.
+    std::vector<std::pair<NumericConstraintPtr, FunctionParts>> indexedFunctions;
+    std::unordered_map<VariablePtr, std::vector<size_t>> functionsOfVariable;
+    bool areFunctionsIndexed = false;
 
-    auto findFoldableFunctions = [&]()
+    auto indexFunctions = [&]()
     {
-        areFoldableFunctionsFound = true;
+        areFunctionsIndexed = true;
 
         auto add = [&](const NumericConstraintPtr& constraint, const FunctionParts& parts)
         {
-            // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected
-            // constraint is not changed, and keeps the variable
-            if(parts.hasNonalgebraicPart || parts.userFunctionConvexity != E_Convexity::NotSet
-                || parts.isPresolveProtected)
-                return;
-
             Variables variables;
+
+            if(parts.linearTerms)
+            {
+                for(auto& T : *parts.linearTerms)
+                    variables.push_back(T->variable);
+            }
 
             if(parts.quadraticTerms)
             {
@@ -848,17 +815,14 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             if(parts.nonlinearExpression && *parts.nonlinearExpression)
                 (*parts.nonlinearExpression)->appendNonlinearVariables(variables);
 
-            if(variables.size() == 0)
-                return;
-
-            size_t index = foldableFunctions.size();
-            foldableFunctions.emplace_back(constraint, parts);
+            size_t index = indexedFunctions.size();
+            indexedFunctions.emplace_back(constraint, parts);
             std::unordered_set<VariablePtr> added;
 
             for(auto& V : variables)
             {
                 if(added.insert(V).second)
-                    foldableFunctionsOfVariable[V].push_back(index);
+                    functionsOfVariable[V].push_back(index);
             }
         };
 
@@ -869,6 +833,25 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         }
 
         add(nullptr, getParts(objectiveFunction));
+    };
+
+    // The functions of the variable that are still in the problem, i.e., the objective and the constraints not removed
+    auto getFunctionsOfVariable = [&](const VariablePtr& variable)
+    {
+        if(!areFunctionsIndexed)
+            indexFunctions();
+
+        std::vector<size_t> indexes;
+
+        for(size_t index : functionsOfVariable[variable])
+        {
+            auto& constraint = indexedFunctions[index].first;
+
+            if(!constraint || constraintsInProblem.count(constraint) > 0)
+                indexes.push_back(index);
+        }
+
+        return (indexes);
     };
 
     // Applies a bound and tells whether it tightened the variable or emptied its domain
@@ -1111,23 +1094,30 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                    { return (std::find(S->variables.begin(), S->variables.end(), eliminated) != S->variables.end()); }))
                 break;
 
+            // The constraint that defines the substitution, if given, is an equality, which is removed instead of
+            // having the substitution applied to it
+            auto& defining = edit.constraint;
+
+            if(defining && (!isInProblem(defining) || defining->valueLHS != defining->valueRHS))
+                break;
+
+            if(defining && defining->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
             // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected
             // constraint is not changed
-            std::vector<FunctionParts> functions;
+            auto functions = getFunctionsOfVariable(eliminated);
             bool isAllowed = true;
             bool isProtected = false;
 
-            for(auto& C : numericConstraints)
+            for(size_t index : functions)
             {
-                if(isInProblem(C))
-                    functions.push_back(getParts(C));
-            }
+                auto& [constraint, F] = indexedFunctions[index];
 
-            functions.push_back(getParts(objectiveFunction));
-
-            for(auto& F : functions)
-            {
-                if(!containsVariable(F, eliminated))
+                if(defining && constraint == defining)
                     continue;
 
                 if(F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet)
@@ -1169,17 +1159,73 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 break;
             }
 
-            for(auto& F : functions)
+            if(defining)
             {
+                removeFromProblem(defining);
+                result.numberOfRemovedConstraints++;
+            }
+
+            // The functions of x_k now contain x_j instead
+            auto& functionsOfRepresentative = functionsOfVariable[representative];
+            std::unordered_set<size_t> representativeFunctions(
+                functionsOfRepresentative.begin(), functionsOfRepresentative.end());
+
+            for(size_t index : functions)
+            {
+                auto& [constraint, F] = indexedFunctions[index];
+
+                if(defining && constraint == defining)
+                    continue;
+
                 if(substituteInFunction(F, eliminated, representative, edit.factor, edit.offset)
                     && F.nonlinearExpression && *F.nonlinearExpression)
                     isExpressionChanged = true;
+
+                if(representativeFunctions.insert(index).second)
+                    functionsOfRepresentative.push_back(index);
+            }
+
+            functionsOfVariable.erase(eliminated);
+
+            // A cycle of substitutions, e.g., x = y, y = z and z = x, leaves a constraint without variables. It is
+            // removed if its constant fulfils its sides, with the presolve tolerances since the constant is rounded,
+            // and shows that the problem is infeasible otherwise.
+            bool isContradiction = false;
+
+            for(size_t index : functions)
+            {
+                auto& [constraint, F] = indexedFunctions[index];
+
+                if(!constraint || constraint == defining || !isInProblem(constraint)
+                    || (F.linearTerms && F.linearTerms->size() > 0)
+                    || (F.quadraticTerms && F.quadraticTerms->size() > 0)
+                    || (F.monomialTerms && F.monomialTerms->size() > 0)
+                    || (F.signomialTerms && F.signomialTerms->size() > 0)
+                    || (F.nonlinearExpression && *F.nonlinearExpression))
+                    continue;
+
+                double value = constraint->constant;
+                double absoluteTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Absolute");
+                double relativeTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Relative");
+                auto margin = [&](double bound)
+                { return (absoluteTolerance + relativeTolerance * std::max(std::abs(bound), std::abs(value))); };
+
+                if(value >= constraint->valueLHS - margin(constraint->valueLHS)
+                    && value <= constraint->valueRHS + margin(constraint->valueRHS))
+                {
+                    removeFromProblem(constraint);
+                    result.numberOfRemovedConstraints++;
+                }
+                else
+                {
+                    isContradiction = true;
+                }
             }
 
             eliminatedVariables.push_back({ k, j, edit.factor, edit.offset });
             result.numberOfSubstitutedVariables++;
             isStructureChanged = true;
-            status = E_PresolveEditStatus::Applied;
+            status = isContradiction ? E_PresolveEditStatus::Infeasible : E_PresolveEditStatus::Applied;
             break;
         }
         case E_PresolveEditType::FoldFixedVariable:
@@ -1199,16 +1245,16 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 || fixed == antiEpigraphObjectiveVariable)
                 break;
 
-            if(!areFoldableFunctionsFound)
-                findFoldableFunctions();
-
+            // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected
+            // constraint is not changed, and keeps the variable
             std::vector<FunctionParts> functions;
 
-            for(size_t index : foldableFunctionsOfVariable[fixed])
+            for(size_t index : getFunctionsOfVariable(fixed))
             {
-                auto& [constraint, parts] = foldableFunctions[index];
+                auto& parts = indexedFunctions[index].second;
 
-                if(!constraint || constraintsInProblem.count(constraint) > 0)
+                if(!parts.hasNonalgebraicPart && parts.userFunctionConvexity == E_Convexity::NotSet
+                    && !parts.isPresolveProtected)
                     functions.push_back(parts);
             }
 

@@ -132,6 +132,10 @@ private:
     // The largest violation of the constraints of the original problem in the point
     double getMaximumConstraintError(const VectorDouble& point);
 
+    // Whether the solution fulfils the constraints, and is integral, to Termination.ConstraintTolerance, unless its
+    // discrete variables were rounded
+    bool isAccurate(const PrimalSolution& solution);
+
     EnvironmentPtr env;
 };
 

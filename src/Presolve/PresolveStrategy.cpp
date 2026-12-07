@@ -30,6 +30,7 @@
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
 #include "../Tasks/TaskPresolveBigM.h"
+#include "../Tasks/TaskPresolveProportionalVariables.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
 #include "../Tasks/TaskPresolveStartRound.h"
 #include "../Tasks/TaskSequential.h"
@@ -179,16 +180,10 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             name);
     };
 
-    addReduction("FoldFixedVariables", &PresolveRecord::useFoldFixedVariables, [&](const PresolveEditBufferPtr& buffer)
-        { return (std::make_shared<TaskPresolveFoldFixedVariables>(env, presolveRecord, buffer)); });
-
-    addReduction("RedundantConstraints", &PresolveRecord::useRedundantConstraints,
-        [&](const PresolveEditBufferPtr& buffer)
-        { return (std::make_shared<TaskPresolveRedundantConstraints>(env, presolveRecord, buffer)); });
-
-    // Big-M tightening also fixes binary variables, which count as tightened bounds, and a binary variable that can
-    // take neither value shows that the problem is infeasible
-    auto afterBigM = [presolveRecord](const PresolveEditResult& result)
+    // Big-M tightening fixes binary variables, and substitutions transfer bounds, which count as tightened bounds. A
+    // binary variable that can take neither value, or a constraint left without variables that is not fulfilled,
+    // shows that the problem is infeasible.
+    auto afterReduction = [presolveRecord](const PresolveEditResult& result)
     {
         presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables;
 
@@ -197,8 +192,19 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     };
 
     addReduction(
+        "ProportionalVariables", &PresolveRecord::useProportionalVariables, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveProportionalVariables>(env, presolveRecord, buffer)); }, afterReduction);
+
+    addReduction("FoldFixedVariables", &PresolveRecord::useFoldFixedVariables, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveFoldFixedVariables>(env, presolveRecord, buffer)); });
+
+    addReduction("RedundantConstraints", &PresolveRecord::useRedundantConstraints,
+        [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveRedundantConstraints>(env, presolveRecord, buffer)); });
+
+    addReduction(
         "BigM", &PresolveRecord::useBigM, [&](const PresolveEditBufferPtr& buffer)
-        { return (std::make_shared<TaskPresolveBigM>(env, presolveRecord, buffer)); }, afterBigM);
+        { return (std::make_shared<TaskPresolveBigM>(env, presolveRecord, buffer)); }, afterReduction);
 
     tasks->addTask(std::make_shared<TaskConditional>(
                        env,

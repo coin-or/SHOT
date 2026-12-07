@@ -2,6 +2,8 @@
 Tests of the feasibility-based bound tightening SHOT does before solving a problem.
 """
 
+import math
+
 import pytest
 
 
@@ -345,6 +347,41 @@ class TestPresolveSummary:
 
         assert solver.solveProblem()
         assert abs(solver.getPrimalSolution().objValue - (-3.5)) < 1e-4
+
+    def test_summary_of_proportional_variables(self):
+        """Two linear equalities x = 2y + 1 and z = y, which share y, substitute x and z in the nonlinear terms of a
+        constraint, one of them in each round."""
+        import SHOTpy
+
+        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
+        # presolve does not reduce it
+        solver = make_solver()
+        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 4.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 4.0)
+        z = problem.addVariable("z", SHOTpy.VariableType.Real, 0.0, 4.0)
+
+        # With the substitutions, x * z + y * z <= 8 becomes 3y^2 + y <= 8
+        problem.setObjective(-x - y - z)
+        problem.addConstraint(x - 2 * y == 1, "e1")
+        problem.addConstraint(z - y == 0, "e2")
+        problem.addConstraint(x * z + y * z <= 8, "n1")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+
+        assert original.numberOfSubstitutedVariables == 2
+        steps = [S for S in original.steps if S.type == SHOTpy.PresolveStepType.ProportionalVariables]
+        assert [S.numberOfSubstitutedVariables for S in steps] == [1, 1]
+
+        assert solver.solveProblem()
+        solution = solver.getPrimalSolution()
+        y = (math.sqrt(97.0) - 1.0) / 6.0
+        assert abs(solution.objValue + 4.0 * y + 1.0) < 1e-4
+        assert abs(solution.point[0] - 2.0 * solution.point[1] - 1.0) < 1e-6
+        assert abs(solution.point[2] - solution.point[1]) < 1e-6
 
     def test_summary_is_reset(self):
         """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is
