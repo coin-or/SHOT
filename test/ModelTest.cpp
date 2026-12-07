@@ -22,7 +22,7 @@
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/Problem.h"
-#include "../src/Presolve/FBBT.h"
+#include "../src/Presolve/FeasibilityBasedBoundTightening.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Tasks/TaskReformulateProblem.h"
@@ -5704,8 +5704,8 @@ bool ModelTestTermAndExpressionBounds()
 
 // Verifies bound tightening on a single constraint that combines all five term categories at once -- linear,
 // quadratic, monomial, signomial, and a general nonlinear expression -- exercising the actual production bound
-// tightening pass (FBBT::run()) rather than the individual term/expression classes in isolation, the way
-// the tests above do.
+// tightening pass (FeasibilityBasedBoundTightening::run()) rather than the individual term/expression classes in
+// isolation, the way the tests above do.
 //
 // The constraint is total - 3*a - b^2 - c*d - e^3*f^2 - exp(g) = 0, i.e. total = 3*a + b^2 + c*d + e^3*f^2 +
 // exp(g), with each variable's own domain chosen so every term's contribution is independently hand-computable:
@@ -5752,7 +5752,7 @@ bool ModelTestMixedTermBoundTightening()
     problem->add(constraint);
 
     problem->finalize();
-    FBBT::run(problem);
+    FeasibilityBasedBoundTightening::run(problem);
 
     double expectedLower = -21.0;
     double expectedUpper = 6.0 + 9.0 + 8.0 + 4.0 + std::exp(1.0);
@@ -7002,7 +7002,7 @@ bool ModelTestInitialPOAConvexRelaxation()
     // Feasibility-based bound tightening shrinks the bounds of x and y until exp(x) + y = 5 at the corners of the
     // variable bounds, so the outer approximation problems end in points already fulfilling the convex constraint and
     // need no cuts for it
-    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
     if(!solver->setProblem(createProblem(env, E_ObjectiveFunctionDirection::Minimize)))
     {
@@ -7108,7 +7108,7 @@ bool ModelTestSquareBoundTightening()
 
             problem->add(constraint);
             problem->finalize();
-            FBBT::run(problem);
+            FeasibilityBasedBoundTightening::run(problem);
 
             std::string description = C.description + (useExpression ? " (expression)" : " (quadratic term)");
 
@@ -7158,7 +7158,7 @@ bool ModelTestSquareBoundTightening()
     problem->add(unboundedPartner);
 
     problem->finalize();
-    FBBT::run(problem);
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x^2/9 + y^2 <= 1: x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
               << ", " << y->upperBound << "] (expected [-3, 3] and [-1, 1])\n";
@@ -7742,10 +7742,10 @@ bool ModelTestLDLFactorizationScaling()
 }
 
 // Feasibility-based bound tightening implemented directly, by summing the bounds of all the other terms in a constraint
-// for each term, as it was before FBBT::run() kept these sums in a segment tree. It is a reference for that faster
-// implementation, which must tighten the same bounds. The time limit checks are left out, so it is compared with a run
-// of FBBT::run() that does not reach its time limit, and the bounds of the original problem are updated after each
-// constraint instead of once at the end.
+// for each term, as it was before FeasibilityBasedBoundTightening::run() kept these sums in a segment tree. It is a
+// reference for that faster implementation, which must tighten the same bounds. The time limit checks are left out, so
+// it is compared with a run of FeasibilityBasedBoundTightening::run() that does not reach its time limit, and the
+// bounds of the original problem are updated after each constraint instead of once at the end.
 namespace BoundTighteningReference
 {
 bool tightenConstraint(ProblemPtr problem, NumericConstraintPtr constraint)
@@ -8038,8 +8038,8 @@ void tighten(ProblemPtr problem)
 {
     auto env = problem->env;
 
-    int numberOfIterations = env->settings->getSetting<int>("Presolve.FBBT.MaxPasses");
-    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FBBT.UseNonlinear");
+    int numberOfIterations = env->settings->getSetting<int>("Presolve.FeasibilityBased.MaxPasses");
+    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseNonlinear");
 
     for(int i = 0; i < numberOfIterations; i++)
     {
@@ -8066,7 +8066,7 @@ void tighten(ProblemPtr problem)
 // Bound tightening must not stop on its time limit when compared with the reference, which has none
 void DisableBoundTighteningTimeLimit(EnvironmentPtr env)
 {
-    env->settings->updateSetting("Presolve.FBBT.TimeLimit", 1e9);
+    env->settings->updateSetting("Presolve.FeasibilityBased.TimeLimit", 1e9);
 }
 
 bool AreBoundsEqual(double first, double second)
@@ -8330,7 +8330,7 @@ bool ModelTestBoundTighteningMatchesReference()
             auto referenceProblem = CreateRandomBoundTighteningProblem(
                 referenceEnv, seed, S.numberOfVariables, S.numberOfConstraints, S.maxNumberOfTerms);
 
-            FBBT::run(problem);
+            FeasibilityBasedBoundTightening::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             numberOfProblems++;
@@ -8393,7 +8393,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 continue;
             }
 
-            FBBT::run(problem);
+            FeasibilityBasedBoundTightening::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             int tightened = CountTightenedVariables(problem->allVariables);
@@ -8410,7 +8410,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             {
                 auto env = solver->getEnvironment();
                 DisableBoundTighteningTimeLimit(env);
-                solver->updateSetting("Presolve.FBBT.Use", false);
+                solver->updateSetting("Presolve.FeasibilityBased.Use", false);
                 solver->updateSetting("Presolve.InitialPOA.Use", false);
                 return (solver->setProblem(file));
             };
@@ -8428,7 +8428,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             auto env = solver->getEnvironment();
             auto referenceEnv = referenceSolver->getEnvironment();
 
-            FBBT::run(env->reformulatedProblem);
+            FeasibilityBasedBoundTightening::run(env->reformulatedProblem);
             BoundTighteningReference::tighten(referenceEnv->reformulatedProblem);
 
             int tightened = CountTightenedVariables(env->reformulatedProblem->allVariables);
@@ -8487,7 +8487,7 @@ bool ModelTestBoundTighteningPropagation()
     problem->add(second);
 
     problem->finalize();
-    FBBT::run(problem);
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -8562,7 +8562,7 @@ bool ModelTestBoundTighteningTimeLimit()
 
     auto solver = std::make_unique<Solver>();
     auto env = solver->getEnvironment();
-    solver->updateSetting("Presolve.FBBT.TimeLimit", 1.0);
+    solver->updateSetting("Presolve.FeasibilityBased.TimeLimit", 1.0);
 
     auto problem = std::make_shared<Problem>(env);
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
@@ -8585,7 +8585,7 @@ bool ModelTestBoundTighteningTimeLimit()
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));
     env->timing->stopTimer("PresolveFBBTOriginal");
 
-    FBBT::run(problem);
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -9648,8 +9648,9 @@ bool ModelTestBoundTighteningSoundness()
     // Bound tightening must not cut off a point that satisfies the bound it propagates. For random bounds of the
     // variables, a random point within them and a bound containing the value of the expression in the point, the point
     // must still be within the tightened bounds. This is checked for every expression type that tightens bounds, and
-    // for whole problems through Problem::finalize() and FBBT::run(), which also covers the linear, quadratic, monomial
-    // and signomial terms. A failing case is printed with its seed so that it can be reproduced.
+    // for whole problems through Problem::finalize() and FeasibilityBasedBoundTightening::run(), which also covers the
+    // linear, quadratic, monomial and signomial terms. A failing case is printed with its seed so that it can be
+    // reproduced.
 
     bool passed = true;
     int numberOfFailures = 0;
@@ -9889,7 +9890,7 @@ bool ModelTestBoundTighteningSoundness()
         SHOT::VectorDouble point { -4.023261309660358, 0.8133053136499558, 0.00043907802990085146, 0.3938096487783019 };
 
         problem->finalize();
-        FBBT::run(problem);
+        FeasibilityBasedBoundTightening::run(problem);
         numberOfChecks++;
 
         for(size_t i = 0; i < variables.size(); i++)
@@ -10020,7 +10021,7 @@ bool ModelTestBoundTighteningSoundness()
         try
         {
             problem->finalize();
-            FBBT::run(problem);
+            FeasibilityBasedBoundTightening::run(problem);
 
             for(size_t i = 0; i < variables.size(); i++)
             {
@@ -13066,7 +13067,7 @@ bool ModelTestAntiEpigraphEligibility()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
-                                setupSolver.updateSetting("Presolve.FBBT.Use", false);
+                                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -13225,7 +13226,7 @@ bool ModelTestAntiEpigraphReconstruction()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
-                                setupSolver.updateSetting("Presolve.FBBT.Use", false);
+                                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
                                 setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
                                 setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                                 setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
@@ -13554,7 +13555,7 @@ bool ModelTestBoundTighteningOutcome()
         problem->add(row);
 
         problem->finalize();
-        auto result = FBBT::run(problem);
+        auto result = FeasibilityBasedBoundTightening::run(problem);
 
         std::cout << "\nSub-test: " << C.name << ": outcome " << static_cast<int>(result.getOutcome()) << ", "
                   << result.numberOfTightenedVariables << " tightened, " << result.numberOfContradictions

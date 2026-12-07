@@ -8,9 +8,9 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "TaskPresolveOBBTRound.h"
+#include "TaskPresolveOptimalityBasedBoundTighteningRound.h"
 
-#include "TaskPerformOBBT.h"
+#include "TaskPerformOptimalityBasedBoundTightening.h"
 
 #include "../Output.h"
 
@@ -19,18 +19,19 @@
 namespace SHOT
 {
 
-TaskPresolveOBBTRound::TaskPresolveOBBTRound(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord)
+TaskPresolveOptimalityBasedBoundTighteningRound::TaskPresolveOptimalityBasedBoundTighteningRound(
+    EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord)
     : TaskBase(envPtr), record(std::move(presolveRecord))
 {
 }
 
-TaskPresolveOBBTRound::~TaskPresolveOBBTRound() = default;
+TaskPresolveOptimalityBasedBoundTighteningRound::~TaskPresolveOptimalityBasedBoundTighteningRound() = default;
 
-void TaskPresolveOBBTRound::run()
+void TaskPresolveOptimalityBasedBoundTighteningRound::run()
 {
     record->OBBTRound++;
 
-    TaskPerformOBBT taskPerformOBBT(env, record->problem, record->startingPoint);
+    TaskPerformOptimalityBasedBoundTightening taskPerformOBBT(env, record->problem, record->startingPoint);
     taskPerformOBBT.round = record->OBBTRound;
     taskPerformOBBT.timeOfEarlierRounds = record->OBBTTime;
     taskPerformOBBT.givenCutoff = record->cutoff;
@@ -49,7 +50,7 @@ void TaskPresolveOBBTRound::run()
     record->result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
 
     PresolveStep step;
-    step.type = E_PresolveStepType::OBBT;
+    step.type = E_PresolveStepType::OptimalityBased;
     step.description
         = (record->OBBTRound > 1) ? fmt::format("Optimality-based, round {}", record->OBBTRound) : "Optimality-based";
     step.numberOfTightenedVariables = taskPerformOBBT.numberOfTightenedVariables;
@@ -60,7 +61,7 @@ void TaskPresolveOBBTRound::run()
     record->steps.push_back(step);
 }
 
-std::string TaskPresolveOBBTRound::getType()
+std::string TaskPresolveOptimalityBasedBoundTighteningRound::getType()
 {
     std::string type = typeid(this).name();
     return (type);

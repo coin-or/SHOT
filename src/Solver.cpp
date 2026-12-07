@@ -551,7 +551,7 @@ bool Solver::setProblem(
 
     // Bound tightening is performed here as well as in the overload that reads the problem from a file, so that
     // a problem provided directly through the API (e.g. from the Python interface or the GAMS entry point) is
-    // treated the same way. It is controlled by Presolve.FBBT.Use like everywhere else.
+    // treated the same way. It is controlled by Presolve.FeasibilityBased.Use like everywhere else.
     //
     // It is skipped when the caller supplies its own reformulated problem: no reformulation is performed in that
     // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself

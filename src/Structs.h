@@ -174,7 +174,7 @@ struct BoundTighteningResult
 // One step of presolve, e.g., a round of optimality-based bound tightening, and what it did
 struct PresolveStep
 {
-    E_PresolveStepType type = E_PresolveStepType::FBBT;
+    E_PresolveStepType type = E_PresolveStepType::FeasibilityBased;
 
     // E.g., "feasibility-based after optimality-based"
     std::string description;

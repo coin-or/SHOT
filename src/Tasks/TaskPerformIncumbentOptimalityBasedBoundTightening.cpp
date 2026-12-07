@@ -8,7 +8,7 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "TaskPerformIncumbentOBBT.h"
+#include "TaskPerformIncumbentOptimalityBasedBoundTightening.h"
 
 #include "../Output.h"
 #include "../Report.h"
@@ -16,12 +16,12 @@
 #include "../Settings.h"
 #include "../Timing.h"
 
-#include "../Model/OBBTRelaxation.h"
+#include "../Model/OptimalityBasedBoundTighteningRelaxation.h"
 #include "../Model/Problem.h"
 
 #include "TaskConditional.h"
-#include "TaskPerformFBBT.h"
-#include "TaskPresolveOBBTRound.h"
+#include "TaskPerformFeasibilityBasedBoundTightening.h"
+#include "TaskPresolveOptimalityBasedBoundTighteningRound.h"
 #include "TaskPushBoundsToDualProblem.h"
 #include "TaskSequential.h"
 
@@ -30,13 +30,15 @@
 namespace SHOT
 {
 
-TaskPerformIncumbentOBBT::TaskPerformIncumbentOBBT(EnvironmentPtr envPtr)
+TaskPerformIncumbentOptimalityBasedBoundTightening::TaskPerformIncumbentOptimalityBasedBoundTightening(
+    EnvironmentPtr envPtr)
     : TaskBase(envPtr), record(std::make_shared<PresolveRecord>())
 {
-    auto tPerformFBBT = std::make_shared<TaskPerformFBBT>(env, record, "Feasibility-based after optimality-based");
+    auto tPerformFBBT = std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(
+        env, record, "Feasibility-based after optimality-based");
 
     auto tightenBoundsSequence = std::make_shared<TaskSequential>(env);
-    tightenBoundsSequence->addTasks({ std::make_shared<TaskPresolveOBBTRound>(env, record),
+    tightenBoundsSequence->addTasks({ std::make_shared<TaskPresolveOptimalityBasedBoundTighteningRound>(env, record),
         std::make_shared<TaskConditional>(
             env, [this] { return (record->useFBBT && record->numberOfTightenedBoundsInOBBTRound > 0); }, tPerformFBBT,
             nullptr),
@@ -45,16 +47,16 @@ TaskPerformIncumbentOBBT::TaskPerformIncumbentOBBT(EnvironmentPtr envPtr)
 
     // Bound tightening before the solution process has used this cutoff already, if it had one. An objective bound
     // from feasibility-based bound tightening is also a cutoff of the dual problems, but it is not used there.
-    if(env->settings->getSetting<bool>("Presolve.OBBT.Use"))
+    if(env->settings->getSetting<bool>("Presolve.OptimalityBased.Use"))
         lastCutoff = getCutoff();
 }
 
-TaskPerformIncumbentOBBT::~TaskPerformIncumbentOBBT() = default;
+TaskPerformIncumbentOptimalityBasedBoundTightening::~TaskPerformIncumbentOptimalityBasedBoundTightening() = default;
 
-void TaskPerformIncumbentOBBT::run()
+void TaskPerformIncumbentOptimalityBasedBoundTightening::run()
 {
     if(!env->results->hasPrimalSolution()
-        || numberOfRuns >= env->settings->getSetting<int>("Presolve.OBBT.Incumbent.MaxRuns"))
+        || numberOfRuns >= env->settings->getSetting<int>("Presolve.OptimalityBased.Incumbent.MaxRuns"))
         return;
 
     auto givenCutoff = getCutoff();
@@ -70,8 +72,8 @@ void TaskPerformIncumbentOBBT::run()
             = env->problem->objectiveFunction->properties.isMinimize ? *lastCutoff - cutoff : cutoff - *lastCutoff;
 
         // The same measure as the relative objective gap
-        if(improvement
-            < env->settings->getSetting<double>("Presolve.OBBT.Incumbent.MinImprovement") * (1e-10 + std::abs(cutoff)))
+        if(improvement < env->settings->getSetting<double>("Presolve.OptimalityBased.Incumbent.MinImprovement")
+                * (1e-10 + std::abs(cutoff)))
             return;
     }
 
@@ -87,7 +89,7 @@ void TaskPerformIncumbentOBBT::run()
     record->problem = env->presolvedProblem;
     record->cutoff = cutoff;
     record->isDuringSolution = true;
-    record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use");
+    record->useFBBT = env->settings->getSetting<bool>("Presolve.FeasibilityBased.Use");
     record->useOBBT = true;
     record->numberOfContradictionsBefore = record->problem->numberOfBoundContradictions;
 
@@ -105,7 +107,7 @@ void TaskPerformIncumbentOBBT::run()
         E_IterationLineType::BoundTightening, true);
 }
 
-std::optional<double> TaskPerformIncumbentOBBT::getCutoff()
+std::optional<double> TaskPerformIncumbentOptimalityBasedBoundTightening::getCutoff()
 {
     bool isMinimize = env->problem->objectiveFunction->properties.isMinimize;
     std::optional<double> cutoff;
@@ -121,20 +123,20 @@ std::optional<double> TaskPerformIncumbentOBBT::getCutoff()
             cutoff = initialValue;
     }
 
-    if(cutoff && std::abs(*cutoff) >= OBBTRelaxation::infiniteBound)
+    if(cutoff && std::abs(*cutoff) >= OptimalityBasedBoundTighteningRelaxation::infiniteBound)
         cutoff.reset();
 
     return (cutoff);
 }
 
-bool TaskPerformIncumbentOBBT::isUsed(EnvironmentPtr env)
+bool TaskPerformIncumbentOptimalityBasedBoundTightening::isUsed(EnvironmentPtr env)
 {
-    return (env->settings->getSetting<bool>("Presolve.OBBT.Incumbent.Use")
-        && env->settings->getSetting<bool>("Presolve.OBBT.UseObjectiveCutoff")
+    return (env->settings->getSetting<bool>("Presolve.OptimalityBased.Incumbent.Use")
+        && env->settings->getSetting<bool>("Presolve.OptimalityBased.UseObjectiveCutoff")
         && env->problem->properties.numberOfNonlinearVariables > 0);
 }
 
-std::string TaskPerformIncumbentOBBT::getType()
+std::string TaskPerformIncumbentOptimalityBasedBoundTightening::getType()
 {
     std::string type = typeid(this).name();
     return (type);

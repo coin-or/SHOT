@@ -24,11 +24,11 @@ namespace SHOT
 // for every solution at least as good. The tightened bounds are propagated to the reformulated problem and the dual
 // problem in the MIP solver. The tightening is done by the presolve tasks for one round of optimality-based and
 // feasibility-based bound tightening, followed by TaskPushBoundsToDualProblem, with a presolve record of its own.
-class TaskPerformIncumbentOBBT : public TaskBase
+class TaskPerformIncumbentOptimalityBasedBoundTightening : public TaskBase
 {
 public:
-    TaskPerformIncumbentOBBT(EnvironmentPtr envPtr);
-    ~TaskPerformIncumbentOBBT() override;
+    TaskPerformIncumbentOptimalityBasedBoundTightening(EnvironmentPtr envPtr);
+    ~TaskPerformIncumbentOptimalityBasedBoundTightening() override;
 
     void run() override;
     std::string getType() override;

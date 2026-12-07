@@ -21,13 +21,13 @@
 #include "../src/MIPSolver/IMIPSolver.h"
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
-#include "../src/Model/OBBTRelaxation.h"
+#include "../src/Model/OptimalityBasedBoundTighteningRelaxation.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
-#include "../src/Tasks/TaskPerformIncumbentOBBT.h"
-#include "../src/Tasks/TaskPerformOBBT.h"
+#include "../src/Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.h"
+#include "../src/Tasks/TaskPerformOptimalityBasedBoundTightening.h"
 #include "../src/Tasks/TaskPushBoundsToDualProblem.h"
 
 #include <algorithm>
@@ -74,7 +74,7 @@ std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver, bool useOBBT)
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-    solver->updateSetting("Presolve.OBBT.Use", useOBBT);
+    solver->updateSetting("Presolve.OptimalityBased.Use", useOBBT);
     return (solver);
 }
 
@@ -270,7 +270,7 @@ bool infeasibleRelaxationTest()
             auto env = solver->getEnvironment();
             auto problem = createInfeasibleProblem(env);
 
-            TaskPerformOBBT task(env, problem);
+            TaskPerformOptimalityBasedBoundTightening task(env, problem);
             task.run();
 
             std::cout << name << ": stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP << ", "
@@ -284,7 +284,7 @@ bool infeasibleRelaxationTest()
         }
 
         auto solver = createSolver(mipSolver, true);
-        solver->updateSetting("Presolve.FBBT.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         auto env = solver->getEnvironment();
         auto problem = createInfeasibleProblem(env);
 
@@ -313,7 +313,8 @@ bool infeasibleRelaxationTest()
 bool artificialBoundTest()
 {
     auto solver = createSolver(getMIPSolvers().front().second, true);
-    solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    solver->updateSetting(
+        "Presolve.OptimalityBased.VariableSelection", static_cast<int>(ES_OptimalityBasedVariableSelection::All));
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<Problem>(env);
@@ -330,7 +331,7 @@ bool artificialBoundTest()
     problem->add(std::make_shared<NonlinearConstraint>("exp", exp(y), SHOT_DBL_MIN, 2.0));
     problem->finalize();
 
-    TaskPerformOBBT task(env, problem);
+    TaskPerformOptimalityBasedBoundTightening task(env, problem);
     task.run();
 
     std::cout << "Artificial bound: stopped by an infeasible LP problem " << task.isStoppedByInfeasibleLP << ", x in ["
@@ -512,7 +513,7 @@ bool envelopeValidityTest()
         std::make_shared<NonlinearConstraint>("functions", std::make_shared<ExpressionSum>(terms), SHOT_DBL_MIN, 1e4));
     problem->finalize();
 
-    OBBTRelaxation relaxation(problem);
+    OptimalityBasedBoundTighteningRelaxation relaxation(problem);
     bool passed = true;
 
     for(auto& C : problem->numericConstraints)
@@ -530,7 +531,7 @@ bool envelopeValidityTest()
               << " envelope rows (" << relaxation.numberOfSkippedEnvelopeRows << " left out)\n";
 
     // In the first two constraints: the columns x - y, x*y, x*y*z, exp(x - y), exp(x*y) and |x - y|
-    OBBTRelaxation sharedRelaxation(problem);
+    OptimalityBasedBoundTighteningRelaxation sharedRelaxation(problem);
     sharedRelaxation.addConstraint(problem->numericConstraints[0]);
     sharedRelaxation.addConstraint(problem->numericConstraints[1]);
 
@@ -759,7 +760,7 @@ bool fixedSlopeEnvelopeTest()
         problem->add(std::make_shared<NonlinearConstraint>("f", C.function(variable(x)), SHOT_DBL_MIN, 1e3));
         problem->finalize();
 
-        OBBTRelaxation relaxation(problem);
+        OptimalityBasedBoundTighteningRelaxation relaxation(problem);
         std::string description = C.name + " over [" + std::to_string(C.lower) + ", " + std::to_string(C.upper) + "]";
 
         if(!relaxation.addConstraint(problem->numericConstraints[0]) || relaxation.numberOfEnvelopeRows == 0)
@@ -908,7 +909,7 @@ bool dualRepairTest()
         problem->add(linearConstraint("cap", { { 1.0, x }, { 1.0, y } }, SHOT_DBL_MIN, 1e6));
         problem->finalize();
 
-        OBBTRelaxation relaxation(problem);
+        OptimalityBasedBoundTighteningRelaxation relaxation(problem);
 
         for(auto& C : problem->numericConstraints)
             relaxation.addConstraint(C);
@@ -946,7 +947,8 @@ bool enclosureRelaxationTest()
     for(auto& [name, mipSolver] : getMIPSolvers())
     {
         auto solver = createSolver(mipSolver, true);
-        solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+        solver->updateSetting(
+            "Presolve.OptimalityBased.VariableSelection", static_cast<int>(ES_OptimalityBasedVariableSelection::All));
         auto env = solver->getEnvironment();
 
         auto problem = std::make_shared<Problem>(env);
@@ -1009,7 +1011,7 @@ bool enclosureRelaxationTest()
     problem->add(std::make_shared<NonlinearConstraint>("powers", powers, SHOT_DBL_MIN, 20.0));
     problem->finalize();
 
-    OBBTRelaxation relaxation(problem);
+    OptimalityBasedBoundTighteningRelaxation relaxation(problem);
     bool isAdded = relaxation.addConstraint(problem->numericConstraints.front());
 
     std::cout << "2^x + 3^(x+y) + x^y: " << relaxation.numberOfFunctionColumns << " function columns, "
@@ -1074,7 +1076,7 @@ bool objectiveCutoffTest()
                 auto solver = createSolver(mipSolver, true);
                 solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
                 solver->updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
-                solver->updateSetting("Presolve.OBBT.UseObjectiveCutoff", useObjectiveCutoff);
+                solver->updateSetting("Presolve.OptimalityBased.UseObjectiveCutoff", useObjectiveCutoff);
                 auto env = solver->getEnvironment();
 
                 auto problem = createCutoffProblem(env, isQuadraticObjective);
@@ -1236,7 +1238,8 @@ std::vector<std::pair<double, double>> getBoundsAfterOBBT(ES_MIPSolver mipSolver
     const std::function<ProblemPtr(EnvironmentPtr)>& createProblem, const std::function<void(Solver&)>& updateSettings)
 {
     auto solver = createSolver(mipSolver, true);
-    solver->updateSetting("Presolve.OBBT.VariableSelection", static_cast<int>(ES_OBBTVariableSelection::All));
+    solver->updateSetting(
+        "Presolve.OptimalityBased.VariableSelection", static_cast<int>(ES_OptimalityBasedVariableSelection::All));
     updateSettings(*solver);
 
     auto problem = createProblem(solver->getEnvironment());
@@ -1280,14 +1283,14 @@ bool filteringTest()
                     [&setCutoff](Solver& solver)
                     {
                         setCutoff(solver);
-                        solver.updateSetting("Presolve.OBBT.Filtering", true);
+                        solver.updateSetting("Presolve.OptimalityBased.Filtering", true);
                     });
 
                 auto withoutFiltering = getBoundsAfterOBBT(mipSolver, createProblem,
                     [&setCutoff](Solver& solver)
                     {
                         setCutoff(solver);
-                        solver.updateSetting("Presolve.OBBT.Filtering", false);
+                        solver.updateSetting("Presolve.OptimalityBased.Filtering", false);
                     });
 
                 bool isEqual = !withFiltering.empty() && withFiltering.size() == withoutFiltering.size();
@@ -1340,7 +1343,7 @@ bool roundsTest()
                     {
                         solver.updateSetting("Dual.MIP.CutOff.UseInitialValue", true);
                         solver.updateSetting("Dual.MIP.CutOff.InitialValue", isQuadraticObjective ? -8.0 : 4.0);
-                        solver.updateSetting("Presolve.OBBT.MaxRounds", rounds);
+                        solver.updateSetting("Presolve.OptimalityBased.MaxRounds", rounds);
                     }));
             }
 
@@ -1446,10 +1449,10 @@ bool reformulatedProblemTest()
                 for(bool useReformulatedProblem : { false, true })
                 {
                     auto solver = createSolver(mipSolver, true);
-                    solver->updateSetting("Presolve.OBBT.ReformulatedProblem", useReformulatedProblem);
+                    solver->updateSetting("Presolve.OptimalityBased.ReformulatedProblem", useReformulatedProblem);
                     solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", useCutoff);
                     solver->updateSetting("Dual.MIP.CutOff.InitialValue", 10.0);
-                    solver->updateSetting("Presolve.OBBT.MaxRounds", 3);
+                    solver->updateSetting("Presolve.OptimalityBased.MaxRounds", 3);
 
                     auto env = solver->getEnvironment();
 
@@ -1530,7 +1533,7 @@ bool incumbentCutoffTest()
         {
             auto solver = createSolver(mipSolver, true);
             solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
-            solver->updateSetting("Presolve.OBBT.Incumbent.Use", useIncumbent);
+            solver->updateSetting("Presolve.OptimalityBased.Incumbent.Use", useIncumbent);
 
             // A MIP solver that gets the product as a quadratic constraint can solve the problem in the first
             // iteration, before a primal bound is used
@@ -1591,7 +1594,7 @@ bool incumbentCutoffTest()
         {
             auto solver = createSolver(mipSolver, true);
             solver->updateSetting("Dual.MIP.CutOff.UseInitialValue", false);
-            solver->updateSetting("Presolve.OBBT.Incumbent.Use", true);
+            solver->updateSetting("Presolve.OptimalityBased.Incumbent.Use", true);
             solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
             auto env = solver->getEnvironment();
 
@@ -1604,13 +1607,13 @@ bool incumbentCutoffTest()
                 break;
             }
 
-            solver->updateSetting("Presolve.OBBT.Incumbent.MinImprovement", 0.0);
-            solver->updateSetting("Presolve.OBBT.Incumbent.MaxRuns", 10);
+            solver->updateSetting("Presolve.OptimalityBased.Incumbent.MinImprovement", 0.0);
+            solver->updateSetting("Presolve.OptimalityBased.Incumbent.MaxRuns", 10);
 
             if(isCutoffMoved)
                 env->dualSolver->cutOffToUse = env->results->getPrimalBound() - 0.1;
 
-            TaskPerformIncumbentOBBT task(env);
+            TaskPerformIncumbentOptimalityBasedBoundTightening task(env);
             task.run();
 
             smallestUpperBounds.push_back(std::min({ problem->allVariables[0]->upperBound,
@@ -1735,7 +1738,7 @@ bool oddPowerRelaxationTest()
             "difference", difference(power(variable(x), 5.0), power(variable(y), 3.0)), SHOT_DBL_MIN, 40.0));
         problem->finalize();
 
-        TaskPerformOBBT task(env, problem);
+        TaskPerformOptimalityBasedBoundTightening task(env, problem);
         task.run();
 
         std::cout << name << ": x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
@@ -1754,7 +1757,7 @@ bool oddPowerRelaxationTest()
     return (passed);
 }
 
-int OBBTTest(int argc, char* argv[])
+int OptimalityBasedBoundTighteningTest(int argc, char* argv[])
 {
     int choice = 0;
 

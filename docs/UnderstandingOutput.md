@@ -56,12 +56,12 @@ table with one row per step:
   - Objective bounds: [0, 1.22279e+06]
 ```
 
-- **Feasibility-based** rows (`Presolve.FBBT`) propagate the bounds through
+- **Feasibility-based** rows (`Presolve.FeasibilityBased`) propagate the bounds through
   the constraints; **Work** is the number of passes over the constraints.
-- **Optimality-based** rows (`Presolve.OBBT`) minimize and maximize variables
+- **Optimality-based** rows (`Presolve.OptimalityBased`) minimize and maximize variables
   over an LP relaxation; **Work** is the number of LP problems. A further
   round, with envelopes over the tightened bounds, follows a round that
-  tightened a bound, up to `Presolve.OBBT.MaxRounds`.
+  tightened a bound, up to `Presolve.OptimalityBased.MaxRounds`.
 - A **Callback** row shows the bounds given by a `BoundTightening` callback.
 - A note under a row gives the objective cutoff of optimality-based bound
   tightening, the number of bounds that would have emptied the domains of
@@ -280,7 +280,7 @@ cut`, the number of primal improvements associated with those strategies.
 
 ### Bound tightening rows
 
-With `Presolve.OBBT.Incumbent.Use=true`, an `OBBT` row
+With `Presolve.OptimalityBased.Incumbent.Use=true`, an `OBBT` row
 reports optimality-based bound tightening of the original problem performed
 again during the main iterations, after the primal bound has improved. The
 number is the count of these runs. The bound and gap columns are as in an NLP

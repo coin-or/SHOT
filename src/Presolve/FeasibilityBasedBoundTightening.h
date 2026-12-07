@@ -21,9 +21,10 @@ class Problem;
 
 // Feasibility-based bound tightening of a problem: passes over its constraints, each propagating the bounds of the
 // variables through one constraint with Problem::doFBBTOnConstraint(), until a pass tightens no bound, the maximal
-// number of passes in Presolve.FBBT.MaxPasses is reached, or the time limit has passed. The propagation through the
-// terms and expressions is part of the model, and the passes, the settings, the time limit and the result are here.
-class DllExport FBBT
+// number of passes in Presolve.FeasibilityBased.MaxPasses is reached, or the time limit has passed. The propagation
+// through the terms and expressions is part of the model, and the passes, the settings, the time limit and the result
+// are here.
+class DllExport FeasibilityBasedBoundTightening
 {
 public:
     // The time is counted in the given timer, or in the presolve timer of the problem if none is given. The bounds of

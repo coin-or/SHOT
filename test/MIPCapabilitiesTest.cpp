@@ -48,7 +48,7 @@ void configure(Solver& solver, ES_MIPSolver backend)
     solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver.updateSetting("Primal.FixedInteger.Use", false);
     solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
-    solver.updateSetting("Presolve.FBBT.Use", false);
+    solver.updateSetting("Presolve.FeasibilityBased.Use", false);
     solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver.updateSetting("Termination.TimeLimit", 10.0);
 }
@@ -293,7 +293,7 @@ bool freeVariableParsingTest()
 
         Solver solver;
         configure(solver, backend);
-        solver.updateSetting("Presolve.FBBT.Use", true);
+        solver.updateSetting("Presolve.FeasibilityBased.Use", true);
 
         // Early compatibility checks must not replace the reader's missing-bound defaults with solver infinity
         // thresholds. Propagating those thresholds through a linear row can create huge finite bounds in the QCP.

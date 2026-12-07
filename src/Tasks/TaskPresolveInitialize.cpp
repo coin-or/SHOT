@@ -32,12 +32,13 @@ void TaskPresolveInitialize::run()
 
     bool isSolvedByMIPSolver = TaskPresolveInitialize::isSolvedByMIPSolver(env, problem);
 
-    record->useFBBT = env->settings->getSetting<bool>("Presolve.FBBT.Use") && !isSolvedByMIPSolver;
+    record->useFBBT = env->settings->getSetting<bool>("Presolve.FeasibilityBased.Use") && !isSolvedByMIPSolver;
 
     // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
     // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
-    record->useOBBT = env->settings->getSetting<bool>("Presolve.OBBT.Use") && !isSolvedByMIPSolver
-        && (!problem->properties.isReformulated || env->settings->getSetting<bool>("Presolve.OBBT.ReformulatedProblem"))
+    record->useOBBT = env->settings->getSetting<bool>("Presolve.OptimalityBased.Use") && !isSolvedByMIPSolver
+        && (!problem->properties.isReformulated
+            || env->settings->getSetting<bool>("Presolve.OptimalityBased.ReformulatedProblem"))
         && problem->properties.numberOfNonlinearVariables > 0;
 
     record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
