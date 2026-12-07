@@ -886,6 +886,10 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                                                                    : E_PresolveEditStatus::Unchanged);
     };
 
+    // The constraints whose side has been replaced by TightenCoefficientAndSide, so that another such edit, made from
+    // the side before, is rejected
+    std::unordered_set<NumericConstraintPtr> constraintsWithTightenedSide;
+
     for(size_t i = 0; i < edits.size(); i++)
     {
         auto& edit = edits[i];
@@ -998,6 +1002,66 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 terms.add(std::make_shared<LinearTerm>(edit.coefficient, variable));
 
             terms.invalidateProperties();
+            result.numberOfChangedCoefficients++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::TightenCoefficientAndSide:
+        {
+            if(!isValidVariable(edit.variableIndex) || isEliminated(edit.variableIndex)
+                || !std::isfinite(edit.coefficient) || !std::isfinite(edit.sideValue) || !isInProblem(edit.constraint)
+                || constraintsWithTightenedSide.count(edit.constraint) > 0)
+                break;
+
+            if(edit.constraint->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
+            auto& C = edit.constraint;
+            bool isLower = (edit.side == E_ConstraintSide::Lower);
+
+            // Changing a coefficient would also change the other side of a two-sided constraint
+            if(isLower ? (C->valueLHS == SHOT_DBL_MIN || C->valueRHS != SHOT_DBL_MAX)
+                       : (C->valueRHS == SHOT_DBL_MAX || C->valueLHS != SHOT_DBL_MIN))
+                break;
+
+            if(isLower ? edit.sideValue < C->valueLHS : edit.sideValue > C->valueRHS)
+                break;
+
+            auto parts = getParts(C);
+
+            if(!parts.linearTerms || parts.hasNonalgebraicPart)
+                break;
+
+            auto& variable = allVariables[edit.variableIndex];
+            auto& terms = *parts.linearTerms;
+            auto term = std::find_if(
+                terms.begin(), terms.end(), [&variable](const LinearTermPtr& T) { return (T->variable == variable); });
+
+            if(term == terms.end())
+                break;
+
+            if((*term)->coefficient == edit.coefficient && (isLower ? C->valueLHS : C->valueRHS) == edit.sideValue)
+            {
+                status = E_PresolveEditStatus::Unchanged;
+                break;
+            }
+
+            if(edit.coefficient == 0.0)
+                terms.erase(term);
+            else
+                (*term)->coefficient = edit.coefficient;
+
+            if(isLower)
+                C->valueLHS = edit.sideValue;
+            else
+                C->valueRHS = edit.sideValue;
+
+            terms.invalidateProperties();
+            constraintsWithTightenedSide.insert(C);
             result.numberOfChangedCoefficients++;
             isStructureChanged = true;
             status = E_PresolveEditStatus::Applied;

@@ -46,8 +46,9 @@ struct PresolveRecord
     // presolved problem when it is a copy of the problem given by the user, set by TaskPresolveInitialize
     bool useFoldFixedVariables = false;
     bool useRedundantConstraints = false;
+    bool useBigM = false;
 
-    bool useReductions() const { return (useFoldFixedVariables || useRedundantConstraints); }
+    bool useReductions() const { return (useFoldFixedVariables || useRedundantConstraints || useBigM); }
 
     // The current round of the reductions, and whether it has changed the problem
     int round = 0;
@@ -97,6 +98,7 @@ struct PresolveRecord
             summary.numberOfFoldedVariables += S.numberOfFoldedVariables;
             summary.numberOfRemovedConstraints += S.numberOfRemovedConstraints;
             summary.numberOfRemovedConstraintSides += S.numberOfRemovedConstraintSides;
+            summary.numberOfTightenedCoefficients += S.numberOfTightenedCoefficients;
         }
 
         return (summary);

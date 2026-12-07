@@ -71,8 +71,13 @@ the reformulated problem. Each problem has a table with one row per step:
   were replaced by their values in the nonlinear terms, e.g., `x*y` with
   `x = 2` becomes `2*y`. A **Redundant constraints** row
   (`Presolve.RedundantConstraints`) counts the constraints, and the sides of
-  constraints, that the variable bounds imply and that were removed. From the
-  second round, feasibility-based bound tightening is also part of a round.
+  constraints, that the variable bounds imply and that were removed. A
+  **Big-M coefficients** row (`Presolve.BigM`) counts the coefficients of
+  binary variables tightened in one-sided nonlinear constraints, e.g.,
+  `g + 8*z <= 10` with `g <= 6` becomes `g + 4*z <= 6`, and its tightened
+  column the binary variables fixed since one of their values leaves no room
+  for `g`. From the second round, feasibility-based bound tightening is also
+  part of a round.
   Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,
   and only shown if they changed the problem.
 - A note under a row gives the objective cutoff of optimality-based bound

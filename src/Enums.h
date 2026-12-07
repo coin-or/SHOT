@@ -54,7 +54,8 @@ enum class E_PresolveStepType
     OptimalityBased,
     Callback,
     FoldFixedVariables,
-    RedundantConstraints
+    RedundantConstraints,
+    BigM
 };
 
 enum class E_Convexity
