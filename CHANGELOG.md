@@ -167,7 +167,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   constraint. The callbacks get the values of variables that presolve has
   eliminated in the points SHOT makes, and hyperplanes and bounds on them are
   translated to the variables that replaced them; see the "Presolve" section
-  of `docs/Callbacks.md`.
+  of `docs/Callbacks.md` ([#377]).
 - `Solver::getPresolveSummary()` in C++ and `Solver.getPresolveSummary()` in
   SHOTpy give the steps of presolve on the original and the reformulated
   problem, with the variables each step tightened, its passes or LP problems,
@@ -183,7 +183,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   except when the MIP solver solves the problem directly. Its time is part of
   the time of presolve, and `PresolveSummary` has it as `copyTime`. Rounds of
   optimality-based bound tightening after the first are not started once SHOT
-  has been terminated, e.g., by a callback.
+  has been terminated, e.g., by a callback ([#377]).
 - The "Bound tightening" section of the output is a "Presolve" section with a
   table for the original and the reformulated problem: one row for each step,
   with the tightened variables, the passes or LP problems and the time. In the
@@ -769,6 +769,7 @@ Changes since SHOT 1.1.
 [#373]: https://github.com/coin-or/SHOT/pull/373
 [#375]: https://github.com/coin-or/SHOT/pull/375
 [#376]: https://github.com/coin-or/SHOT/pull/376
+[#377]: https://github.com/coin-or/SHOT/pull/377
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
