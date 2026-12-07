@@ -241,8 +241,8 @@ class TestPresolveSummary:
         import SHOTpy
 
         solver = make_solver()
-        solver.updateSetting("Presolve.OBBT.Use", True)
-        solver.updateSetting("Presolve.OBBT.MaxRounds", 2)
+        solver.updateSetting("Presolve.OptimalityBased.Use", True)
+        solver.updateSetting("Presolve.OptimalityBased.MaxRounds", 2)
 
         summary = solver.getPresolveSummary()
         assert not summary.originalProblem.isPerformed
@@ -253,11 +253,11 @@ class TestPresolveSummary:
 
         original = summary.originalProblem
         assert original.isPerformed
-        assert original.steps[0].type == SHOTpy.PresolveStepType.FBBT
+        assert original.steps[0].type == SHOTpy.PresolveStepType.FeasibilityBased
         assert original.steps[0].description == "Feasibility-based"
         assert original.steps[0].numberOfTightenedVariables >= 2
         assert original.steps[0].numberOfPasses >= 1
-        assert original.steps[1].type == SHOTpy.PresolveStepType.OBBT
+        assert original.steps[1].type == SHOTpy.PresolveStepType.OptimalityBased
         assert original.steps[1].numberOfPasses >= 1
         assert original.numberOfTightenedVariables == sum(S.numberOfTightenedVariables for S in original.steps)
         assert original.numberOfContradictions == 0
@@ -267,7 +267,7 @@ class TestPresolveSummary:
 
         reformulated = summary.reformulatedProblem
         assert reformulated.isPerformed
-        assert reformulated.steps[0].type == SHOTpy.PresolveStepType.FBBT
+        assert reformulated.steps[0].type == SHOTpy.PresolveStepType.FeasibilityBased
 
         # The time of presolve is that of both problems, and the steps are part of it
         presolveTime = solver.getSolutionStatistics().presolveTime

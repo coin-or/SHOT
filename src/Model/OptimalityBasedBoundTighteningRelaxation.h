@@ -43,7 +43,7 @@ class SignomialTerms;
 // Equal subexpressions share their column. A column is looked up by its operation and the columns of its arguments
 // in a hash table, so each node of an expression takes one lookup, and the relaxation is built in time linear in
 // the size of the expressions.
-class OBBTRelaxation
+class OptimalityBasedBoundTighteningRelaxation
 {
 public:
     // Bounds at least this large are treated as missing, both in the relaxation and when counting newly finite bounds
@@ -68,7 +68,7 @@ public:
         bool isDefinition;
     };
 
-    explicit OBBTRelaxation(const ProblemPtr& problem);
+    explicit OptimalityBasedBoundTighteningRelaxation(const ProblemPtr& problem);
 
     // Adds the linear, quadratic and nonlinear constraints of the problem. Returns false for a constraint that is left
     // out, since a part of it has no envelope.

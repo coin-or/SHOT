@@ -334,7 +334,7 @@ set(DualBound_parts
 )
 set(cpptests ${cpptests} DualBound)
 
-set(OBBT_parts
+set(OptimalityBasedBoundTightening_parts
     1
     2
     3
@@ -354,7 +354,7 @@ set(OBBT_parts
     17
     18
 )
-set(cpptests ${cpptests} OBBT)
+set(cpptests ${cpptests} OptimalityBasedBoundTightening)
 
 set(Presolve_parts
     1

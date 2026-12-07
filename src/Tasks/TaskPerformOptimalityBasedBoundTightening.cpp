@@ -8,7 +8,7 @@
    Please see the README and LICENSE files for more information.
 */
 
-#include "TaskPerformOBBT.h"
+#include "TaskPerformOptimalityBasedBoundTightening.h"
 
 #include "../DualSolver.h"
 #include "../Output.h"
@@ -18,7 +18,7 @@
 #include "../Timing.h"
 
 #include "../MIPSolver/IMIPSolver.h"
-#include "../Model/OBBTRelaxation.h"
+#include "../Model/OptimalityBasedBoundTighteningRelaxation.h"
 #include "../Model/Problem.h"
 
 #ifdef HAS_CPLEX
@@ -51,7 +51,7 @@ namespace SHOT
 
 namespace
 {
-    constexpr double infiniteBound = OBBTRelaxation::infiniteBound;
+    constexpr double infiniteBound = OptimalityBasedBoundTighteningRelaxation::infiniteBound;
 
     MIPSolverPtr createMIPSolver(EnvironmentPtr env)
     {
@@ -94,14 +94,15 @@ namespace
     }
 } // namespace
 
-TaskPerformOBBT::TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
+TaskPerformOptimalityBasedBoundTightening::TaskPerformOptimalityBasedBoundTightening(
+    EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
     : TaskBase(envPtr), sourceProblem(source), startingPoint(std::move(point))
 {
 }
 
-TaskPerformOBBT::~TaskPerformOBBT() = default;
+TaskPerformOptimalityBasedBoundTightening::~TaskPerformOptimalityBasedBoundTightening() = default;
 
-void TaskPerformOBBT::run()
+void TaskPerformOptimalityBasedBoundTightening::run()
 {
     if(timer.empty())
         timer = sourceProblem->properties.isReformulated ? "PresolveOBBTReformulated" : "PresolveOBBTOriginal";
@@ -109,16 +110,18 @@ void TaskPerformOBBT::run()
     env->timing->startTimer(timer);
 
     double startTime = env->timing->getElapsedTime("Total");
-    double timeLimit = env->settings->getSetting<double>("Presolve.OBBT.TimeLimit") - timeOfEarlierRounds;
-    double solveTimeLimit = env->settings->getSetting<double>("Presolve.OBBT.SolveTimeLimit");
+    double timeLimit = env->settings->getSetting<double>("Presolve.OptimalityBased.TimeLimit") - timeOfEarlierRounds;
+    double solveTimeLimit = env->settings->getSetting<double>("Presolve.OptimalityBased.SolveTimeLimit");
     double totalTimeLimit = env->settings->getSetting<double>("Termination.TimeLimit");
-    int maxVariables = env->settings->getSetting<int>("Presolve.OBBT.MaxVariables");
-    double minImprovementAbsolute = env->settings->getSetting<double>("Presolve.OBBT.MinImprovement.Absolute");
-    double minImprovementRelative = env->settings->getSetting<double>("Presolve.OBBT.MinImprovement.Relative");
-    auto variableSelection
-        = static_cast<ES_OBBTVariableSelection>(env->settings->getSetting<int>("Presolve.OBBT.VariableSelection"));
-    bool useObjectiveCutoff = env->settings->getSetting<bool>("Presolve.OBBT.UseObjectiveCutoff");
-    bool useFiltering = env->settings->getSetting<bool>("Presolve.OBBT.Filtering");
+    int maxVariables = env->settings->getSetting<int>("Presolve.OptimalityBased.MaxVariables");
+    double minImprovementAbsolute
+        = env->settings->getSetting<double>("Presolve.OptimalityBased.MinImprovement.Absolute");
+    double minImprovementRelative
+        = env->settings->getSetting<double>("Presolve.OptimalityBased.MinImprovement.Relative");
+    auto variableSelection = static_cast<ES_OptimalityBasedVariableSelection>(
+        env->settings->getSetting<int>("Presolve.OptimalityBased.VariableSelection"));
+    bool useObjectiveCutoff = env->settings->getSetting<bool>("Presolve.OptimalityBased.UseObjectiveCutoff");
+    bool useFiltering = env->settings->getSetting<bool>("Presolve.OptimalityBased.Filtering");
 
     int numberOfSkippedRows = 0;
     int numberOfOptimalSolves = 0;
@@ -127,7 +130,7 @@ void TaskPerformOBBT::run()
     int numberOfDualSimplexSolves = 0;
     int numberOfFilteredProblems = 0;
 
-    OBBTRelaxation relaxation(sourceProblem);
+    OptimalityBasedBoundTighteningRelaxation relaxation(sourceProblem);
 
     // A constraint with a part without an envelope is left out, since leaving out only that part is not a relaxation
     for(auto& C : sourceProblem->numericConstraints)
@@ -195,8 +198,9 @@ void TaskPerformOBBT::run()
     }
     else
     {
-        candidates = (variableSelection == ES_OBBTVariableSelection::All) ? sourceProblem->allVariables
-                                                                          : sourceProblem->nonlinearVariables;
+        candidates = (variableSelection == ES_OptimalityBasedVariableSelection::All)
+            ? sourceProblem->allVariables
+            : sourceProblem->nonlinearVariables;
     }
 
     std::vector<VariablePtr> targets;
@@ -498,8 +502,9 @@ void TaskPerformOBBT::run()
             // The relaxation implies the bound, so its variable gets it as well, e.g., after integer rounding. A
             // missing bound is given as the infinity of the MIP solver, as when the variable was added.
             double infinity = solver->getUnboundedVariableBoundValue();
-            solver->updateVariableBound(V->getIndex(), std::max(OBBTRelaxation::getRelaxationLowerBound(V), -infinity),
-                std::min(OBBTRelaxation::getRelaxationUpperBound(V), infinity));
+            solver->updateVariableBound(V->getIndex(),
+                std::max(OptimalityBasedBoundTighteningRelaxation::getRelaxationLowerBound(V), -infinity),
+                std::min(OptimalityBasedBoundTighteningRelaxation::getRelaxationUpperBound(V), infinity));
         }
 
         if(isVariableTightened)
@@ -545,12 +550,12 @@ void TaskPerformOBBT::run()
     env->timing->stopTimer(timer);
 }
 
-ProblemPtr TaskPerformOBBT::getOriginalProblem()
+ProblemPtr TaskPerformOptimalityBasedBoundTightening::getOriginalProblem()
 {
     return ((sourceProblem->properties.isReformulated && env->problem) ? env->problem : sourceProblem);
 }
 
-std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
+std::optional<double> TaskPerformOptimalityBasedBoundTightening::getStartingPointObjectiveValue()
 {
     // The starting point is one of the original problem, also when the reformulated problem is tightened
     auto originalProblem = getOriginalProblem();
@@ -600,7 +605,7 @@ std::optional<double> TaskPerformOBBT::getStartingPointObjectiveValue()
     return (value);
 }
 
-std::string TaskPerformOBBT::getType()
+std::string TaskPerformOptimalityBasedBoundTightening::getType()
 {
     std::string type = typeid(this).name();
     return (type);

@@ -99,7 +99,7 @@ bool TestGAMSNLPLicenseFailures()
     std::ostringstream warnings;
     auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(warnings));
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
-    solver->updateSetting("Presolve.FBBT.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     solver->updateSetting("Subsolver.GAMS.NLP.Solver", std::string("conopt"));
     solver->updateSetting("Subsolver.GAMS.NLP.OptionsFilename", std::string("unavailable.opt"));
     auto fail = [&](int line)
