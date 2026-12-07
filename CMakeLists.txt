@@ -290,6 +290,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h"
@@ -1175,6 +1176,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.cpp

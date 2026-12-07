@@ -29,6 +29,7 @@
 #include "../Tasks/TaskPresolveInitialPOA.h"
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
+#include "../Tasks/TaskPresolveBigM.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
 #include "../Tasks/TaskPresolveStartRound.h"
 #include "../Tasks/TaskSequential.h"
@@ -163,12 +164,13 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
                        std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(env, presolveRecord), nullptr),
         "RoundFBBT");
 
-    auto addReduction = [&](const std::string& name, bool PresolveRecord::* isUsed, auto createTask)
+    auto addReduction = [&](const std::string& name, bool PresolveRecord::* isUsed, auto createTask,
+                            TaskPresolveApplyEdits::AfterApply afterApply = nullptr)
     {
         auto buffer = std::make_shared<PresolveEditBuffer>();
         auto reduction = std::make_shared<TaskSequential>(env);
         reduction->addTask(createTask(buffer));
-        reduction->addTask(std::make_shared<TaskPresolveApplyEdits>(env, presolveRecord, buffer));
+        reduction->addTask(std::make_shared<TaskPresolveApplyEdits>(env, presolveRecord, buffer, afterApply));
 
         tasks->addTask(std::make_shared<TaskConditional>(
                            env, [isReducing, presolveRecord, isUsed]
@@ -183,6 +185,20 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction("RedundantConstraints", &PresolveRecord::useRedundantConstraints,
         [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveRedundantConstraints>(env, presolveRecord, buffer)); });
+
+    // Big-M tightening also fixes binary variables, which count as tightened bounds, and a binary variable that can
+    // take neither value shows that the problem is infeasible
+    auto afterBigM = [presolveRecord](const PresolveEditResult& result)
+    {
+        presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables;
+
+        if(result.isInfeasible)
+            presolveRecord->result.numberOfContradictions++;
+    };
+
+    addReduction(
+        "BigM", &PresolveRecord::useBigM, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveBigM>(env, presolveRecord, buffer)); }, afterBigM);
 
     tasks->addTask(std::make_shared<TaskConditional>(
                        env,

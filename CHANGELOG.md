@@ -40,6 +40,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
   |bound|`, since the interval values are not rounded outwards. The presolve
   report and `PresolveSummary` show what each round changed ([#379]).
+- Presolve tightens big-M coefficients of binary variables in one-sided
+  nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
+  terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
+  becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
+  to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
+  nonlinear constraints, since it only sees their linearizations.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -281,6 +287,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- A solution reported instead of an incumbent that only fulfils the looser
+  primal tolerances ([#265]) also has to be integral to
+  `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
+  a point with a binary variable of, e.g., 1e-6, within
+  `Primal.Tolerance.Integer`, could relax a big-M constraint and be reported
+  with an objective value better than the optimum.
 - The time of bound tightening in the timing report included only the time
   until the first feasibility-based bound tightening had ended, which stopped
   the timer, and could be less than the time of its own parts ([#376]).

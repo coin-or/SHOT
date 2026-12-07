@@ -31,7 +31,9 @@ enum class E_PresolveEditType
     SetLinearCoefficient, // the coefficient of x_variableIndex in the linear terms of the constraint or the objective
     SubstituteVariable, // x_variableIndex = factor * x_representativeIndex + offset in all constraints and the
                         // objective
-    FoldFixedVariable // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
+    FoldFixedVariable, // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
+    TightenCoefficientAndSide // the coefficient of x_variableIndex in the linear terms of the one-sided constraint
+                              // and the value of the side change together, to a side that is not looser
 };
 
 // What an edit guarantees, and so where its results may be used:
@@ -75,6 +77,9 @@ struct PresolveEdit
     E_ConstraintSide side = E_ConstraintSide::Upper;
 
     double coefficient = 0.0;
+
+    // The new value of the side of TightenCoefficientAndSide
+    double sideValue = 0.0;
 
     int representativeIndex = -1;
     double factor = 1.0;
@@ -130,6 +135,22 @@ struct PresolveEdit
         PresolveEdit edit;
         edit.type = E_PresolveEditType::FoldFixedVariable;
         edit.variableIndex = variableIndex;
+        return (edit);
+    }
+
+    // The task proves that the constraint is unchanged within the bounds of the variables; the edit only checks that
+    // the side is not looser. A constraint gets at most one such edit in a call to applyPresolveEdits(), since the
+    // edit replaces the side the task started from.
+    static PresolveEdit tightenCoefficientAndSide(
+        NumericConstraintPtr constraint, int variableIndex, double coefficient, E_ConstraintSide side, double sideValue)
+    {
+        PresolveEdit edit;
+        edit.type = E_PresolveEditType::TightenCoefficientAndSide;
+        edit.constraint = std::move(constraint);
+        edit.variableIndex = variableIndex;
+        edit.coefficient = coefficient;
+        edit.side = side;
+        edit.sideValue = sideValue;
         return (edit);
     }
 
