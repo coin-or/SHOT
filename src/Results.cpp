@@ -69,9 +69,14 @@ void Results::addPrimalSolution(PrimalSolution solution)
     auto isBetter
         = [isMinimize](double first, double second) { return (isMinimize ? first < second : first > second); };
 
+    // A solution whose discrete variables are only integral to Primal.Tolerance.Integer can also have a better
+    // objective value than any feasible solution, e.g., a binary variable of 1e-6 that relaxes a big-M constraint. It
+    // has to be integral to the same tolerance as the constraints, unless its discrete variables were rounded.
+    double constraintTolerance = env->settings->getSetting<double>("Termination.ConstraintTolerance");
+
     if((!accuratePrimalSolution || isBetter(solution.objValue, accuratePrimalSolution->objValue))
-        && getMaximumConstraintError(solution.point)
-            <= env->settings->getSetting<double>("Termination.ConstraintTolerance"))
+        && (solution.integerRoundingPerformed || solution.maxIntegerToleranceError <= constraintTolerance)
+        && getMaximumConstraintError(solution.point) <= constraintTolerance)
         accuratePrimalSolution = solution;
 
     auto maxError = [](const PrimalSolution& S)

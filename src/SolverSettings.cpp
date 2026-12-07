@@ -357,8 +357,9 @@ void Solver::initializeSettings()
 
     env->settings->createSettingGroup("Presolve", "", "Presolve",
         "Before the problem is reformulated, SHOT presolves it: it tightens the bounds of the variables, and then "
-        "reduces a copy of the problem in rounds, e.g., by folding fixed variables and removing redundant "
-        "constraints. It also tightens the bounds of the reformulated problem. These settings control how and when "
+        "reduces a copy of the problem in rounds, e.g., by folding fixed variables, removing redundant constraints "
+        "and tightening big-M coefficients. It also tightens the bounds of the reformulated problem. These settings "
+        "control how and when "
         "this is performed.");
 
     // Presolve: feasibility-based bound tightening
@@ -471,6 +472,15 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.RedundantConstraints.Use", true,
         "Remove the constraints and constraint sides that the bounds of the variables imply from the presolved "
         "problem");
+
+    // Presolve: big-M coefficients
+
+    env->settings->createSettingGroup("Presolve", "BigM", "Big-M coefficients",
+        "Big-M coefficients of binary variables in nonlinear constraints are reduced to what the variable bounds "
+        "allow, e.g., g + 8 * z <= 10 with g <= 6 becomes g + 4 * z <= 6.");
+
+    env->settings->createSetting("Presolve.BigM.Use", true,
+        "Tighten the big-M coefficients of binary variables in nonlinear constraints of the presolved problem");
 
     // Presolve: tolerances
 

@@ -1167,6 +1167,150 @@ ProblemPtr createReductionModel(EnvironmentPtr env)
     return (problem);
 }
 
+// Binary variables in nonlinear constraints whose big-M coefficients presolve can tighten, sharing the variables x and
+// y and the binary z1
+ProblemPtr createBigMModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "bigm";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 2.0);
+    auto z1 = std::make_shared<Variable>("z1", E_VariableType::Binary, 0.0, 1.0);
+    auto z2 = std::make_shared<Variable>("z2", E_VariableType::Binary, 0.0, 1.0);
+    auto z3 = std::make_shared<Variable>("z3", E_VariableType::Binary, 0.0, 1.0);
+    auto z4 = std::make_shared<Variable>("z4", E_VariableType::Binary, 0.0, 1.0);
+    problem->add(Variables { x, y, z1, z2, z3, z4 });
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z1));
+    objective->add(std::make_shared<LinearTerm>(-0.5, z2));
+    objective->add(std::make_shared<LinearTerm>(-1.0, z3));
+    objective->add(std::make_shared<LinearTerm>(-1.0, z4));
+    problem->add(objective);
+
+    // x^2 + y^2 + 8 * z1 <= 10 with x^2 + y^2 <= 8 becomes x^2 + y^2 + 6 * z1 <= 8
+    auto c1 = std::make_shared<QuadraticConstraint>("c1", SHOT_DBL_MIN, 10.0);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    c1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c1->add(std::make_shared<LinearTerm>(8.0, z1));
+    problem->add(c1);
+
+    // x * y + 5 * z1 - 20 * z2 <= 3 with x * y + 5 * z1 <= 9 becomes x * y + 5 * z1 - 6 * z2 <= 3, and the coefficient
+    // of z1 cannot be tightened
+    auto c2 = std::make_shared<QuadraticConstraint>("c2", SHOT_DBL_MIN, 3.0);
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c2->add(std::make_shared<LinearTerm>(5.0, z1));
+    c2->add(std::make_shared<LinearTerm>(-20.0, z2));
+    problem->add(c2);
+
+    // exp(x) - 10 * z3 >= -5 with exp(x) >= 1 becomes exp(x) - 4 * z3 >= 1, which the problem holds as
+    // -exp(x) + 4 * z3 <= -1
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", -5.0, SHOT_DBL_MAX);
+    c3->add(std::make_shared<ExpressionExp>(variable(x)));
+    c3->add(std::make_shared<LinearTerm>(-10.0, z3));
+    problem->add(c3);
+
+    // x * y + y^2 + 10 * z4 <= 9 with x * y + y^2 >= 0 is infeasible for z4 = 1, so z4 is fixed to 0
+    auto c4 = std::make_shared<QuadraticConstraint>("c4", SHOT_DBL_MIN, 9.0);
+    c4->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c4->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c4->add(std::make_shared<LinearTerm>(10.0, z4));
+    problem->add(c4);
+
+    // Kept: x * z2 + y - 10 * z2 <= 1.5 would become x * z2 + y - 2.5 * z2 <= 1.5 if z2 were not also in a nonlinear
+    // term
+    auto c5 = std::make_shared<QuadraticConstraint>("c5", SHOT_DBL_MIN, 1.5);
+    c5->add(std::make_shared<QuadraticTerm>(1.0, x, z2));
+    c5->add(std::make_shared<LinearTerm>(1.0, y));
+    c5->add(std::make_shared<LinearTerm>(-10.0, z2));
+    problem->add(c5);
+
+    // 1 <= x^2 + 3 * z3 <= 20, whose upper side is redundant, so that the problem holds it as -x^2 - 3 * z3 <= -1,
+    // which with x^2 >= 0 becomes -x^2 - z3 <= -1
+    auto c6 = std::make_shared<QuadraticConstraint>("c6", 1.0, 20.0);
+    c6->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    c6->add(std::make_shared<LinearTerm>(3.0, z3));
+    problem->add(c6);
+
+    // Kept: two-sided, 1 <= y^2 + 3 * z1 <= 5
+    auto c9 = std::make_shared<QuadraticConstraint>("c9", 1.0, 5.0);
+    c9->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c9->add(std::make_shared<LinearTerm>(3.0, z1));
+    problem->add(c9);
+
+    // Kept: linear, which the MIP solver tightens itself
+    auto c7 = std::make_shared<LinearConstraint>("c7", SHOT_DBL_MIN, 11.0);
+    c7->add(std::make_shared<LinearTerm>(1.0, x));
+    c7->add(std::make_shared<LinearTerm>(10.0, z1));
+    problem->add(c7);
+
+    // Kept: protected
+    auto c8 = std::make_shared<QuadraticConstraint>("c8", SHOT_DBL_MIN, 10.0);
+    c8->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c8->add(std::make_shared<LinearTerm>(8.0, z2));
+    c8->setPresolveProtected();
+    problem->add(c8);
+
+    problem->finalize();
+    return (problem);
+}
+
+// Big-M constraints with coefficients so large that rounding matters: 0.5 * x^2 + 0.5 * x * y + 1e16 * z1 <= 1e16,
+// where adding the upper bound 1 of the quadratic terms to 1e16 loses it, and w * y - 1e17 * z2 <= -1e16, whose
+// tightened coefficient -1e16 - 0.5 is rounded to -1e16
+ProblemPtr createLargeBigMModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "largebigm";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, -1e16, 0.5);
+    auto z1 = std::make_shared<Variable>("z1", E_VariableType::Binary, 0.0, 1.0);
+    auto z2 = std::make_shared<Variable>("z2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add(Variables { x, y, w, z1, z2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, w));
+    problem->add(objective);
+
+    auto r1 = std::make_shared<QuadraticConstraint>("r1", SHOT_DBL_MIN, 1e16);
+    r1->add(std::make_shared<QuadraticTerm>(0.5, x, x));
+    r1->add(std::make_shared<QuadraticTerm>(0.5, x, y));
+    r1->add(std::make_shared<LinearTerm>(1e16, z1));
+    problem->add(r1);
+
+    auto r2 = std::make_shared<QuadraticConstraint>("r2", SHOT_DBL_MIN, -1e16);
+    r2->add(std::make_shared<QuadraticTerm>(1.0, w, y));
+    r2->add(std::make_shared<LinearTerm>(-1e17, z2));
+    problem->add(r2);
+
+    problem->finalize();
+    return (problem);
+}
+
+double getLinearCoefficient(const NumericConstraintPtr& constraint, const VariablePtr& variable)
+{
+    auto linear = std::dynamic_pointer_cast<LinearConstraint>(constraint);
+
+    if(!linear)
+        return (0.0);
+
+    for(auto& T : linear->linearTerms)
+    {
+        if(T->variable == variable)
+            return (T->coefficient);
+    }
+
+    return (0.0);
+}
+
 } // namespace
 
 // Presolve removes the redundant constraints and the redundant side, folds the fixed variable, keeps the problem given
@@ -1185,6 +1329,7 @@ bool presolveReductionsTest()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.FoldFixedVariables.Use", useReductions);
         solver->updateSetting("Presolve.RedundantConstraints.Use", useReductions);
+        solver->updateSetting("Presolve.BigM.Use", useReductions);
 
         auto problem = createReductionModel(env);
 
@@ -1272,6 +1417,217 @@ bool presolveReductionsTest()
     return (passed);
 }
 
+// The edit that tightens a coefficient together with its side, and big-M tightening in presolve, which tightens the
+// coefficients of binary variables in one-sided nonlinear constraints, fixes a binary variable and gives the same
+// solution as without it
+bool presolveBigMTest()
+{
+    bool passed = true;
+
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createBigMModel(env);
+        auto copy = problem->createPresolveCopy();
+
+        using S = E_PresolveEditStatus;
+        using Side = E_ConstraintSide;
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c1"), 2, 6.0, Side::Upper, 8.0),
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c1"), 2, 5.0, Side::Upper, 7.0), // twice
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c2"), 3, -6.0, Side::Upper, 4.0), // looser
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c9"), 2, 1.0, Side::Lower, 1.0), // two-sided
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c3"), 2, 1.0, Side::Lower, 1.0), // not in it
+            PresolveEdit::tightenCoefficientAndSide(getConstraint(copy, "c8"), 3, 6.0, Side::Upper, 8.0) // protected
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Rejected, S::Rejected, S::Rejected, S::Rejected, S::Protected },
+                     "tightening coefficients")
+            && passed;
+
+        auto c1 = getConstraint(copy, "c1");
+
+        if(result.numberOfChangedCoefficients != 1 || c1->valueRHS != 8.0
+            || getLinearCoefficient(c1, copy->allVariables[2]) != 6.0)
+        {
+            std::cout << "  The coefficient and side of c1 are not tightened.\n";
+            passed = false;
+        }
+
+        if(getConstraint(problem, "c1")->valueRHS != 10.0)
+        {
+            std::cout << "  The problem given by the user has changed.\n";
+            passed = false;
+        }
+    }
+
+    // With large coefficients, the tightened constraints still allow the points (x, y, z1) = (1, 1, 0) and
+    // (w, y, z2) = (0.5, 1, 1) of the original ones
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
+        // not reduce it
+        solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+
+        auto problem = createLargeBigMModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem with large coefficients could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto& V = presolved->allVariables;
+
+        // For z1 = 0, the quadratic terms are 1 at (x, y) = (1, 1)
+        auto r1 = getConstraint(presolved, "r1");
+
+        if(r1 && r1->valueRHS < 1.0)
+        {
+            std::cout << "  r1 cuts off a feasible point: its right-hand side is " << r1->valueRHS << ".\n";
+            passed = false;
+        }
+
+        // For z2 = 1, w * y is 0.5 at (w, y) = (0.5, 1), so the right-hand side minus the coefficient of z2 has to be
+        // at least 0.5
+        auto r2 = getConstraint(presolved, "r2");
+
+        if(r2 && r2->valueRHS - getLinearCoefficient(r2, V[4]) < 0.5)
+        {
+            std::cout << "  r2 cuts off a feasible point: for z2 = 1 it gives w * y <= "
+                      << r2->valueRHS - getLinearCoefficient(r2, V[4]) << ".\n";
+            passed = false;
+        }
+    }
+
+    double objectiveValues[2] = { 0.0, 0.0 };
+
+    for(int run = 0; run < 2; run++)
+    {
+        bool useBigM = (run == 0);
+
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.BigM.Use", useBigM);
+
+        // Bound tightening would change the bounds of g and fix z4 itself
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+        auto problem = createBigMModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto summary = solver->getPresolveSummary().originalProblem;
+        auto& V = presolved->allVariables;
+
+        // The values have the margin of the tolerances
+        auto isTightened = [&](const std::string& name, const VariablePtr& variable, double coefficient, double side)
+        {
+            auto C = getConstraint(presolved, name);
+
+            if(!C)
+            {
+                std::cout << "  " << name << " is removed.\n";
+                return (false);
+            }
+
+            double value = (C->valueRHS < SHOT_DBL_MAX) ? C->valueRHS : C->valueLHS;
+
+            if(std::abs(getLinearCoefficient(C, variable) - coefficient) < 1e-6 && std::abs(value - side) < 1e-6)
+                return (true);
+
+            std::cout << "  " << name << " has the coefficient " << getLinearCoefficient(C, variable)
+                      << " and the side " << value << ".\n";
+            return (false);
+        };
+
+        if(useBigM)
+        {
+            passed = isTightened("c1", V[2], 6.0, 8.0) && passed;
+            passed = isTightened("c2", V[3], -6.0, 3.0) && passed;
+            passed = isTightened("c2", V[2], 5.0, 3.0) && passed;
+            passed = isTightened("c3", V[4], 4.0, -1.0) && passed;
+            passed = isTightened("c5", V[3], -10.0, 1.5) && passed;
+            passed = isTightened("c6", V[4], -1.0, -1.0) && passed;
+            passed = isTightened("c7", V[2], 10.0, 11.0) && passed;
+            passed = isTightened("c8", V[3], 8.0, 10.0) && passed;
+
+            if(V[5]->upperBound != 0.0)
+            {
+                std::cout << "  z4 is not fixed to 0.\n";
+                passed = false;
+            }
+
+            auto c9 = getConstraint(presolved, "c9");
+
+            if(!c9 || c9->valueLHS != 1.0 || c9->valueRHS != 5.0 || getLinearCoefficient(c9, V[2]) != 3.0)
+            {
+                std::cout << "  The two-sided constraint c9 has changed.\n";
+                passed = false;
+            }
+
+            if(summary.numberOfTightenedCoefficients != 4)
+            {
+                std::cout << "  The summary has " << summary.numberOfTightenedCoefficients
+                          << " tightened coefficients.\n";
+                passed = false;
+            }
+        }
+        else
+        {
+            passed = isTightened("c1", V[2], 8.0, 10.0) && passed;
+
+            if(summary.numberOfTightenedCoefficients != 0)
+            {
+                std::cout << "  Coefficients are tightened although big-M tightening is off.\n";
+                passed = false;
+            }
+        }
+
+        // The problem given by the user keeps its coefficients, but gets the bound of z4, which holds for every
+        // feasible point
+        if(getLinearCoefficient(getConstraint(problem, "c1"), problem->allVariables[2]) != 8.0
+            || getConstraint(problem, "c6")->valueRHS != 20.0)
+        {
+            std::cout << "  The problem given by the user has changed.\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved.\n";
+            return (false);
+        }
+
+        objectiveValues[run] = solver->getPrimalSolution().objValue;
+    }
+
+    if(std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-6)
+    {
+        std::cout << "  The objective values with and without big-M tightening differ: " << objectiveValues[0]
+                  << " and " << objectiveValues[1] << ".\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -1318,6 +1674,10 @@ int PresolveTest(int argc, char* argv[])
     case 9:
         std::cout << "Starting test of the reductions in rounds:\n";
         passed = presolveReductionsTest();
+        break;
+    case 10:
+        std::cout << "Starting test of big-M tightening:\n";
+        passed = presolveBigMTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
