@@ -17,6 +17,7 @@
 #include "../MIPSolver/IMIPSolver.h"
 #include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/Problem.h"
+#include "../Presolve/FBBT.h"
 
 #include <utility>
 #include <vector>
@@ -72,7 +73,7 @@ void TaskPushBoundsToDualProblem::run()
 
     // The auxiliary variables of the reformulations get bounds from those of the original variables
     if(env->settings->getSetting<bool>("Presolve.FBBT.Use"))
-        env->reformulatedProblem->doFBBT(record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
+        FBBT::run(env->reformulatedProblem, record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
 
     if(env->reformulatedProblem->numberOfBoundContradictions > numberOfReformulatedContradictionsBefore)
     {

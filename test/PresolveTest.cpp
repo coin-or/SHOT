@@ -1,0 +1,1032 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+
+   Tests of the presolve infrastructure: the presolve copy of a problem, the edits presolve applies to it, postsolve
+   and protection.
+*/
+
+#include "../src/Solver.h"
+#include "../src/Enums.h"
+#include "../src/Environment.h"
+#include "../src/Settings.h"
+#include "../src/Structs.h"
+#include "../src/Model/Constraints.h"
+#include "../src/Model/NonlinearExpressions.h"
+#include "../src/Model/ObjectiveFunction.h"
+#include "../src/Model/Problem.h"
+#include "../src/Model/Terms.h"
+#include "../src/Model/Variables.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <vector>
+
+using namespace SHOT;
+
+namespace
+{
+
+std::string toText(const ProblemPtr& problem)
+{
+    std::stringstream stream;
+    stream << problem;
+    return (stream.str());
+}
+
+bool isSameValue(double first, double second)
+{
+    if(std::isnan(first) || std::isnan(second))
+        return (std::isnan(first) && std::isnan(second));
+
+    return (first == second);
+}
+
+// The copy has the same variables, prints the same, and gives the same function values on random points in the
+// bounds
+bool isSameProblem(const ProblemPtr& source, const ProblemPtr& copy, const std::string& name)
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  " << name << ": " << message << "\n";
+        passed = false;
+    };
+
+    if(auto sourceText = toText(source), copyText = toText(copy); sourceText != copyText)
+    {
+        std::stringstream sourceStream(sourceText), copyStream(copyText);
+        std::string sourceLine, copyLine;
+
+        while(std::getline(sourceStream, sourceLine) && std::getline(copyStream, copyLine) && sourceLine == copyLine)
+            ;
+
+        fail("the copy prints differently, first in\n    " + sourceLine + "\n    " + copyLine);
+    }
+
+    if(source->allVariables.size() != copy->allVariables.size()
+        || source->numericConstraints.size() != copy->numericConstraints.size()
+        || source->specialOrderedSets.size() != copy->specialOrderedSets.size())
+    {
+        fail("the copy has another number of variables, constraints or special ordered sets");
+        return (false);
+    }
+
+    for(size_t i = 0; i < source->allVariables.size(); i++)
+    {
+        auto& V = source->allVariables[i];
+        auto& W = copy->allVariables[i];
+
+        if(V.get() == W.get())
+            fail("variable " + V->name + " is shared with the source");
+
+        if(V->name != W->name || V->properties.type != W->properties.type || V->lowerBound != W->lowerBound
+            || V->upperBound != W->upperBound || !isSameValue(V->semiBound, W->semiBound)
+            || V->properties.hasArtificialLowerBound != W->properties.hasArtificialLowerBound
+            || V->properties.hasArtificialUpperBound != W->properties.hasArtificialUpperBound
+            || V->properties.hasLowerBoundBeenTightened != W->properties.hasLowerBoundBeenTightened
+            || V->properties.hasUpperBoundBeenTightened != W->properties.hasUpperBoundBeenTightened
+            || V->properties.isNonlinear != W->properties.isNonlinear)
+            fail("variable " + V->name + " differs");
+    }
+
+    if(source->properties.getClassification() != copy->properties.getClassification())
+    {
+        fail("the classification differs: " + source->properties.getClassification() + " and "
+            + copy->properties.getClassification());
+    }
+
+    for(size_t i = 0; i < source->numericConstraints.size(); i++)
+    {
+        auto& C = source->numericConstraints[i];
+        auto& D = copy->numericConstraints[i];
+
+        if(C->name != D->name || C->valueLHS != D->valueLHS || C->valueRHS != D->valueRHS
+            || C->properties.convexity != D->properties.convexity
+            || C->properties.userFunctionConvexity != D->properties.userFunctionConvexity)
+            fail("constraint " + C->name + " differs");
+    }
+
+    if(source->objectiveFunction->properties.convexity != copy->objectiveFunction->properties.convexity
+        || source->objectiveFunction->properties.userFunctionConvexity
+            != copy->objectiveFunction->properties.userFunctionConvexity)
+        fail("the objective function differs");
+
+    std::mt19937 generator(1);
+
+    for(int k = 0; k < 20; k++)
+    {
+        VectorDouble point;
+
+        for(auto& V : source->allVariables)
+        {
+            double lower = std::max(V->lowerBound, -10.0);
+            double upper = std::min(V->upperBound, 10.0);
+
+            if(upper < lower)
+                upper = lower;
+
+            double value = std::uniform_real_distribution<double>(lower, upper)(generator);
+
+            if(V->properties.type != E_VariableType::Real && V->properties.type != E_VariableType::Semicontinuous)
+                value = std::round(value);
+
+            point.push_back(value);
+        }
+
+        if(!isSameValue(
+               source->objectiveFunction->calculateValue(point), copy->objectiveFunction->calculateValue(point)))
+            fail("the objective function has another value");
+
+        for(size_t i = 0; i < source->numericConstraints.size(); i++)
+        {
+            if(!isSameValue(source->numericConstraints[i]->calculateFunctionValue(point),
+                   copy->numericConstraints[i]->calculateFunctionValue(point)))
+                fail("constraint " + source->numericConstraints[i]->name + " has another value");
+        }
+    }
+
+    return (passed);
+}
+
+bool isClose(double first, double second)
+{
+    if(std::isnan(first) || std::isnan(second))
+        return (std::isnan(first) && std::isnan(second));
+
+    return (std::abs(first - second) <= 1e-8 * std::max({ 1.0, std::abs(first), std::abs(second) }));
+}
+
+// A random point in the bounds of the variables, limited to [-10, 10], with integer values for discrete variables
+VectorDouble getRandomPoint(const ProblemPtr& problem, std::mt19937& generator)
+{
+    VectorDouble point;
+
+    for(auto& V : problem->allVariables)
+    {
+        double lower = std::max(V->lowerBound, -10.0);
+        double upper = std::min(V->upperBound, 10.0);
+
+        if(upper < lower)
+            upper = lower;
+
+        double value = std::uniform_real_distribution<double>(lower, upper)(generator);
+
+        if(V->properties.type != E_VariableType::Real && V->properties.type != E_VariableType::Semicontinuous)
+            value = std::round(value);
+
+        point.push_back(value);
+    }
+
+    return (point);
+}
+
+// The function values and gradients of the problem with x_k = factor * x_j + offset substituted are those of the source
+// problem in the point with x_k set by the substitution. The constraints are matched by name, since edits can remove
+// some of them.
+bool isSameAfterSubstitution(const ProblemPtr& source, const ProblemPtr& edited, int k, int j, double factor,
+    double offset, const std::string& name, bool checkGradients = true)
+{
+    bool passed = true;
+    std::mt19937 generator(2);
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  " << name << ": " << message << "\n";
+        passed = false;
+    };
+
+    // The gradient of the edited function is the one of the source function, with the part of x_k moved to x_j
+    auto compareGradients = [&](const SparseVariableVector& sourceGradient, const SparseVariableVector& editedGradient,
+                                const std::string& function)
+    {
+        VectorDouble expected(source->allVariables.size(), 0.0), actual(source->allVariables.size(), 0.0);
+
+        for(auto& [V, value] : sourceGradient)
+            expected[V->getIndex()] += value;
+
+        expected[j] += factor * expected[k];
+        expected[k] = 0.0;
+
+        for(auto& [V, value] : editedGradient)
+            actual[V->getIndex()] += value;
+
+        for(size_t i = 0; i < expected.size(); i++)
+        {
+            // Simplifying a changed expression can replace a fixed variable with its value
+            auto& V = edited->allVariables[i];
+
+            if(V->lowerBound == V->upperBound)
+                continue;
+
+            if(!isClose(expected[i], actual[i]))
+            {
+                fail("the gradient of " + function + " differs for variable " + source->allVariables[i]->name + ": "
+                    + std::to_string(expected[i]) + " and " + std::to_string(actual[i]));
+                return;
+            }
+        }
+    };
+
+    for(int n = 0; n < 20; n++)
+    {
+        auto point = getRandomPoint(edited, generator);
+        point[k] = factor * point[j] + offset;
+
+        if(!isClose(source->objectiveFunction->calculateValue(point), edited->objectiveFunction->calculateValue(point)))
+            fail("the objective function has another value");
+
+        if(checkGradients && n < 3)
+        {
+            compareGradients(source->objectiveFunction->calculateGradient(point, false),
+                edited->objectiveFunction->calculateGradient(point, false), "the objective function");
+        }
+
+        for(auto& C : edited->numericConstraints)
+        {
+            auto D = std::find_if(source->numericConstraints.begin(), source->numericConstraints.end(),
+                [&C](const NumericConstraintPtr& S) { return (S->name == C->name); });
+
+            if(D == source->numericConstraints.end())
+            {
+                fail("constraint " + C->name + " is not in the source");
+                continue;
+            }
+
+            // The constraint may have been standardized, i.e., negated with its bounds
+            double sourceValue = (*D)->calculateFunctionValue(point);
+            double editedValue = C->calculateFunctionValue(point);
+            double sign = (C->valueRHS == -(*D)->valueLHS && (*D)->valueLHS != C->valueLHS) ? -1.0 : 1.0;
+
+            if(!isClose(sign * sourceValue, editedValue))
+            {
+                fail("constraint " + C->name + " has another value: " + std::to_string(sourceValue) + " and "
+                    + std::to_string(editedValue));
+            }
+
+            if(checkGradients && n < 3 && sign == 1.0)
+                compareGradients(
+                    (*D)->calculateGradient(point, false), C->calculateGradient(point, false), "constraint " + C->name);
+        }
+    }
+
+    // The eliminated variable is no longer used
+    auto& V = edited->allVariables[k];
+
+    if(V->properties.inObjectiveFunction || V->properties.inLinearConstraints || V->properties.inQuadraticConstraints
+        || V->properties.inNonlinearConstraints || V->properties.isNonlinear)
+        fail("the eliminated variable " + V->name + " is still used");
+
+    if(!edited->isEliminated(k) || edited->isEliminated(j))
+        fail("the elimination is not recorded");
+
+    for(size_t i = 0; i < edited->numericConstraints.size(); i++)
+    {
+        if(edited->numericConstraints[i]->getIndex() != static_cast<int>(i))
+            fail("the constraints are not numbered by their position");
+    }
+
+    return (passed);
+}
+
+} // namespace
+
+// The presolve copy of problems read from files, which have all kinds of terms and nonlinear expressions, is the
+// same as the problem
+bool presolveCopyOfFilesTest()
+{
+    bool passed = true;
+    int numberOfCopies = 0;
+
+    std::vector<std::string> files = { "data/ex1252a.osil", "data/fo7.osil", "data/gear.osil", "data/hyperbolic.osil",
+        "data/errorf_signpower.osil", "data/synthes1.osil", "data/tls2.osil", "data/windfac.osil",
+        "data/meanvarxsc.osil", "data/cns.osil", "data/inversehyperbolic.nl", "data/ncvx_min_div.nl",
+        "data/fixedvars.nl" };
+
+    for(auto& file : files)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        if(!solver->setProblem(file))
+        {
+            std::cout << "  " << file << " cannot be read in this build and is skipped.\n";
+            continue;
+        }
+
+        auto problem = solver->getOriginalProblem();
+        auto copy = problem->createPresolveCopy();
+        numberOfCopies++;
+
+        if(copy->env != problem->env)
+        {
+            std::cout << "  " << file << ": the copy is in another environment.\n";
+            passed = false;
+        }
+
+        passed = isSameProblem(problem, copy, file) && passed;
+    }
+
+    std::cout << "  " << numberOfCopies << " problems copied.\n";
+    return (passed && numberOfCopies > 0);
+}
+
+// The copy keeps what createCopy() changes: bounds beyond Model.Variables.*, the flags of the variables,
+// semicontinuous variables, special ordered sets and the convexity specified by the user
+bool presolveCopyKeepsModelTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "keeps";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1e15, 1e15);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 4.0);
+    auto i = std::make_shared<Variable>("i", E_VariableType::Integer, -1e12, 1e12);
+    auto s = std::make_shared<Variable>("s", E_VariableType::Semicontinuous, 0.0, 3.0, 1.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add(Variables { x, y, i, s, b1, b2 });
+
+    // Two terms of each kind, sharing variables
+    auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    objective->add(std::make_shared<QuadraticTerm>(2.0, x, y));
+    objective->setFunctionConvexity(E_Convexity::Convex);
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 10.0);
+    c1->add(std::make_shared<LinearTerm>(1.0, i));
+    c1->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(y)));
+    c1->add(std::make_shared<ExpressionProduct>(
+        std::make_shared<ExpressionVariable>(y), std::make_shared<ExpressionVariable>(s)));
+    c1->setFunctionConvexity(E_Convexity::Convex);
+    problem->add(c1);
+
+    auto c2 = std::make_shared<LinearConstraint>("c2", 1.0, 1.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, b1));
+    c2->add(std::make_shared<LinearTerm>(1.0, b2));
+    problem->add(c2);
+
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { b1, b2 }, VectorDouble { 1.0, 2.0 }));
+
+    problem->finalize();
+
+    x->properties.hasArtificialLowerBound = true;
+    i->properties.hasArtificialUpperBound = true;
+    y->properties.hasLowerBoundBeenTightened = true;
+
+    auto copy = problem->createPresolveCopy();
+    bool passed = isSameProblem(problem, copy, "keeps");
+
+    if(copy->name != "keeps" || copy->specialOrderedSets.at(0)->weights != VectorDouble { 1.0, 2.0 }
+        || copy->specialOrderedSets.at(0)->variables.at(1).get() != copy->allVariables.at(5).get())
+    {
+        std::cout << "  The name or the special ordered set is not copied.\n";
+        passed = false;
+    }
+
+    // createCopy() limits the bounds, which the presolve copy must not
+    if(copy->allVariables[0]->lowerBound != -1e15 || copy->allVariables[2]->upperBound != 1e12)
+    {
+        std::cout << "  The bounds are limited in the copy.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+namespace
+{
+
+// A model with each kind of term in the objective and the constraints, at least two of each kind with shared
+// variables, so that the substituted terms are merged with existing ones
+ProblemPtr createEditModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "edits";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -1.0, 2.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 1.0, 5.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 0.0, 10.0);
+    auto s = std::make_shared<Variable>("s", E_VariableType::Semicontinuous, 0.0, 3.0, 1.0);
+    auto u = std::make_shared<Variable>("u", E_VariableType::Real, 0.0, 1.0);
+    problem->add(Variables { x, y, z, w, b1, b2, i, s, u });
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(1.0, w));
+    objective->add(std::make_shared<LinearTerm>(0.5, s));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, z, w));
+    objective->add(std::make_shared<MonomialTerm>(2.0, Variables { x, y, z }));
+    objective->add(std::make_shared<MonomialTerm>(0.5, Variables { x, w, y }));
+    objective->add(std::make_shared<SignomialTerm>(3.0,
+        SignomialElements { std::make_shared<SignomialElement>(x, 2.0), std::make_shared<SignomialElement>(y, 0.5) }));
+    objective->add(std::make_shared<SignomialTerm>(1.0,
+        SignomialElements { std::make_shared<SignomialElement>(y, 1.5), std::make_shared<SignomialElement>(w, -1.0) }));
+    objective->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+                                                       std::make_shared<ExpressionConstant>(0.1), variable(x))),
+        std::make_shared<ExpressionSin>(std::make_shared<ExpressionProduct>(variable(x), variable(z)))));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<LinearConstraint>("c1", SHOT_DBL_MIN, 4.0);
+    c1->add(std::make_shared<LinearTerm>(1.0, x));
+    c1->add(std::make_shared<LinearTerm>(2.0, y));
+    c1->add(std::make_shared<LinearTerm>(-1.0, z));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<QuadraticConstraint>("c2", -10.0, SHOT_DBL_MAX);
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    c2->add(std::make_shared<QuadraticTerm>(-1.0, y, z));
+    c2->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(c2);
+
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 20.0);
+    c3->add(std::make_shared<MonomialTerm>(1.0, Variables { x, y, z }));
+    c3->add(std::make_shared<MonomialTerm>(-1.0, Variables { x, w, z }));
+    c3->add(std::make_shared<SignomialTerm>(1.0,
+        SignomialElements { std::make_shared<SignomialElement>(x, 2.0), std::make_shared<SignomialElement>(w, 0.5) }));
+    c3->add(std::make_shared<SignomialTerm>(2.0,
+        SignomialElements { std::make_shared<SignomialElement>(z, 2.0), std::make_shared<SignomialElement>(y, 0.5) }));
+    c3->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(variable(x)),
+        std::make_shared<ExpressionProduct>(variable(x), std::make_shared<ExpressionSin>(variable(z)))));
+    problem->add(c3);
+
+    auto c4 = std::make_shared<LinearConstraint>("c4", 0.5, 0.5);
+    c4->add(std::make_shared<LinearTerm>(1.0, x));
+    c4->add(std::make_shared<LinearTerm>(-2.0, z));
+    problem->add(c4);
+
+    auto c5 = std::make_shared<LinearConstraint>("c5", SHOT_DBL_MIN, 1.0);
+    c5->add(std::make_shared<LinearTerm>(1.0, b1));
+    c5->add(std::make_shared<LinearTerm>(1.0, b2));
+    c5->add(std::make_shared<LinearTerm>(1.0, i));
+    problem->add(c5);
+
+    auto c6 = std::make_shared<LinearConstraint>("c6", 0.0, 100.0);
+    c6->add(std::make_shared<LinearTerm>(1.0, y));
+    c6->add(std::make_shared<LinearTerm>(1.0, w));
+    problem->add(c6);
+
+    auto c7 = std::make_shared<NonlinearConstraint>("c7", SHOT_DBL_MIN, 3.0);
+    c7->add(std::make_shared<QuadraticTerm>(1.0, u, u));
+    c7->add(std::make_shared<LinearTerm>(1.0, s));
+    c7->add(std::make_shared<ExpressionExp>(variable(u)));
+    c7->setFunctionConvexity(E_Convexity::Convex);
+    problem->add(c7);
+
+    auto c8 = std::make_shared<QuadraticConstraint>("c8", SHOT_DBL_MIN, 30.0);
+    c8->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    c8->add(std::make_shared<QuadraticTerm>(1.0, z, w));
+    c8->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(c8);
+
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { b1, b2 }, VectorDouble { 1.0, 2.0 }));
+
+    problem->finalize();
+    return (problem);
+}
+
+NumericConstraintPtr getConstraint(const ProblemPtr& problem, const std::string& name)
+{
+    for(auto& C : problem->numericConstraints)
+    {
+        if(C->name == name)
+            return (C);
+    }
+
+    return (nullptr);
+}
+
+bool hasStatuses(
+    const PresolveEditResult& result, const std::vector<E_PresolveEditStatus>& expected, const std::string& name)
+{
+    if(result.statuses == expected)
+        return (true);
+
+    std::cout << "  " << name << ": the statuses of the edits are";
+
+    for(auto status : result.statuses)
+        std::cout << " " << static_cast<int>(status);
+
+    std::cout << "\n";
+    return (false);
+}
+
+} // namespace
+
+// Substituting x = 2z + 0.5, and then z = 0.5w - 1, in all kinds of terms and expressions keeps the function values
+// and gradients, transfers the bounds and removes the defining constraint
+bool presolveSubstitutionTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    auto copy = problem->createPresolveCopy();
+
+    auto result = copy->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 2, 2.0, 0.5),
+        PresolveEdit::removeConstraint(getConstraint(copy, "c4")) });
+
+    bool passed = hasStatuses(result, { E_PresolveEditStatus::Applied, E_PresolveEditStatus::Applied }, "first");
+    passed = isSameAfterSubstitution(problem, copy, 0, 2, 2.0, 0.5, "x = 2z + 0.5") && passed;
+
+    // x in [-2, 3] gives z in [-1.25, 1.25]
+    if(copy->allVariables[2]->lowerBound != -1.0 || copy->allVariables[2]->upperBound != 1.25
+        || result.numberOfTightenedVariables != 1 || getConstraint(copy, "c4"))
+    {
+        std::cout << "  The bounds of z are [" << copy->allVariables[2]->lowerBound << ", "
+                  << copy->allVariables[2]->upperBound << "] or the constraint is not removed.\n";
+        passed = false;
+    }
+
+    // A chain: z, which now has the terms of x as well, is substituted in turn
+    auto second = copy->createPresolveCopy();
+    result = second->applyPresolveEdits({ PresolveEdit::substituteVariable(2, 3, 0.5, -1.0) });
+    passed = hasStatuses(result, { E_PresolveEditStatus::Applied }, "second") && passed;
+    passed = isSameAfterSubstitution(copy, second, 2, 3, 0.5, -1.0, "z = 0.5w - 1") && passed;
+
+    if(second->eliminatedVariables.size() != 2 || !second->isEliminated(0))
+    {
+        std::cout << "  The copy does not keep the eliminated variables.\n";
+        passed = false;
+    }
+
+    // A negative factor swaps the bounds: y = 3 - x with x in [-2, 3] gives y in [0, 5]
+    auto third = problem->createPresolveCopy();
+    result = third->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 1, -1.0, 3.0) });
+    passed = hasStatuses(result, { E_PresolveEditStatus::Applied }, "third") && passed;
+    passed = isSameAfterSubstitution(problem, third, 0, 1, -1.0, 3.0, "x = 3 - y") && passed;
+
+    if(third->allVariables[1]->lowerBound != 0.5 || third->allVariables[1]->upperBound != 4.0)
+    {
+        std::cout << "  The bounds of y have changed.\n";
+        passed = false;
+    }
+
+    // The source problem is not changed
+    if(problem->isEliminated(0) || problem->allVariables[2]->upperBound != 2.0 || !getConstraint(problem, "c4"))
+    {
+        std::cout << "  The source problem has changed.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// Removing constraints and sides, changing coefficients and tightening bounds, and the preconditions of the edits
+bool presolveEditPreconditionsTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    auto copy = problem->createPresolveCopy();
+    bool passed = true;
+
+    auto c1 = getConstraint(copy, "c1");
+    auto c5 = getConstraint(copy, "c5");
+    auto c6 = getConstraint(copy, "c6");
+
+    auto result = copy->applyPresolveEdits({
+        PresolveEdit::removeConstraint(c1), // applied
+        PresolveEdit::removeConstraint(c1), // already removed
+        PresolveEdit::removeConstraintSide(c6, E_ConstraintSide::Upper), // applied
+        PresolveEdit::removeConstraintSide(c6, E_ConstraintSide::Upper), // already removed
+        PresolveEdit::removeConstraintSide(c6, E_ConstraintSide::Lower), // applied, and removes c6
+        PresolveEdit::setLinearCoefficient(c1, 1, 2.0), // c1 has been removed
+        PresolveEdit::setLinearCoefficient(c5, 1, 3.0), // adds y to c5
+        PresolveEdit::setLinearCoefficient(c5, 4, 0.0), // removes b1 from c5
+        PresolveEdit::setLinearCoefficient(c5, 5, 1.0), // b2 already has the coefficient
+        PresolveEdit::setLinearCoefficient(nullptr, 3, 7.0), // w in the objective
+        PresolveEdit::substituteVariable(6, 4, 0.5, 0.0), // integer with a fractional factor
+        PresolveEdit::substituteVariable(7, 1, 1.0, 0.0), // semicontinuous
+        PresolveEdit::substituteVariable(8, 1, 1.0, 0.0), // in a constraint with user-specified convexity
+        PresolveEdit::substituteVariable(4, 5, -1.0, 1.0), // in a special ordered set
+        PresolveEdit::substituteVariable(1, 1, 1.0, 0.0), // itself
+        PresolveEdit::substituteVariable(6, 5, 2.0, 1.0), // integer from a binary with integer factors
+        PresolveEdit::substituteVariable(6, 3, 1.0, 0.0), // already eliminated
+        PresolveEdit::tightenVariableBounds(5, 0.0, 1.0), // not tighter
+        PresolveEdit::tightenVariableBounds(3, 2.0, 4.0), // applied
+        PresolveEdit::tightenVariableBounds(6, 0.0, 1.0), // eliminated
+        PresolveEdit::tightenVariableBounds(3, 10.0, 20.0), // empties the domain
+        PresolveEdit::tightenVariableBounds(1, 1.0, 2.0) // after the contradiction
+    });
+
+    using S = E_PresolveEditStatus;
+
+    passed = hasStatuses(result,
+                 { S::Applied, S::Rejected, S::Applied, S::Unchanged, S::Applied, S::Rejected, S::Applied, S::Applied,
+                     S::Unchanged, S::Applied, S::Rejected, S::Rejected, S::Rejected, S::Rejected, S::Rejected,
+                     S::Applied, S::Rejected, S::Unchanged, S::Applied, S::Rejected, S::Infeasible, S::NotApplied },
+                 "preconditions")
+        && passed;
+
+    if(!result.isInfeasible || result.numberOfRemovedConstraints != 2 || result.numberOfRemovedConstraintSides != 2
+        || result.numberOfChangedCoefficients != 3 || result.numberOfSubstitutedVariables != 1
+        || result.numberOfTightenedVariables != 1 || result.numberOfAppliedEdits != 8)
+    {
+        std::cout << "  The counts of the result are wrong.\n";
+        passed = false;
+    }
+
+    if(copy->numericConstraints.size() != problem->numericConstraints.size() - 2 || getConstraint(copy, "c6")
+        || copy->properties.numberOfNumericConstraints != static_cast<int>(copy->numericConstraints.size()))
+    {
+        std::cout << "  The constraints are not removed.\n";
+        passed = false;
+    }
+
+    for(size_t n = 0; n < copy->numericConstraints.size(); n++)
+    {
+        if(copy->numericConstraints[n]->getIndex() != static_cast<int>(n))
+        {
+            std::cout << "  The constraints are not numbered by their position.\n";
+            passed = false;
+        }
+    }
+
+    // c5 is y + b2 + (2 b2 + 1) <= 1 with the integer variable substituted, and w has the coefficient 7 in the
+    // objective, which are checked in a point
+    VectorDouble point = { 0.5, 1.5, 0.25, 3.0, 1.0, 1.0, 3.0, 0.0, 0.5 };
+    double expectedC5 = 3.0 * 1.5 + 1.0 + (2.0 * 1.0 + 1.0);
+    double expectedObjective = problem->objectiveFunction->calculateValue(point) + 6.0 * 3.0;
+
+    if(!isClose(getConstraint(copy, "c5")->calculateFunctionValue(point), expectedC5)
+        || !isClose(copy->objectiveFunction->calculateValue(point), expectedObjective))
+    {
+        std::cout << "  The coefficients are not changed: c5 is "
+                  << getConstraint(copy, "c5")->calculateFunctionValue(point) << " instead of " << expectedC5 << ".\n";
+        passed = false;
+    }
+
+    // The bound of w is applied and the empty bound is not, and the problem has counted the contradiction
+    if(copy->allVariables[3]->lowerBound != 2.0 || copy->allVariables[3]->upperBound != 4.0
+        || copy->allVariables[1]->lowerBound != 0.5 || copy->numberOfBoundContradictions != 1
+        || copy->variableLowerBounds[3] != 2.0)
+    {
+        std::cout << "  The bounds are wrong.\n";
+        passed = false;
+    }
+
+    // Bounds alone do not change the structure, so the copy keeps the constraints as they are. The state of the
+    // problem, which shows whether a task has changed it, only changes with an edit that is applied.
+    auto boundsOnly = problem->createPresolveCopy();
+    auto state = boundsOnly->getStateHash();
+    result = boundsOnly->applyPresolveEdits({ PresolveEdit::tightenVariableBounds(0, -3.0, 4.0),
+        PresolveEdit::removeConstraintSide(getConstraint(boundsOnly, "c1"), E_ConstraintSide::Lower) });
+    passed = hasStatuses(result, { S::Unchanged, S::Unchanged }, "unchanged") && passed;
+
+    if(boundsOnly->getStateHash() != state)
+    {
+        std::cout << "  The state of the problem changes without an applied edit.\n";
+        passed = false;
+    }
+
+    result = boundsOnly->applyPresolveEdits({ PresolveEdit::tightenVariableBounds(0, -1.0, 1.0) });
+    passed = hasStatuses(result, { S::Applied }, "bounds only") && passed;
+
+    if(boundsOnly->getStateHash() == state)
+    {
+        std::cout << "  The state of the problem does not change with its bounds.\n";
+        passed = false;
+    }
+
+    if(toText(boundsOnly).find("c4") == std::string::npos)
+        passed = false;
+
+    return (passed);
+}
+
+// Substituting a variable of a nonlinear expression in problems read from files keeps the function values and
+// gradients
+bool presolveSubstitutionOfFilesTest()
+{
+    bool passed = true;
+    int numberOfSubstitutions = 0;
+
+    std::vector<std::string> files = { "data/ex1252a.osil", "data/fo7.osil", "data/gear.osil", "data/hyperbolic.osil",
+        "data/errorf_signpower.osil", "data/synthes1.osil", "data/tls2.osil", "data/windfac.osil",
+        "data/meanvarxsc.osil", "data/cns.osil", "data/inversehyperbolic.nl", "data/ncvx_min_div.nl" };
+
+    for(auto& file : files)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        if(!solver->setProblem(file))
+        {
+            std::cout << "  " << file << " cannot be read in this build and is skipped.\n";
+            continue;
+        }
+
+        auto problem = solver->getOriginalProblem();
+
+        // The first real variable in a nonlinear expression, or else in a nonlinear term, is replaced by an affine
+        // function of the next real variable, which maps the middle of its bounds to the middle of the bounds of the
+        // replaced one
+        auto isReal = [](const VariablePtr& V) { return (V->properties.type == E_VariableType::Real); };
+        int k = -1;
+
+        for(int pass = 0; pass < 2 && k < 0; pass++)
+        {
+            for(auto& V : problem->allVariables)
+            {
+                if(isReal(V) && (pass == 0 ? V->properties.inNonlinearExpression : V->properties.isNonlinear))
+                {
+                    k = V->getIndex();
+                    break;
+                }
+            }
+        }
+
+        int j = -1;
+
+        for(auto& V : problem->allVariables)
+        {
+            if(isReal(V) && V->getIndex() != k)
+            {
+                j = V->getIndex();
+                break;
+            }
+        }
+
+        if(k < 0 || j < 0)
+        {
+            std::cout << "  " << file << " has no variables to substitute.\n";
+            continue;
+        }
+
+        auto middle = [](const VariablePtr& V)
+        { return (0.5 * (std::max(V->lowerBound, -10.0) + std::min(V->upperBound, 10.0))); };
+
+        double factor = 1.5;
+        double offset = middle(problem->allVariables[k]) - factor * middle(problem->allVariables[j]);
+
+        auto copy = problem->createPresolveCopy();
+        auto result = copy->applyPresolveEdits({ PresolveEdit::substituteVariable(k, j, factor, offset) });
+
+        if(result.statuses[0] == E_PresolveEditStatus::Rejected)
+        {
+            std::cout << "  " << file << ": the substitution is rejected.\n";
+            continue;
+        }
+
+        if(result.statuses[0] != E_PresolveEditStatus::Applied)
+        {
+            std::cout << "  " << file << ": the substitution is not applied.\n";
+            passed = false;
+            continue;
+        }
+
+        numberOfSubstitutions++;
+        passed = isSameAfterSubstitution(problem, copy, k, j, factor, offset,
+                     file + " (" + problem->allVariables[k]->name + " by " + problem->allVariables[j]->name + ")")
+            && passed;
+    }
+
+    std::cout << "  " << numberOfSubstitutions << " substitutions checked.\n";
+    return (passed && numberOfSubstitutions > 0);
+}
+
+// Postsolve of substitutions: a point of the presolved problem with the eliminated variables recovered is feasible in
+// the original problem exactly when it is feasible in the presolved one, and bounds and linear functions on eliminated
+// variables are translated to the variables that replaced them
+bool presolvePostsolveTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    auto presolved = problem->createPresolveCopy();
+    bool passed = true;
+
+    // x = 2z + 0.5, which removes the constraint x - 2z = 0.5
+    presolved->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 2, 2.0, 0.5),
+        PresolveEdit::removeConstraint(getConstraint(presolved, "c4")) });
+
+    std::mt19937 generator(3);
+    int numberOfFeasiblePoints = 0;
+    double tolerance = 1e-9;
+
+    for(int n = 0; n < 5000; n++)
+    {
+        auto point = getRandomPoint(presolved, generator);
+        presolved->recoverEliminatedVariables(point);
+
+        bool isPresolvedFeasible = presolved->areNumericConstraintsFulfilled(point, tolerance)
+            && presolved->areVariableBoundsFulfilled(point, tolerance);
+        bool isOriginalFeasible = problem->areNumericConstraintsFulfilled(point, tolerance)
+            && problem->areVariableBoundsFulfilled(point, tolerance);
+
+        if(isPresolvedFeasible != isOriginalFeasible)
+        {
+            std::cout << "  A recovered point is feasible in only one of the problems.\n";
+            passed = false;
+            break;
+        }
+
+        if(isOriginalFeasible)
+            numberOfFeasiblePoints++;
+    }
+
+    std::cout << "  " << numberOfFeasiblePoints << " of the points are feasible.\n";
+
+    if(numberOfFeasiblePoints == 0)
+        passed = false;
+
+    // A chain, z = 0.5w - 1, is recovered in the reverse order of elimination: w = 3 gives z = 0.5 and x = 1.5
+    presolved->applyPresolveEdits({ PresolveEdit::substituteVariable(2, 3, 0.5, -1.0) });
+
+    VectorDouble point(presolved->allVariables.size(), 0.0);
+    point[3] = 3.0;
+    presolved->recoverEliminatedVariables(point);
+
+    if(point[2] != 0.5 || point[0] != 1.5)
+    {
+        std::cout << "  The chain is recovered as z = " << point[2] << " and x = " << point[0] << ".\n";
+        passed = false;
+    }
+
+    // x in [0, 1] is z in [-0.25, 0.25], which is w in [1.5, 2.5]
+    auto [index, lowerBound, upperBound] = presolved->translateVariableBounds(0, 0.0, 1.0);
+
+    if(index != 3 || !isClose(lowerBound, 1.5) || !isClose(upperBound, 2.5))
+    {
+        std::cout << "  The bounds of x are translated to [" << lowerBound << ", " << upperBound << "] of variable "
+                  << index << ".\n";
+        passed = false;
+    }
+
+    // A variable that is not eliminated keeps its bounds
+    if(presolved->translateVariableBounds(1, 1.0, 2.0) != std::make_tuple(1, 1.0, 2.0))
+    {
+        std::cout << "  The bounds of y are translated.\n";
+        passed = false;
+    }
+
+    // x + z + 2w = (w - 1.5) + (0.5w - 1) + 2w = 3.5w - 2.5
+    std::vector<int> indexes = { 0, 2, 3 };
+    VectorDouble coefficients = { 1.0, 1.0, 2.0 };
+    double constant = 0.0;
+    presolved->translateLinearFunction(indexes, coefficients, constant);
+
+    if(indexes != std::vector<int> { 3 } || !isClose(coefficients[0], 3.5) || !isClose(constant, -2.5))
+    {
+        std::cout << "  The linear function is translated wrongly.\n";
+        passed = false;
+    }
+
+    // A negative factor swaps the ends, and an infinite end stays infinite: x = 3 - y with x >= 0 is y <= 3
+    auto negative = problem->createPresolveCopy();
+    negative->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 1, -1.0, 3.0) });
+
+    if(negative->translateVariableBounds(0, 0.0, SHOT_DBL_MAX) != std::make_tuple(1, SHOT_DBL_MIN, 3.0)
+        || negative->translateVariableBounds(0, 0.0, 1.0) != std::make_tuple(1, 2.0, 3.0))
+    {
+        std::cout << "  The bounds with a negative factor are translated wrongly.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// Presolve does not change protected variables and constraints, but still tightens the bounds of protected variables,
+// and the presolve copy keeps the protection
+bool presolveProtectionTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    problem->setVariablePresolveProtected(0);
+    getConstraint(problem, "c1")->setPresolveProtected();
+
+    bool passed = true;
+
+    try
+    {
+        problem->setVariablePresolveProtected(100);
+        std::cout << "  An index that is not one of a variable is accepted.\n";
+        passed = false;
+    }
+    catch(const std::out_of_range&)
+    {
+    }
+
+    auto copy = problem->createPresolveCopy();
+    auto c1 = getConstraint(copy, "c1");
+
+    if(!copy->allVariables[0]->properties.isPresolveProtected || !c1->properties.isPresolveProtected
+        || copy->allVariables[1]->properties.isPresolveProtected)
+    {
+        std::cout << "  The copy does not keep the protection.\n";
+        passed = false;
+    }
+
+    using S = E_PresolveEditStatus;
+
+    auto result = copy->applyPresolveEdits({
+        PresolveEdit::substituteVariable(0, 2, 2.0, 0.5), // a protected variable
+        PresolveEdit::tightenVariableBounds(0, -1.0, 2.0), // bounds of a protected variable
+        PresolveEdit::removeConstraint(c1), // a protected constraint
+        PresolveEdit::removeConstraintSide(c1, E_ConstraintSide::Upper), PresolveEdit::setLinearCoefficient(c1, 1, 3.0),
+        PresolveEdit::substituteVariable(2, 3, 0.5, -1.0), // z is in the protected constraint
+        PresolveEdit::substituteVariable(3, 1, 1.0, 0.0) // w is not
+    });
+
+    passed = hasStatuses(result,
+                 { S::Protected, S::Applied, S::Protected, S::Protected, S::Protected, S::Protected, S::Applied },
+                 "protection")
+        && passed;
+
+    if(result.numberOfProtectedEdits != 5 || result.numberOfRejectedEdits != 0 || !getConstraint(copy, "c1"))
+    {
+        std::cout << "  The protected edits are not counted.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+int PresolveTest(int argc, char* argv[])
+{
+    int choice = 0;
+
+    if(argc < 2 || std::sscanf(argv[1], "%d", &choice) != 1)
+        return -1;
+
+    bool passed = false;
+
+    switch(choice)
+    {
+    case 1:
+        std::cout << "Starting test of the presolve copy of problems read from files:\n";
+        passed = presolveCopyOfFilesTest();
+        break;
+    case 2:
+        std::cout << "Starting test of what the presolve copy keeps:\n";
+        passed = presolveCopyKeepsModelTest();
+        break;
+    case 3:
+        std::cout << "Starting test of substituting variables:\n";
+        passed = presolveSubstitutionTest();
+        break;
+    case 4:
+        std::cout << "Starting test of the edits and their preconditions:\n";
+        passed = presolveEditPreconditionsTest();
+        break;
+    case 5:
+        std::cout << "Starting test of substituting variables in problems read from files:\n";
+        passed = presolveSubstitutionOfFilesTest();
+        break;
+    case 6:
+        std::cout << "Starting test of postsolve of substitutions:\n";
+        passed = presolvePostsolveTest();
+        break;
+    case 7:
+        std::cout << "Starting test of protected variables and constraints:\n";
+        passed = presolveProtectionTest();
+        break;
+    default:
+        std::cout << "Test #" << choice << " does not exist!\n";
+        return -1;
+    }
+
+    if(passed)
+        std::cout << "Test passed.\n";
+    else
+        std::cout << "Test failed.\n";
+
+    return (passed ? 0 : -1);
+}

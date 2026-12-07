@@ -13,17 +13,19 @@
 
 #include <string>
 
+#include "../Presolve/PresolveEditBuffer.h"
 #include "../Presolve/PresolveRecord.h"
 
 namespace SHOT
 {
 
-// Calls the callbacks at the BoundTightening location and tightens the bounds they propose in the problem of the
-// presolve record
+// Calls the callbacks at the BoundTightening location and writes the bounds they propose as edits to the buffer, which
+// TaskPresolveApplyEdits applies to the problem of the presolve record
 class TaskBoundTighteningCallback : public TaskBase
 {
 public:
-    TaskBoundTighteningCallback(EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord);
+    TaskBoundTighteningCallback(
+        EnvironmentPtr envPtr, PresolveRecordPtr presolveRecord, PresolveEditBufferPtr editBuffer);
     ~TaskBoundTighteningCallback() override;
 
     void run() override;
@@ -31,6 +33,7 @@ public:
 
 private:
     PresolveRecordPtr record;
+    PresolveEditBufferPtr buffer;
 };
 
 } // namespace SHOT

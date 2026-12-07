@@ -93,6 +93,10 @@ void TaskPerformIncumbentOBBT::run()
 
     tightenBounds->run();
 
+    // The bounds are used in the problem given by the user as well, as after presolve
+    if(env->problem && env->problem != env->presolvedProblem)
+        env->presolvedProblem->copyTightenedBoundsTo(env->problem, true);
+
     // A row in the iteration output, like those of the primal NLP problems
     env->report->outputIterationDetail(numberOfRuns, "OBBT", env->timing->getElapsedTime("Total"),
         record->numberOfTightenedVariablesInOBBTRound, record->numberOfUpdatedDualVariables,
