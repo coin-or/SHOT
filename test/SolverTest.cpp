@@ -4361,6 +4361,9 @@ bool TestEpigraphOfPartitionedObjectiveTerms()
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
             static_cast<int>(ES_PartitionNonlinearSums::Always));
 
+        // The linear constraint fixes the variables of the monomial terms, which folding them would make linear
+        solver->updateSetting("Presolve.FoldFixedVariables.Use", false);
+
         if(!solver->setProblem(MakeObjectiveTermsProblem(env, signomial)))
         {
             std::cout << "The problem could not be set.\n";

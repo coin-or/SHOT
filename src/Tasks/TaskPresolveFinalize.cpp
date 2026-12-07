@@ -39,6 +39,21 @@ void TaskPresolveFinalize::run()
 
     env->report->outputPresolveReport(record->steps, record->problem->properties.isReformulated);
 
+    // What the reductions changed in the presolved problem, compared with the problem given by the user
+    if(record->round > 0 && env->problem && env->problem != record->problem)
+    {
+        auto& original = env->problem->properties;
+        auto& presolved = record->problem->properties;
+
+        if(original.numberOfNumericConstraints != presolved.numberOfNumericConstraints
+            || original.getClassification() != presolved.getClassification())
+        {
+            env->output->outputInfo(fmt::format("  - Presolved problem: {} -> {} constraints, {} -> {}",
+                original.numberOfNumericConstraints, presolved.numberOfNumericConstraints,
+                original.getClassification(), presolved.getClassification()));
+        }
+    }
+
     if(record->result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
         terminateIfInfeasible();
 

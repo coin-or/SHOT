@@ -136,6 +136,10 @@ private:
     // constraint already assigns it, but a reformulation may have removed one from the middle of the list.
     void renumberConstraints();
 
+    // Replaces the quadratic and nonlinear constraints that presolve has left without quadratic, monomial and
+    // signomial terms and nonlinear expression by linear constraints
+    void convertConstraintsWithoutNonlinearTerms();
+
     bool verifyOwnership();
 
     ProblemPtr createCopy(

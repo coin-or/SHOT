@@ -52,7 +52,9 @@ enum class E_PresolveStepType
 {
     FeasibilityBased,
     OptimalityBased,
-    Callback
+    Callback,
+    FoldFixedVariables,
+    RedundantConstraints
 };
 
 enum class E_Convexity

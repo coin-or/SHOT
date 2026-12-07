@@ -43,8 +43,8 @@ See [configuration and precedence](Configuration.md#which-setting-value-wins).
 ## Presolve section
 
 Presolve tightens the variable bounds of the original problem before it is
-reformulated, and then those of the reformulated problem. Each problem has a
-table with one row per step:
+reformulated, reduces a copy of it in rounds, and then tightens the bounds of
+the reformulated problem. Each problem has a table with one row per step:
 
 ```text
  Original problem                                    Variables tightened   Work                  Time (s)
@@ -63,6 +63,18 @@ table with one row per step:
   round, with envelopes over the tightened bounds, follows a round that
   tightened a bound, up to `Presolve.OptimalityBased.MaxRounds`.
 - A **Callback** row shows the bounds given by a `BoundTightening` callback.
+- The reductions follow, in rounds that are repeated while a round changes
+  the problem, up to `Presolve.MaxRounds`. They change a copy of the
+  original problem, the presolved problem, and the problem given by the user
+  keeps all its constraints. A **Fixed variables folded** row
+  (`Presolve.FoldFixedVariables`) counts the variables with equal bounds that
+  were replaced by their values in the nonlinear terms, e.g., `x*y` with
+  `x = 2` becomes `2*y`. A **Redundant constraints** row
+  (`Presolve.RedundantConstraints`) counts the constraints, and the sides of
+  constraints, that the variable bounds imply and that were removed. From the
+  second round, feasibility-based bound tightening is also part of a round.
+  Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,
+  and only shown if they changed the problem.
 - A note under a row gives the objective cutoff of optimality-based bound
   tightening, the number of bounds that would have emptied the domains of
   variables, or why the step stopped early, e.g., `stopped: time limit`.

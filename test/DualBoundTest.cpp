@@ -1277,8 +1277,10 @@ bool testCutsAreGlobalOnlyForConvexConstraints(CutStrategy strategy, bool violat
     solver->updateSetting("Dual.ESH.Rootsearch.UseMaxFunction", strategy == CutStrategy::ESHMaxFunction);
     solver->updateSetting(
         "Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(ES_PartitionNonlinearSums::Never));
-    // Bound tightening on the nonconvex constraints would move the solution points below outside the variable bounds
+    // Bound tightening on the nonconvex constraints would move the solution points below outside the variable bounds,
+    // and the bounds from optimality-based bound tightening make the convex constraint redundant
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.RedundantConstraints.Use", false);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     // Maximize x + y with x, y in [0, 3] subject to the convex exp(x) + exp(y) <= 4 and the nonconvex x * exp(y) <= 0.5

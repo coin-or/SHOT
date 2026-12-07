@@ -25,9 +25,12 @@
 #include "../Tasks/TaskPerformFeasibilityBasedBoundTightening.h"
 #include "../Tasks/TaskPresolveApplyEdits.h"
 #include "../Tasks/TaskPresolveFinalize.h"
+#include "../Tasks/TaskPresolveFoldFixedVariables.h"
 #include "../Tasks/TaskPresolveInitialPOA.h"
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
+#include "../Tasks/TaskPresolveRedundantConstraints.h"
+#include "../Tasks/TaskPresolveStartRound.h"
 #include "../Tasks/TaskSequential.h"
 
 #include <utility>
@@ -138,6 +141,58 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             env, presolveRecord, "Feasibility-based after callback"),
         nullptr);
     tasks->addTask(tCallbackFBBT, "CallbackFBBT");
+
+    // The reductions, in rounds that are repeated while a round changes the problem, at most Presolve.MaxRounds times.
+    // Feasibility-based bound tightening is part of the rounds from the second one, since the first follows the
+    // bound tightening above. A reduction computes its changes as edits, which are then applied, so that the next
+    // reduction sees the changed problem. They stop when the bounds show that the problem is infeasible.
+    auto isReducing = [environment, presolveRecord]
+    {
+        return (presolveRecord->useReductions()
+            && presolveRecord->problem->numberOfBoundContradictions <= presolveRecord->numberOfContradictionsBefore
+            && !environment->tasks->isTerminated());
+    };
+
+    tasks->addTask(std::make_shared<TaskConditional>(
+                       env, isReducing, std::make_shared<TaskPresolveStartRound>(env, presolveRecord), nullptr),
+        "Round");
+
+    tasks->addTask(std::make_shared<TaskConditional>(
+                       env, [isReducing, presolveRecord]
+                       { return (isReducing() && presolveRecord->useFBBT && presolveRecord->round > 1); },
+                       std::make_shared<TaskPerformFeasibilityBasedBoundTightening>(env, presolveRecord), nullptr),
+        "RoundFBBT");
+
+    auto addReduction = [&](const std::string& name, bool PresolveRecord::* isUsed, auto createTask)
+    {
+        auto buffer = std::make_shared<PresolveEditBuffer>();
+        auto reduction = std::make_shared<TaskSequential>(env);
+        reduction->addTask(createTask(buffer));
+        reduction->addTask(std::make_shared<TaskPresolveApplyEdits>(env, presolveRecord, buffer));
+
+        tasks->addTask(std::make_shared<TaskConditional>(
+                           env, [isReducing, presolveRecord, isUsed]
+                           { return (isReducing() && presolveRecord->round > 0 && (*presolveRecord).*isUsed); },
+                           reduction, nullptr),
+            name);
+    };
+
+    addReduction("FoldFixedVariables", &PresolveRecord::useFoldFixedVariables, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveFoldFixedVariables>(env, presolveRecord, buffer)); });
+
+    addReduction("RedundantConstraints", &PresolveRecord::useRedundantConstraints,
+        [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveRedundantConstraints>(env, presolveRecord, buffer)); });
+
+    tasks->addTask(std::make_shared<TaskConditional>(
+                       env,
+                       [isReducing, environment, presolveRecord]
+                       {
+                           return (isReducing() && presolveRecord->isChangedInRound
+                               && presolveRecord->round < environment->settings->getSetting<int>("Presolve.MaxRounds"));
+                       },
+                       std::make_shared<TaskGoto>(env, "Round", tasks), nullptr),
+        "NextRound");
 
     tasks->addTask(std::make_shared<TaskPresolveFinalize>(env, presolveRecord), "Finalize");
 }
