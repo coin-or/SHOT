@@ -356,9 +356,10 @@ void Solver::initializeSettings()
     // Presolve
 
     env->settings->createSettingGroup("Presolve", "", "Presolve",
-        "Before the problem is reformulated, SHOT presolves it, which today means that it tightens the bounds of the "
-        "variables, and it tightens the bounds of the reformulated problem as well. These settings control how and "
-        "when this is performed.");
+        "Before the problem is reformulated, SHOT presolves it: it tightens the bounds of the variables, and then "
+        "reduces a copy of the problem in rounds, e.g., by folding fixed variables and removing redundant "
+        "constraints. It also tightens the bounds of the reformulated problem. These settings control how and when "
+        "this is performed.");
 
     // Presolve: feasibility-based bound tightening
 
@@ -379,9 +380,22 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.FeasibilityBased.UseNonlinear", true,
         "Perform feasibility-based bound tightening on nonlinear expressions");
 
+    env->settings->createSetting("Presolve.MaxRounds", 5,
+        "Maximal number of rounds of the reductions, which are repeated while a round changes the problem", 1,
+        SHOT_INT_MAX);
+
     env->settings->createSetting("Presolve.TerminateIfInfeasible", true,
         "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
         "would empty the domain of a variable");
+
+    // Presolve: folding fixed variables
+
+    env->settings->createSettingGroup("Presolve", "FoldFixedVariables", "Folding fixed variables",
+        "A variable whose bounds are equal is replaced by its value in the nonlinear terms, so that, e.g., x * y with "
+        "x = 2 becomes the linear term 2 * y, and the constraints and the objective function are classified again.");
+
+    env->settings->createSetting("Presolve.FoldFixedVariables.Use", true,
+        "Replace fixed variables by their values in the nonlinear terms of the presolved problem");
 
     // Presolve: optimality-based bound tightening
 
@@ -446,6 +460,29 @@ void Solver::initializeSettings()
         static_cast<int>(ES_OptimalityBasedVariableSelection::Nonlinear), "The variables whose bounds are tightened",
         enumOptimalityBasedVariableSelection, 0);
     enumOptimalityBasedVariableSelection.clear();
+
+    // Presolve: redundant constraints
+
+    env->settings->createSettingGroup("Presolve", "RedundantConstraints", "Redundant constraints",
+        "A constraint, or one side of it, that the bounds of the variables imply is removed from the presolved "
+        "problem, e.g., the lower side of a convex constraint L <= f(x) <= U, which then becomes convex. The problem "
+        "given by the user keeps it, so solutions are still checked against it.");
+
+    env->settings->createSetting("Presolve.RedundantConstraints.Use", true,
+        "Remove the constraints and constraint sides that the bounds of the variables imply from the presolved "
+        "problem");
+
+    // Presolve: tolerances
+
+    env->settings->createSettingGroup("Presolve", "Tolerance", "Tolerances",
+        "The values over the bounds of the variables are not rounded outwards, so a reduction that changes the "
+        "structure of the problem, e.g., removing a constraint, needs a margin of Absolute + Relative * |bound|.");
+
+    env->settings->createSetting("Presolve.Tolerance.Absolute", 1e-9,
+        "Absolute margin of a reduction that changes the structure of the problem", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Presolve.Tolerance.Relative", 1e-9,
+        "Margin of a reduction that changes the structure of the problem, relative to the bound", 0.0, SHOT_DBL_MAX);
 
     // Presolve: initial polyhedral outer approximation
 

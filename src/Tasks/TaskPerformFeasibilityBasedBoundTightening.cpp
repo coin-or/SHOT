@@ -40,7 +40,14 @@ void TaskPerformFeasibilityBasedBoundTightening::run()
     step.numberOfContradictions = result.numberOfContradictions;
     step.stopReason = result.isInterrupted ? "time limit" : "";
     step.time = result.time;
-    record->steps.push_back(step);
+    step.round = record->round;
+
+    if(result.numberOfTightenedVariables > 0)
+        record->isChangedInRound = true;
+
+    // A step in a later round of the reductions is only shown if it has changed the problem
+    if(step.round <= 1 || result.numberOfTightenedVariables > 0 || result.numberOfContradictions > 0)
+        record->steps.push_back(step);
 }
 
 std::string TaskPerformFeasibilityBasedBoundTightening::getType()

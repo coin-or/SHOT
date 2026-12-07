@@ -541,6 +541,9 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
     {
         std::string work;
 
+        // The reductions do not tighten bounds, so they show what they changed instead
+        std::string tightened = fmt::format("{}", S.numberOfTightenedVariables);
+
         switch(S.type)
         {
         case E_PresolveStepType::FeasibilityBased:
@@ -551,10 +554,23 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             break;
         case E_PresolveStepType::Callback:
             break;
+        case E_PresolveStepType::FoldFixedVariables:
+            tightened = "";
+            work = fmt::format(
+                "{} {} folded", S.numberOfFoldedVariables, S.numberOfFoldedVariables == 1 ? "variable" : "variables");
+            break;
+        case E_PresolveStepType::RedundantConstraints:
+            tightened = "";
+            work = fmt::format("{} removed, {} {}", S.numberOfRemovedConstraints, S.numberOfRemovedConstraintSides,
+                S.numberOfRemovedConstraintSides == 1 ? "side" : "sides");
+            break;
         }
 
-        env->output->outputInfo(fmt::format(
-            "  - {:<48}{:>20}   {:<20}{:>10.2f}", S.description, S.numberOfTightenedVariables, work, S.time));
+        // The first round of the reductions follows the bound tightening, and the later ones are numbered
+        std::string description = (S.round > 1) ? fmt::format("{}, round {}", S.description, S.round) : S.description;
+
+        env->output->outputInfo(
+            fmt::format("  - {:<48}{:>20}   {:<20}{:>10.2f}", description, tightened, work, S.time));
 
         if(S.objectiveCutoff)
             env->output->outputInfo(fmt::format("      with the objective cutoff {:g}", *S.objectiveCutoff));

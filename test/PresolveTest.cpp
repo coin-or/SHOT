@@ -979,6 +979,299 @@ bool presolveProtectionTest()
     return (passed);
 }
 
+// Folding the fixed x = 1.5 and w = 2 into all kinds of terms and expressions keeps the function values, and removes
+// the variables from the nonlinear terms, but not from the linear ones or a function given as convex
+bool presolveFoldFixedVariablesTest()
+{
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = createEditModel(env);
+    auto copy = problem->createPresolveCopy();
+    bool passed = true;
+
+    copy->setVariableBounds(0, 1.5, 1.5);
+    copy->setVariableBounds(3, 2.0, 2.0);
+    copy->setVariableBounds(8, 0.5, 0.5);
+    copy->setVariableBounds(4, 1.0, 1.0);
+
+    using S = E_PresolveEditStatus;
+
+    auto result = copy->applyPresolveEdits({
+        PresolveEdit::foldFixedVariable(0), // x, in every kind of term and expression
+        PresolveEdit::foldFixedVariable(3), // w, in terms that x was also in
+        PresolveEdit::foldFixedVariable(1), // y is not fixed
+        PresolveEdit::foldFixedVariable(8), // u is only in a function given as convex
+        PresolveEdit::foldFixedVariable(4), // b1 is only in linear terms
+        PresolveEdit::foldFixedVariable(7) // s is semicontinuous
+    });
+
+    passed = hasStatuses(
+                 result, { S::Applied, S::Applied, S::Rejected, S::Unchanged, S::Unchanged, S::Rejected }, "folding")
+        && passed;
+
+    if(result.numberOfFoldedVariables != 2 || copy->eliminatedVariables.size() != 0)
+    {
+        std::cout << "  " << result.numberOfFoldedVariables << " variables are folded.\n";
+        passed = false;
+    }
+
+    // The fixed variables keep their linear terms, e.g., in c1 and c4, but are no longer nonlinear
+    for(int index : { 0, 3 })
+    {
+        auto& V = copy->allVariables[index];
+
+        if(V->properties.isNonlinear || !V->properties.inLinearConstraints || !V->properties.inObjectiveFunction)
+        {
+            std::cout << "  The folded variable " << V->name << " is still nonlinear or lost its linear terms.\n";
+            passed = false;
+        }
+    }
+
+    // The function given as convex keeps its quadratic term of u. Simplifying the changed expressions replaces fixed
+    // variables in all of them, so exp(u) becomes a constant and the constraint quadratic.
+    auto c7 = std::dynamic_pointer_cast<QuadraticConstraint>(getConstraint(copy, "c7"));
+
+    if(!c7 || c7->quadraticTerms.size() != 1 || !copy->allVariables[8]->properties.isNonlinear)
+    {
+        std::cout << "  The function given as convex has lost its quadratic term.\n";
+        passed = false;
+    }
+
+    // c3: x * y * z and x * w * z become the quadratic term 1.5 * y * z and the linear term -3 * z, and x^2 * w^0.5 and
+    // exp(x) become constants
+    auto c3 = std::dynamic_pointer_cast<NonlinearConstraint>(getConstraint(copy, "c3"));
+
+    if(!c3 || c3->monomialTerms.size() != 0 || c3->quadraticTerms.size() != 1 || c3->signomialTerms.size() != 1)
+    {
+        std::cout << "  The terms of c3 are not folded.\n";
+        passed = false;
+    }
+
+    // The function values are those of the source problem
+    std::mt19937 generator(3);
+
+    for(int n = 0; n < 20; n++)
+    {
+        auto point = getRandomPoint(copy, generator);
+
+        if(!isClose(problem->objectiveFunction->calculateValue(point), copy->objectiveFunction->calculateValue(point)))
+        {
+            std::cout << "  The objective function has another value.\n";
+            passed = false;
+        }
+
+        for(auto& C : copy->numericConstraints)
+        {
+            auto source = getConstraint(problem, C->name);
+
+            if(!isClose(source->calculateFunctionValue(point), C->calculateFunctionValue(point)))
+            {
+                std::cout << "  Constraint " << C->name << " has another value.\n";
+                passed = false;
+            }
+        }
+    }
+
+    // A negative power of zero cannot be folded
+    auto zero = problem->createPresolveCopy();
+    auto objective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(zero->objectiveFunction);
+    objective->signomialTerms.clear();
+    objective->add(std::make_shared<SignomialTerm>(1.0,
+        SignomialElements { std::make_shared<SignomialElement>(zero->allVariables[2], -1.0),
+            std::make_shared<SignomialElement>(zero->allVariables[1], 1.5) }));
+    zero->updateProperties();
+    zero->setVariableBounds(2, 0.0, 0.0);
+
+    result = zero->applyPresolveEdits({ PresolveEdit::foldFixedVariable(2) });
+    passed = hasStatuses(result, { S::Rejected }, "negative power of zero") && passed;
+
+    return (passed);
+}
+
+namespace
+{
+
+// A problem with two redundant constraints, a redundant side, a protected redundant constraint, a constraint that is
+// not defined everywhere in the box, and a fixed variable in two nonlinear constraints
+ProblemPtr createReductionModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "reductions";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 3.0);
+    auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 4.0);
+    auto f = std::make_shared<Variable>("f", E_VariableType::Real, 2.0, 2.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    problem->add(Variables { x, y, v, f, b });
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    objective->add(std::make_shared<LinearTerm>(-1.0, v));
+    objective->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(objective);
+
+    // x^2 + y^2 <= 100 and x * y + x * v <= 50 hold everywhere in the box
+    auto r1 = std::make_shared<QuadraticConstraint>("r1", SHOT_DBL_MIN, 100.0);
+    r1->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    r1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(r1);
+
+    auto r2 = std::make_shared<QuadraticConstraint>("r2", SHOT_DBL_MIN, 50.0);
+    r2->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    r2->add(std::make_shared<QuadraticTerm>(1.0, x, v));
+    problem->add(r2);
+
+    // -50 <= exp(x) + y^2 <= 10, whose lower side holds everywhere, so that the constraint becomes convex
+    auto s1 = std::make_shared<NonlinearConstraint>("s1", -50.0, 10.0);
+    s1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    s1->add(std::make_shared<ExpressionExp>(variable(x)));
+    problem->add(s1);
+
+    // The same as r1, but protected
+    auto p1 = std::make_shared<QuadraticConstraint>("p1", SHOT_DBL_MIN, 100.0);
+    p1->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    p1->add(std::make_shared<QuadraticTerm>(1.0, y, v));
+    p1->setPresolveProtected();
+    problem->add(p1);
+
+    // log(v) <= 10 holds where log(v) is defined, but it also keeps v > 0
+    auto d1 = std::make_shared<NonlinearConstraint>("d1", SHOT_DBL_MIN, 10.0);
+    d1->add(std::make_shared<ExpressionLog>(variable(v)));
+    problem->add(d1);
+
+    // f * x * y + y <= 4 and f * x^2 + b >= 5, with f = 2, become 2 * x * y + y <= 4 and 2 * x^2 + b >= 5
+    auto n1 = std::make_shared<NonlinearConstraint>("n1", SHOT_DBL_MIN, 4.0);
+    n1->add(std::make_shared<MonomialTerm>(1.0, Variables { f, x, y }));
+    n1->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(n1);
+
+    auto n2 = std::make_shared<NonlinearConstraint>("n2", 5.0, SHOT_DBL_MAX);
+    n2->add(std::make_shared<ExpressionProduct>(variable(f), std::make_shared<ExpressionSquare>(variable(x))));
+    n2->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(n2);
+
+    // An equality is kept: x + b - f = 0, i.e., x + b = 2, which tightens x to [1, 2]
+    auto e1 = std::make_shared<LinearConstraint>("e1", 0.0, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x));
+    e1->add(std::make_shared<LinearTerm>(1.0, b));
+    e1->add(std::make_shared<LinearTerm>(-1.0, f));
+    problem->add(e1);
+
+    problem->finalize();
+    return (problem);
+}
+
+} // namespace
+
+// Presolve removes the redundant constraints and the redundant side, folds the fixed variable, keeps the problem given
+// by the user, and gives the same solution as without the reductions
+bool presolveReductionsTest()
+{
+    bool passed = true;
+    double objectiveValues[2] = { 0.0, 0.0 };
+
+    for(int run = 0; run < 2; run++)
+    {
+        bool useReductions = (run == 0);
+
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.FoldFixedVariables.Use", useReductions);
+        solver->updateSetting("Presolve.RedundantConstraints.Use", useReductions);
+
+        auto problem = createReductionModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto summary = solver->getPresolveSummary().originalProblem;
+
+        if(useReductions)
+        {
+            for(const std::string name : { "r1", "r2" })
+            {
+                if(getConstraint(presolved, name))
+                {
+                    std::cout << "  The redundant constraint " << name << " is not removed.\n";
+                    passed = false;
+                }
+            }
+
+            for(const std::string name : { "s1", "p1", "d1", "n1", "n2", "e1" })
+            {
+                if(!getConstraint(presolved, name))
+                {
+                    std::cout << "  The constraint " << name << " is removed.\n";
+                    passed = false;
+                }
+            }
+
+            auto s1 = getConstraint(presolved, "s1");
+
+            if(s1 && (s1->valueLHS != SHOT_DBL_MIN || s1->valueRHS != 10.0))
+            {
+                std::cout << "  The redundant side of s1 is not removed.\n";
+                passed = false;
+            }
+
+            if(presolved->allVariables[3]->properties.isNonlinear)
+            {
+                std::cout << "  The fixed variable is not folded.\n";
+                passed = false;
+            }
+
+            if(summary.numberOfRemovedConstraints != 2 || summary.numberOfRemovedConstraintSides != 1
+                || summary.numberOfFoldedVariables != 1 || summary.numberOfRounds < 1)
+            {
+                std::cout << "  The summary has " << summary.numberOfRemovedConstraints << " removed constraints, "
+                          << summary.numberOfRemovedConstraintSides << " sides, " << summary.numberOfFoldedVariables
+                          << " folded variables and " << summary.numberOfRounds << " rounds.\n";
+                passed = false;
+            }
+        }
+        else if(summary.numberOfRounds != 0 || presolved->numericConstraints.size() != 8)
+        {
+            std::cout << "  The reductions are performed although they are off.\n";
+            passed = false;
+        }
+
+        // The problem given by the user keeps all its constraints
+        if(problem->numericConstraints.size() != 8 || !problem->allVariables[3]->properties.isNonlinear)
+        {
+            std::cout << "  The problem given by the user has changed.\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved.\n";
+            return (false);
+        }
+
+        objectiveValues[run] = solver->getPrimalSolution().objValue;
+    }
+
+    if(std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-6)
+    {
+        std::cout << "  The objective values with and without the reductions differ: " << objectiveValues[0] << " and "
+                  << objectiveValues[1] << ".\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -1017,6 +1310,14 @@ int PresolveTest(int argc, char* argv[])
     case 7:
         std::cout << "Starting test of protected variables and constraints:\n";
         passed = presolveProtectionTest();
+        break;
+    case 8:
+        std::cout << "Starting test of folding fixed variables:\n";
+        passed = presolveFoldFixedVariablesTest();
+        break;
+    case 9:
+        std::cout << "Starting test of the reductions in rounds:\n";
+        passed = presolveReductionsTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

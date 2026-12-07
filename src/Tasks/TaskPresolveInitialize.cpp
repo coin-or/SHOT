@@ -43,6 +43,16 @@ void TaskPresolveInitialize::run()
 
     record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
 
+    // The reductions change the structure of the problem, which is only allowed in the presolved problem when it is a
+    // copy, and not in the problem given by the user or in the reformulated problem, which has its own reformulations
+    bool isPresolvedCopy = !record->isDuringSolution && !problem->properties.isReformulated
+        && problem == env->presolvedProblem && problem != env->problem;
+
+    record->useFoldFixedVariables
+        = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.FoldFixedVariables.Use");
+    record->useRedundantConstraints
+        = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.RedundantConstraints.Use");
+
     if(!record->useFBBT)
         return;
 

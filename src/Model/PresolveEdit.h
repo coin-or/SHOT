@@ -29,7 +29,9 @@ enum class E_PresolveEditType
     RemoveConstraint, // the constraint is removed
     RemoveConstraintSide, // the side of the constraint is removed, and the constraint as well if it has no other side
     SetLinearCoefficient, // the coefficient of x_variableIndex in the linear terms of the constraint or the objective
-    SubstituteVariable // x_variableIndex = factor * x_representativeIndex + offset in all constraints and the objective
+    SubstituteVariable, // x_variableIndex = factor * x_representativeIndex + offset in all constraints and the
+                        // objective
+    FoldFixedVariable // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
 };
 
 // What an edit guarantees, and so where its results may be used:
@@ -121,6 +123,16 @@ struct PresolveEdit
         return (edit);
     }
 
+    // The variable keeps its linear terms, and its terms in a function that presolve does not change, e.g., one with
+    // a part SHOT cannot read
+    static PresolveEdit foldFixedVariable(int variableIndex)
+    {
+        PresolveEdit edit;
+        edit.type = E_PresolveEditType::FoldFixedVariable;
+        edit.variableIndex = variableIndex;
+        return (edit);
+    }
+
     static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset)
     {
         PresolveEdit edit;
@@ -162,6 +174,10 @@ struct PresolveEditResult
     int numberOfRemovedConstraintSides = 0;
     int numberOfChangedCoefficients = 0;
     int numberOfSubstitutedVariables = 0;
+
+    // The fixed variables whose nonlinear terms were folded, and the functions changed by it
+    int numberOfFoldedVariables = 0;
+    int numberOfFoldedFunctions = 0;
 
     bool isInfeasible = false;
 };

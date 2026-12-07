@@ -3604,7 +3604,9 @@ PYBIND11_MODULE(SHOTpy, m)
 
     presolveStepTypeEnum.value("FeasibilityBased", E_PresolveStepType::FeasibilityBased)
         .value("OptimalityBased", E_PresolveStepType::OptimalityBased)
-        .value("Callback", E_PresolveStepType::Callback);
+        .value("Callback", E_PresolveStepType::Callback)
+        .value("FoldFixedVariables", E_PresolveStepType::FoldFixedVariables)
+        .value("RedundantConstraints", E_PresolveStepType::RedundantConstraints);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
         .def_readonly("description", &PresolveStep::description,
@@ -3621,6 +3623,16 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("objectiveCutoff", &PresolveStep::objectiveCutoff,
             "The objective cutoff of optimality-based bound tightening, in the sense of the original problem,\n"
             "or None if none was used")
+        .def_readonly("numberOfFoldedVariables", &PresolveStep::numberOfFoldedVariables,
+            "The number of fixed variables replaced by their values in the nonlinear terms")
+        .def_readonly("numberOfRemovedConstraints", &PresolveStep::numberOfRemovedConstraints,
+            "The number of constraints removed since the bounds of the variables imply them")
+        .def_readonly("numberOfRemovedConstraintSides", &PresolveStep::numberOfRemovedConstraintSides,
+            "The number of constraint sides removed since the bounds of the variables imply them, from constraints "
+            "that\n"
+            "keep their other side")
+        .def_readonly("round", &PresolveStep::round,
+            "The round of the reductions the step is in, or 0 for the bound tightening before them")
         .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
 
     presolveProblemSummaryClass
@@ -3632,6 +3644,14 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("numberOfContradictions", &PresolveProblemSummary::numberOfContradictions,
             "The number of bounds that would have emptied the domain of a variable, which were not applied")
         .def_readonly("outcome", &PresolveProblemSummary::outcome, "The outcome of the bound tightening")
+        .def_readonly("numberOfFoldedVariables", &PresolveProblemSummary::numberOfFoldedVariables,
+            "The number of fixed variables replaced by their values in the nonlinear terms, in all rounds")
+        .def_readonly("numberOfRemovedConstraints", &PresolveProblemSummary::numberOfRemovedConstraints,
+            "The number of constraints removed since the bounds of the variables imply them, in all rounds")
+        .def_readonly("numberOfRemovedConstraintSides", &PresolveProblemSummary::numberOfRemovedConstraintSides,
+            "The number of constraint sides removed since the bounds of the variables imply them, in all rounds")
+        .def_readonly("numberOfRounds", &PresolveProblemSummary::numberOfRounds,
+            "The number of rounds of the reductions, 0 if they were not performed")
         .def_readonly("objectiveLowerBound", &PresolveProblemSummary::objectiveLowerBound,
             "The lower bound of the objective function after presolve, in the sense of the problem, or None")
         .def_readonly("objectiveUpperBound", &PresolveProblemSummary::objectiveUpperBound,

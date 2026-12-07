@@ -110,7 +110,8 @@ class TestOriginalProblem:
     def test_problem_created_in_python(self):
         import SHOTpy
 
-        solver = make_solver()
+        # The bounds imply a side of a constraint, which presolve would remove from the reformulated problem
+        solver = make_solver({"Presolve.RedundantConstraints.Use": False})
         problem = build_problem(solver)
 
         def check(problem):

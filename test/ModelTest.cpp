@@ -13068,6 +13068,7 @@ bool ModelTestAntiEpigraphEligibility()
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
                                 setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -13227,6 +13228,7 @@ bool ModelTestAntiEpigraphReconstruction()
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
                                 setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
                                 setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                                 setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);

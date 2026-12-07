@@ -42,6 +42,17 @@ struct PresolveRecord
     bool useFBBT = false;
     bool useOBBT = false;
 
+    // The reductions used, which change the structure of the problem and are therefore only performed on the
+    // presolved problem when it is a copy of the problem given by the user, set by TaskPresolveInitialize
+    bool useFoldFixedVariables = false;
+    bool useRedundantConstraints = false;
+
+    bool useReductions() const { return (useFoldFixedVariables || useRedundantConstraints); }
+
+    // The current round of the reductions, and whether it has changed the problem
+    int round = 0;
+    bool isChangedInRound = false;
+
     // The number of bound contradictions of the problem before the tasks were run
     int numberOfContradictionsBefore = 0;
 
@@ -79,6 +90,15 @@ struct PresolveRecord
         summary.outcome = result.getOutcome();
         summary.objectiveLowerBound = objectiveLowerBound;
         summary.objectiveUpperBound = objectiveUpperBound;
+        summary.numberOfRounds = round;
+
+        for(auto& S : steps)
+        {
+            summary.numberOfFoldedVariables += S.numberOfFoldedVariables;
+            summary.numberOfRemovedConstraints += S.numberOfRemovedConstraints;
+            summary.numberOfRemovedConstraintSides += S.numberOfRemovedConstraintSides;
+        }
+
         return (summary);
     }
 };

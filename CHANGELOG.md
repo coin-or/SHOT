@@ -27,6 +27,19 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- Presolve reduces a copy of the original problem in rounds, up to
+  `Presolve.MaxRounds`, which are repeated while a round changes the problem.
+  The problem given by the user keeps all its constraints, so solutions are
+  still checked against them. Fixed variables are replaced by their values in
+  the nonlinear terms, e.g., `x*y` with `x = 2` becomes `2*y`, and the
+  constraints and the objective function are classified again
+  (`Presolve.FoldFixedVariables.Use`). Constraints and constraint sides that
+  the variable bounds imply are removed, e.g., the lower side of a convex
+  constraint `L <= f(x) <= U`, which then becomes convex
+  (`Presolve.RedundantConstraints.Use`). A structural reduction needs a
+  margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
+  |bound|`, since the interval values are not rounded outwards. The presolve
+  report and `PresolveSummary` show what each round changed ([#379]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -771,6 +784,7 @@ Changes since SHOT 1.1.
 [#376]: https://github.com/coin-or/SHOT/pull/376
 [#377]: https://github.com/coin-or/SHOT/pull/377
 [#378]: https://github.com/coin-or/SHOT/pull/378
+[#379]: https://github.com/coin-or/SHOT/pull/379
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

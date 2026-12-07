@@ -275,6 +275,45 @@ class TestPresolveSummary:
         assert 0.0 <= summary.copyTime <= original.time
         assert sum(S.time for S in original.steps) <= original.time + 1e-6
 
+    def test_summary_of_reductions(self):
+        """The reductions fold the variable f, which bound tightening fixes, in two nonlinear constraints and remove two
+        redundant constraints in the presolved problem."""
+        import SHOTpy
+
+        solver = make_solver()
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 2.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 3.0)
+        f = problem.addVariable("f", SHOTpy.VariableType.Real, 0.0, 2.0)
+
+        # Bound tightening fixes f = 2, since a variable fixed by its bounds is already replaced when the problem is
+        # finalized
+        problem.setObjective(-x - y)
+        problem.addConstraint(f >= 2, "fix")
+        problem.addConstraint(x * f * y + y <= 4, "n1")
+        problem.addConstraint(f * SHOTpy.exp(x) + y <= 10, "n2")
+        problem.addConstraint(x * x + y * y <= 100, "r1")
+        problem.addConstraint(x * y + x * x <= 50, "r2")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+
+        assert original.numberOfRounds >= 1
+        assert original.numberOfFoldedVariables == 1
+        assert original.numberOfRemovedConstraints == 2
+        assert original.numberOfRemovedConstraintSides == 0
+
+        types = [S.type for S in original.steps]
+        assert SHOTpy.PresolveStepType.FoldFixedVariables in types
+        assert SHOTpy.PresolveStepType.RedundantConstraints in types
+        assert all(S.round >= 1 for S in original.steps if S.type == SHOTpy.PresolveStepType.RedundantConstraints)
+
+        # The reductions are not performed on the reformulated problem
+        assert solver.getPresolveSummary().reformulatedProblem.numberOfRounds == 0
+
+        assert solver.solveProblem()
+
     def test_summary_is_reset(self):
         """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is
         given."""
