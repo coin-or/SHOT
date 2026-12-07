@@ -81,11 +81,14 @@ void Settings::createBaseSetting(
         booleanSettingHistory[key][0] = value;
 }
 
-template void Settings::updateSetting(
+template DllExport void Settings::updateSetting(
     std::string name, std::string category, std::string value, E_SettingPriority priority);
-template void Settings::updateSetting(std::string name, std::string category, int value, E_SettingPriority priority);
-template void Settings::updateSetting(std::string name, std::string category, double value, E_SettingPriority priority);
-template void Settings::updateSetting(std::string name, std::string category, bool value, E_SettingPriority priority);
+template DllExport void Settings::updateSetting(
+    std::string name, std::string category, int value, E_SettingPriority priority);
+template DllExport void Settings::updateSetting(
+    std::string name, std::string category, double value, E_SettingPriority priority);
+template DllExport void Settings::updateSetting(
+    std::string name, std::string category, bool value, E_SettingPriority priority);
 
 static std::string priorityLabel(E_SettingPriority p)
 {

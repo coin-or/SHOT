@@ -718,7 +718,7 @@ if(HAS_GAMS)
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE "${GAMS_DIR}/apifiles/C/api")
     target_compile_definitions(SHOTBuildSettings INTERFACE "GAMSDIR=\"${GAMS_DIR}\"")
 endif()
-if(MSVC)
+if(WIN32)
     target_compile_definitions(SHOTBuildSettings INTERFACE _USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()
 if(SIMPLE_OUTPUT_CHARS
@@ -838,12 +838,18 @@ endif()
 
 # Set CppAD library path
 set(CPPAD_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD/lib")
-if(MSVC)
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/cppad_lib.lib")
-elseif(APPLE)
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.dylib")
+if(WIN32 OR CYGWIN)
+    # CppAD defaults to a static library on Windows (MSVC/MinGW/MSYS) and Cygwin, so use the platform's static
+    # library naming instead of a shared one.
+    set(
+        CPPAD_LIBRARY
+        "${CPPAD_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}cppad_lib${CMAKE_STATIC_LIBRARY_SUFFIX}"
+    )
 else()
-    set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.so")
+    set(
+        CPPAD_LIBRARY
+        "${CPPAD_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib${CMAKE_SHARED_LIBRARY_SUFFIX}"
+    )
 endif()
 
 # cppad_lib is copied to CPPAD_LIBRARY by installation, not by compilation.
@@ -976,8 +982,7 @@ if(HAS_PYTHON)
         DESTINATION .
         COMPONENT Python
         FILES_MATCHING
-        PATTERN "libcppad_lib*.so*"
-        PATTERN "libcppad_lib*.dylib"
+        PATTERN "${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib*${CMAKE_SHARED_LIBRARY_SUFFIX}*"
     )
 
     # Ensure CppAD symbols are shared between SHOTpy and SHOTSolver
@@ -1349,7 +1354,8 @@ file(
 
 # Creates the SHOT library that is linked to the executable
 add_library(SHOTSolver SHARED ${SOURCES})
-if(WIN32)
+option (SHOT_INSTALL_RUNTIME_DLLS "install dlls" ON)
+if(WIN32 AND SHOT_INSTALL_RUNTIME_DLLS)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
     set(SHOT_RUNTIME_DLLS "")
@@ -1607,8 +1613,7 @@ install(
     DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     COMPONENT Runtime
     FILES_MATCHING
-    PATTERN "libcppad_lib*.so*"
-    PATTERN "libcppad_lib*.dylib"
+    PATTERN "${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib*${CMAKE_SHARED_LIBRARY_SUFFIX}*"
 )
 
 # HiGHS' FAST_BUILD target does not install its shared library itself.
