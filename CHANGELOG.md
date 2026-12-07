@@ -292,7 +292,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
   a point with a binary variable of, e.g., 1e-6, within
   `Primal.Tolerance.Integer`, could relax a big-M constraint and be reported
-  with an objective value better than the optimum.
+  with an objective value better than the optimum. Such an incumbent is now
+  also replaced, if a solution integral to the tolerance is within the gap
+  tolerances of it.
 - The time of bound tightening in the timing report included only the time
   until the first feasibility-based bound tightening had ended, which stopped
   the timer, and could be less than the time of its own parts ([#376]).
