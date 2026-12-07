@@ -568,6 +568,9 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             work = fmt::format("{} {}", S.numberOfTightenedCoefficients,
                 S.numberOfTightenedCoefficients == 1 ? "coefficient" : "coefficients");
             break;
+        case E_PresolveStepType::ProportionalVariables:
+            work = fmt::format("{} substituted", S.numberOfSubstitutedVariables);
+            break;
         }
 
         // The first round of the reductions follows the bound tightening, and the later ones are numbered

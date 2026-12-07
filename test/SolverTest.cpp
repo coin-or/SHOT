@@ -2520,8 +2520,10 @@ bool TestPrimalSolutionSlightlyOutsideBounds()
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
-    // The bound tightening would give a the upper bound 3.9 from e1, after which a would be projected as well
+    // The bound tightening would give a the upper bound 3.9 from e1, after which a would be projected as well, and so
+    // would substituting x = 0.5 * a, which moves the bounds of x to a
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.ProportionalVariables.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "boundrelaxation";

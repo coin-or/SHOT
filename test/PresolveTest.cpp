@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -552,10 +553,10 @@ bool presolveSubstitutionTest()
     auto problem = createEditModel(env);
     auto copy = problem->createPresolveCopy();
 
-    auto result = copy->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 2, 2.0, 0.5),
-        PresolveEdit::removeConstraint(getConstraint(copy, "c4")) });
+    auto result
+        = copy->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 2, 2.0, 0.5, getConstraint(copy, "c4")) });
 
-    bool passed = hasStatuses(result, { E_PresolveEditStatus::Applied, E_PresolveEditStatus::Applied }, "first");
+    bool passed = hasStatuses(result, { E_PresolveEditStatus::Applied }, "first");
     passed = isSameAfterSubstitution(problem, copy, 0, 2, 2.0, 0.5, "x = 2z + 0.5") && passed;
 
     // x in [-2, 3] gives z in [-1.25, 1.25]
@@ -1311,6 +1312,137 @@ double getLinearCoefficient(const NumericConstraintPtr& constraint, const Variab
     return (0.0);
 }
 
+// Linear equalities with two variables, sharing variables through the nonlinear constraints: a cycle x = y, y = z and
+// z = x; u = 3v, whose substitution would leave an almost cancelled coefficient in r5; integer pairs i2 = 2 * i1, which
+// can be substituted, and 2 * i3 = 3 * i1, which cannot; binary variables b1 = b2; and a chain p = 1.2q, q = 1.2s
+ProblemPtr createProportionalModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "proportional";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 4.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 4.0);
+    auto u = std::make_shared<Variable>("u", E_VariableType::Real, 0.0, 10.0);
+    auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 10.0);
+    auto i1 = std::make_shared<Variable>("i1", E_VariableType::Integer, 0.0, 6.0);
+    auto i2 = std::make_shared<Variable>("i2", E_VariableType::Integer, 0.0, 6.0);
+    auto i3 = std::make_shared<Variable>("i3", E_VariableType::Integer, 0.0, 6.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    auto p = std::make_shared<Variable>("p", E_VariableType::Real, 0.0, 2.0);
+    auto q = std::make_shared<Variable>("q", E_VariableType::Real, 0.0, 2.0);
+    auto w = std::make_shared<Variable>("s", E_VariableType::Real, 0.0, 2.0);
+    auto g1 = std::make_shared<Variable>("g1", E_VariableType::Real, 1.0, 4.0);
+    auto g2 = std::make_shared<Variable>("g2", E_VariableType::Real, 1.0, 4.0);
+    auto h = std::make_shared<Variable>("h", E_VariableType::Real, 1.0, 4.0);
+    problem->add(Variables { x, y, z, u, v, i1, i2, i3, b1, b2, p, q, w, g1, g2, h });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+
+    for(auto& V : { x, y, z, u, v, p, q, w, g1, g2, h })
+        objective->add(std::make_shared<LinearTerm>(-1.0, V));
+
+    for(auto& V : { i1, i2, i3, b1, b2 })
+        objective->add(std::make_shared<LinearTerm>(0.5, V));
+
+    problem->add(objective);
+
+    auto addEquality = [&](const std::string& name, const VariablePtr& first, double firstCoefficient,
+                           const VariablePtr& second, double secondCoefficient)
+    {
+        auto C = std::make_shared<LinearConstraint>(name, 0.0, 0.0);
+        C->add(std::make_shared<LinearTerm>(firstCoefficient, first));
+        C->add(std::make_shared<LinearTerm>(secondCoefficient, second));
+        problem->add(C);
+    };
+
+    addEquality("e1", x, 1.0, y, -1.0);
+    addEquality("e2", y, 1.0, z, -1.0);
+    addEquality("e3", z, 1.0, x, -1.0);
+    addEquality("e4", u, 1.0, v, -3.0);
+    addEquality("e6", i2, 1.0, i1, -2.0);
+    addEquality("e7", i3, 2.0, i1, -3.0);
+    addEquality("e8", b1, 1.0, b2, -1.0);
+    addEquality("e9", p, 1.0, q, -1.2);
+    addEquality("e10", q, 1.0, w, -1.2);
+
+    // g1 = 2 * g2 + 1
+    addEquality("e11", g1, 1.0, g2, -2.0);
+    problem->numericConstraints.back()->valueLHS = 1.0;
+    problem->numericConstraints.back()->valueRHS = 1.0;
+
+    // u - 3.0000000000000004 * v + x <= 5, where u = 3v leaves the coefficient -4.4e-16 of v
+    auto r5 = std::make_shared<LinearConstraint>("r5", SHOT_DBL_MIN, 5.0);
+    r5->add(std::make_shared<LinearTerm>(1.0, u));
+    r5->add(std::make_shared<LinearTerm>(-3.0000000000000004, v));
+    r5->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(r5);
+
+    auto n1 = std::make_shared<QuadraticConstraint>("n1", SHOT_DBL_MIN, 20.0);
+    n1->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    n1->add(std::make_shared<QuadraticTerm>(1.0, y, z));
+    n1->add(std::make_shared<QuadraticTerm>(1.0, u, v));
+    problem->add(n1);
+
+    auto n2 = std::make_shared<QuadraticConstraint>("n2", 1.0, SHOT_DBL_MAX);
+    n2->add(std::make_shared<QuadraticTerm>(1.0, i1, x));
+    n2->add(std::make_shared<QuadraticTerm>(1.0, i2, y));
+    n2->add(std::make_shared<QuadraticTerm>(1.0, i3, z));
+    n2->add(std::make_shared<QuadraticTerm>(1.0, b1, x));
+    n2->add(std::make_shared<QuadraticTerm>(1.0, b2, y));
+    problem->add(n2);
+
+    auto n3 = std::make_shared<QuadraticConstraint>("n3", SHOT_DBL_MIN, 6.0);
+    n3->add(std::make_shared<QuadraticTerm>(1.0, p, q));
+    n3->add(std::make_shared<QuadraticTerm>(1.0, q, w));
+    n3->add(std::make_shared<QuadraticTerm>(1.0, b2, p));
+    problem->add(n3);
+
+    // -g1^0.5 * h^0.5 - g2^0.5 * h^0.5 <= -5 is convex, but would become an expression with either g1 or g2
+    // substituted
+    auto n4 = std::make_shared<NonlinearConstraint>("n4", SHOT_DBL_MIN, -5.0);
+
+    for(auto& V : { g1, g2 })
+    {
+        n4->add(std::make_shared<SignomialTerm>(-1.0,
+            SignomialElements(
+                { std::make_shared<SignomialElement>(V, 0.5), std::make_shared<SignomialElement>(h, 0.5) })));
+    }
+
+    problem->add(n4);
+
+    problem->finalize();
+    return (problem);
+}
+
+// The composed factor from each eliminated variable to the representative still in the problem
+std::vector<double> getComposedFactors(const ProblemPtr& problem)
+{
+    std::map<int, std::pair<int, double>> substitutionOf;
+
+    for(auto& S : problem->eliminatedVariables)
+        substitutionOf[S.variableIndex] = { S.representativeIndex, S.factor };
+
+    std::vector<double> factors;
+
+    for(auto& S : problem->eliminatedVariables)
+    {
+        int root = S.representativeIndex;
+        double factor = S.factor;
+
+        for(auto link = substitutionOf.find(root); link != substitutionOf.end(); link = substitutionOf.find(root))
+        {
+            root = link->second.first;
+            factor *= link->second.second;
+        }
+
+        factors.push_back(factor);
+    }
+
+    return (factors);
+}
+
 } // namespace
 
 // Presolve removes the redundant constraints and the redundant side, folds the fixed variable, keeps the problem given
@@ -1330,6 +1462,7 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.FoldFixedVariables.Use", useReductions);
         solver->updateSetting("Presolve.RedundantConstraints.Use", useReductions);
         solver->updateSetting("Presolve.BigM.Use", useReductions);
+        solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
 
         auto problem = createReductionModel(env);
 
@@ -1628,6 +1761,211 @@ bool presolveBigMTest()
     return (passed);
 }
 
+// Substitutions remove their defining equality only when applied, and a cycle of them leaves an identity, which is
+// removed, a contradiction, or a constraint in one variable. In presolve, proportional variables are substituted in
+// rounds, except for a pair whose substitution would leave an almost cancelled coefficient, integer pairs without an
+// integer factor, and chains whose composed factor is too large, and the solution is the same as without it.
+bool presolveProportionalVariablesTest()
+{
+    bool passed = true;
+    using S = E_PresolveEditStatus;
+
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    auto problem = createProportionalModel(env);
+
+    // x = y and z = y close the cycle, so that z - x = 0 becomes the identity 0 = 0, and a rejected substitution keeps
+    // its equality
+    {
+        auto copy = problem->createPresolveCopy();
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::substituteVariable(0, 1, 1.0, 0.0, getConstraint(copy, "e1")),
+            PresolveEdit::substituteVariable(2, 1, 1.0, 0.0, getConstraint(copy, "e2")),
+            PresolveEdit::substituteVariable(4, 3, 0.0, 0.0, getConstraint(copy, "e4")) // the factor 0 is rejected
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Applied, S::Rejected }, "identity") && passed;
+
+        if(getConstraint(copy, "e1") || getConstraint(copy, "e2") || getConstraint(copy, "e3")
+            || !getConstraint(copy, "e4") || result.numberOfRemovedConstraints != 3
+            || result.numberOfSubstitutedVariables != 2)
+        {
+            std::cout << "  The cycle removes " << result.numberOfRemovedConstraints << " constraints.\n";
+            passed = false;
+        }
+    }
+
+    // With z - x = 1 instead, the cycle leaves the contradiction 0 = 1, which is kept
+    {
+        auto copy = problem->createPresolveCopy();
+        auto e3 = getConstraint(copy, "e3");
+        e3->valueLHS = 1.0;
+        e3->valueRHS = 1.0;
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::substituteVariable(0, 1, 1.0, 0.0, getConstraint(copy, "e1")),
+            PresolveEdit::substituteVariable(2, 1, 1.0, 0.0, getConstraint(copy, "e2")),
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Infeasible }, "contradiction") && passed;
+
+        if(!result.isInfeasible || !getConstraint(copy, "e3"))
+        {
+            std::cout << "  The contradiction is not shown.\n";
+            passed = false;
+        }
+    }
+
+    // With z - 2x = 0 instead, the cycle leaves -y = 0, which is kept for bound tightening to fix y
+    {
+        auto copy = problem->createPresolveCopy();
+        auto e3 = std::dynamic_pointer_cast<LinearConstraint>(getConstraint(copy, "e3"));
+
+        for(auto& T : e3->linearTerms)
+        {
+            if(T->variable == copy->allVariables[0])
+                T->coefficient = -2.0;
+        }
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::substituteVariable(0, 1, 1.0, 0.0, getConstraint(copy, "e1")),
+            PresolveEdit::substituteVariable(2, 1, 1.0, 0.0, getConstraint(copy, "e2")),
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Applied }, "one variable") && passed;
+
+        if(!getConstraint(copy, "e3") || e3->linearTerms.size() != 1 || e3->linearTerms[0]->coefficient != -1.0)
+        {
+            std::cout << "  The constraint in one variable is not kept.\n";
+            passed = false;
+        }
+    }
+
+    double objectiveValues[2] = { 0.0, 0.0 };
+
+    for(int run = 0; run < 3; run++)
+    {
+        bool useSubstitution = (run != 1);
+
+        auto runSolver = std::make_unique<Solver>();
+        auto runEnv = runSolver->getEnvironment();
+        runSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        runSolver->updateSetting("Presolve.ProportionalVariables.Use", useSubstitution);
+        runSolver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
+        // not reduce it
+        runSolver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+
+        // The third run only allows factors in [1 / 1.3, 1.3], so that one of p = 1.2q and q = 1.2s is kept
+        if(run == 2)
+            runSolver->updateSetting("Presolve.ProportionalVariables.MaxFactor", 1.3);
+
+        auto runProblem = createProportionalModel(runEnv);
+
+        if(!runSolver->setProblem(runProblem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = runSolver->getPresolvedProblem();
+        auto summary = runSolver->getPresolveSummary().originalProblem;
+
+        auto isKept = [&](const std::string& name, bool expected)
+        {
+            if((getConstraint(presolved, name) != nullptr) == expected)
+                return (true);
+
+            std::cout << "  Run " << run << ": " << name << (expected ? " is removed" : " is kept") << ".\n";
+            return (false);
+        };
+
+        if(run == 0)
+        {
+            for(const std::string name : { "e1", "e2", "e3", "e6", "e8", "e9", "e10" })
+                passed = isKept(name, false) && passed;
+
+            for(const std::string name : { "e4", "e7", "e11", "r5", "n1", "n2", "n3", "n4" })
+                passed = isKept(name, true) && passed;
+
+            if(auto n4 = getConstraint(presolved, "n4"); !n4 || n4->properties.convexity != E_Convexity::Convex)
+            {
+                std::cout << "  The constraint with the signomial terms is not convex.\n";
+                passed = false;
+            }
+
+            if(summary.numberOfSubstitutedVariables != 6)
+            {
+                std::cout << "  The summary has " << summary.numberOfSubstitutedVariables
+                          << " substituted variables.\n";
+                passed = false;
+            }
+        }
+        else if(run == 1 && (summary.numberOfSubstitutedVariables != 0 || presolved->eliminatedVariables.size() > 0))
+        {
+            std::cout << "  Variables are substituted although the reduction is off.\n";
+            passed = false;
+        }
+        else if(run == 2)
+        {
+            for(double factor : getComposedFactors(presolved))
+            {
+                if(std::abs(factor) > 1.3 + 1e-12 || std::abs(factor) < 1.0 / 1.3 - 1e-12)
+                {
+                    std::cout << "  A composed factor " << factor << " exceeds the limit.\n";
+                    passed = false;
+                }
+            }
+
+            if(!getConstraint(presolved, "e9") && !getConstraint(presolved, "e10"))
+            {
+                std::cout << "  The chain with a too large composed factor is substituted.\n";
+                passed = false;
+            }
+        }
+
+        // The problem given by the user keeps all its constraints
+        if(runProblem->numericConstraints.size() != 15 || runProblem->eliminatedVariables.size() > 0)
+        {
+            std::cout << "  The problem given by the user has changed.\n";
+            passed = false;
+        }
+
+        if(run == 2)
+            continue;
+
+        if(!runSolver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved.\n";
+            return (false);
+        }
+
+        objectiveValues[run] = runSolver->getPrimalSolution().objValue;
+
+        // The solution has values for the eliminated variables that fulfil the equalities of the original problem
+        auto point = runSolver->getPrimalSolution().point;
+
+        if(std::abs(point[0] - point[1]) > 1e-6 || std::abs(point[1] - point[2]) > 1e-6
+            || std::abs(point[6] - 2.0 * point[5]) > 1e-6 || std::abs(point[8] - point[9]) > 1e-6
+            || std::abs(point[10] - 1.2 * point[11]) > 1e-6 || std::abs(point[11] - 1.2 * point[12]) > 1e-6)
+        {
+            std::cout << "  Run " << run << ": the solution does not fulfil the equalities.\n";
+            passed = false;
+        }
+    }
+
+    if(std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-6)
+    {
+        std::cout << "  The objective values with and without the substitutions differ: " << objectiveValues[0]
+                  << " and " << objectiveValues[1] << ".\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -1678,6 +2016,10 @@ int PresolveTest(int argc, char* argv[])
     case 10:
         std::cout << "Starting test of big-M tightening:\n";
         passed = presolveBigMTest();
+        break;
+    case 11:
+        std::cout << "Starting test of substituting proportional variables:\n";
+        passed = presolveProportionalVariablesTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

@@ -46,6 +46,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
   to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
   nonlinear constraints, since it only sees their linearizations ([#380]).
+- Presolve substitutes a variable defined by a linear equality with one other
+  variable, `x = a*y + b`, if one of them is in a nonlinear term, e.g.,
+  `x*y` with `x = 2*y + 1` becomes `2*y^2 + y`, and removes the equality
+  (`Presolve.ProportionalVariables.Use`). An integer variable is only
+  substituted with integer `a` and `b`, and `|a|`, also composed along a chain
+  of substitutions, is limited by `Presolve.ProportionalVariables.MaxFactor`.
+  A variable in a monomial or signomial term is not substituted, since the
+  term would become an expression whose convexity SHOT may not show. The
+  solution gets values for the substituted variables from the equalities.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
