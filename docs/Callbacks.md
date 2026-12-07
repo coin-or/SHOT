@@ -74,7 +74,7 @@ original problem, then for the reformulated problem, which is created from the b
 each problem, SHOT first performs its own bound tightening, if `Presolve.FBBT.Use` (and, for
 the original problem, `Presolve.OBBT.Use`, and for the reformulated problem,
 `Presolve.InitialPOA.Use`) is on. `getProblem()` is the problem whose bounds can
-be tightened and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
+be tightened, in the first call the presolved problem (see `getPresolvedProblem()` below) and `isReformulatedProblem()` tells which it is; `getReformulatedProblem()` is empty (`None` in Python) in
 the call for the original problem. `getVariableLowerBounds()` and `getVariableUpperBounds()` are SHOT's bounds of the
 variables of the problem at that point, i.e., those of the model if bound tightening is disabled, with infinite values
 for missing bounds. Bounds from another technique can thus be used together with or instead of SHOT's.
@@ -145,8 +145,9 @@ All contexts derive from `CallbackContext`, which has:
 - `getPrimalBound()`, `getRelativeGap()`, `getAbsoluteGap()` (the gaps use the current dual bound)
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
-  reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given; presolve
-  today only tightens bounds, which it does in the original problem, so it is the original problem
+  reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a
+  copy of the original problem, which presolve changes, or the original problem itself when the MIP solver solves the
+  problem directly; the bounds presolve tightens are also bounds of the original problem
 - `hasPrimalSolution()`, `getPrimalSolution()`: the best solution, in the variables of the original problem
 - `isTerminationPending()`: termination was requested before SHOT reached the location, e.g., by a callback at
   another location, so SHOT is stopping; it stays true while the solution is finalized

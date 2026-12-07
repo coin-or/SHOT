@@ -166,6 +166,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- Presolve changes a copy of the problem, the presolved problem, instead of
+  the problem given by the user, which keeps all its constraints and gets the
+  bounds that presolve tightens. `getPresolvedProblem()`, and the problem of
+  the `BoundTightening` callback for the original problem, is this copy,
+  except when the MIP solver solves the problem directly. Its time is part of
+  the time of presolve, and `PresolveSummary` has it as `copyTime`. Rounds of
+  optimality-based bound tightening after the first are not started once SHOT
+  has been terminated, e.g., by a callback.
 - The "Bound tightening" section of the output is a "Presolve" section with a
   table for the original and the reformulated problem: one row for each step,
   with the tightened variables, the passes or LP problems and the time. In the

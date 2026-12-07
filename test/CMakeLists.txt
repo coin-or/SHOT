@@ -350,6 +350,9 @@ set(OBBT_parts
 )
 set(cpptests ${cpptests} OBBT)
 
+set(Presolve_parts 1 2 3 4 5) # The different parts of each test (if any)
+set(cpptests ${cpptests} Presolve)
+
 set(Determinism_parts 1 2 3)
 set(cpptests ${cpptests} Determinism)
 

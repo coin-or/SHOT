@@ -19,6 +19,7 @@
 #include "AuxiliaryVariables.h"
 #include "ObjectiveFunction.h"
 #include "Constraints.h"
+#include "PresolveEdit.h"
 
 #include <memory>
 #include <optional>
@@ -136,6 +137,9 @@ private:
 
     bool verifyOwnership();
 
+    ProblemPtr createCopy(
+        EnvironmentPtr destinationEnv, bool integerRelaxed, bool convexityRelaxed, bool copyAuxiliary, bool isExact);
+
 public:
     EnvironmentPtr env;
 
@@ -248,8 +252,15 @@ public:
     void updateVariableBoundVectors(const Variable& variable);
 
     // Intersects the bounds of the original problem's variables with those of the same variables in this reformulated
-    // problem, which come first in it. Returns the number of variables whose bounds changed in the original problem.
+    // problem, which come first in it, in the presolved problem and in the problem given by the user. Returns the
+    // number of variables whose bounds changed in the problem given by the user.
     int copyTightenedBoundsToOriginalProblem();
+
+    // Intersects the bounds of the variables of the destination with those of the same variables in this problem,
+    // which has the variables of the destination first, e.g., when the destination is the original problem of this
+    // presolved or reformulated problem. With copyFlags, a variable of the destination is also marked as tightened if
+    // it is marked so here. Returns the number of variables whose bounds changed in the destination.
+    int copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const;
 
     // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
     int numberOfBoundContradictions = 0;
@@ -320,11 +331,10 @@ public:
 
     void saveProblemToFile(std::string filename);
 
-    // The time is counted in the given timer, or in the presolve timer of the problem if none is given. The result is
-    // shown on the debug log; the presolve report shows it on the info log.
-    BoundTighteningResult doFBBT(const std::string& timer = "");
-    // The bounds are tightened until the stopwatch of doFBBT() reaches timeEnd. It is a timer of its own, since a timer
-    // shared with the caller would be stopped when the tightening ends.
+    // Propagates the bounds of the variables through the constraint, which is one step of feasibility-based bound
+    // tightening (FBBT::run() in Presolve/FBBT.h). The bounds are tightened until the stopwatch of FBBT::run() reaches
+    // timeEnd. It is a timer of its own, since a timer shared with the caller would be stopped when the tightening
+    // ends.
     bool doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd);
 
     void augmentAuxiliaryVariableValues(VectorDouble& point);
@@ -337,6 +347,26 @@ public:
 
     ProblemPtr createCopy(EnvironmentPtr destinationEnv, bool integerRelaxed = false, bool convexityRelaxed = false,
         bool copyAuxiliary = false);
+
+    // An exact copy in the same environment, which presolve changes instead of the problem given by the user. Unlike
+    // createCopy(), it keeps the bounds as they are instead of limiting them with Model.Variables.*, and keeps the
+    // flags of the variables, e.g., whether a bound is artificial or has been tightened.
+    ProblemPtr createPresolveCopy();
+
+    // The variables eliminated by presolve, in the order of elimination. An eliminated variable keeps its index, but no
+    // constraint or the objective uses it.
+    std::vector<PresolveSubstitution> eliminatedVariables;
+
+    bool isEliminated(int variableIndex) const;
+
+    // Checks the edits in the order given and applies those whose preconditions hold, e.g., that a constraint has not
+    // been removed or a variable not eliminated by an earlier edit. After an edit that shows that the problem is
+    // infeasible, the rest are not applied. The problem is then updated once, as when it was finalized.
+    PresolveEditResult applyPresolveEdits(const PresolveEdits& edits);
+
+    // A hash of the bounds and the structure of the problem, i.e., the constraints, their sides and the number of
+    // terms, to check that a presolve task that computes edits has not changed the problem itself
+    size_t getStateHash() const;
 
     // Creates the constraint f(x) <= U (upper side) or -f(x) <= -L (lower side) from the constraint L <= f(x) <= U.
     // The source constraint, which can belong to another problem with the same variables, is not changed. The created

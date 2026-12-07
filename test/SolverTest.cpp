@@ -1673,10 +1673,12 @@ bool TestCallbackBoundTightening()
                         isReformulated.push_back(context.isReformulatedProblem());
                         upperBounds.push_back(context.getVariableUpperBounds());
 
+                        // The first call tightens the presolved problem, a copy of the original problem
                         auto expected = context.isReformulatedProblem() ? context.getReformulatedProblem()
-                                                                        : context.getOriginalProblem();
+                                                                        : context.getPresolvedProblem();
 
                         if(!expected || context.getProblem() != expected
+                            || context.getProblem() == context.getOriginalProblem()
                             || (!context.isReformulatedProblem() && context.getReformulatedProblem())
                             || (int)context.getVariableLowerBounds().size() != expected->properties.numberOfVariables)
                             problemsMatch = false;

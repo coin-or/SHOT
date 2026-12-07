@@ -239,6 +239,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Constraints.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Problem.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h"
     "${PROJECT_SOURCE_DIR}/src/Report.h"
     "${PROJECT_SOURCE_DIR}/src/Iteration.h"
     "${PROJECT_SOURCE_DIR}/src/Timing.h"
@@ -277,12 +278,15 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectHyperplanesObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFindInteriorPoint.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/FBBT.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFBBT.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h"
@@ -904,7 +908,9 @@ add_library(
     SHOTModel
     ${SHOT_INTERNAL_LIBRARY_TYPE}
     ${PROJECT_SOURCE_DIR}/src/Model/Problem.h
+    ${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h
     ${PROJECT_SOURCE_DIR}/src/Model/Problem.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/ProblemEdits.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.h
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h
@@ -1158,12 +1164,17 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOBBTRound.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/FBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Presolve/FBBT.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.cpp
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h

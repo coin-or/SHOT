@@ -3141,8 +3141,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The problem given to setProblem(), or None before it has been set")
         .def("getPresolvedProblem", &Solver::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given. Presolve today only tightens bounds, which it does\n"
-            "in the original problem, so this is the original problem")
+            "is skipped since a reformulated problem is given. It is a copy of the original problem, whose bounds\n"
+            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
         .def("getReformulatedProblem", &Solver::getReformulatedProblem,
             "The problem that SHOT solves, created from the original problem by setProblem(), e.g., with\n"
             "auxiliary variables for nonlinear terms, or None before the problem has been set")
@@ -3620,10 +3620,14 @@ PYBIND11_MODULE(SHOTpy, m)
             "The lower bound of the objective function after presolve, in the sense of the problem, or None")
         .def_readonly("objectiveUpperBound", &PresolveProblemSummary::objectiveUpperBound,
             "The upper bound of the objective function after presolve, in the sense of the problem, or None")
-        .def_readonly("time", &PresolveProblemSummary::time, "The time of presolve of the problem in seconds");
+        .def_readonly("time", &PresolveProblemSummary::time,
+            "The time of presolve of the problem in seconds, for the original problem including the time to copy it");
 
     presolveSummaryClass.def_readonly("originalProblem", &PresolveSummary::originalProblem, "A PresolveProblemSummary")
-        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary");
+        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary")
+        .def_readonly("copyTime", &PresolveSummary::copyTime,
+            "The time in seconds to copy the problem into the presolved problem, which presolve changes. The time of "
+            "the original problem includes it.");
 
     // -------------------------------------------------------------------------
     // Supporting types for callbacks
@@ -3694,8 +3698,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "originalProblem", &CallbackContext::getOriginalProblem, "The problem given to the solver")
         .def_property_readonly("presolvedProblem", &CallbackContext::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given; today the original problem, since presolve only\n"
-            "tightens its bounds")
+            "is skipped since a reformulated problem is given; a copy of the original problem, whose bounds\n"
+            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
         .def_property_readonly("reformulatedProblem", &CallbackContext::getReformulatedProblem,
             "The problem that SHOT solves, created from the original one by the reformulation")
         .def_property_readonly(

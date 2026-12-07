@@ -34,6 +34,7 @@
 #include "SolutionStrategy/SolutionStrategyNLP.h"
 
 #include "Presolve/PresolveStrategy.h"
+#include "Tasks/TaskPresolveInitialize.h"
 
 #include "Tasks/TaskReformulateProblem.h"
 
@@ -422,9 +423,8 @@ bool Solver::setProblem(std::string fileName)
         if(!initializeStartingPoint())
             return (false);
 
-        env->presolvedProblem = env->problem;
-
         setConvexityBasedSettingsPrePresolve();
+        createPresolvedProblem();
 
         env->isPresolved = true;
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
@@ -560,11 +560,13 @@ bool Solver::setProblem(
     if(!initializeStartingPoint())
         return (false);
 
+    // Without presolve, the problem given is also the presolved problem, so that the code paths stay the same
     env->presolvedProblem = env->problem;
 
     if(!reformulatedProblem)
     {
         setConvexityBasedSettingsPrePresolve();
+        createPresolvedProblem();
 
         env->isPresolved = true;
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
@@ -1308,6 +1310,27 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     }
 
     return (conditions);
+}
+
+void Solver::createPresolvedProblem()
+{
+    // Presolve changes a copy, so that the problem given by the user keeps all its constraints. A problem solved by
+    // the MIP solver is not presolved, and is not copied.
+    if(TaskPresolveInitialize::isSolvedByMIPSolver(env, env->problem))
+    {
+        env->presolvedProblem = env->problem;
+        return;
+    }
+
+    env->timing->startTimer("Presolve");
+    double startTime = env->timing->getElapsedTime("Presolve");
+
+    env->presolvedProblem = env->problem->createPresolveCopy();
+
+    env->timing->stopTimer("Presolve");
+    env->presolveSummary.copyTime = env->timing->getElapsedTime("Presolve") - startTime;
+    env->output->outputDebug(
+        fmt::format("  The presolved problem was copied in {:.3f} s.", env->presolveSummary.copyTime));
 }
 
 void Solver::setConvexityBasedSettingsPrePresolve()

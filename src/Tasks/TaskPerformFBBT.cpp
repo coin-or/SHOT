@@ -11,6 +11,7 @@
 #include "TaskPerformFBBT.h"
 
 #include "../Model/Problem.h"
+#include "../Presolve/FBBT.h"
 
 #include <utility>
 
@@ -26,7 +27,7 @@ TaskPerformFBBT::~TaskPerformFBBT() = default;
 
 void TaskPerformFBBT::run()
 {
-    auto result = record->problem->doFBBT(record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
+    auto result = FBBT::run(record->problem, record->isDuringSolution ? "BoundTighteningDuringSolution" : "");
     record->result += result;
 
     PresolveStep step;

@@ -22,6 +22,7 @@
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/Problem.h"
+#include "../src/Presolve/FBBT.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Tasks/TaskReformulateProblem.h"
@@ -5703,7 +5704,7 @@ bool ModelTestTermAndExpressionBounds()
 
 // Verifies bound tightening on a single constraint that combines all five term categories at once -- linear,
 // quadratic, monomial, signomial, and a general nonlinear expression -- exercising the actual production bound
-// tightening pass (Problem::doFBBT()) rather than the individual term/expression classes in isolation, the way
+// tightening pass (FBBT::run()) rather than the individual term/expression classes in isolation, the way
 // the tests above do.
 //
 // The constraint is total - 3*a - b^2 - c*d - e^3*f^2 - exp(g) = 0, i.e. total = 3*a + b^2 + c*d + e^3*f^2 +
@@ -5751,7 +5752,7 @@ bool ModelTestMixedTermBoundTightening()
     problem->add(constraint);
 
     problem->finalize();
-    problem->doFBBT();
+    FBBT::run(problem);
 
     double expectedLower = -21.0;
     double expectedUpper = 6.0 + 9.0 + 8.0 + 4.0 + std::exp(1.0);
@@ -7107,7 +7108,7 @@ bool ModelTestSquareBoundTightening()
 
             problem->add(constraint);
             problem->finalize();
-            problem->doFBBT();
+            FBBT::run(problem);
 
             std::string description = C.description + (useExpression ? " (expression)" : " (quadratic term)");
 
@@ -7157,7 +7158,7 @@ bool ModelTestSquareBoundTightening()
     problem->add(unboundedPartner);
 
     problem->finalize();
-    problem->doFBBT();
+    FBBT::run(problem);
 
     std::cout << "  x^2/9 + y^2 <= 1: x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
               << ", " << y->upperBound << "] (expected [-3, 3] and [-1, 1])\n";
@@ -7741,9 +7742,9 @@ bool ModelTestLDLFactorizationScaling()
 }
 
 // Feasibility-based bound tightening implemented directly, by summing the bounds of all the other terms in a constraint
-// for each term, as it was before Problem::doFBBT kept these sums in a segment tree. It is a reference for that faster
+// for each term, as it was before FBBT::run() kept these sums in a segment tree. It is a reference for that faster
 // implementation, which must tighten the same bounds. The time limit checks are left out, so it is compared with a run
-// of Problem::doFBBT that does not reach its time limit, and the bounds of the original problem are updated after each
+// of FBBT::run() that does not reach its time limit, and the bounds of the original problem are updated after each
 // constraint instead of once at the end.
 namespace BoundTighteningReference
 {
@@ -8329,7 +8330,7 @@ bool ModelTestBoundTighteningMatchesReference()
             auto referenceProblem = CreateRandomBoundTighteningProblem(
                 referenceEnv, seed, S.numberOfVariables, S.numberOfConstraints, S.maxNumberOfTerms);
 
-            problem->doFBBT();
+            FBBT::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             numberOfProblems++;
@@ -8392,7 +8393,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 continue;
             }
 
-            problem->doFBBT();
+            FBBT::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             int tightened = CountTightenedVariables(problem->allVariables);
@@ -8427,7 +8428,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             auto env = solver->getEnvironment();
             auto referenceEnv = referenceSolver->getEnvironment();
 
-            env->reformulatedProblem->doFBBT();
+            FBBT::run(env->reformulatedProblem);
             BoundTighteningReference::tighten(referenceEnv->reformulatedProblem);
 
             int tightened = CountTightenedVariables(env->reformulatedProblem->allVariables);
@@ -8486,7 +8487,7 @@ bool ModelTestBoundTighteningPropagation()
     problem->add(second);
 
     problem->finalize();
-    problem->doFBBT();
+    FBBT::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -8584,7 +8585,7 @@ bool ModelTestBoundTighteningTimeLimit()
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));
     env->timing->stopTimer("PresolveFBBTOriginal");
 
-    problem->doFBBT();
+    FBBT::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -9647,7 +9648,7 @@ bool ModelTestBoundTighteningSoundness()
     // Bound tightening must not cut off a point that satisfies the bound it propagates. For random bounds of the
     // variables, a random point within them and a bound containing the value of the expression in the point, the point
     // must still be within the tightened bounds. This is checked for every expression type that tightens bounds, and
-    // for whole problems through Problem::finalize() and doFBBT(), which also covers the linear, quadratic, monomial
+    // for whole problems through Problem::finalize() and FBBT::run(), which also covers the linear, quadratic, monomial
     // and signomial terms. A failing case is printed with its seed so that it can be reproduced.
 
     bool passed = true;
@@ -9888,7 +9889,7 @@ bool ModelTestBoundTighteningSoundness()
         SHOT::VectorDouble point { -4.023261309660358, 0.8133053136499558, 0.00043907802990085146, 0.3938096487783019 };
 
         problem->finalize();
-        problem->doFBBT();
+        FBBT::run(problem);
         numberOfChecks++;
 
         for(size_t i = 0; i < variables.size(); i++)
@@ -10019,7 +10020,7 @@ bool ModelTestBoundTighteningSoundness()
         try
         {
             problem->finalize();
-            problem->doFBBT();
+            FBBT::run(problem);
 
             for(size_t i = 0; i < variables.size(); i++)
             {
@@ -13553,7 +13554,7 @@ bool ModelTestBoundTighteningOutcome()
         problem->add(row);
 
         problem->finalize();
-        auto result = problem->doFBBT();
+        auto result = FBBT::run(problem);
 
         std::cout << "\nSub-test: " << C.name << ": outcome " << static_cast<int>(result.getOutcome()) << ", "
                   << result.numberOfTightenedVariables << " tightened, " << result.numberOfContradictions

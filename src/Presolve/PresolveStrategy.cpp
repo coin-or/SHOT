@@ -11,6 +11,7 @@
 #include "PresolveStrategy.h"
 
 #include "../Callback.h"
+#include "../Output.h"
 #include "../Results.h"
 #include "../Settings.h"
 #include "../TaskHandler.h"
@@ -22,10 +23,12 @@
 #include "../Tasks/TaskConditional.h"
 #include "../Tasks/TaskGoto.h"
 #include "../Tasks/TaskPerformFBBT.h"
+#include "../Tasks/TaskPresolveApplyEdits.h"
 #include "../Tasks/TaskPresolveFinalize.h"
 #include "../Tasks/TaskPresolveInitialPOA.h"
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOBBTRound.h"
+#include "../Tasks/TaskSequential.h"
 
 #include <utility>
 
@@ -56,7 +59,8 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
 
     // The rounds of optimality-based bound tightening, each followed by feasibility-based bound tightening if it
     // tightened a bound. Another round, whose relaxation has the envelopes over the tightened bounds, only follows a
-    // round that tightened a bound and was not stopped, e.g., by the time limit or a contradiction.
+    // round that tightened a bound and was not stopped, e.g., by the time limit or a contradiction, and only if SHOT
+    // has not been terminated, e.g., by a callback.
     auto tOBBT = std::make_shared<TaskConditional>(
         env,
         [environment, presolveRecord]
@@ -84,16 +88,40 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             return (presolveRecord->useOBBT && presolveRecord->numberOfTightenedBoundsInOBBTRound > 0
                 && presolveRecord->isOBBTRoundCompleted
                 && presolveRecord->problem->numberOfBoundContradictions <= presolveRecord->numberOfContradictionsBefore
-                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds"));
+                && presolveRecord->OBBTRound < environment->settings->getSetting<int>("Presolve.OBBT.MaxRounds")
+                && !environment->tasks->isTerminated());
         },
         std::make_shared<TaskGoto>(env, "OBBT", tasks), nullptr);
     tasks->addTask(tNextOBBTRound, "NextOBBTRound");
 
-    // The callbacks are also called when SHOT's bound tightening is disabled
-    auto tCallback = std::make_shared<TaskConditional>(
-        env, [environment] { return (environment->callbacks->isActive(E_CallbackLocation::BoundTightening)); },
-        std::make_shared<TaskBoundTighteningCallback>(env, presolveRecord), nullptr);
-    tasks->addTask(tCallback, "Callback");
+    // The callbacks are also called when SHOT's bound tightening is disabled. The bounds they propose are applied as
+    // edits after the callbacks have returned.
+    auto callbackBuffer = std::make_shared<PresolveEditBuffer>();
+
+    auto afterCallback = [environment, presolveRecord](const PresolveEditResult& result)
+    {
+        environment->output->outputDebug(
+            fmt::format("  - Callback: {} variables tightened.", result.numberOfTightenedVariables));
+
+        if(result.numberOfTightenedVariables == 0)
+            return;
+
+        presolveRecord->isTightenedByCallback = true;
+
+        // As in the bound tightening of the reformulated problem, the bounds of its original variables are also
+        // bounds in the original problem
+        presolveRecord->problem->copyTightenedBoundsToOriginalProblem();
+    };
+
+    auto tCallback = std::make_shared<TaskSequential>(env);
+    tCallback->addTask(std::make_shared<TaskBoundTighteningCallback>(env, presolveRecord, callbackBuffer));
+    tCallback->addTask(std::make_shared<TaskPresolveApplyEdits>(env, presolveRecord, callbackBuffer, afterCallback));
+
+    tasks->addTask(
+        std::make_shared<TaskConditional>(
+            env, [environment] { return (environment->callbacks->isActive(E_CallbackLocation::BoundTightening)); },
+            tCallback, nullptr),
+        "Callback");
 
     auto tCallbackFBBT = std::make_shared<TaskConditional>(
         env,
@@ -122,6 +150,12 @@ void PresolveStrategy::run()
 
     tasks->run();
 
+    // The bounds of the presolved problem hold for every solution of the problem given by the user, or, from
+    // optimality-based bound tightening with an objective cutoff, for every solution better than the cutoff, and are
+    // used there as well, e.g., when primal solutions are checked
+    if(record->problem == env->presolvedProblem && env->problem && env->problem != env->presolvedProblem)
+        record->problem->copyTightenedBoundsTo(env->problem, true);
+
     env->timing->stopTimer("Presolve");
 
     // Also when a task has terminated the task list, e.g., a callback that has terminated SHOT
@@ -129,9 +163,15 @@ void PresolveStrategy::run()
     summary.time = env->timing->getElapsedTime("Presolve") - startTime;
 
     if(record->problem->properties.isReformulated)
+    {
         env->presolveSummary.reformulatedProblem = summary;
+    }
     else
+    {
+        // Copying the problem is part of presolving it
+        summary.time += env->presolveSummary.copyTime;
         env->presolveSummary.originalProblem = summary;
+    }
 
     env->solutionStatistics.presolveTime = env->timing->getElapsedTime("Presolve");
 }

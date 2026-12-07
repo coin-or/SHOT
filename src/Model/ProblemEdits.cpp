@@ -1,0 +1,761 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+
+   Applying the edits of presolve to a problem.
+*/
+
+#include "Problem.h"
+
+#include "../Output.h"
+#include "../Settings.h"
+
+#include "NonlinearExpressions.h"
+#include "Simplifications.h"
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+namespace SHOT
+{
+
+namespace
+{
+
+    // The parts of a constraint or an objective function, which have different classes but the same kinds of terms
+    struct FunctionParts
+    {
+        LinearTerms* linearTerms = nullptr;
+        QuadraticTerms* quadraticTerms = nullptr;
+        MonomialTerms* monomialTerms = nullptr;
+        SignomialTerms* signomialTerms = nullptr;
+        NonlinearExpressionPtr* nonlinearExpression = nullptr;
+        double* constant = nullptr;
+
+        E_Convexity userFunctionConvexity = E_Convexity::NotSet;
+        bool hasNonalgebraicPart = false;
+    };
+
+    FunctionParts getParts(const NumericConstraintPtr& constraint)
+    {
+        FunctionParts parts;
+        parts.constant = &constraint->constant;
+        parts.userFunctionConvexity = constraint->properties.userFunctionConvexity;
+        parts.hasNonalgebraicPart = constraint->properties.hasNonalgebraicPart;
+
+        if(auto linear = std::dynamic_pointer_cast<LinearConstraint>(constraint))
+            parts.linearTerms = &linear->linearTerms;
+
+        if(auto quadratic = std::dynamic_pointer_cast<QuadraticConstraint>(constraint))
+            parts.quadraticTerms = &quadratic->quadraticTerms;
+
+        if(auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(constraint))
+        {
+            parts.monomialTerms = &nonlinear->monomialTerms;
+            parts.signomialTerms = &nonlinear->signomialTerms;
+            parts.nonlinearExpression = &nonlinear->nonlinearExpression;
+        }
+
+        return (parts);
+    }
+
+    FunctionParts getParts(const ObjectiveFunctionPtr& objective)
+    {
+        FunctionParts parts;
+        parts.constant = &objective->constant;
+        parts.userFunctionConvexity = objective->properties.userFunctionConvexity;
+        parts.hasNonalgebraicPart = objective->properties.hasNonalgebraicPart;
+
+        if(auto linear = std::dynamic_pointer_cast<LinearObjectiveFunction>(objective))
+            parts.linearTerms = &linear->linearTerms;
+
+        if(auto quadratic = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(objective))
+            parts.quadraticTerms = &quadratic->quadraticTerms;
+
+        if(auto nonlinear = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective))
+        {
+            parts.monomialTerms = &nonlinear->monomialTerms;
+            parts.signomialTerms = &nonlinear->signomialTerms;
+            parts.nonlinearExpression = &nonlinear->nonlinearExpression;
+        }
+
+        return (parts);
+    }
+
+    bool containsVariable(const NonlinearExpressionPtr& expression, const VariablePtr& variable)
+    {
+        if(!expression)
+            return (false);
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionVariable>(expression))
+            return (node->variable == variable);
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+            return (containsVariable(node->child, variable));
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+            return (containsVariable(node->firstChild, variable) || containsVariable(node->secondChild, variable));
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            return (std::any_of(node->children.begin(), node->children.end(),
+                [variable](const NonlinearExpressionPtr& child) { return (containsVariable(child, variable)); }));
+        }
+
+        return (false);
+    }
+
+    bool containsVariable(const FunctionParts& parts, const VariablePtr& variable)
+    {
+        if(parts.linearTerms
+            && std::any_of(parts.linearTerms->begin(), parts.linearTerms->end(),
+                [variable](const LinearTermPtr& T) { return (T->variable == variable); }))
+            return (true);
+
+        if(parts.quadraticTerms
+            && std::any_of(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
+                [variable](const QuadraticTermPtr& T)
+                { return (T->firstVariable == variable || T->secondVariable == variable); }))
+            return (true);
+
+        if(parts.monomialTerms
+            && std::any_of(parts.monomialTerms->begin(), parts.monomialTerms->end(),
+                [variable](const MonomialTermPtr& T)
+                {
+                    return (std::any_of(T->variables.begin(), T->variables.end(),
+                        [variable](const VariablePtr& V) { return (V == variable); }));
+                }))
+            return (true);
+
+        if(parts.signomialTerms
+            && std::any_of(parts.signomialTerms->begin(), parts.signomialTerms->end(),
+                [variable](const SignomialTermPtr& T)
+                {
+                    return (std::any_of(T->elements.begin(), T->elements.end(),
+                        [variable](const SignomialElementPtr& E) { return (E->variable == variable); }));
+                }))
+            return (true);
+
+        return (parts.nonlinearExpression && containsVariable(*parts.nonlinearExpression, variable));
+    }
+
+    // Replaces the variable in an expression, in place, with a new copy of the replacement for each occurrence
+    NonlinearExpressionPtr replaceVariable(const NonlinearExpressionPtr& expression, const VariablePtr& variable,
+        const std::function<NonlinearExpressionPtr()>& createReplacement)
+    {
+        if(auto node = std::dynamic_pointer_cast<ExpressionVariable>(expression))
+            return (node->variable == variable ? createReplacement() : expression);
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            node->child = replaceVariable(node->child, variable, createReplacement);
+        }
+        else if(auto node = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            node->firstChild = replaceVariable(node->firstChild, variable, createReplacement);
+            node->secondChild = replaceVariable(node->secondChild, variable, createReplacement);
+        }
+        else if(auto node = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& child : node->children)
+                child = replaceVariable(child, variable, createReplacement);
+        }
+
+        return (expression);
+    }
+
+    void addExpression(NonlinearExpressionPtr& expression, NonlinearExpressionPtr term)
+    {
+        expression = expression ? std::make_shared<ExpressionSum>(expression, std::move(term)) : std::move(term);
+    }
+
+    bool isInteger(double value) { return (std::isfinite(value) && value == std::round(value)); }
+
+    // Replaces x_k with factor * x_j + offset in the function. Returns whether the function used x_k.
+    bool substituteInFunction(FunctionParts& parts, const VariablePtr& eliminated, const VariablePtr& representative,
+        double factor, double offset)
+    {
+        bool isChanged = false;
+
+        auto createReplacement = [&]() -> NonlinearExpressionPtr
+        {
+            NonlinearExpressionPtr replacement = std::make_shared<ExpressionVariable>(representative);
+
+            if(factor != 1.0)
+                replacement
+                    = std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(factor), replacement);
+
+            if(offset != 0.0)
+                replacement
+                    = std::make_shared<ExpressionSum>(replacement, std::make_shared<ExpressionConstant>(offset));
+
+            return (replacement);
+        };
+
+        // Terms whose coefficient becomes zero when merged with the substituted terms are removed
+        LinearTerms addedLinearTerms;
+        QuadraticTerms addedQuadraticTerms;
+
+        if(parts.linearTerms)
+        {
+            for(auto it = parts.linearTerms->begin(); it != parts.linearTerms->end();)
+            {
+                if((*it)->variable != eliminated)
+                {
+                    ++it;
+                    continue;
+                }
+
+                double coefficient = (*it)->coefficient;
+                it = parts.linearTerms->erase(it);
+
+                addedLinearTerms.add(std::make_shared<LinearTerm>(coefficient * factor, representative));
+                *parts.constant += coefficient * offset;
+                isChanged = true;
+            }
+        }
+
+        if(parts.quadraticTerms)
+        {
+            for(auto it = parts.quadraticTerms->begin(); it != parts.quadraticTerms->end();)
+            {
+                auto& T = *it;
+                bool isFirst = (T->firstVariable == eliminated);
+                bool isSecond = (T->secondVariable == eliminated);
+
+                if(!isFirst && !isSecond)
+                {
+                    ++it;
+                    continue;
+                }
+
+                double coefficient = T->coefficient;
+
+                if(isFirst && isSecond)
+                {
+                    // c * (a * x_j + b)^2 = c * a^2 * x_j^2 + 2 * c * a * b * x_j + c * b^2
+                    addedQuadraticTerms.add(
+                        std::make_shared<QuadraticTerm>(coefficient * factor * factor, representative, representative));
+                    addedLinearTerms.add(
+                        std::make_shared<LinearTerm>(2.0 * coefficient * factor * offset, representative));
+                    *parts.constant += coefficient * offset * offset;
+                }
+                else
+                {
+                    // c * (a * x_j + b) * x_m = c * a * x_j * x_m + c * b * x_m
+                    auto other = isFirst ? T->secondVariable : T->firstVariable;
+                    addedQuadraticTerms.add(
+                        std::make_shared<QuadraticTerm>(coefficient * factor, representative, other));
+                    addedLinearTerms.add(std::make_shared<LinearTerm>(coefficient * offset, other));
+                }
+
+                it = parts.quadraticTerms->erase(it);
+                isChanged = true;
+            }
+        }
+
+        // Monomial and signomial terms with x_k become expressions, since a monomial or signomial term of an affine
+        // expression is not one of a variable
+        if(parts.monomialTerms)
+        {
+            for(auto it = parts.monomialTerms->begin(); it != parts.monomialTerms->end();)
+            {
+                auto& T = *it;
+
+                if(std::none_of(T->variables.begin(), T->variables.end(),
+                       [&eliminated](const VariablePtr& V) { return (V == eliminated); }))
+                {
+                    ++it;
+                    continue;
+                }
+
+                NonlinearExpressions factors;
+
+                if(T->coefficient != 1.0)
+                    factors.add(std::make_shared<ExpressionConstant>(T->coefficient));
+
+                for(auto& V : T->variables)
+                    factors.add(V == eliminated ? createReplacement() : std::make_shared<ExpressionVariable>(V));
+
+                addExpression(*parts.nonlinearExpression, std::make_shared<ExpressionProduct>(factors));
+                it = parts.monomialTerms->erase(it);
+                isChanged = true;
+            }
+        }
+
+        if(parts.signomialTerms)
+        {
+            for(auto it = parts.signomialTerms->begin(); it != parts.signomialTerms->end();)
+            {
+                auto& T = *it;
+
+                if(std::none_of(T->elements.begin(), T->elements.end(),
+                       [&eliminated](const SignomialElementPtr& E) { return (E->variable == eliminated); }))
+                {
+                    ++it;
+                    continue;
+                }
+
+                NonlinearExpressions factors;
+
+                if(T->coefficient != 1.0)
+                    factors.add(std::make_shared<ExpressionConstant>(T->coefficient));
+
+                for(auto& E : T->elements)
+                {
+                    NonlinearExpressionPtr base = (E->variable == eliminated)
+                        ? createReplacement()
+                        : NonlinearExpressionPtr(std::make_shared<ExpressionVariable>(E->variable));
+
+                    if(E->power == 1.0)
+                        factors.add(base);
+                    else
+                        factors.add(
+                            std::make_shared<ExpressionPower>(base, std::make_shared<ExpressionConstant>(E->power)));
+                }
+
+                addExpression(*parts.nonlinearExpression, std::make_shared<ExpressionProduct>(factors));
+                it = parts.signomialTerms->erase(it);
+                isChanged = true;
+            }
+        }
+
+        if(parts.nonlinearExpression && containsVariable(*parts.nonlinearExpression, eliminated))
+        {
+            *parts.nonlinearExpression = replaceVariable(*parts.nonlinearExpression, eliminated, createReplacement);
+            isChanged = true;
+        }
+
+        // The new terms are merged with the existing ones of the same variables
+        for(auto& T : addedLinearTerms)
+        {
+            if(T->coefficient == 0.0)
+                continue;
+
+            parts.linearTerms->add(T);
+        }
+
+        for(auto& T : addedQuadraticTerms)
+        {
+            if(T->coefficient == 0.0)
+                continue;
+
+            parts.quadraticTerms->add(T);
+        }
+
+        if(parts.linearTerms)
+        {
+            parts.linearTerms->erase(std::remove_if(parts.linearTerms->begin(), parts.linearTerms->end(),
+                                         [&representative](const LinearTermPtr& T)
+                                         { return (T->coefficient == 0.0 && T->variable == representative); }),
+                parts.linearTerms->end());
+        }
+
+        if(parts.quadraticTerms)
+        {
+            parts.quadraticTerms->erase(
+                std::remove_if(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
+                    [&representative](const QuadraticTermPtr& T)
+                    {
+                        return (T->coefficient == 0.0
+                            && (T->firstVariable == representative || T->secondVariable == representative));
+                    }),
+                parts.quadraticTerms->end());
+        }
+
+        if(isChanged)
+        {
+            if(parts.linearTerms)
+                parts.linearTerms->invalidateProperties();
+
+            if(parts.quadraticTerms)
+                parts.quadraticTerms->invalidateProperties();
+
+            if(parts.monomialTerms)
+                parts.monomialTerms->invalidateProperties();
+
+            if(parts.signomialTerms)
+                parts.signomialTerms->invalidateProperties();
+        }
+
+        return (isChanged);
+    }
+
+} // namespace
+
+bool Problem::isEliminated(int variableIndex) const
+{
+    return (std::any_of(eliminatedVariables.begin(), eliminatedVariables.end(),
+        [variableIndex](const PresolveSubstitution& S) { return (S.variableIndex == variableIndex); }));
+}
+
+size_t Problem::getStateHash() const
+{
+    size_t hash = 0;
+
+    auto combine
+        = [&hash](auto value) { hash ^= std::hash<decltype(value)>()(value) + 0x9e3779b9 + (hash << 6) + (hash >> 2); };
+
+    auto combineParts = [&](const FunctionParts& parts)
+    {
+        combine(*parts.constant);
+        combine(parts.linearTerms ? parts.linearTerms->size() : 0);
+        combine(parts.quadraticTerms ? parts.quadraticTerms->size() : 0);
+        combine(parts.monomialTerms ? parts.monomialTerms->size() : 0);
+        combine(parts.signomialTerms ? parts.signomialTerms->size() : 0);
+        combine(parts.nonlinearExpression ? static_cast<const void*>(parts.nonlinearExpression->get()) : nullptr);
+
+        if(parts.linearTerms)
+        {
+            for(auto& T : *parts.linearTerms)
+                combine(T->coefficient);
+        }
+    };
+
+    for(auto& V : allVariables)
+    {
+        combine(V->lowerBound);
+        combine(V->upperBound);
+    }
+
+    combine(eliminatedVariables.size());
+
+    for(auto& C : numericConstraints)
+    {
+        combine(static_cast<const void*>(C.get()));
+        combine(C->valueLHS);
+        combine(C->valueRHS);
+        combineParts(getParts(C));
+    }
+
+    combineParts(getParts(objectiveFunction));
+
+    return (hash);
+}
+
+PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
+{
+    PresolveEditResult result;
+    result.statuses.resize(edits.size(), E_PresolveEditStatus::NotApplied);
+
+    std::set<int> tightenedVariables;
+    bool isStructureChanged = false;
+    bool isExpressionChanged = false;
+
+    auto isValidVariable = [this](int index) { return (index >= 0 && index < static_cast<int>(allVariables.size())); };
+
+    auto isInProblem = [this](const NumericConstraintPtr& constraint)
+    {
+        return (constraint
+            && std::any_of(numericConstraints.begin(), numericConstraints.end(),
+                [&constraint](const NumericConstraintPtr& C) { return (C == constraint); }));
+    };
+
+    auto removeFromProblem = [this](const NumericConstraintPtr& constraint)
+    {
+        auto isSame = [&constraint](const auto& C) { return (C == constraint); };
+
+        numericConstraints.erase(
+            std::remove_if(numericConstraints.begin(), numericConstraints.end(), isSame), numericConstraints.end());
+        linearConstraints.erase(
+            std::remove_if(linearConstraints.begin(), linearConstraints.end(), isSame), linearConstraints.end());
+        quadraticConstraints.erase(std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isSame),
+            quadraticConstraints.end());
+        nonlinearConstraints.erase(std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isSame),
+            nonlinearConstraints.end());
+    };
+
+    // Applies a bound and tells whether it tightened the variable or emptied its domain
+    auto tightenBounds = [&](const VariablePtr& variable, double lowerBound, double upperBound)
+    {
+        int contradictionsBefore = numberOfBoundContradictions;
+
+        if(variable->tightenBounds(Interval(lowerBound, upperBound)))
+        {
+            tightenedVariables.insert(variable->getIndex());
+            return (E_PresolveEditStatus::Applied);
+        }
+
+        return (numberOfBoundContradictions > contradictionsBefore ? E_PresolveEditStatus::Infeasible
+                                                                   : E_PresolveEditStatus::Unchanged);
+    };
+
+    for(size_t i = 0; i < edits.size(); i++)
+    {
+        auto& edit = edits[i];
+        auto status = E_PresolveEditStatus::Rejected;
+
+        switch(edit.type)
+        {
+        case E_PresolveEditType::TightenVariableBounds:
+        {
+            if(!isValidVariable(edit.variableIndex) || isEliminated(edit.variableIndex) || std::isnan(edit.lowerBound)
+                || std::isnan(edit.upperBound))
+                break;
+
+            status = tightenBounds(allVariables[edit.variableIndex], edit.lowerBound, edit.upperBound);
+            break;
+        }
+        case E_PresolveEditType::RemoveConstraint:
+        {
+            if(!isInProblem(edit.constraint))
+                break;
+
+            removeFromProblem(edit.constraint);
+            result.numberOfRemovedConstraints++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::RemoveConstraintSide:
+        {
+            if(!isInProblem(edit.constraint))
+                break;
+
+            auto& C = edit.constraint;
+            bool isLower = (edit.side == E_ConstraintSide::Lower);
+
+            if((isLower && C->valueLHS == SHOT_DBL_MIN) || (!isLower && C->valueRHS == SHOT_DBL_MAX))
+            {
+                status = E_PresolveEditStatus::Unchanged;
+                break;
+            }
+
+            if(isLower)
+                C->valueLHS = SHOT_DBL_MIN;
+            else
+                C->valueRHS = SHOT_DBL_MAX;
+
+            result.numberOfRemovedConstraintSides++;
+
+            // A constraint without sides restricts nothing
+            if(C->valueLHS == SHOT_DBL_MIN && C->valueRHS == SHOT_DBL_MAX)
+            {
+                removeFromProblem(C);
+                result.numberOfRemovedConstraints++;
+            }
+
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::SetLinearCoefficient:
+        {
+            if(!isValidVariable(edit.variableIndex) || isEliminated(edit.variableIndex)
+                || !std::isfinite(edit.coefficient))
+                break;
+
+            if(edit.constraint && !isInProblem(edit.constraint))
+                break;
+
+            auto parts = edit.constraint ? getParts(edit.constraint) : getParts(objectiveFunction);
+
+            if(!parts.linearTerms || parts.hasNonalgebraicPart)
+                break;
+
+            auto& variable = allVariables[edit.variableIndex];
+            auto& terms = *parts.linearTerms;
+            auto term = std::find_if(
+                terms.begin(), terms.end(), [&variable](const LinearTermPtr& T) { return (T->variable == variable); });
+
+            double current = (term != terms.end()) ? (*term)->coefficient : 0.0;
+
+            if(current == edit.coefficient)
+            {
+                status = E_PresolveEditStatus::Unchanged;
+                break;
+            }
+
+            if(edit.coefficient == 0.0)
+                terms.erase(term);
+            else if(term != terms.end())
+                (*term)->coefficient = edit.coefficient;
+            else
+                terms.add(std::make_shared<LinearTerm>(edit.coefficient, variable));
+
+            terms.invalidateProperties();
+            result.numberOfChangedCoefficients++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::SubstituteVariable:
+        {
+            int k = edit.variableIndex;
+            int j = edit.representativeIndex;
+
+            if(!isValidVariable(k) || !isValidVariable(j) || k == j || isEliminated(k) || isEliminated(j)
+                || !std::isfinite(edit.factor) || edit.factor == 0.0 || !std::isfinite(edit.offset))
+                break;
+
+            auto& eliminated = allVariables[k];
+            auto& representative = allVariables[j];
+
+            auto isSemi = [](const VariablePtr& V)
+            {
+                return (V->properties.type == E_VariableType::Semicontinuous
+                    || V->properties.type == E_VariableType::Semiinteger);
+            };
+
+            if(isSemi(eliminated) || isSemi(representative))
+                break;
+
+            if(eliminated == auxiliaryObjectiveVariable || eliminated == antiEpigraphObjectiveVariable)
+                break;
+
+            // An integer x_k is only integer for every integer x_j if the factor and offset are integers
+            bool isEliminatedDiscrete = (eliminated->properties.type == E_VariableType::Binary
+                || eliminated->properties.type == E_VariableType::Integer);
+            bool isRepresentativeDiscrete = (representative->properties.type == E_VariableType::Binary
+                || representative->properties.type == E_VariableType::Integer);
+
+            if(isEliminatedDiscrete && !(isRepresentativeDiscrete && isInteger(edit.factor) && isInteger(edit.offset)))
+                break;
+
+            if(std::any_of(specialOrderedSets.begin(), specialOrderedSets.end(),
+                   [&eliminated](const SpecialOrderedSetPtr& S)
+                   { return (std::find(S->variables.begin(), S->variables.end(), eliminated) != S->variables.end()); }))
+                break;
+
+            // A function given by the user as convex or concave, or with a part SHOT cannot read, is not changed
+            std::vector<FunctionParts> functions;
+            bool isAllowed = true;
+
+            for(auto& C : numericConstraints)
+                functions.push_back(getParts(C));
+
+            functions.push_back(getParts(objectiveFunction));
+
+            for(auto& F : functions)
+            {
+                if((F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet)
+                    && containsVariable(F, eliminated))
+                    isAllowed = false;
+            }
+
+            if(!isAllowed)
+                break;
+
+            // The bounds of x_k become bounds of x_j: (bounds of x_k - offset) / factor. An artificial bound of x_k is
+            // not a bound of the problem.
+            double lowerBound = eliminated->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : eliminated->lowerBound;
+            double upperBound = eliminated->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : eliminated->upperBound;
+
+            auto transform = [&edit](double bound) { return ((bound - edit.offset) / edit.factor); };
+            bool isLowerFinite = (lowerBound > SHOT_DBL_MIN);
+            bool isUpperFinite = (upperBound < SHOT_DBL_MAX);
+
+            double lower = (edit.factor > 0.0) ? (isLowerFinite ? transform(lowerBound) : SHOT_DBL_MIN)
+                                               : (isUpperFinite ? transform(upperBound) : SHOT_DBL_MIN);
+            double upper = (edit.factor > 0.0) ? (isUpperFinite ? transform(upperBound) : SHOT_DBL_MAX)
+                                               : (isLowerFinite ? transform(lowerBound) : SHOT_DBL_MAX);
+
+            lower = std::max(lower, SHOT_DBL_MIN);
+            upper = std::min(upper, SHOT_DBL_MAX);
+
+            if(tightenBounds(representative, lower, upper) == E_PresolveEditStatus::Infeasible)
+            {
+                status = E_PresolveEditStatus::Infeasible;
+                break;
+            }
+
+            for(auto& F : functions)
+            {
+                if(substituteInFunction(F, eliminated, representative, edit.factor, edit.offset)
+                    && F.nonlinearExpression && *F.nonlinearExpression)
+                    isExpressionChanged = true;
+            }
+
+            eliminatedVariables.push_back({ k, j, edit.factor, edit.offset });
+            result.numberOfSubstitutedVariables++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        }
+
+        result.statuses[i] = status;
+
+        if(status == E_PresolveEditStatus::Applied)
+            result.numberOfAppliedEdits++;
+        else if(status == E_PresolveEditStatus::Rejected)
+            result.numberOfRejectedEdits++;
+
+        if(env->output && status != E_PresolveEditStatus::Applied && status != E_PresolveEditStatus::Unchanged)
+        {
+            env->output->outputDebug(
+                fmt::format("  - Presolve edit {}{} was {}.", i, edit.reason.empty() ? "" : " (" + edit.reason + ")",
+                    status == E_PresolveEditStatus::Rejected ? "rejected" : "infeasible"));
+        }
+
+        if(status == E_PresolveEditStatus::Infeasible)
+        {
+            result.isInfeasible = true;
+            break;
+        }
+    }
+
+    result.numberOfTightenedVariables = static_cast<int>(tightenedVariables.size());
+
+    // Bounds only change the variables, which keep the bound vectors of the problem up to date
+    if(!isStructureChanged)
+        return (result);
+
+    // The same update as when the problem was finalized. The expressions are only simplified if they have changed,
+    // e.g., to extract the quadratic terms of a substituted expression.
+    updateProperties();
+
+    if(isExpressionChanged)
+    {
+        bool extractMonomialTerms = env->settings->getSetting<bool>("Model.Reformulation.Monomials.Extract");
+        bool extractSignomialTerms = env->settings->getSetting<bool>("Model.Reformulation.Signomials.Extract");
+        bool extractQuadraticTerms = (env->settings->getSetting<int>("Model.Reformulation.Quadratics.ExtractStrategy")
+            >= static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractTermsToSame));
+
+        simplifyNonlinearExpressions(
+            shared_from_this(), extractMonomialTerms, extractSignomialTerms, extractQuadraticTerms);
+    }
+
+    renumberConstraints();
+    updateProperties();
+    updateFactorableFunctions();
+
+    // The sparsity patterns are built when first used, and the variables of the functions and the indexes of the
+    // nonlinear expressions in the factorable functions may have changed since
+    for(auto& C : numericConstraints)
+    {
+        C->gradientSparsityPattern.reset();
+        C->hessianSparsityPattern.reset();
+    }
+
+    for(auto& C : nonlinearConstraints)
+    {
+        C->nonlinearGradientSparsityMapGenerated = false;
+        C->nonlinearHessianSparsityMapGenerated = false;
+        C->nonlinearHessianWork.clear();
+    }
+
+    objectiveFunction->gradientSparsityPattern.reset();
+    objectiveFunction->hessianSparsityPattern.reset();
+
+    if(auto objective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objectiveFunction))
+    {
+        objective->nonlinearGradientSparsityMapGenerated = false;
+        objective->nonlinearHessianSparsityMapGenerated = false;
+        objective->nonlinearHessianWork.clear();
+    }
+
+    constraintGradientSparsityPattern.reset();
+    constraintsHessianSparsityPattern.reset();
+    lagrangianHessianSparsityPattern.reset();
+
+    return (result);
+}
+
+} // namespace SHOT

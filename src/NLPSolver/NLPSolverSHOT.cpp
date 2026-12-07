@@ -23,6 +23,7 @@
 #include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/ObjectiveFunction.h"
 #include "../Model/Problem.h"
+#include "../Presolve/FBBT.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -229,7 +230,7 @@ E_NLPSolutionStatus NLPSolverSHOT::solveProblemInstance()
 
     // Tighten the bounds if fixed
     if(fixedVariableIndexes.size() > 0 && solver->getEnvironment()->settings->getSetting<bool>("Presolve.FBBT.Use"))
-        relaxedProblem->doFBBT();
+        FBBT::run(relaxedProblem);
 
     // Update the bounds to the MIP solver
     for(auto& VAR : relaxedProblem->allVariables)

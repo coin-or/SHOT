@@ -521,12 +521,14 @@ bool isSharedExpression(const NonlinearExpressionPtr& expression)
     return (false);
 }
 
-NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, const ProblemPtr destination)
+NonlinearExpressionPtr copyNonlinearExpression(
+    NonlinearExpression* expression, const ProblemPtr destination, bool keepFixedVariables)
 {
-    return copyNonlinearExpression(expression, destination.get());
+    return copyNonlinearExpression(expression, destination.get(), keepFixedVariables);
 }
 
-NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, Problem* destination)
+NonlinearExpressionPtr copyNonlinearExpression(
+    NonlinearExpression* expression, Problem* destination, bool keepFixedVariables)
 {
     std::ostringstream outStr;
     int numChildren;
@@ -545,13 +547,15 @@ NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, 
         }
         case 1:
         {
-            return copyNonlinearExpression(((ExpressionSum*)expression)->children[0].get(), destination);
+            return copyNonlinearExpression(
+                ((ExpressionSum*)expression)->children[0].get(), destination, keepFixedVariables);
         }
         default:
         {
             NonlinearExpressions terms;
             for(int i = 0; i < numChildren; i++)
-                terms.push_back(copyNonlinearExpression(((ExpressionSum*)expression)->children[i].get(), destination));
+                terms.push_back(copyNonlinearExpression(
+                    ((ExpressionSum*)expression)->children[i].get(), destination, keepFixedVariables));
 
             return std::make_shared<ExpressionSum>(terms);
         }
@@ -560,19 +564,21 @@ NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, 
     case E_NonlinearExpressionTypes::Negate:
     {
         return std::make_shared<ExpressionNegate>(
-            copyNonlinearExpression(((ExpressionNegate*)expression)->child.get(), destination));
+            copyNonlinearExpression(((ExpressionNegate*)expression)->child.get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Divide:
     {
         return std::make_shared<ExpressionDivide>(
-            copyNonlinearExpression(((ExpressionDivide*)expression)->firstChild.get(), destination),
-            copyNonlinearExpression(((ExpressionDivide*)expression)->secondChild.get(), destination));
+            copyNonlinearExpression(((ExpressionDivide*)expression)->firstChild.get(), destination, keepFixedVariables),
+            copyNonlinearExpression(
+                ((ExpressionDivide*)expression)->secondChild.get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Power:
     {
         return std::make_shared<ExpressionPower>(
-            copyNonlinearExpression(((ExpressionPower*)expression)->firstChild.get(), destination),
-            copyNonlinearExpression(((ExpressionPower*)expression)->secondChild.get(), destination));
+            copyNonlinearExpression(((ExpressionPower*)expression)->firstChild.get(), destination, keepFixedVariables),
+            copyNonlinearExpression(
+                ((ExpressionPower*)expression)->secondChild.get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Product:
     {
@@ -585,14 +591,15 @@ NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, 
         }
         case 1:
         {
-            return copyNonlinearExpression(((ExpressionProduct*)expression)->children[0].get(), destination);
+            return copyNonlinearExpression(
+                ((ExpressionProduct*)expression)->children[0].get(), destination, keepFixedVariables);
         }
         default:
         {
             NonlinearExpressions factors;
             for(int i = 0; i < numChildren; i++)
-                factors.push_back(
-                    copyNonlinearExpression(((ExpressionProduct*)expression)->children[i].get(), destination));
+                factors.push_back(copyNonlinearExpression(
+                    ((ExpressionProduct*)expression)->children[i].get(), destination, keepFixedVariables));
 
             return std::make_shared<ExpressionProduct>(factors);
         }
@@ -601,87 +608,87 @@ NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, 
     case E_NonlinearExpressionTypes::Abs:
     {
         return std::make_shared<ExpressionAbs>(
-            copyNonlinearExpression((((ExpressionAbs*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionAbs*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Square:
     {
         return std::make_shared<ExpressionSquare>(
-            copyNonlinearExpression((((ExpressionSquare*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionSquare*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::SquareRoot:
     {
-        return std::make_shared<ExpressionSquareRoot>(
-            copyNonlinearExpression((((ExpressionSquareRoot*)expression)->child).get(), destination));
+        return std::make_shared<ExpressionSquareRoot>(copyNonlinearExpression(
+            (((ExpressionSquareRoot*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Invert:
     {
         return std::make_shared<ExpressionInvert>(
-            copyNonlinearExpression((((ExpressionInvert*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionInvert*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Log:
     {
         return std::make_shared<ExpressionLog>(
-            copyNonlinearExpression((((ExpressionLog*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionLog*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Exp:
     {
         return std::make_shared<ExpressionExp>(
-            copyNonlinearExpression((((ExpressionExp*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionExp*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Sin:
     {
         return std::make_shared<ExpressionSin>(
-            copyNonlinearExpression((((ExpressionSin*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionSin*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Cos:
     {
         return std::make_shared<ExpressionCos>(
-            copyNonlinearExpression((((ExpressionCos*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionCos*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Tan:
     {
         return std::make_shared<ExpressionTan>(
-            copyNonlinearExpression((((ExpressionTan*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionTan*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::ArcSin:
     {
         return std::make_shared<ExpressionArcSin>(
-            copyNonlinearExpression((((ExpressionArcSin*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionArcSin*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::ArcCos:
     {
         return std::make_shared<ExpressionArcCos>(
-            copyNonlinearExpression((((ExpressionArcCos*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionArcCos*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::ArcTan:
     {
         return std::make_shared<ExpressionArcTan>(
-            copyNonlinearExpression((((ExpressionArcTan*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionArcTan*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Sinh:
     {
         return std::make_shared<ExpressionSinh>(
-            copyNonlinearExpression((((ExpressionSinh*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionSinh*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Cosh:
     {
         return std::make_shared<ExpressionCosh>(
-            copyNonlinearExpression((((ExpressionCosh*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionCosh*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::Tanh:
     {
         return std::make_shared<ExpressionTanh>(
-            copyNonlinearExpression((((ExpressionTanh*)expression)->child).get(), destination));
+            copyNonlinearExpression((((ExpressionTanh*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::ErrorFunction:
     {
-        return std::make_shared<ExpressionErrorFunction>(
-            copyNonlinearExpression((((ExpressionErrorFunction*)expression)->child).get(), destination));
+        return std::make_shared<ExpressionErrorFunction>(copyNonlinearExpression(
+            (((ExpressionErrorFunction*)expression)->child).get(), destination, keepFixedVariables));
     }
     case E_NonlinearExpressionTypes::SignPower:
     {
         return std::make_shared<ExpressionSignPower>(
-            copyNonlinearExpression((((ExpressionSignPower*)expression)->child).get(), destination),
+            copyNonlinearExpression((((ExpressionSignPower*)expression)->child).get(), destination, keepFixedVariables),
             ((ExpressionSignPower*)expression)->exponent);
     }
     case E_NonlinearExpressionTypes::Constant:
@@ -698,7 +705,7 @@ NonlinearExpressionPtr copyNonlinearExpression(NonlinearExpression* expression, 
         {
             auto exprVariable = (ExpressionVariable*)(expression);
 
-            if(exprVariable->variable->lowerBound == exprVariable->variable->upperBound)
+            if(!keepFixedVariables && exprVariable->variable->lowerBound == exprVariable->variable->upperBound)
                 return std::make_shared<ExpressionConstant>(exprVariable->variable->lowerBound);
             else
                 return std::make_shared<ExpressionVariable>(
