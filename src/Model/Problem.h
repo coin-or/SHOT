@@ -267,6 +267,15 @@ public:
     // it is marked so here. Returns the number of variables whose bounds changed in the destination.
     int copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const;
 
+    // As copyTightenedBoundsTo() with the flags, but with the bounds this problem had before presolve first gave it
+    // bounds that only hold for some optimal solutions, e.g., a variable fixed at a bound where an optimal solution
+    // has it. The bounds tightened after that can also follow from such bounds, so only the earlier ones hold for
+    // every feasible point of the destination.
+    int copyGlobalBoundsTo(ProblemPtr destination) const;
+
+    // Whether presolve has given this problem bounds that only hold for some optimal solutions
+    inline bool hasNonGlobalBounds() const { return (globalBounds.has_value()); }
+
     // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
     int numberOfBoundContradictions = 0;
 
@@ -388,6 +397,18 @@ public:
     // been removed or a variable not eliminated by an earlier edit. After an edit that shows that the problem is
     // infeasible, the rest are not applied. The problem is then updated once, as when it was finalized.
     PresolveEditResult applyPresolveEdits(const PresolveEdits& edits);
+
+    // The bounds of the variables, and whether they have been tightened, before presolve first gave the problem bounds
+    // that only hold for some optimal solutions
+    struct SavedVariableBounds
+    {
+        double lowerBound;
+        double upperBound;
+        bool hasLowerBoundBeenTightened;
+        bool hasUpperBoundBeenTightened;
+    };
+
+    std::optional<std::vector<SavedVariableBounds>> globalBounds;
 
     // A hash of the bounds and the structure of the problem, i.e., the constraints, their sides and the number of
     // terms, to check that a presolve task that computes edits has not changed the problem itself

@@ -1463,6 +1463,7 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.RedundantConstraints.Use", useReductions);
         solver->updateSetting("Presolve.BigM.Use", useReductions);
         solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
+        solver->updateSetting("Presolve.Monotonicity.Use", useReductions);
 
         auto problem = createReductionModel(env);
 
@@ -1854,6 +1855,10 @@ bool presolveProportionalVariablesTest()
         runSolver->updateSetting("Presolve.ProportionalVariables.Use", useSubstitution);
         runSolver->updateSetting("Presolve.OptimalityBased.Use", false);
 
+        // Otherwise, a variable of the signomial constraint is fixed where the constraints and the objective are
+        // monotone in it, and the constraint whose convexity is checked is removed
+        runSolver->updateSetting("Presolve.Monotonicity.Use", false);
+
         // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
         // not reduce it
         runSolver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
@@ -1966,6 +1971,273 @@ bool presolveProportionalVariablesTest()
     return (passed);
 }
 
+// x, w, y, u, v and n are in nonlinear terms that share them. With min x - w - n + t + q:
+// - x is fixed to 1, since c1 is nondecreasing in it and the objective strictly increases,
+// - n is fixed to 10, since c5 is nonincreasing in it and the objective strictly decreases,
+// - v is fixed to 0, since c3 is nondecreasing in it and it is not in the objective, which keeps one optimum,
+// - u is fixed to 2 in the second round, when folding v leaves only c2, which is nonincreasing in it,
+// - w is kept, since c1 is nondecreasing in it and the objective decreases, and it is in the two-sided c4,
+// - y is kept, since c2 and c6 have opposite signs,
+// - t is kept, since it is in the two-sided c4,
+// - s is kept, since its lower bound is infinite,
+// - q is kept, since sqrt(q) is not differentiable at 0.
+// With maximize, the objective is negated, which gives the same fixings.
+ProblemPtr createMonotonicityModel(EnvironmentPtr env, bool isMaximize)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "monotonicity";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 5.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 4.0);
+    auto u = std::make_shared<Variable>("u", E_VariableType::Real, 1.0, 2.0);
+    auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 2.0);
+    auto n = std::make_shared<Variable>("n", E_VariableType::Integer, 0.0, 10.0);
+    auto t = std::make_shared<Variable>("t", E_VariableType::Real, 0.0, 1.0);
+    auto s = std::make_shared<Variable>("s", E_VariableType::Real, -1e50, 1e50);
+    auto q = std::make_shared<Variable>("q", E_VariableType::Real, 0.0, 4.0);
+    problem->add(Variables { x, y, w, u, v, n, t, s, q });
+
+    double sign = isMaximize ? -1.0 : 1.0;
+    auto objective = std::make_shared<LinearObjectiveFunction>(
+        isMaximize ? E_ObjectiveFunctionDirection::Maximize : E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(sign, x));
+    objective->add(std::make_shared<LinearTerm>(-sign, w));
+    objective->add(std::make_shared<LinearTerm>(-sign, n));
+    objective->add(std::make_shared<LinearTerm>(sign, t));
+    objective->add(std::make_shared<LinearTerm>(sign, q));
+    problem->add(objective);
+
+    // x * y + x * w <= 20
+    auto c1 = std::make_shared<QuadraticConstraint>("c1", SHOT_DBL_MIN, 20.0);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c1->add(std::make_shared<QuadraticTerm>(1.0, x, w));
+    problem->add(c1);
+
+    // y * u >= 1
+    auto c2 = std::make_shared<QuadraticConstraint>("c2", 1.0, SHOT_DBL_MAX);
+    c2->add(std::make_shared<QuadraticTerm>(1.0, y, u));
+    problem->add(c2);
+
+    // v^2 + v * u <= 6
+    auto c3 = std::make_shared<QuadraticConstraint>("c3", SHOT_DBL_MIN, 6.0);
+    c3->add(std::make_shared<QuadraticTerm>(1.0, v, v));
+    c3->add(std::make_shared<QuadraticTerm>(1.0, v, u));
+    problem->add(c3);
+
+    // 1 <= w + t <= 3
+    auto c4 = std::make_shared<LinearConstraint>("c4", 1.0, 3.0);
+    c4->add(std::make_shared<LinearTerm>(1.0, w));
+    c4->add(std::make_shared<LinearTerm>(1.0, t));
+    problem->add(c4);
+
+    // n * u >= 0
+    auto c5 = std::make_shared<QuadraticConstraint>("c5", 0.0, SHOT_DBL_MAX);
+    c5->add(std::make_shared<QuadraticTerm>(1.0, n, u));
+    problem->add(c5);
+
+    // s + y <= 4
+    auto c6 = std::make_shared<LinearConstraint>("c6", SHOT_DBL_MIN, 4.0);
+    c6->add(std::make_shared<LinearTerm>(1.0, s));
+    c6->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(c6);
+
+    // sqrt(q) + y <= 6
+    auto c7 = std::make_shared<NonlinearConstraint>("c7", SHOT_DBL_MIN, 6.0);
+    c7->add(std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionVariable>(q)));
+    c7->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(c7);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+// The bounds before the first edit that only keeps some optimal solutions are the ones copied to the problem given by
+// the user. In presolve, variables are fixed where the constraints and the objective are monotone in them, with
+// Presolve.DualReductions deciding whether a fixing that only keeps one optimal solution is used, and the solution is
+// the same as without it.
+bool presolveMonotonicityTest()
+{
+    bool passed = true;
+
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createMonotonicityModel(env, false);
+        auto copy = problem->createPresolveCopy();
+
+        using S = E_PresolveEditStatus;
+        using C = E_PresolveReductionClass;
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::tightenVariableBounds(1, 0.5, 5.0), // y, holds for every feasible point
+            PresolveEdit::tightenVariableBounds(0, 1.0, 3.0, C::AllOptima), // x, not tighter, so no snapshot
+            PresolveEdit::tightenVariableBounds(2, 0.0, 3.0), // w, still before the snapshot
+            PresolveEdit::tightenVariableBounds(0, 1.0, 1.0, C::AllOptima), // x, the snapshot is taken here
+            PresolveEdit::tightenVariableBounds(4, 0.0, 0.0, C::OneOptimum), // v
+            PresolveEdit::tightenVariableBounds(3, 1.0, 1.5) // u, after the snapshot
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Unchanged, S::Applied, S::Applied, S::Applied, S::Applied },
+                     "bounds of different classes")
+            && passed;
+
+        if(!copy->hasNonGlobalBounds())
+        {
+            std::cout << "  The bounds before the first fixing are not saved.\n";
+            passed = false;
+        }
+
+        copy->copyGlobalBoundsTo(problem);
+        auto& V = problem->allVariables;
+
+        if(V[1]->lowerBound != 0.5 || V[2]->upperBound != 3.0 || V[0]->upperBound != 3.0 || V[4]->upperBound != 2.0
+            || V[3]->upperBound != 2.0)
+        {
+            std::cout << "  The problem given by the user has the bounds x <= " << V[0]->upperBound
+                      << ", y >= " << V[1]->lowerBound << ", w <= " << V[2]->upperBound << ", u <= " << V[3]->upperBound
+                      << " and v <= " << V[4]->upperBound << ", instead of only those from before the fixings.\n";
+            passed = false;
+        }
+
+        if(!V[1]->properties.hasLowerBoundBeenTightened || V[0]->properties.hasUpperBoundBeenTightened)
+        {
+            std::cout << "  The problem given by the user has the wrong bounds marked as tightened.\n";
+            passed = false;
+        }
+    }
+
+    // The runs: minimize with all reductions, maximize the negated objective, only those that keep all optimal
+    // solutions, and without monotonicity
+    struct Run
+    {
+        bool isMaximize;
+        int dualReductions;
+        bool useMonotonicity;
+        std::vector<std::pair<int, double>> fixed;
+    };
+
+    std::vector<Run> runs = { { false, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 } } },
+        { true, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 } } },
+        { false, 1, true, { { 0, 1.0 }, { 5, 10.0 } } }, { false, 2, false, { } } };
+
+    std::vector<std::string> names = { "x", "y", "w", "u", "v", "n", "t", "s", "q" };
+    VectorDouble objectiveValues;
+
+    for(auto& R : runs)
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Monotonicity.Use", R.useMonotonicity);
+        solver->updateSetting("Presolve.DualReductions", R.dualReductions);
+
+        // The NLP solver fails at sqrt(q) for q = 0, which the dual problem does not need
+        solver->updateSetting("Primal.FixedInteger.Use", false);
+        solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
+
+        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
+        // not reduce it
+        solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
+
+        auto problem = createMonotonicityModel(env, R.isMaximize);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto summary = solver->getPresolveSummary().originalProblem;
+        std::string run = std::string(R.isMaximize ? "maximize" : "minimize")
+            + ", Presolve.DualReductions = " + std::to_string(R.dualReductions)
+            + ", Presolve.Monotonicity.Use = " + (R.useMonotonicity ? "true" : "false");
+
+        for(size_t k = 0; k < names.size(); k++)
+        {
+            auto& V = presolved->allVariables[k];
+            auto fixed = std::find_if(R.fixed.begin(), R.fixed.end(), [k](auto& F) { return (F.first == (int)k); });
+            bool isFixed = (V->lowerBound == V->upperBound);
+
+            if(fixed != R.fixed.end() && (!isFixed || V->lowerBound != fixed->second))
+            {
+                std::cout << "  " << names[k] << " is not fixed to " << fixed->second << " (" << run
+                          << "), but has the bounds [" << V->lowerBound << ", " << V->upperBound << "].\n";
+                passed = false;
+            }
+            else if(fixed == R.fixed.end() && isFixed)
+            {
+                std::cout << "  " << names[k] << " is fixed to " << V->lowerBound << " (" << run << ").\n";
+                passed = false;
+            }
+
+            // The problem given by the user only gets the bounds that hold for every feasible point
+            auto& original = problem->allVariables[k];
+
+            if(original->lowerBound == original->upperBound)
+            {
+                std::cout << "  " << names[k] << " is fixed in the problem given by the user (" << run << ").\n";
+                passed = false;
+            }
+        }
+
+        int numberOfFixed = 0;
+        bool hasStep = false;
+
+        for(auto& S : summary.steps)
+        {
+            if(S.type != E_PresolveStepType::Monotonicity)
+                continue;
+
+            hasStep = true;
+            numberOfFixed += S.numberOfTightenedVariables;
+        }
+
+        if(hasStep != R.useMonotonicity || numberOfFixed != static_cast<int>(R.fixed.size()))
+        {
+            std::cout << "  The summary has " << numberOfFixed << " fixed variables (" << run << ").\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            return (false);
+        }
+
+        for(size_t k = 0; k < names.size(); k++)
+        {
+            auto& original = problem->allVariables[k];
+
+            if(original->lowerBound == original->upperBound)
+            {
+                std::cout << "  " << names[k] << " is fixed in the problem given by the user after the solution ("
+                          << run << ").\n";
+                passed = false;
+            }
+        }
+
+        double objectiveValue = solver->getPrimalSolution().objValue;
+        objectiveValues.push_back(R.isMaximize ? -objectiveValue : objectiveValue);
+    }
+
+    for(size_t i = 0; i < objectiveValues.size(); i++)
+    {
+        if(std::abs(objectiveValues[i] - (-12.0)) > 1e-6)
+        {
+            std::cout << "  Run " << i << " has the objective value " << objectiveValues[i] << " instead of -12.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -2020,6 +2292,10 @@ int PresolveTest(int argc, char* argv[])
     case 11:
         std::cout << "Starting test of substituting proportional variables:\n";
         passed = presolveProportionalVariablesTest();
+        break;
+    case 12:
+        std::cout << "Starting test of fixing variables by monotonicity:\n";
+        passed = presolveMonotonicityTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

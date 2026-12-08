@@ -380,6 +380,17 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.FeasibilityBased.UseNonlinear", true,
         "Perform feasibility-based bound tightening on nonlinear expressions");
 
+    VectorString enumPresolveDualReductions;
+    enumPresolveDualReductions.push_back("None");
+    enumPresolveDualReductions.push_back("Keeping all optimal solutions");
+    enumPresolveDualReductions.push_back("Keeping one optimal solution");
+    env->settings->createSetting("Presolve.DualReductions", static_cast<int>(ES_PresolveDualReductions::OneOptimum),
+        "The reductions of the presolved problem that may remove feasible points, e.g., fixing a variable at a bound "
+        "where an optimal solution has it. The problem given by the user keeps all its feasible points, but the dual "
+        "problem, the solution pool and callbacks can see fewer optimal solutions with the last one.",
+        enumPresolveDualReductions, 0);
+    enumPresolveDualReductions.clear();
+
     env->settings->createSetting("Presolve.MaxRounds", 5,
         "Maximal number of rounds of the reductions, which are repeated while a round changes the problem", 1,
         SHOT_INT_MAX);
@@ -396,6 +407,17 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Presolve.FoldFixedVariables.Use", true,
         "Replace fixed variables by their values in the nonlinear terms of the presolved problem");
+
+    // Presolve: monotonicity
+
+    env->settings->createSettingGroup("Presolve", "Monotonicity", "Monotonicity",
+        "A variable is fixed at a bound in the presolved problem if moving it towards the bound keeps every "
+        "constraint fulfilled and does not make the objective worse, e.g., x in min x + y s.t. x * y <= 4 with x in "
+        "[1, 3] and y in [0, 5] is fixed to 1. This needs Presolve.DualReductions, since it removes feasible points.");
+
+    env->settings->createSetting("Presolve.Monotonicity.Use", true,
+        "Fix the variables in which the constraints and the objective are monotone at a bound in the presolved "
+        "problem");
 
     // Presolve: optimality-based bound tightening
 

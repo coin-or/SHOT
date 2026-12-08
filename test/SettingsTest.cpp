@@ -399,6 +399,10 @@ bool TestUserOverridesConvexityRecommendation()
     // that the SolutionStrategy is constructed with relaxation enabled.
     solver->updateSetting("Dual.Relaxation.Use", true);
 
+    // The problem has no constraints and an objective that is monotone over the bounds, so the variables would be
+    // fixed and the presolved problem would be convex
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
+
     try
     {
         if(!solver->setProblem("data/ncvx_min_div.nl"))
@@ -655,6 +659,10 @@ bool TestRecommendedSettingsForProblems()
         // convex
         solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
             static_cast<int>(ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
+
+        // The nonconvex problem has no constraints and an objective that is monotone over the bounds, so the variables
+        // would be fixed and the presolved problem would be convex
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
 
         if(!solver->setProblem(problemFile))
         {

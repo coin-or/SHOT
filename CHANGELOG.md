@@ -56,6 +56,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   term would become an expression whose convexity SHOT may not show. The
   solution gets values for the substituted variables from the equalities
   ([#381]).
+- Presolve fixes a variable at a bound if moving it there keeps every
+  constraint fulfilled and does not make the objective worse, which the signs
+  of the interval derivatives over the variable bounds show, e.g., `x` in
+  `min x + y` with `x*y <= 4`, `x` in `[1, 3]` and `y` in `[0, 5]` is fixed to
+  1 (`Presolve.Monotonicity.Use`). Fixings that only keep one optimal
+  solution, e.g., of a variable not in the objective, are used with
+  `Presolve.DualReductions` 2, the default, and those that keep every optimal
+  solution with 1. The problem given by the user only gets the bounds from
+  before the first such fixing, which hold for every feasible point.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license

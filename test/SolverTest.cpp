@@ -2763,6 +2763,10 @@ bool TestStrategySelectionForLinearAndQuadraticProblems()
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(tree));
+
+                    // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes
+                    // the class of the problems
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
                         static_cast<int>(ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
 
@@ -2848,6 +2852,11 @@ bool TestStrategySelectionForNonconvexQuadraticProblems()
                 solver->updateSetting("Primal.FixedInteger.Use", false);
                 solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                 solver->updateSetting("Termination.TimeLimit", 10.0);
+
+                // Otherwise, the variables of the nonconvex quadratic terms are fixed where the objective is monotone
+                // in them, and the problem is no longer nonconvex
+                solver->updateSetting("Presolve.Monotonicity.Use", false);
+
                 if(quadraticStrategy >= 0)
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy", quadraticStrategy);
 
@@ -4363,8 +4372,10 @@ bool TestEpigraphOfPartitionedObjectiveTerms()
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
             static_cast<int>(ES_PartitionNonlinearSums::Always));
 
-        // The linear constraint fixes the variables of the monomial terms, which folding them would make linear
+        // The linear constraint fixes the variables of the monomial terms, which folding them would make linear, and
+        // the objective is monotone in some of them, which would fix them
         solver->updateSetting("Presolve.FoldFixedVariables.Use", false);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
 
         if(!solver->setProblem(MakeObjectiveTermsProblem(env, signomial)))
         {
@@ -4479,6 +4490,9 @@ bool TestIntegerBilinearTermArtificialBounds()
         "Model.Reformulation.Bilinear.IntegerFormulation", static_cast<int>(ES_ReformulateBilinearInteger::Yes));
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
+    // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
+
     if(!solver->setProblem(MakeIntegerBilinearArtificialBoundsProblem(env)))
     {
         std::cout << "The problem could not be set.\n";
@@ -4546,6 +4560,9 @@ bool TestIntegerBilinearDiscretizationValues()
         solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+        // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
         solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
             static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
         solver->updateSetting(
@@ -4837,6 +4854,10 @@ bool TestIntegerCutsAfterFixedNLPCandidateCheck()
                 solver->updateSetting("Termination.TimeLimit", 10.0);
                 solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
                 solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+                // Otherwise, the variables are fixed where the constraints and the objective are monotone in them, and
+                // no integer cut is needed
+                solver->updateSetting("Presolve.Monotonicity.Use", false);
                 solver->updateSetting("Presolve.InitialPOA.Use", false);
                 solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
                     static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
@@ -5233,6 +5254,9 @@ bool TestBilinearLinearizationWithHugeBounds()
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+                    // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy", extraction);
                     solver->updateSetting("Model.Convexity.AssumeConvex", assumeConvex);
                     solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 0);
