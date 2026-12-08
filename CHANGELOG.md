@@ -76,7 +76,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   limits the terms and expression nodes added by copying the definition. It
   is not used when a `BoundTightening` or `HyperplaneSelection` callback is
   active, since a bound or cut on the variable could not be translated. The
-  solution gets values for the substituted variables from the equalities.
+  solution gets values for the substituted variables from the equalities
+  ([#383]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -833,6 +834,7 @@ Changes since SHOT 1.1.
 [#380]: https://github.com/coin-or/SHOT/pull/380
 [#381]: https://github.com/coin-or/SHOT/pull/381
 [#382]: https://github.com/coin-or/SHOT/pull/382
+[#383]: https://github.com/coin-or/SHOT/pull/383
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
