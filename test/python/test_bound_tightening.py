@@ -325,6 +325,9 @@ class TestPresolveSummary:
         # presolve does not reduce it
         solver = make_solver()
         solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
+
+        # Otherwise, z1 is fixed to 0, since the objective and both constraints increase with it
+        solver.updateSetting("Presolve.Monotonicity.Use", False)
         problem = SHOTpy.Problem(solver)
         x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 2.0)
         y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 2.0)
@@ -382,6 +385,42 @@ class TestPresolveSummary:
         assert abs(solution.objValue + 4.0 * y + 1.0) < 1e-4
         assert abs(solution.point[0] - 2.0 * solution.point[1] - 1.0) < 1e-6
         assert abs(solution.point[2] - solution.point[1]) < 1e-6
+
+    def test_summary_of_monotonicity(self):
+        """x * y + x * w <= 4 is nondecreasing in x, which the objective min x - y - w strictly improves towards its
+        lower bound, so x is fixed to 1 in the presolved problem, but not in the problem given by the user. y and w,
+        which share x, would improve the objective upwards, where the constraint is not fulfilled, and are kept."""
+        import SHOTpy
+
+        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
+        # presolve does not reduce it
+        solver = make_solver()
+        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 1.0, 3.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 5.0)
+        w = problem.addVariable("w", SHOTpy.VariableType.Real, 0.0, 2.0)
+
+        problem.setObjective(x - y - w)
+        problem.addConstraint(x * y + x * w <= 4, "n1")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+
+        steps = [S for S in original.steps if S.type == SHOTpy.PresolveStepType.Monotonicity]
+        assert sum(S.numberOfTightenedVariables for S in steps) == 1
+
+        presolved = solver.getPresolvedProblem()
+        assert presolved.getVariableLowerBound(0) == presolved.getVariableUpperBound(0) == 1.0
+        assert presolved.getVariableUpperBound(1) > presolved.getVariableLowerBound(1)
+        assert presolved.getVariableUpperBound(2) > presolved.getVariableLowerBound(2)
+        assert problem.getVariableUpperBound(0) == 3.0
+
+        assert solver.solveProblem()
+        solution = solver.getPrimalSolution()
+        assert abs(solution.objValue + 3.0) < 1e-6
+        assert abs(solution.point[0] - 1.0) < 1e-6
 
     def test_summary_is_reset(self):
         """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is

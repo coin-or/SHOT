@@ -140,7 +140,12 @@ class TestBinaryProducts:
     INTEGER_BOUNDS = {"i1": (-2, 3), "i2": (-3, -1), "i3": (1, 4)}
     CONTINUOUS_BOUNDS = {"x1": (-10.0, 1.0), "x2": (2.0, 5.0), "x3": (-4.0, -1.0)}
 
-    SETTINGS = {"Model.Reformulation.Quadratics.Strategy": 0, "Model.Reformulation.Bilinear.IntegerFormulation": 2}
+    # Without monotonicity, which would fix variables of the products where the objective is monotone in them
+    SETTINGS = {
+        "Model.Reformulation.Quadratics.Strategy": 0,
+        "Model.Reformulation.Bilinear.IntegerFormulation": 2,
+        "Presolve.Monotonicity.Use": False,
+    }
 
     @staticmethod
     def objective(b1, b2, i1, i2, i3, x1, x2, x3):

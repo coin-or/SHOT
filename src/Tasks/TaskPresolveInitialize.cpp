@@ -56,6 +56,11 @@ void TaskPresolveInitialize::run()
     record->useProportionalVariables
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.ProportionalVariables.Use");
 
+    // Fixing a variable by monotonicity removes feasible points
+    record->useMonotonicity = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Monotonicity.Use")
+        && env->settings->getSetting<int>("Presolve.DualReductions")
+            != static_cast<int>(ES_PresolveDualReductions::None);
+
     if(!record->useFBBT)
         return;
 

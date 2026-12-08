@@ -56,7 +56,8 @@ enum class E_PresolveStepType
     FoldFixedVariables,
     RedundantConstraints,
     BigM,
-    ProportionalVariables
+    ProportionalVariables,
+    Monotonicity
 };
 
 enum class E_Convexity
@@ -364,6 +365,14 @@ enum class ES_ModelingSystem
     GAMS,
     AMPL,
     API // The problem is built through the API, not read from a file
+};
+
+// The presolve reductions that may remove feasible points of the presolved problem
+enum class ES_PresolveDualReductions
+{
+    None, // only reductions that keep the feasible set
+    AllOptima, // also reductions that keep every optimal solution
+    OneOptimum // also reductions that keep at least one optimal solution
 };
 
 // The variables whose bounds optimality-based bound tightening tightens
