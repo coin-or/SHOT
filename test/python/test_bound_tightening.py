@@ -422,6 +422,41 @@ class TestPresolveSummary:
         assert abs(solution.objValue + 3.0) < 1e-6
         assert abs(solution.point[0] - 1.0) < 1e-6
 
+    def test_summary_of_substitution(self):
+        """t1 = x^2 + y^2 and t2 = (x + y)^2, which share x and y, are substituted in the objective and in t2 <= 1 of
+        the presolved problem, which then has no equalities and is convex. The problem given by the user keeps them, and
+        the solution has the values of t1 and t2 from x and y. A solution of the dual problem that fulfils the
+        equalities but not t2 <= 1 is not taken as optimal."""
+        import SHOTpy
+
+        solver = make_solver()
+        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, -2.0, 2.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, -2.0, 2.0)
+        t1 = problem.addVariable("t1", SHOTpy.VariableType.Real, -1e20, 1e20)
+        t2 = problem.addVariable("t2", SHOTpy.VariableType.Real, -1e20, 1e20)
+
+        problem.setObjective(t1 - x)
+        problem.addConstraint(t1 - x * x - y * y == 0, "d1")
+        problem.addConstraint(t2 - x * x - 2 * x * y - y * y == 0, "d2")
+        problem.addConstraint(t2 <= 1, "c1")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+
+        steps = [S for S in original.steps if S.type == SHOTpy.PresolveStepType.Substitution]
+        assert sum(S.numberOfSubstitutedVariables for S in steps) == 2
+        assert original.numberOfSubstitutedVariables == 2
+
+        assert solver.solveProblem()
+        solution = solver.getPrimalSolution()
+        assert abs(solution.objValue + 0.25) < 1e-3
+        px, py, pt1, pt2 = solution.point[:4]
+        assert abs(pt1 - (px * px + py * py)) < 1e-6
+        assert abs(pt2 - (px + py) ** 2) < 1e-6
+
     def test_summary_is_reset(self):
         """The summary of an earlier problem is not shown when presolve is skipped since a reformulated problem is
         given."""

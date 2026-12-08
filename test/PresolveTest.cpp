@@ -1464,6 +1464,7 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.BigM.Use", useReductions);
         solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
         solver->updateSetting("Presolve.Monotonicity.Use", useReductions);
+        solver->updateSetting("Presolve.Substitution.Use", useReductions);
 
         auto problem = createReductionModel(env);
 
@@ -2238,6 +2239,283 @@ bool presolveMonotonicityTest()
     return (passed);
 }
 
+namespace
+{
+
+// A model with variables defined by nonlinear equalities that share the variables x and y:
+//   min t1 + z + 0.1 * t6 - x
+//   d1: t1 - x^2 - y^2 = 0           substituted in the objective and c1, also though c1 implies t1 <= 6
+//   d2: t2 - x^2 - 2 * x * y - y^2 = 0  substituted in c2
+//   d3: t3 - x^2 - z^2 = 0           kept, since x^2 + z^2 is not within the bounds [0, 1] of t3, also over the
+//                                    bounds x in [-1, 1] and z in [0, 1] that it implies
+//   d4: t4 - x * y = 0               kept, since c4 would become nonconvex
+//   d6: t6 - exp(x) = 0              substituted in the objective, in the round after d1
+//   c1: t1 + z <= 6
+//   c2: t2 - z <= 1
+//   c3: t3 + x <= 2
+//   c4: t4 + z <= 2.5
+ProblemPtr createDefinitionModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "definitions";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 2.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 3.0);
+    auto t1 = std::make_shared<Variable>("t1", E_VariableType::Real, -1e50, 1e50);
+    auto t2 = std::make_shared<Variable>("t2", E_VariableType::Real, -1e50, 1e50);
+    auto t3 = std::make_shared<Variable>("t3", E_VariableType::Real, 0.0, 1.0);
+    auto t4 = std::make_shared<Variable>("t4", E_VariableType::Real, -1e50, 1e50);
+    auto t6 = std::make_shared<Variable>("t6", E_VariableType::Real, -1e50, 1e50);
+    problem->add(Variables { x, y, z, t1, t2, t3, t4, t6 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, t1));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    objective->add(std::make_shared<LinearTerm>(0.1, t6));
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    problem->add(objective);
+
+    auto d1 = std::make_shared<QuadraticConstraint>("d1", 0.0, 0.0);
+    d1->add(std::make_shared<LinearTerm>(1.0, t1));
+    d1->add(std::make_shared<QuadraticTerm>(-1.0, x, x));
+    d1->add(std::make_shared<QuadraticTerm>(-1.0, y, y));
+    problem->add(d1);
+
+    auto d2 = std::make_shared<QuadraticConstraint>("d2", 0.0, 0.0);
+    d2->add(std::make_shared<LinearTerm>(1.0, t2));
+    d2->add(std::make_shared<QuadraticTerm>(-1.0, x, x));
+    d2->add(std::make_shared<QuadraticTerm>(-2.0, x, y));
+    d2->add(std::make_shared<QuadraticTerm>(-1.0, y, y));
+    problem->add(d2);
+
+    auto d3 = std::make_shared<QuadraticConstraint>("d3", 0.0, 0.0);
+    d3->add(std::make_shared<LinearTerm>(1.0, t3));
+    d3->add(std::make_shared<QuadraticTerm>(-1.0, x, x));
+    d3->add(std::make_shared<QuadraticTerm>(-1.0, z, z));
+    problem->add(d3);
+
+    auto d4 = std::make_shared<QuadraticConstraint>("d4", 0.0, 0.0);
+    d4->add(std::make_shared<LinearTerm>(1.0, t4));
+    d4->add(std::make_shared<QuadraticTerm>(-1.0, x, y));
+    problem->add(d4);
+
+    auto d6 = std::make_shared<NonlinearConstraint>("d6", 0.0, 0.0);
+    d6->add(std::make_shared<LinearTerm>(1.0, t6));
+    d6->add(
+        std::make_shared<ExpressionNegate>(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x))));
+    problem->add(d6);
+
+    auto addLinear = [&](const std::string& name, double rhs, std::vector<std::pair<double, VariablePtr>> terms)
+    {
+        auto C = std::make_shared<LinearConstraint>(name, SHOT_DBL_MIN, rhs);
+
+        for(auto& [coefficient, V] : terms)
+            C->add(std::make_shared<LinearTerm>(coefficient, V));
+
+        problem->add(C);
+    };
+
+    addLinear("c1", 6.0, { { 1.0, t1 }, { 1.0, z } });
+    addLinear("c2", 1.0, { { 1.0, t2 }, { -1.0, z } });
+    addLinear("c3", 2.0, { { 1.0, t3 }, { 1.0, x } });
+    addLinear("c4", 2.5, { { 1.0, t4 }, { 1.0, z } });
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+} // namespace
+
+// Variables defined by nonlinear equalities are substituted in the other functions, which then get the terms of the
+// definition, and are recovered from it. A substitution that would make a convex constraint nonconvex, or whose
+// definition is not within the bounds of the variable, is not made, and the solution is the same as without it.
+bool presolveDefinitionSubstitutionTest()
+{
+    bool passed = true;
+    using S = E_PresolveEditStatus;
+
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createDefinitionModel(env);
+        auto copy = problem->createPresolveCopy();
+        copy->allVariables[7]->setPresolveProtected(true);
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::substituteDefinition(3, getConstraint(copy, "d1"), 1.0), // t1 in the objective and c1
+            PresolveEdit::substituteDefinition(4, getConstraint(copy, "d2"), 2.0), // the coefficient is 1
+            PresolveEdit::substituteDefinition(0, getConstraint(copy, "d6"), 1.0), // x is in exp(x)
+            PresolveEdit::substituteDefinition(7, getConstraint(copy, "d6"), 1.0), // t6 is protected
+            PresolveEdit::substituteDefinition(4, getConstraint(copy, "d2"), 1.0) // t2 in c2
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Rejected, S::Rejected, S::Protected, S::Applied },
+                     "substituting definitions")
+            && passed;
+
+        auto c1 = std::dynamic_pointer_cast<QuadraticConstraint>(getConstraint(copy, "c1"));
+        auto c2 = std::dynamic_pointer_cast<QuadraticConstraint>(getConstraint(copy, "c2"));
+        auto objective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(copy->objectiveFunction);
+
+        if(getConstraint(copy, "d1") || getConstraint(copy, "d2") || !c1 || c1->quadraticTerms.size() != 2 || !c2
+            || c2->quadraticTerms.size() != 3 || !objective || objective->quadraticTerms.size() != 2
+            || copy->quadraticConstraints.size() != 4 || copy->linearConstraints.size() != 2)
+        {
+            std::cout << "  The definitions are not substituted in the objective, c1 and c2:\n" << *copy << '\n';
+            passed = false;
+        }
+
+        if(c1 && (c1->properties.convexity != E_Convexity::Convex || c2->properties.convexity != E_Convexity::Convex))
+        {
+            std::cout << "  c1 and c2 are not convex after the substitution.\n";
+            passed = false;
+        }
+
+        // t1 = x^2 + y^2 and t2 = (x + y)^2 are recovered from x and y
+        VectorDouble point = { 1.0, -0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        copy->recoverEliminatedVariables(point);
+
+        if(std::abs(point[3] - 1.25) > 1e-12 || std::abs(point[4] - 0.25) > 1e-12)
+        {
+            std::cout << "  The recovered values are t1 = " << point[3] << " and t2 = " << point[4]
+                      << " instead of 1.25 and 0.25.\n";
+            passed = false;
+        }
+
+        // A bound on t1 cannot be translated to x and y, and a linear function with t1 keeps it
+        auto [index, lower, upper] = copy->translateVariableBounds(3, 0.0, 1.0);
+        std::vector<int> indexes = { 3, 0 };
+        VectorDouble coefficients = { 2.0, 1.0 };
+        double constant = 0.0;
+        copy->translateLinearFunction(indexes, coefficients, constant);
+
+        if(index != 3 || lower != 0.0 || upper != 1.0 || indexes != std::vector<int> { 3, 0 } || constant != 0.0)
+        {
+            std::cout << "  A bound or a linear function with t1 is translated.\n";
+            passed = false;
+        }
+    }
+
+    // The substitutions in presolve, with and without them
+    VectorDouble objectiveValues;
+
+    for(bool useSubstitution : { true, false })
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Substitution.Use", useSubstitution);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+
+        auto problem = createDefinitionModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto summary = solver->getPresolveSummary().originalProblem;
+        std::string run = useSubstitution ? "with substitution" : "without substitution";
+
+        int numberOfSubstituted = 0;
+        std::vector<int> rounds;
+
+        for(auto& step : summary.steps)
+        {
+            if(step.type != E_PresolveStepType::Substitution)
+                continue;
+
+            numberOfSubstituted += step.numberOfSubstitutedVariables;
+
+            if(step.numberOfSubstitutedVariables > 0)
+                rounds.push_back(step.round);
+        }
+
+        std::vector<std::string> removed = { "d1", "d2", "d6" };
+        std::vector<std::string> kept = { "d3", "d4", "c1", "c2", "c3", "c4" };
+
+        bool hasExpected = std::all_of(kept.begin(), kept.end(),
+            [&](const std::string& name) { return (getConstraint(presolved, name) != nullptr); });
+
+        for(auto& name : removed)
+        {
+            if((getConstraint(presolved, name) != nullptr) == useSubstitution)
+                hasExpected = false;
+
+            if(!getConstraint(problem, name))
+            {
+                std::cout << "  The problem given by the user does not have " << name << " (" << run << ").\n";
+                passed = false;
+            }
+        }
+
+        if(!hasExpected || numberOfSubstituted != (useSubstitution ? 3 : 0)
+            || (useSubstitution && rounds != std::vector<int> { 1, 2 }))
+        {
+            std::cout << "  The presolved problem has " << numberOfSubstituted << " substituted variables (" << run
+                      << "):\n"
+                      << *presolved << '\n';
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            return (false);
+        }
+
+        auto solution = solver->getPrimalSolution();
+        auto& point = solution.point;
+
+        // The substituted variables have the values of their definitions in the solution
+        if(point.size() < 8 || std::abs(point[3] - (point[0] * point[0] + point[1] * point[1])) > 1e-6
+            || std::abs(point[7] - std::exp(point[0])) > 1e-6)
+        {
+            std::cout << "  The solution does not fulfil the definitions (" << run << ").\n";
+            passed = false;
+        }
+
+        objectiveValues.push_back(solution.objValue);
+    }
+
+    // A bound from a BoundTightening callback on a substituted variable could not be translated
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->registerCallback<BoundTighteningContext>([](BoundTighteningContext&) { });
+
+        if(!solver->setProblem(createDefinitionModel(env)))
+        {
+            std::cout << "  The problem could not be set with a callback.\n";
+            return (false);
+        }
+
+        if(solver->getPresolveSummary().originalProblem.numberOfSubstitutedVariables != 0
+            || !getConstraint(solver->getPresolvedProblem(), "d1"))
+        {
+            std::cout << "  Variables are substituted although a BoundTightening callback is active.\n";
+            passed = false;
+        }
+    }
+
+    if(objectiveValues.size() == 2 && std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-4)
+    {
+        std::cout << "  The objective value is " << objectiveValues[0] << " with substitution and "
+                  << objectiveValues[1] << " without.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -2296,6 +2574,10 @@ int PresolveTest(int argc, char* argv[])
     case 12:
         std::cout << "Starting test of fixing variables by monotonicity:\n";
         passed = presolveMonotonicityTest();
+        break;
+    case 13:
+        std::cout << "Starting test of substituting variables defined by nonlinear equalities:\n";
+        passed = presolveDefinitionSubstitutionTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

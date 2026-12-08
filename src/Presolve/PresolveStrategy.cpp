@@ -32,6 +32,7 @@
 #include "../Tasks/TaskPresolveBigM.h"
 #include "../Tasks/TaskPresolveMonotonicity.h"
 #include "../Tasks/TaskPresolveProportionalVariables.h"
+#include "../Tasks/TaskPresolveSubstitution.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
 #include "../Tasks/TaskPresolveStartRound.h"
 #include "../Tasks/TaskSequential.h"
@@ -195,6 +196,11 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction(
         "ProportionalVariables", &PresolveRecord::useProportionalVariables, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveProportionalVariables>(env, presolveRecord, buffer)); }, afterReduction);
+
+    // After the affine substitutions, so that a definition has the variables that remain
+    addReduction(
+        "Substitution", &PresolveRecord::useSubstitution, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveSubstitution>(env, presolveRecord, buffer)); }, afterReduction);
 
     addReduction("FoldFixedVariables", &PresolveRecord::useFoldFixedVariables, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveFoldFixedVariables>(env, presolveRecord, buffer)); });
