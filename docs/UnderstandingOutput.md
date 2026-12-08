@@ -84,6 +84,10 @@ the reformulated problem. Each problem has a table with one row per step:
   variables fixed at a bound since moving them there keeps every constraint
   fulfilled and does not make the objective worse; these fixings, and the
   bounds tightened after them, are not used in the problem given by the user.
+  A **Substitution** row (`Presolve.Substitution`) counts the continuous
+  variables defined by a nonlinear equality, e.g., `t = x^2 + y^2`, that were
+  replaced by their definition in the other constraints and the objective,
+  together with the removed equality.
   From the second round, feasibility-based bound tightening is also part of a
   round.
   Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,

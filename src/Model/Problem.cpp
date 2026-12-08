@@ -3056,7 +3056,10 @@ ProblemPtr Problem::createCopy(
     }
 
     if(isExact)
-        destinationProblem->eliminatedVariables = eliminatedVariables;
+    {
+        for(auto& S : eliminatedVariables)
+            destinationProblem->addEliminatedVariable(S);
+    }
 
     // Note: We don't call finalize() here since the source problem was already simplified.
     // We only need to update properties and factorable functions for the copy.

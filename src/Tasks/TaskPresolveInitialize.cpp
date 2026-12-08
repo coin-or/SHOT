@@ -10,6 +10,7 @@
 
 #include "TaskPresolveInitialize.h"
 
+#include "../Callback.h"
 #include "../Enums.h"
 #include "../Output.h"
 #include "../Settings.h"
@@ -55,6 +56,32 @@ void TaskPresolveInitialize::run()
     record->useBigM = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.BigM.Use");
     record->useProportionalVariables
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.ProportionalVariables.Use");
+
+    // A bound or a cut on a variable substituted by a nonlinear definition, given by a callback in the variables of the
+    // original problem, cannot be translated to the variables that replaced it
+    bool isSubstitutionUsed = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Substitution.Use");
+    bool hasCallbackOnEliminatedVariables = env->callbacks->isActive(E_CallbackLocation::BoundTightening)
+        || env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
+
+    record->useSubstitution = isSubstitutionUsed && !hasCallbackOnEliminatedVariables;
+
+    if(record->useSubstitution)
+    {
+        record->initialBounds.clear();
+        record->initialBounds.reserve(problem->allVariables.size());
+
+        for(auto& V : problem->allVariables)
+        {
+            record->initialBounds.emplace_back(V->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : V->lowerBound,
+                V->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : V->upperBound);
+        }
+    }
+
+    if(isSubstitutionUsed && hasCallbackOnEliminatedVariables)
+    {
+        env->output->outputInfo("  Substitution in presolve is not used, since a callback for bound tightening or "
+                                "hyperplane selection is active.");
+    }
 
     // Fixing a variable by monotonicity removes feasible points
     record->useMonotonicity = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Monotonicity.Use")

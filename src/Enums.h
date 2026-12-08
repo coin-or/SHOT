@@ -57,7 +57,8 @@ enum class E_PresolveStepType
     RedundantConstraints,
     BigM,
     ProportionalVariables,
-    Monotonicity
+    Monotonicity,
+    Substitution
 };
 
 enum class E_Convexity

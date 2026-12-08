@@ -132,12 +132,18 @@ void TaskPresolveProportionalVariables::run()
     std::unordered_map<int, std::pair<int, double>> substitutionOf;
 
     for(auto& S : problem->eliminatedVariables)
-        substitutionOf[S.variableIndex] = { S.representativeIndex, S.factor };
+    {
+        if(S.isAffine())
+            substitutionOf[S.variableIndex] = { S.representativeIndex, S.factor };
+    }
 
     std::unordered_map<int, std::pair<double, double>> composedFactorRange;
 
     for(auto& S : problem->eliminatedVariables)
     {
+        if(!S.isAffine())
+            continue;
+
         int root = S.representativeIndex;
         double factor = S.factor;
 

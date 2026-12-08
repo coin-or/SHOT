@@ -64,7 +64,20 @@ for how to add entries. Changes in versions before 2.0 are described in the
   solution, e.g., of a variable not in the objective, are used with
   `Presolve.DualReductions` 2, the default, and those that keep every optimal
   solution with 1. The problem given by the user only gets the bounds from
-  before the first such fixing, which hold for every feasible point.
+  before the first such fixing, which hold for every feasible point
+  ([#382]).
+- Presolve substitutes a continuous variable defined by a nonlinear equality,
+  e.g., `t = x^2 + y^2`, in the linear terms of the other constraints and the
+  objective, and removes the equality (`Presolve.Substitution.Use`). The
+  variable may only be in linear terms, the values of its definition over the
+  bounds have to be within the bounds of the variable, and no convex
+  constraint or objective may become nonconvex: `t <= 4` gives the convex
+  `x^2 + y^2 <= 4`, but `t >= 1` is kept. `Presolve.Substitution.MaxGrowth`
+  limits the terms and expression nodes added by copying the definition. It
+  is not used when a `BoundTightening` or `HyperplaneSelection` callback is
+  active, since a bound or cut on the variable could not be translated. The
+  solution gets values for the substituted variables from the equalities
+  ([#383]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -820,6 +833,8 @@ Changes since SHOT 1.1.
 [#379]: https://github.com/coin-or/SHOT/pull/379
 [#380]: https://github.com/coin-or/SHOT/pull/380
 [#381]: https://github.com/coin-or/SHOT/pull/381
+[#382]: https://github.com/coin-or/SHOT/pull/382
+[#383]: https://github.com/coin-or/SHOT/pull/383
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

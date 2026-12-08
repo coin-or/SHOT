@@ -115,6 +115,9 @@ using SpecialOrderedSets = std::vector<SpecialOrderedSetPtr>;
 class DllExport Problem : public std::enable_shared_from_this<Problem>
 {
 private:
+    // Whether each variable, by its index, is in eliminatedVariables
+    std::vector<char> eliminatedVariableFlags;
+
     bool variablesUpdated = false;
     bool constraintsUpdated = false;
     bool objectiveUpdated = false;
@@ -368,8 +371,10 @@ public:
     ProblemPtr createPresolveCopy();
 
     // The variables eliminated by presolve, in the order of elimination. An eliminated variable keeps its index, but no
-    // constraint or the objective uses it.
+    // constraint or the objective uses it. Added with addEliminatedVariable(), which also keeps isEliminated() fast.
     std::vector<PresolveSubstitution> eliminatedVariables;
+
+    void addEliminatedVariable(const PresolveSubstitution& substitution);
 
     bool isEliminated(int variableIndex) const;
 
@@ -384,13 +389,14 @@ public:
     void recoverEliminatedVariables(VectorDouble& point) const;
 
     // The bounds on the variable that replaced an eliminated variable, given bounds on the eliminated one, i.e., the
-    // index of the representative and its bounds; for a variable that is not eliminated, the variable and the bounds
+    // index of the representative and its bounds; for a variable that is not eliminated, or one eliminated by a
+    // nonlinear definition, the variable and the bounds
     std::tuple<int, double, double> translateVariableBounds(
         int variableIndex, double lowerBound, double upperBound) const;
 
-    // Replaces the eliminated variables in a linear function sum(coefficients[i] * x[indexes[i]]) + constant with the
-    // variables that replaced them, which keeps it linear since every elimination is affine. Merges the coefficients of
-    // the same variable.
+    // Replaces the variables eliminated by an affine substitution in a linear function sum(coefficients[i] *
+    // x[indexes[i]]) + constant with the variables that replaced them, which keeps it linear. A variable eliminated by
+    // a nonlinear definition is kept. Merges the coefficients of the same variable.
     void translateLinearFunction(std::vector<int>& indexes, VectorDouble& coefficients, double& constant) const;
 
     // Checks the edits in the order given and applies those whose preconditions hold, e.g., that a constraint has not
