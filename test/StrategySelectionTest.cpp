@@ -203,10 +203,13 @@ bool testDefaultStrategies(ES_MIPSolver backend, size_t column)
             {
                 auto solver = std::make_unique<Solver>();
                 auto env = solver->getEnvironment();
-                // Only select the backend and silence logging; all algorithm settings retain their defaults.
+                // Only select the backend and silence logging; all algorithm settings retain their defaults, except
+                // that presolve does not fix the variables where the small objectives are monotone in them, which
+                // would change the class of the problems.
                 solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Output.File.LogLevel", static_cast<int>(E_LogLevel::Off));
+                solver->updateSetting("Presolve.Monotonicity.Use", false);
                 auto problem = makeProblem(env, test, discrete, maximize);
                 bool nonconvex = isNonconvex(test.objective) || isNonconvex(test.constraints);
                 std::string type;
@@ -283,6 +286,9 @@ bool testDirectReformulatedMILP(ES_MIPSolver backend)
             auto solver = std::make_unique<Solver>();
             auto env = solver->getEnvironment();
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+            // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
+            // class of the problems
+            solver->updateSetting("Presolve.Monotonicity.Use", false);
             solver->updateSetting("Dual.TreeStrategy", static_cast<int>(tree));
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
             solver->updateSetting("Dual.MIP.SolutionLimit.Initial", 1);
@@ -361,6 +367,9 @@ bool testBinaryQuadraticConstraints(ES_MIPSolver backend)
             Solver solver;
             auto env = solver.getEnvironment();
             solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+            // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
+            // class of the problems
+            solver.updateSetting("Presolve.Monotonicity.Use", false);
             solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
             solver.updateSetting("Primal.FixedInteger.Use", false);
             solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
@@ -442,6 +451,9 @@ bool testConvexObjectiveWithNonconvexConstraints(ES_MIPSolver backend)
                 Solver solver;
                 auto env = solver.getEnvironment();
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+                // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
+                // class of the problems
+                solver.updateSetting("Presolve.Monotonicity.Use", false);
                 solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
                 solver.updateSetting("Primal.FixedInteger.Use", false);
                 solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
@@ -516,6 +528,9 @@ bool testExplicitQuadraticStrategies(ES_MIPSolver backend)
                         Solver solver;
                         auto env = solver.getEnvironment();
                         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+                        // Otherwise, the variables are fixed where the small objectives are monotone in them, which
+                        // changes the class of the problems
+                        solver.updateSetting("Presolve.Monotonicity.Use", false);
                         solver.updateSetting("Model.Reformulation.Quadratics.Strategy", strategy);
                         solver.updateSetting("Presolve.FeasibilityBased.Use", false);
                         solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -582,6 +597,9 @@ bool testForcedIntegerBilinearReformulation(ES_MIPSolver backend)
                 Solver solver;
                 auto env = solver.getEnvironment();
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+                // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
+                // class of the problems
+                solver.updateSetting("Presolve.Monotonicity.Use", false);
                 solver.updateSetting("Model.Reformulation.Bilinear.IntegerFormulation",
                     static_cast<int>(ES_ReformulateBilinearInteger::Yes));
                 solver.updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -797,8 +815,10 @@ bool testMixedPolynomialQuadratics(ES_MIPSolver backend)
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver.updateSetting("Presolve.FeasibilityBased.Use", false);
 
-        // The continuous aliases of the binary variables in the convex terms would otherwise be substituted
+        // The continuous aliases of the binary variables in the convex terms would otherwise be substituted, and the
+        // variables where the objective is monotone in them fixed, which changes the class of the problem
         solver.updateSetting("Presolve.ProportionalVariables.Use", false);
+        solver.updateSetting("Presolve.Monotonicity.Use", false);
         solver.updateSetting("Primal.FixedInteger.Use", false);
         solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
         solver.updateSetting("Termination.TimeLimit", 5.0);
@@ -1011,6 +1031,9 @@ bool testRemovedCutCallback(ES_MIPSolver backend)
         Solver solver;
         auto env = solver.getEnvironment();
         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+        // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
+        // class of the problems
+        solver.updateSetting("Presolve.Monotonicity.Use", false);
         solver.updateSetting("Dual.TreeStrategy", static_cast<int>(tree));
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));

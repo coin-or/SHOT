@@ -644,6 +644,10 @@ bool CplexQuadraticObjectiveAndConstraintsTest()
                     // constraints within their tolerance and is better than the optimum by more than the tolerance
                     // of the test
                     solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+                    // Otherwise, a variable is fixed where the objective is monotone in it, which changes the terms
+                    // that are routed
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Primal.FixedInteger.Use", false);
                     solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                     solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-8);

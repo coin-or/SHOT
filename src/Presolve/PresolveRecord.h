@@ -48,10 +48,12 @@ struct PresolveRecord
     bool useRedundantConstraints = false;
     bool useBigM = false;
     bool useProportionalVariables = false;
+    bool useMonotonicity = false;
 
     bool useReductions() const
     {
-        return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables);
+        return (
+            useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables || useMonotonicity);
     }
 
     // The current round of the reductions, and whether it has changed the problem

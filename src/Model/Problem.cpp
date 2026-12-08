@@ -1833,7 +1833,43 @@ int Problem::copyTightenedBoundsToOriginalProblem()
     if(env->presolvedProblem && env->presolvedProblem != env->problem && env->presolvedProblem.get() != this)
         copyTightenedBoundsTo(env->presolvedProblem, false);
 
+    // The reformulated problem has the bounds of the presolved problem, so its bounds can follow from bounds that only
+    // hold for some optimal solutions
+    if(env->presolvedProblem && env->presolvedProblem->hasNonGlobalBounds())
+        return (0);
+
     return (copyTightenedBoundsTo(env->problem, false));
+}
+
+int Problem::copyGlobalBoundsTo(ProblemPtr destination) const
+{
+    if(!globalBounds)
+        return (copyTightenedBoundsTo(destination, true));
+
+    int numberOfChangedVariables = 0;
+    size_t numberOfVariables = std::min(destination->allVariables.size(), globalBounds->size());
+
+    for(size_t k = 0; k < numberOfVariables; k++)
+    {
+        auto& variable = destination->allVariables[k];
+        auto& saved = (*globalBounds)[k];
+
+        variable->properties.hasLowerBoundBeenTightened
+            = variable->properties.hasLowerBoundBeenTightened || saved.hasLowerBoundBeenTightened;
+        variable->properties.hasUpperBoundBeenTightened
+            = variable->properties.hasUpperBoundBeenTightened || saved.hasUpperBoundBeenTightened;
+
+        double lowerBound = std::max(variable->lowerBound, saved.lowerBound);
+        double upperBound = std::min(variable->upperBound, saved.upperBound);
+
+        if(lowerBound == variable->lowerBound && upperBound == variable->upperBound)
+            continue;
+
+        destination->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
+        numberOfChangedVariables++;
+    }
+
+    return (numberOfChangedVariables);
 }
 
 int Problem::copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const

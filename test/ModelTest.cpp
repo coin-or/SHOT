@@ -3892,6 +3892,10 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms",
         static_cast<int>(ES_PartitionNonlinearSums::Never));
 
+    // The objective of a problem without constraints is often monotone over the bounds, which would fix the variables
+    // and leave no objective terms to reformulate
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
+
     if(extraSettings)
         extraSettings(*solver);
 
