@@ -886,7 +886,25 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 || std::isnan(edit.upperBound))
                 break;
 
-            status = tightenBounds(allVariables[edit.variableIndex], edit.lowerBound, edit.upperBound);
+            auto& variable = allVariables[edit.variableIndex];
+
+            // The bounds before the first one that only holds for some optimal solutions are those that hold for every
+            // feasible point
+            if((edit.reductionClass == E_PresolveReductionClass::AllOptima
+                   || edit.reductionClass == E_PresolveReductionClass::OneOptimum)
+                && !globalBounds && (edit.lowerBound > variable->lowerBound || edit.upperBound < variable->upperBound))
+            {
+                globalBounds.emplace();
+                globalBounds->reserve(allVariables.size());
+
+                for(auto& V : allVariables)
+                {
+                    globalBounds->push_back({ V->lowerBound, V->upperBound, V->properties.hasLowerBoundBeenTightened,
+                        V->properties.hasUpperBoundBeenTightened });
+                }
+            }
+
+            status = tightenBounds(variable, edit.lowerBound, edit.upperBound);
             break;
         }
         case E_PresolveEditType::RemoveConstraint:

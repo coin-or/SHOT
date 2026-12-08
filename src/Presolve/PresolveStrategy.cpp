@@ -30,6 +30,7 @@
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
 #include "../Tasks/TaskPresolveBigM.h"
+#include "../Tasks/TaskPresolveMonotonicity.h"
 #include "../Tasks/TaskPresolveProportionalVariables.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
 #include "../Tasks/TaskPresolveStartRound.h"
@@ -180,9 +181,9 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             name);
     };
 
-    // Big-M tightening fixes binary variables, and substitutions transfer bounds, which count as tightened bounds. A
-    // binary variable that can take neither value, or a constraint left without variables that is not fulfilled,
-    // shows that the problem is infeasible.
+    // Big-M tightening and monotonicity fix variables, and substitutions transfer bounds, which count as tightened
+    // bounds. A binary variable that can take neither value, or a constraint left without variables that is not
+    // fulfilled, shows that the problem is infeasible.
     auto afterReduction = [presolveRecord](const PresolveEditResult& result)
     {
         presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables;
@@ -205,6 +206,12 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction(
         "BigM", &PresolveRecord::useBigM, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveBigM>(env, presolveRecord, buffer)); }, afterReduction);
+
+    // Last in the round, so that the next round folds the fixed variables, and removing redundant constraints before
+    // can leave fewer constraints that keep a variable from moving
+    addReduction(
+        "Monotonicity", &PresolveRecord::useMonotonicity, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveMonotonicity>(env, presolveRecord, buffer)); }, afterReduction);
 
     tasks->addTask(std::make_shared<TaskConditional>(
                        env,
@@ -236,9 +243,10 @@ void PresolveStrategy::run()
 
     // The bounds of the presolved problem hold for every solution of the problem given by the user, or, from
     // optimality-based bound tightening with an objective cutoff, for every solution better than the cutoff, and are
-    // used there as well, e.g., when primal solutions are checked
+    // used there as well, e.g., when primal solutions are checked. Those from before a reduction that only keeps some
+    // optimal solutions, e.g., a variable fixed by monotonicity, are the ones that hold.
     if(record->problem == env->presolvedProblem && env->problem && env->problem != env->presolvedProblem)
-        record->problem->copyTightenedBoundsTo(env->problem, true);
+        record->problem->copyGlobalBoundsTo(env->problem);
 
     env->timing->stopTimer("Presolve");
 

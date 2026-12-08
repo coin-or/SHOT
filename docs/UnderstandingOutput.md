@@ -80,8 +80,12 @@ the reformulated problem. Each problem has a table with one row per step:
   binary variables tightened in one-sided nonlinear constraints, e.g.,
   `g + 8*z <= 10` with `g <= 6` becomes `g + 4*z <= 6`, and its tightened
   column the binary variables fixed since one of their values leaves no room
-  for `g`. From the second round, feasibility-based bound tightening is also
-  part of a round.
+  for `g`. A **Monotonicity** row (`Presolve.Monotonicity`) counts the
+  variables fixed at a bound since moving them there keeps every constraint
+  fulfilled and does not make the objective worse; these fixings, and the
+  bounds tightened after them, are not used in the problem given by the user.
+  From the second round, feasibility-based bound tightening is also part of a
+  round.
   Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,
   and only shown if they changed the problem.
 - A note under a row gives the objective cutoff of optimality-based bound
