@@ -19,6 +19,8 @@
 
 #include "../Model/Problem.h"
 
+#include <algorithm>
+
 namespace SHOT
 {
 
@@ -46,9 +48,22 @@ void TaskCheckConstraintTolerance::run()
         = std::abs(env->problem->objectiveFunction->calculateValue(currIter->solutionPoints.at(0).point)
             - currIter->objectiveValue);
 
+    // A variable that presolve has substituted by a nonlinear definition makes linear constraints and a linear
+    // objective of the original problem nonlinear in the dual problem, so a solution of the dual problem need not
+    // fulfil them
+    auto& presolvedProblem = env->presolvedProblem;
+    bool hasNonlinearDefinitions = presolvedProblem
+        && std::any_of(presolvedProblem->eliminatedVariables.begin(), presolvedProblem->eliminatedVariables.end(),
+            [](const PresolveSubstitution& S) { return (!S.isAffine()); });
+
+    bool isObjectiveNonlinear
+        = env->problem->objectiveFunction->properties.classification >= E_ObjectiveFunctionClassification::Quadratic
+        || (hasNonlinearDefinitions
+            && presolvedProblem->objectiveFunction->properties.classification
+                >= E_ObjectiveFunctionClassification::Quadratic);
+
     // Checks it the nonlinear objective is fulfilled
-    if(env->problem->objectiveFunction->properties.classification >= E_ObjectiveFunctionClassification::Quadratic
-        && objectiveValueDifference > objectiveTolerance)
+    if(isObjectiveNonlinear && objectiveValueDifference > objectiveTolerance)
     {
         env->output->outputDebug(
             fmt::format("        Nonlinear objective termination tolerance not fulfilled. Deviation {} > {}.",
@@ -60,6 +75,12 @@ void TaskCheckConstraintTolerance::run()
         env->output->outputDebug(
             fmt::format("        Nonlinear objective termination tolerance fulfilled. Deviation {} <= {}.",
                 objectiveValueDifference, objectiveTolerance));
+    }
+
+    if(hasNonlinearDefinitions
+        && !env->problem->areLinearConstraintsFulfilled(currIter->solutionPoints.at(0).point, constraintTolerance))
+    {
+        return;
     }
 
     // Checks if the quadratic constraints are fulfilled to tolerance

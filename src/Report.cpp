@@ -575,6 +575,10 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             tightened = "";
             work = fmt::format("{} fixed", S.numberOfTightenedVariables);
             break;
+        case E_PresolveStepType::Substitution:
+            tightened = "";
+            work = fmt::format("{} substituted", S.numberOfSubstitutedVariables);
+            break;
         }
 
         // The first round of the reductions follows the bound tightening, and the later ones are numbered

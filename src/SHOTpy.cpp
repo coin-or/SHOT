@@ -3609,7 +3609,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("RedundantConstraints", E_PresolveStepType::RedundantConstraints)
         .value("BigM", E_PresolveStepType::BigM)
         .value("ProportionalVariables", E_PresolveStepType::ProportionalVariables)
-        .value("Monotonicity", E_PresolveStepType::Monotonicity);
+        .value("Monotonicity", E_PresolveStepType::Monotonicity)
+        .value("Substitution", E_PresolveStepType::Substitution);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
         .def_readonly("description", &PresolveStep::description,

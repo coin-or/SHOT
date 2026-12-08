@@ -32,8 +32,11 @@ enum class E_PresolveEditType
     SubstituteVariable, // x_variableIndex = factor * x_representativeIndex + offset in all constraints and the
                         // objective, and the equality that defines it, if given, is removed
     FoldFixedVariable, // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
-    TightenCoefficientAndSide // the coefficient of x_variableIndex in the linear terms of the one-sided constraint
-                              // and the value of the side change together, to a side that is not looser
+    TightenCoefficientAndSide, // the coefficient of x_variableIndex in the linear terms of the one-sided constraint
+                               // and the value of the side change together, to a side that is not looser
+    SubstituteDefinition // the equality coefficient * x_variableIndex + h(y) = c defines x_variableIndex =
+                         // (c - h(y)) / coefficient, which replaces it in the linear terms of all constraints and the
+                         // objective, and the equality is removed
 };
 
 // What an edit guarantees, and so where its results may be used:
@@ -154,6 +157,19 @@ struct PresolveEdit
         return (edit);
     }
 
+    // The task proves that the values of (c - h(y)) / coefficient over the bounds of y are within the bounds of the
+    // variable, and that the substitution is acceptable; the edit checks that the variable is only in linear terms
+    static PresolveEdit substituteDefinition(
+        int variableIndex, NumericConstraintPtr definingConstraint, double coefficient)
+    {
+        PresolveEdit edit;
+        edit.type = E_PresolveEditType::SubstituteDefinition;
+        edit.constraint = std::move(definingConstraint);
+        edit.variableIndex = variableIndex;
+        edit.coefficient = coefficient;
+        return (edit);
+    }
+
     // The defining constraint is removed only if the substitution is applied
     static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset,
         NumericConstraintPtr definingConstraint = nullptr)
@@ -171,13 +187,19 @@ struct PresolveEdit
 
 using PresolveEdits = std::vector<PresolveEdit>;
 
-// A variable eliminated by presolve: x_variableIndex = factor * x_representativeIndex + offset
+// A variable eliminated by presolve: x_variableIndex = factor * x_representativeIndex + offset, or, with a definition,
+// x_variableIndex = (value - h(x)) / factor, where the removed equality is factor * x_variableIndex + h(x) = value
 struct PresolveSubstitution
 {
     int variableIndex = -1;
     int representativeIndex = -1;
     double factor = 1.0;
     double offset = 0.0;
+
+    NumericConstraintPtr definition;
+    double value = 0.0;
+
+    inline bool isAffine() const { return (!definition); }
 };
 
 // What Problem::applyPresolveEdits() has done, with the status of each edit in the order given

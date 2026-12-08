@@ -516,6 +516,20 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.BigM.Use", true,
         "Tighten the big-M coefficients of binary variables in nonlinear constraints of the presolved problem");
 
+    // Presolve: substitution
+
+    env->settings->createSettingGroup("Presolve", "Substitution", "Substitution",
+        "A continuous variable defined by a nonlinear equality is replaced by its definition in the presolved problem, "
+        "e.g., t <= 4 with t = x^2 becomes x^2 <= 4.");
+
+    env->settings->createSetting("Presolve.Substitution.Use", true,
+        "Substitute continuous variables defined by a nonlinear equality in the presolved problem");
+
+    env->settings->createSetting("Presolve.Substitution.MaxGrowth", 20.0,
+        "The largest number of terms and expression nodes a substitution may add to the problem, by copying the "
+        "definition into each constraint and objective with the variable",
+        0.0, SHOT_DBL_MAX);
+
     // Presolve: tolerances
 
     env->settings->createSettingGroup("Presolve", "Tolerance", "Tolerances",
