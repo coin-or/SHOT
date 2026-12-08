@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -360,6 +361,105 @@ namespace
 
     // Whether the fixed x_k can be replaced by its value in the signomial terms of the function, i.e., whether each
     // power of the value is finite, which it is not for a negative power of zero
+    // Whether the variable is in the quadratic, monomial or signomial terms or the nonlinear expression of the function
+    bool isInNonlinearPart(const FunctionParts& parts, const VariablePtr& variable)
+    {
+        if(parts.quadraticTerms
+            && std::any_of(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
+                [&variable](const auto& T) { return (T->firstVariable == variable || T->secondVariable == variable); }))
+            return (true);
+
+        if(parts.monomialTerms
+            && std::any_of(parts.monomialTerms->begin(), parts.monomialTerms->end(), [&variable](const auto& T)
+                { return (std::find(T->variables.begin(), T->variables.end(), variable) != T->variables.end()); }))
+            return (true);
+
+        if(parts.signomialTerms
+            && std::any_of(parts.signomialTerms->begin(), parts.signomialTerms->end(),
+                [&variable](const auto& T)
+                {
+                    return (std::any_of(T->elements.begin(), T->elements.end(),
+                        [&variable](const auto& E) { return (E->variable == variable); }));
+                }))
+            return (true);
+
+        return (parts.nonlinearExpression && containsVariable(*parts.nonlinearExpression, variable));
+    }
+
+    // Adds scale * h(y) to the target, where the definition is coefficient * x_k + h(y) + constant, with new terms and
+    // a copy of the expression. The target must have the parts that h has. Returns whether an expression was added.
+    bool addScaledDefinition(
+        FunctionParts& target, const FunctionParts& definition, const VariablePtr& eliminated, double scale)
+    {
+        for(auto& T : *definition.linearTerms)
+        {
+            if(T->variable != eliminated && T->coefficient != 0.0)
+                target.linearTerms->add(std::make_shared<LinearTerm>(scale * T->coefficient, T->variable));
+        }
+
+        if(definition.quadraticTerms)
+        {
+            for(auto& T : *definition.quadraticTerms)
+            {
+                if(T->coefficient != 0.0)
+                    target.quadraticTerms->add(
+                        std::make_shared<QuadraticTerm>(scale * T->coefficient, T->firstVariable, T->secondVariable));
+            }
+        }
+
+        if(definition.monomialTerms)
+        {
+            for(auto& T : *definition.monomialTerms)
+                target.monomialTerms->add(std::make_shared<MonomialTerm>(scale * T->coefficient, T->variables));
+        }
+
+        if(definition.signomialTerms)
+        {
+            for(auto& T : *definition.signomialTerms)
+            {
+                SignomialElements elements;
+
+                for(auto& E : T->elements)
+                    elements.push_back(std::make_shared<SignomialElement>(E->variable, E->power));
+
+                target.signomialTerms->add(std::make_shared<SignomialTerm>(scale * T->coefficient, elements));
+            }
+        }
+
+        // Terms that cancel when merged are removed
+        target.linearTerms->erase(std::remove_if(target.linearTerms->begin(), target.linearTerms->end(),
+                                      [](const LinearTermPtr& T) { return (T->coefficient == 0.0); }),
+            target.linearTerms->end());
+        target.linearTerms->invalidateProperties();
+
+        if(target.quadraticTerms)
+        {
+            target.quadraticTerms->erase(std::remove_if(target.quadraticTerms->begin(), target.quadraticTerms->end(),
+                                             [](const QuadraticTermPtr& T) { return (T->coefficient == 0.0); }),
+                target.quadraticTerms->end());
+            target.quadraticTerms->invalidateProperties();
+        }
+
+        if(target.monomialTerms)
+            target.monomialTerms->invalidateProperties();
+
+        if(target.signomialTerms)
+            target.signomialTerms->invalidateProperties();
+
+        if(!definition.nonlinearExpression || !*definition.nonlinearExpression)
+            return (false);
+
+        NonlinearExpressionPtr copy = copyNonlinearExpression(definition.nonlinearExpression->get(), nullptr, true);
+
+        if(scale == -1.0)
+            copy = std::make_shared<ExpressionNegate>(copy);
+        else if(scale != 1.0)
+            copy = std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(scale), copy);
+
+        addExpression(*target.nonlinearExpression, copy);
+        return (true);
+    }
+
     bool canFoldInFunction(const FunctionParts& parts, const VariablePtr& fixed, double value)
     {
         if(!parts.signomialTerms)
@@ -600,10 +700,25 @@ void Problem::convertConstraintsWithoutNonlinearTerms()
     }
 }
 
+void Problem::addEliminatedVariable(const PresolveSubstitution& substitution)
+{
+    eliminatedVariables.push_back(substitution);
+
+    if(substitution.variableIndex < 0)
+        return;
+
+    auto index = static_cast<size_t>(substitution.variableIndex);
+
+    if(index >= eliminatedVariableFlags.size())
+        eliminatedVariableFlags.resize(std::max(index + 1, allVariables.size()), 0);
+
+    eliminatedVariableFlags[index] = 1;
+}
+
 bool Problem::isEliminated(int variableIndex) const
 {
-    return (std::any_of(eliminatedVariables.begin(), eliminatedVariables.end(),
-        [variableIndex](const PresolveSubstitution& S) { return (S.variableIndex == variableIndex); }));
+    return (variableIndex >= 0 && static_cast<size_t>(variableIndex) < eliminatedVariableFlags.size()
+        && eliminatedVariableFlags[static_cast<size_t>(variableIndex)]);
 }
 
 void Problem::setVariablePresolveProtected(int variableIndex, bool isProtected)
@@ -622,7 +737,17 @@ void Problem::recoverEliminatedVariables(VectorDouble& point) const
         if(static_cast<size_t>(std::max(S->variableIndex, S->representativeIndex)) >= point.size())
             continue;
 
-        point[S->variableIndex] = S->factor * point[S->representativeIndex] + S->offset;
+        if(S->isAffine())
+        {
+            point[S->variableIndex] = S->factor * point[S->representativeIndex] + S->offset;
+            continue;
+        }
+
+        // factor * x_k + h(x) = value, where the function of the removed equality is evaluated with the current value
+        // of x_k, whose term is then subtracted
+        double current = point[S->variableIndex];
+        double remainder = S->definition->calculateFunctionValue(point) - S->factor * current;
+        point[S->variableIndex] = (S->value - remainder) / S->factor;
     }
 }
 
@@ -637,6 +762,10 @@ std::tuple<int, double, double> Problem::translateVariableBounds(
     {
         if(S.variableIndex != variableIndex)
             continue;
+
+        // A bound on a variable defined by a nonlinear function is not a bound on one variable
+        if(!S.isAffine())
+            break;
 
         auto transform = [&](double bound, double infinity)
         { return (isFinite(bound) ? (bound - S.offset) / S.factor : infinity); };
@@ -663,8 +792,9 @@ void Problem::translateLinearFunction(std::vector<int>& indexes, VectorDouble& c
         // c * x_k = c * a * x_j + c * b, repeated while the representative has also been eliminated
         for(bool isEliminatedIndex = true; isEliminatedIndex;)
         {
+            // A variable defined by a nonlinear function is kept, since the function would not be linear
             auto S = std::find_if(eliminatedVariables.begin(), eliminatedVariables.end(),
-                [index](const PresolveSubstitution& E) { return (E.variableIndex == index); });
+                [index](const PresolveSubstitution& E) { return (E.variableIndex == index && E.isAffine()); });
 
             isEliminatedIndex = (S != eliminatedVariables.end());
 
@@ -867,6 +997,87 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
         return (numberOfBoundContradictions > contradictionsBefore ? E_PresolveEditStatus::Infeasible
                                                                    : E_PresolveEditStatus::Unchanged);
+    };
+
+    // A function that gets terms of a kind its class cannot hold, e.g., quadratic terms in a linear constraint, is
+    // replaced by one of a class that can, with the same terms, also in the lists of constraints of each kind
+    auto replaceInList = [](auto& list, const NumericConstraintPtr& old, const auto& replacement)
+    {
+        list.erase(std::remove_if(list.begin(), list.end(), [&old](const auto& C) { return (C == old); }), list.end());
+
+        if(!replacement)
+            return;
+
+        auto position = std::find_if(
+            list.begin(), list.end(), [&replacement](const auto& C) { return (C->index > replacement->index); });
+        list.insert(position, replacement);
+    };
+
+    auto upgradeFunction = [&](size_t index, bool needsQuadratic, bool needsNonlinear)
+    {
+        auto& [constraint, parts] = indexedFunctions[index];
+
+        if((!needsQuadratic || parts.quadraticTerms) && (!needsNonlinear || parts.monomialTerms))
+            return;
+
+        if(!constraint)
+        {
+            auto linear = std::dynamic_pointer_cast<LinearObjectiveFunction>(objectiveFunction);
+            auto quadratic = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(objectiveFunction);
+
+            std::shared_ptr<QuadraticObjectiveFunction> upgraded;
+
+            if(needsNonlinear)
+                upgraded = std::make_shared<NonlinearObjectiveFunction>(objectiveFunction->direction);
+            else
+                upgraded = std::make_shared<QuadraticObjectiveFunction>(objectiveFunction->direction);
+
+            upgraded->constant = objectiveFunction->constant;
+
+            if(linear)
+                upgraded->linearTerms = linear->linearTerms;
+
+            if(quadratic)
+                upgraded->quadraticTerms = quadratic->quadraticTerms;
+
+            objectiveFunction = upgraded;
+            objectiveFunction->takeOwnership(shared_from_this());
+            parts = getParts(objectiveFunction);
+            return;
+        }
+
+        auto quadratic = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
+        std::shared_ptr<QuadraticConstraint> upgraded;
+
+        if(needsNonlinear)
+            upgraded
+                = std::make_shared<NonlinearConstraint>(constraint->name, constraint->valueLHS, constraint->valueRHS);
+        else
+            upgraded
+                = std::make_shared<QuadraticConstraint>(constraint->name, constraint->valueLHS, constraint->valueRHS);
+
+        upgraded->index = constraint->index;
+        upgraded->constant = constraint->constant;
+        upgraded->linearTerms = *parts.linearTerms;
+        upgraded->properties.isPresolveProtected = constraint->properties.isPresolveProtected;
+
+        if(quadratic)
+            upgraded->quadraticTerms = quadratic->quadraticTerms;
+
+        upgraded->takeOwnership(shared_from_this());
+
+        NumericConstraintPtr replacement = upgraded;
+        std::replace(numericConstraints.begin(), numericConstraints.end(), constraint, replacement);
+        constraintsInProblem.erase(constraint);
+        constraintsInProblem.insert(replacement);
+
+        auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(replacement);
+        replaceInList(linearConstraints, constraint, LinearConstraintPtr());
+        replaceInList(quadraticConstraints, constraint, nonlinear ? QuadraticConstraintPtr() : upgraded);
+        replaceInList(nonlinearConstraints, constraint, nonlinear);
+
+        constraint = replacement;
+        parts = getParts(replacement);
     };
 
     // The constraints whose side has been replaced by TightenCoefficientAndSide, so that another such edit, made from
@@ -1240,10 +1451,188 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 }
             }
 
-            eliminatedVariables.push_back({ k, j, edit.factor, edit.offset });
+            addEliminatedVariable({ k, j, edit.factor, edit.offset, nullptr, 0.0 });
             result.numberOfSubstitutedVariables++;
             isStructureChanged = true;
             status = isContradiction ? E_PresolveEditStatus::Infeasible : E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::SubstituteDefinition:
+        {
+            int k = edit.variableIndex;
+            auto& defining = edit.constraint;
+            double d = edit.coefficient;
+
+            if(!isValidVariable(k) || isEliminated(k) || !isInProblem(defining)
+                || defining->valueLHS != defining->valueRHS || !std::isfinite(defining->valueRHS)
+                || std::abs(defining->valueRHS) >= SHOT_DBL_MAX || !std::isfinite(d) || d == 0.0)
+                break;
+
+            auto& eliminated = allVariables[k];
+
+            if(eliminated->properties.isPresolveProtected || defining->properties.isPresolveProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
+            if(eliminated->properties.type != E_VariableType::Real || eliminated == auxiliaryObjectiveVariable
+                || eliminated == antiEpigraphObjectiveVariable)
+                break;
+
+            if(std::any_of(specialOrderedSets.begin(), specialOrderedSets.end(),
+                   [&eliminated](const SpecialOrderedSetPtr& S)
+                   { return (std::find(S->variables.begin(), S->variables.end(), eliminated) != S->variables.end()); }))
+                break;
+
+            // x_k is only in linear terms, and no function with it is one SHOT cannot read, given as convex or concave
+            // by the user, or protected
+            auto functions = getFunctionsOfVariable(eliminated);
+            std::optional<size_t> definingIndex;
+            bool isAllowed = true;
+            bool isProtected = false;
+
+            for(size_t index : functions)
+            {
+                auto& [constraint, F] = indexedFunctions[index];
+
+                if(constraint == defining)
+                    definingIndex = index;
+
+                if(F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet
+                    || isInNonlinearPart(F, eliminated))
+                    isAllowed = false;
+
+                if(F.isPresolveProtected)
+                    isProtected = true;
+            }
+
+            if(!isAllowed || !definingIndex)
+                break;
+
+            if(isProtected)
+            {
+                status = E_PresolveEditStatus::Protected;
+                break;
+            }
+
+            // The coefficient of x_k in the definition has to be the one the task used
+            auto definition = indexedFunctions[*definingIndex].second;
+            double coefficientInDefinition = 0.0;
+
+            for(auto& T : *definition.linearTerms)
+            {
+                if(T->variable == eliminated)
+                    coefficientInDefinition += T->coefficient;
+            }
+
+            if(coefficientInDefinition != d)
+                break;
+
+            bool hasQuadraticTerms = definition.quadraticTerms && definition.quadraticTerms->size() > 0;
+            bool hasNonlinearTerms = (definition.monomialTerms && definition.monomialTerms->size() > 0)
+                || (definition.signomialTerms && definition.signomialTerms->size() > 0)
+                || (definition.nonlinearExpression && *definition.nonlinearExpression);
+
+            // The variables of h(y) are now also in the functions of x_k
+            Variables variablesOfDefinition;
+
+            for(auto& T : *definition.linearTerms)
+            {
+                if(T->variable != eliminated)
+                    variablesOfDefinition.push_back(T->variable);
+            }
+
+            if(definition.quadraticTerms)
+            {
+                for(auto& T : *definition.quadraticTerms)
+                {
+                    variablesOfDefinition.push_back(T->firstVariable);
+                    variablesOfDefinition.push_back(T->secondVariable);
+                }
+            }
+
+            if(definition.monomialTerms)
+            {
+                for(auto& T : *definition.monomialTerms)
+                {
+                    for(auto& V : T->variables)
+                        variablesOfDefinition.push_back(V);
+                }
+            }
+
+            if(definition.signomialTerms)
+            {
+                for(auto& T : *definition.signomialTerms)
+                {
+                    for(auto& E : T->elements)
+                        variablesOfDefinition.push_back(E->variable);
+                }
+            }
+
+            if(definition.nonlinearExpression && *definition.nonlinearExpression)
+                (*definition.nonlinearExpression)->appendNonlinearVariables(variablesOfDefinition);
+
+            // d * x_k + h(y) + constant = c gives a * x_k = a / d * (c - constant) - a / d * h(y)
+            double value = defining->valueRHS - *definition.constant;
+
+            for(size_t index : functions)
+            {
+                if(index == *definingIndex)
+                    continue;
+
+                upgradeFunction(index, hasQuadraticTerms, hasNonlinearTerms);
+                auto& [constraint, F] = indexedFunctions[index];
+
+                double a = 0.0;
+
+                for(auto it = F.linearTerms->begin(); it != F.linearTerms->end();)
+                {
+                    if((*it)->variable != eliminated)
+                    {
+                        ++it;
+                        continue;
+                    }
+
+                    a += (*it)->coefficient;
+                    it = F.linearTerms->erase(it);
+                }
+
+                double ratio = a / d;
+                *F.constant += ratio * value;
+
+                if(addScaledDefinition(F, definition, eliminated, -ratio))
+                    isExpressionChanged = true;
+
+                if(constraint)
+                    constraint->takeOwnership(shared_from_this());
+                else
+                    objectiveFunction->takeOwnership(shared_from_this());
+
+                for(auto& V : variablesOfDefinition)
+                {
+                    auto& functionsOfV = functionsOfVariable[V];
+
+                    if(std::find(functionsOfV.begin(), functionsOfV.end(), index) == functionsOfV.end())
+                        functionsOfV.push_back(index);
+                }
+            }
+
+            removeFromProblem(defining);
+            result.numberOfRemovedConstraints++;
+            functionsOfVariable.erase(eliminated);
+
+            PresolveSubstitution substitution;
+            substitution.variableIndex = k;
+            substitution.factor = d;
+            substitution.offset = 0.0;
+            substitution.definition = defining;
+            substitution.value = defining->valueRHS;
+            addEliminatedVariable(substitution);
+
+            result.numberOfSubstitutedVariables++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
             break;
         }
         case E_PresolveEditType::FoldFixedVariable:

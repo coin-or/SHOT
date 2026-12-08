@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "../Structs.h"
@@ -49,11 +50,17 @@ struct PresolveRecord
     bool useBigM = false;
     bool useProportionalVariables = false;
     bool useMonotonicity = false;
+    bool useSubstitution = false;
+
+    // The bounds of the variables when the tasks started, with an artificial bound as infinite, set by
+    // TaskPresolveInitialize when substitution is used. A bound tightened since is implied by the constraints, so a
+    // variable defined by an equality is only substituted if its definition is within these bounds.
+    std::vector<std::pair<double, double>> initialBounds;
 
     bool useReductions() const
     {
-        return (
-            useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables || useMonotonicity);
+        return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables
+            || useMonotonicity || useSubstitution);
     }
 
     // The current round of the reductions, and whether it has changed the problem
