@@ -111,6 +111,13 @@ protected:
     }
 
 public:
+    // The number of threads of this instance instead of Dual.MIP.NumberOfThreads, e.g., one for each of the instances
+    // of parallel bound tightening, so that the threads of the instances do not multiply with those of the solver
+    std::optional<int> numberOfThreadsOverride;
+
+    // Dual.MIP.NumberOfThreads, or the number of threads of this instance if set (0: automatic)
+    int getNumberOfThreadsSetting();
+
     // Whether this is the main dual MIP solver, and not one of the instances used for auxiliary problems, e.g., by
     // bound tightening. Only the main instance repairs infeasible or unbounded dual problems, uses the cutoff and the
     // iterations, and invokes the user's termination callbacks, so an auxiliary instance does not change the state of

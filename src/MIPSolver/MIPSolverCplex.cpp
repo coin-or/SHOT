@@ -514,7 +514,7 @@ void MIPSolverCplex::initializeSolverSettings()
             IloCplex::Param::Parallel, env->settings->getSetting<int>("Subsolver.Cplex.ParallelMode"));
 
         // Set number of threads
-        cplexInstance.setParam(IloCplex::Param::Threads, env->settings->getSetting<int>("Dual.MIP.NumberOfThreads"));
+        cplexInstance.setParam(IloCplex::Param::Threads, getNumberOfThreadsSetting());
 
         // Set the random seed, where zero means that the default of the solver is kept
         if(int randomSeed = env->settings->getSetting<int>("Dual.MIP.RandomSeed"); randomSeed != 0)
@@ -2009,7 +2009,7 @@ int MIPSolverCplex::getNumberOfOpenNodes()
     }
 }
 
-int MIPSolverCplex::getNumberOfThreads() { return (env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")); }
+int MIPSolverCplex::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
 std::string MIPSolverCplex::getSolverVersion()
 {
