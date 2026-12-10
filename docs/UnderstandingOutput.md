@@ -87,7 +87,10 @@ the reformulated problem. Each problem has a table with one row per step:
   A **Substitution** row (`Presolve.Substitution`) counts the continuous
   variables defined by a nonlinear equality, e.g., `t = x^2 + y^2`, that were
   replaced by their definition in the other constraints and the objective,
-  together with the removed equality.
+  together with the removed equality. A **Presolve callback** row shows the
+  actions of a `Presolve` callback: the variables whose bounds it tightened
+  and, as **Work**, the constraints and sides it removed and the constraints
+  it added.
   From the second round, feasibility-based bound tightening is also part of a
   round.
   Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,

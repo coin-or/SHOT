@@ -83,6 +83,9 @@ void TaskPresolveInitialize::run()
                                 "hyperplane selection is active.");
     }
 
+    // The callbacks reduce the same problem as SHOT's reductions
+    record->useCallback = isPresolvedCopy && env->callbacks->isActive(E_CallbackLocation::Presolve);
+
     // Fixing a variable by monotonicity removes feasible points
     record->useMonotonicity = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Monotonicity.Use")
         && env->settings->getSetting<int>("Presolve.DualReductions")

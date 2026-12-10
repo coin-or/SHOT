@@ -43,9 +43,11 @@
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -3624,6 +3626,226 @@ bool TestTaskDeactivation()
 
 // A conditional task without a task for the outcome of its condition does nothing, and a goto task given a task
 // handler of its own moves that handler, e.g., for the rounds of a presolve, without keeping it alive
+// min x + 2y + z + w s.t. exp(x) + y^2 <= 5, the redundant x + y <= 10 and -100 <= x - y <= 100, and z = x, with w only
+// in the objective. A Presolve callback removes the redundant constraint and side, substitutes z, adds a valid cut,
+// tightens a bound and fixes w with a guarantee that only keeps one optimal solution.
+static ProblemPtr MakePresolveCallbackProblem(const EnvironmentPtr& env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -3.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -3.0, 3.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -10.0, 10.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
+    problem->add(Variables { x, y, z, w });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(2.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    objective->add(std::make_shared<LinearTerm>(1.0, w));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 5.0);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c1->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<LinearConstraint>("c2", SHOT_DBL_MIN, 10.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, x));
+    c2->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(c2);
+
+    auto c3 = std::make_shared<LinearConstraint>("c3", 0.0, 0.0);
+    c3->add(std::make_shared<LinearTerm>(1.0, z));
+    c3->add(std::make_shared<LinearTerm>(-1.0, x));
+    problem->add(c3);
+
+    auto c4 = std::make_shared<LinearConstraint>("c4", -100.0, 100.0);
+    c4->add(std::make_shared<LinearTerm>(1.0, x));
+    c4->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(c4);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+bool TestPresolveCallback()
+{
+    bool passed = true;
+
+    auto findConstraint = [](const ProblemPtr& problem, const std::string& name) -> NumericConstraintPtr
+    {
+        for(auto& C : problem->numericConstraints)
+        {
+            if(C->name == name)
+                return (C);
+        }
+
+        return (nullptr);
+    };
+
+    auto setup = [](SHOT::Solver& solver)
+    {
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver.updateSetting("Presolve.ProportionalVariables.Use", false);
+        solver.updateSetting("Presolve.RedundantConstraints.Use", false);
+        solver.updateSetting("Presolve.Monotonicity.Use", false);
+    };
+
+    std::optional<double> objectiveWithoutCallback;
+
+    {
+        SHOT::Solver solver;
+        setup(solver);
+
+        if(!solver.setProblem(MakePresolveCallbackProblem(solver.getEnvironment())) || !solver.solveProblem()
+            || !solver.hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved without a callback.\n";
+            return (false);
+        }
+
+        objectiveWithoutCallback = solver.getPrimalBound();
+    }
+
+    for(int dualReductions : { 1, 2 })
+    {
+        SHOT::Solver solver;
+        auto env = solver.getEnvironment();
+        setup(solver);
+        solver.updateSetting("Presolve.DualReductions", dualReductions);
+
+        std::vector<int> rounds;
+        bool isInvalidRejected = false;
+
+        solver.registerCallback<PresolveContext>(
+            [&](PresolveContext& context)
+            {
+                rounds.push_back(context.getRound());
+
+                if(context.getRound() != 1)
+                    return;
+
+                auto problem = context.getProblem();
+                int c2 = -1;
+                int c4 = -1;
+
+                for(auto& C : problem->numericConstraints)
+                {
+                    if(C->name == "c2")
+                        c2 = C->getIndex();
+                    else if(C->name == "c4")
+                        c4 = C->getIndex();
+                }
+
+                context.removeConstraint(c2);
+                context.removeConstraintSide(c4, E_ConstraintSide::Lower);
+                context.substituteVariable(2, 0, 1.0, 0.0);
+                context.addLinearConstraint({ 0, 1 }, { 1.0, 1.0 }, -6.0, std::numeric_limits<double>::infinity());
+                context.setVariableBounds(1, -3.0, 2.0);
+                context.fixVariable(3, 0.0, E_PresolveReductionClass::OneOptimum);
+
+                try
+                {
+                    context.fixVariable(0, 100.0);
+                }
+                catch(const std::invalid_argument&)
+                {
+                    isInvalidRejected = true;
+                }
+            });
+
+        if(!solver.setProblem(MakePresolveCallbackProblem(env)))
+        {
+            std::cout << "  The problem could not be set with a callback.\n";
+            return (false);
+        }
+
+        auto presolved = solver.getPresolvedProblem();
+        auto c4 = findConstraint(presolved, "c4");
+        bool isAdded = std::any_of(presolved->numericConstraints.begin(), presolved->numericConstraints.end(),
+            [](const NumericConstraintPtr& C) { return (C->name.rfind("callback_1", 0) == 0); });
+        bool isFixed = presolved->allVariables[3]->upperBound == 0.0;
+
+        if(rounds.size() < 2 || rounds[0] != 1 || rounds[1] != 2 || !isInvalidRejected
+            || findConstraint(presolved, "c2") || !c4 || c4->valueLHS > SHOT_DBL_MIN || !isAdded
+            || !presolved->isEliminated(2) || presolved->allVariables[1]->upperBound != 2.0
+            || isFixed != (dualReductions == 2) || solver.getOriginalProblem()->allVariables[1]->upperBound != 2.0)
+        {
+            std::cout << fmt::format("  The callback was called in {} rounds, and the presolved problem with "
+                                     "Presolve.DualReductions = {} is not as expected:\n",
+                rounds.size(), dualReductions);
+            std::cout << *presolved << '\n';
+            passed = false;
+        }
+
+        bool hasStep = false;
+
+        // The removed constraints are c2 and c3, which defines the substituted variable
+        for(auto& step : solver.getPresolveSummary().originalProblem.steps)
+        {
+            if(step.type == E_PresolveStepType::Callback && step.round == 1 && step.numberOfAddedConstraints == 1
+                && step.numberOfRemovedConstraints == 2 && step.numberOfRemovedConstraintSides == 1
+                && step.numberOfSubstitutedVariables == 1)
+                hasStep = true;
+        }
+
+        if(!hasStep)
+        {
+            std::cout << "  The presolve summary has no step of the callback with its changes.\n";
+            passed = false;
+        }
+
+        if(!solver.solveProblem() || !solver.hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved with a callback.\n";
+            return (false);
+        }
+
+        auto point = solver.getPrimalSolution().point;
+
+        if(std::abs(solver.getPrimalBound() - *objectiveWithoutCallback) > 1e-4 || std::abs(point[2] - point[0]) > 1e-8)
+        {
+            std::cout << fmt::format("  The objective value is {} with the callback and {} without, and z - x = {}.\n",
+                solver.getPrimalBound(), *objectiveWithoutCallback, point[2] - point[0]);
+            passed = false;
+        }
+    }
+
+    // A failing callback makes setProblem() throw, and its actions are not applied
+    {
+        SHOT::Solver solver;
+        setup(solver);
+        bool isThrown = false;
+
+        solver.registerCallback<PresolveContext>(
+            [](PresolveContext& context)
+            {
+                context.fixVariable(3, 0.0);
+                throw std::runtime_error("failing presolve callback");
+            });
+
+        try
+        {
+            solver.setProblem(MakePresolveCallbackProblem(solver.getEnvironment()));
+        }
+        catch(const std::runtime_error& error)
+        {
+            isThrown = std::string(error.what()) == "failing presolve callback";
+        }
+
+        if(!isThrown || solver.getEnvironment()->presolvedProblem->allVariables[3]->upperBound != 1.0)
+        {
+            std::cout << "  A failing Presolve callback did not make setProblem() throw, or its action was applied.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 bool TestTaskConditionalAndGoto()
 {
     bool passed = true;
@@ -5670,6 +5892,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for conditional and goto tasks" << std::endl;
         passed = TestTaskConditionalAndGoto();
         std::cout << "Finished test for conditional and goto tasks." << std::endl;
+        break;
+    case 57:
+        std::cout << "Starting test for the Presolve callback" << std::endl;
+        passed = TestPresolveCallback();
+        std::cout << "Finished test for the Presolve callback." << std::endl;
         break;
     default:
         passed = false;

@@ -68,6 +68,7 @@ callback receives the context class of the location, and its return value is ign
 | `TerminationCheck` | `TerminationCheckContext` | `TaskCheckUserTermination`, once per iteration; the termination checks inside the MIP solvers (Cbc, CPLEX, Gurobi, HiGHS, SCIP) and the single-tree callbacks | All | – | – |
 | `HyperplaneSelection` | `HyperplaneSelectionContext` | `TaskSelectHyperplanesExternal`, before the first dual solve and before gap checks for multi-tree MILPs; after SHOT selects its own hyperplanes for other iterative models; the single-tree callbacks | Multi-tree, single-tree, NLP | `getSolutionPoints()`: reformulated | `addHyperplane(hyperplane)` |
 | `BoundTightening` | `BoundTighteningContext` | `TaskBoundTighteningCallback` in the presolve (`PresolveStrategy`) in `setProblem()`, after the bound tightening of the original problem and again after that of the reformulated problem | All | – | `setVariableBounds(index, lower, upper)`, `setVariableBounds(lowers, uppers)` |
+| `Presolve` | `PresolveContext` | `TaskPresolveCallback` in each round of the presolve reductions of the original problem in `setProblem()`, after SHOT's own reductions | All, except when the MIP solver solves the problem directly | – | `setVariableBounds(index, lower, upper)`, `fixVariable(index, value, guarantee)`, `removeConstraint(index)`, `removeConstraintSide(index, side)`, `addLinearConstraint(indexes, coefficients, lower, upper, guarantee)`, `substituteVariable(index, representative, factor, offset)` |
 
 `BoundTightening` is called twice in `setProblem()`, so the callback must be registered before it: first for the
 original problem, then for the reformulated problem, which is created from the bounds of the original problem. For
@@ -151,6 +152,33 @@ objective uses it, so it is an unused column of the reformulated and the dual pr
 - A hyperplane or bound on a variable defined by a nonlinear equality could not be translated, so presolve does not
   substitute such variables when a `BoundTightening` or `HyperplaneSelection` callback is active.
 
+The `Presolve` location lets a callback reduce the presolved problem itself, e.g., with reductions from knowledge of the
+model that SHOT cannot find. It is called in each round of the reductions, after SHOT's own reductions, with
+`getProblem()` the presolved problem and `getRound()` the round, from 1. It is not called when presolve does not change
+the structure of the problem, e.g., when the MIP solver solves the problem directly. The actions are recorded as presolve
+edits and applied after the callbacks have returned, with the same checks as SHOT's own reductions, so an action on a
+protected variable or constraint, or on a variable that presolve has eliminated, is not applied. An applied action
+counts as a change, so another round follows, up to `Presolve.MaxRounds`; a callback that only acts once checks the
+round.
+
+- `setVariableBounds()` is as in `BoundTightening`, and the bounds also hold in the original problem.
+- `fixVariable()`, `removeConstraint()`, `removeConstraintSide()` and `substituteVariable()` use the indexes of
+  `getProblem()`. The indexes of the constraints change between rounds, while those of the variables do not. A
+  substituted variable gets its value from its representative in the solution.
+- `addLinearConstraint()` adds a constraint to the presolved problem only. An infinite value is a missing side.
+- The guarantee, `E_PresolveReductionClass` (`SHOTpy.PresolveReductionClass`), says which solutions an action keeps:
+  `Equivalent` every feasible point, `AllOptima` every optimal solution, e.g., a fixing that makes every other value
+  worse, and `OneOptimum` at least one optimal solution, e.g., a symmetry-breaking constraint. An action with another
+  guarantee than `Equivalent` is only applied if `Presolve.DualReductions` allows it, and the bounds tightened after it
+  do not go to the original problem, also `Equivalent` bounds of a callback, since the problem the callback sees can
+  depend on it.
+
+The user is responsible for the validity of the actions, as for the bounds of `BoundTightening`: e.g., removing a
+constraint that is not implied by the others gives wrong solutions. Invalid input, e.g., an index out of range, a
+fixing outside the bounds or of a semicontinuous or semi-integer variable, or a fixing that differs from one made before
+in the round, e.g., by another callback that chose another optimal solution, throws `std::invalid_argument`
+(`ValueError` in Python), and a failing callback makes `setProblem()` throw.
+
 To keep a variable in the problem, e.g., one whose value a callback uses in the reformulated problem, protect it before
 `setProblem()` with `Problem::setVariablePresolveProtected(index)` or `Variable::setPresolveProtected()`
 (`problem.setVariablePresolveProtected(index)` in Python). Presolve never eliminates a protected variable, but still
@@ -204,6 +232,7 @@ callback never sees what another callback did through the state of the solver, e
 | `addHyperplane(hyperplane)` | as many indexes as coefficients, at least one; indexes of variables in the reformulated problem, or of the auxiliary objective variable of the dual problem; finite coefficients and right-hand side | appended |
 | `setInteriorPoints(points)` | at least one point, each with the original or reformulated number of variables and finite values | the last call is used; not calling it keeps the current points |
 | `setVariableBounds(index, lower, upper)`, `setVariableBounds(lowers, uppers)` | an index of a variable in `getProblem()`, or a bound for each of its variables; no NaN, `lower <= upper`, and the bounds must intersect SHOT's bounds and those proposed before, also after rounding | intersected |
+| `fixVariable(index, value, guarantee)`, `removeConstraint(index)`, `removeConstraintSide(index, side)`, `addLinearConstraint(indexes, coefficients, lower, upper, guarantee)`, `substituteVariable(index, representative, factor, offset)` (`Presolve`) | indexes of variables that presolve has not eliminated and of constraints in `getProblem()`; a finite value within the bounds, an integer for a discrete variable; at least one term, as many indexes as coefficients, finite coefficients, and at least one finite side; a finite nonzero factor and finite offset; not the guarantee `Cutoff` | appended, the bounds first |
 
 An action with invalid input throws `std::invalid_argument` (`ValueError` in Python). If the callback does not catch
 it, it is a callback failure (see below).

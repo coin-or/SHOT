@@ -73,6 +73,8 @@ std::string getCallbackLocationName(E_CallbackLocation location)
         return ("BoundsUpdated");
     case E_CallbackLocation::BoundTightening:
         return ("BoundTightening");
+    case E_CallbackLocation::Presolve:
+        return ("Presolve");
     }
 
     return ("Unknown");
@@ -763,6 +765,306 @@ void BoundTighteningContext::releaseData()
     VectorDouble().swap(variableUpperBounds);
     VectorDouble().swap(proposedVariableLowerBounds);
     VectorDouble().swap(proposedVariableUpperBounds);
+}
+
+PresolveContext::PresolveContext(EnvironmentPtr envPtr, ProblemPtr problem, int round)
+    : CallbackContext(envPtr, Location), presolvedProblem(problem), round(round)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+
+    for(auto& V : problem->allVariables)
+    {
+        variableLowerBounds.push_back(V->lowerBound <= SHOT_DBL_MIN ? -infinity : V->lowerBound);
+        variableUpperBounds.push_back(V->upperBound >= SHOT_DBL_MAX ? infinity : V->upperBound);
+    }
+
+    proposedVariableLowerBounds = variableLowerBounds;
+    proposedVariableUpperBounds = variableUpperBounds;
+    fixedValues.assign(variableLowerBounds.size(), std::numeric_limits<double>::quiet_NaN());
+}
+
+ProblemPtr PresolveContext::getProblem() const
+{
+    checkValid();
+    return (presolvedProblem);
+}
+
+int PresolveContext::getRound() const
+{
+    checkValid();
+    return (round);
+}
+
+const VectorDouble& PresolveContext::getVariableLowerBounds() const
+{
+    checkValid();
+    return (variableLowerBounds);
+}
+
+const VectorDouble& PresolveContext::getVariableUpperBounds() const
+{
+    checkValid();
+    return (variableUpperBounds);
+}
+
+void PresolveContext::checkNotSemiVariable(int variableIndex) const
+{
+    // The domain of a semicontinuous or semi-integer variable is zero and an interval, which bounds cannot fix it to
+    auto& variable = presolvedProblem->allVariables[variableIndex];
+
+    if(variable->properties.type == E_VariableType::Semicontinuous
+        || variable->properties.type == E_VariableType::Semiinteger)
+    {
+        throw std::invalid_argument(fmt::format(
+            "The variable {} is semicontinuous or semi-integer, which a callback cannot fix.", variable->name));
+    }
+}
+
+void PresolveContext::checkVariableIndex(int variableIndex) const
+{
+    int numberOfVariables = static_cast<int>(presolvedProblem->allVariables.size());
+
+    if(variableIndex < 0 || variableIndex >= numberOfVariables)
+    {
+        throw std::invalid_argument("The variable index " + std::to_string(variableIndex) + " is not in the problem, "
+            + "which has " + std::to_string(numberOfVariables) + " variables.");
+    }
+
+    if(presolvedProblem->isEliminated(variableIndex))
+    {
+        throw std::invalid_argument(fmt::format(
+            "The variable {} has been eliminated by presolve.", presolvedProblem->allVariables[variableIndex]->name));
+    }
+}
+
+void PresolveContext::checkConstraintIndex(int constraintIndex) const
+{
+    int numberOfConstraints = static_cast<int>(presolvedProblem->numericConstraints.size());
+
+    if(constraintIndex < 0 || constraintIndex >= numberOfConstraints)
+    {
+        throw std::invalid_argument("The constraint index " + std::to_string(constraintIndex)
+            + " is not in the problem, which has " + std::to_string(numberOfConstraints) + " constraints.");
+    }
+}
+
+void PresolveContext::checkGuarantee(E_PresolveReductionClass guarantee) const
+{
+    if(guarantee == E_PresolveReductionClass::Cutoff)
+        throw std::invalid_argument("A presolve action cannot depend on an objective cutoff.");
+}
+
+void PresolveContext::setVariableBounds(int variableIndex, double lowerBound, double upperBound)
+{
+    checkValid();
+    checkVariableIndex(variableIndex);
+
+    auto& variable = presolvedProblem->allVariables[variableIndex];
+
+    if(std::isnan(lowerBound) || std::isnan(upperBound) || lowerBound > upperBound
+        || lowerBound == std::numeric_limits<double>::infinity()
+        || upperBound == -std::numeric_limits<double>::infinity())
+    {
+        throw std::invalid_argument(fmt::format(
+            "The bounds [{}, {}] of the variable {} are not valid.", lowerBound, upperBound, variable->name));
+    }
+
+    // As in BoundTighteningContext, a bound of a discrete variable is only rounded to the next integer when it exceeds
+    // an integer by more than a tolerance
+    double integerTolerance = 1e-5;
+    bool isDiscrete
+        = (variable->properties.type == E_VariableType::Binary || variable->properties.type == E_VariableType::Integer
+            || variable->properties.type == E_VariableType::Semiinteger);
+
+    if(isDiscrete)
+    {
+        lowerBound = std::ceil(lowerBound - integerTolerance) + 0.0;
+        upperBound = std::floor(upperBound + integerTolerance) + 0.0;
+    }
+
+    double newLowerBound = std::max(proposedVariableLowerBounds[variableIndex], lowerBound);
+    double newUpperBound = std::min(proposedVariableUpperBounds[variableIndex], upperBound);
+
+    if(newLowerBound > newUpperBound)
+    {
+        throw std::invalid_argument(fmt::format("The bounds [{}, {}] of the variable {} do not intersect its bounds "
+                                                "[{}, {}], so the problem would be infeasible.",
+            lowerBound, upperBound, variable->name, proposedVariableLowerBounds[variableIndex],
+            proposedVariableUpperBounds[variableIndex]));
+    }
+
+    // A fixing made before by a callback must stay within the bounds, also one that only keeps some optimal solutions
+    double fixedValue = fixedValues[variableIndex];
+
+    if(!std::isnan(fixedValue) && (fixedValue < newLowerBound || fixedValue > newUpperBound))
+    {
+        throw std::invalid_argument(fmt::format("The bounds [{}, {}] of the variable {} exclude the value {} that it "
+                                                "was fixed to by a callback.",
+            lowerBound, upperBound, variable->name, fixedValue));
+    }
+
+    proposedVariableLowerBounds[variableIndex] = newLowerBound;
+    proposedVariableUpperBounds[variableIndex] = newUpperBound;
+}
+
+void PresolveContext::fixVariable(int variableIndex, double value, E_PresolveReductionClass guarantee)
+{
+    checkValid();
+    checkVariableIndex(variableIndex);
+    checkGuarantee(guarantee);
+    checkNotSemiVariable(variableIndex);
+
+    auto& variable = presolvedProblem->allVariables[variableIndex];
+    bool isDiscrete
+        = (variable->properties.type == E_VariableType::Binary || variable->properties.type == E_VariableType::Integer);
+
+    if(!std::isfinite(value) || value < variableLowerBounds[variableIndex] || value > variableUpperBounds[variableIndex]
+        || (isDiscrete && value != std::round(value)))
+    {
+        throw std::invalid_argument(fmt::format("The variable {} cannot be fixed to {}, which is not a value within "
+                                                "its bounds [{}, {}].",
+            variable->name, value, variableLowerBounds[variableIndex], variableUpperBounds[variableIndex]));
+    }
+
+    // Two fixings, e.g., by two callbacks that each choose one of several optimal solutions, are not both valid, so
+    // a fixing has to agree with the earlier fixings and bounds of the callbacks instead of making the problem
+    // infeasible
+    double fixedValue = fixedValues[variableIndex];
+
+    if((!std::isnan(fixedValue) && value != fixedValue) || value < proposedVariableLowerBounds[variableIndex]
+        || value > proposedVariableUpperBounds[variableIndex])
+    {
+        throw std::invalid_argument(fmt::format("The variable {} cannot be fixed to {}, since a callback has fixed it "
+                                                "to {} or given it the bounds [{}, {}].",
+            variable->name, value, std::isnan(fixedValue) ? value : fixedValue,
+            proposedVariableLowerBounds[variableIndex], proposedVariableUpperBounds[variableIndex]));
+    }
+
+    fixedValues[variableIndex] = value;
+
+    auto edit = PresolveEdit::tightenVariableBounds(variableIndex, value, value, guarantee);
+    edit.reason = fmt::format("fix {} to {} by a callback", variable->name, value);
+    edits.push_back(edit);
+}
+
+void PresolveContext::removeConstraint(int constraintIndex)
+{
+    checkValid();
+    checkConstraintIndex(constraintIndex);
+
+    auto edit = PresolveEdit::removeConstraint(presolvedProblem->numericConstraints[constraintIndex]);
+    edit.reason = "remove a constraint by a callback";
+    edits.push_back(edit);
+}
+
+void PresolveContext::removeConstraintSide(int constraintIndex, E_ConstraintSide side)
+{
+    checkValid();
+    checkConstraintIndex(constraintIndex);
+
+    auto edit = PresolveEdit::removeConstraintSide(presolvedProblem->numericConstraints[constraintIndex], side);
+    edit.reason = "remove a constraint side by a callback";
+    edits.push_back(edit);
+}
+
+void PresolveContext::addLinearConstraint(const std::vector<int>& variableIndexes, const VectorDouble& coefficients,
+    double lowerBound, double upperBound, E_PresolveReductionClass guarantee)
+{
+    checkValid();
+    checkGuarantee(guarantee);
+
+    if(variableIndexes.empty() || variableIndexes.size() != coefficients.size())
+    {
+        throw std::invalid_argument("A linear constraint needs at least one term, and as many variable indexes ("
+            + std::to_string(variableIndexes.size()) + ") as coefficients (" + std::to_string(coefficients.size())
+            + ").");
+    }
+
+    if(std::isnan(lowerBound) || std::isnan(upperBound) || lowerBound > upperBound
+        || lowerBound == std::numeric_limits<double>::infinity()
+        || upperBound == -std::numeric_limits<double>::infinity() || (std::isinf(lowerBound) && std::isinf(upperBound)))
+    {
+        throw std::invalid_argument(
+            fmt::format("The sides [{}, {}] of a linear constraint are not valid.", lowerBound, upperBound));
+    }
+
+    std::vector<std::pair<int, double>> terms;
+
+    for(size_t i = 0; i < variableIndexes.size(); i++)
+    {
+        checkVariableIndex(variableIndexes[i]);
+
+        if(!std::isfinite(coefficients[i]))
+            throw std::invalid_argument("The coefficients of a linear constraint must be finite.");
+
+        terms.emplace_back(variableIndexes[i], coefficients[i]);
+    }
+
+    auto edit = PresolveEdit::addLinearConstraint(std::move(terms), std::max(lowerBound, SHOT_DBL_MIN),
+        std::min(upperBound, SHOT_DBL_MAX), fmt::format("callback_{}_{}", round, edits.size()), guarantee);
+    edit.reason = "add a linear constraint by a callback";
+    edits.push_back(edit);
+}
+
+void PresolveContext::substituteVariable(int variableIndex, int representativeIndex, double factor, double offset)
+{
+    checkValid();
+    checkVariableIndex(variableIndex);
+    checkVariableIndex(representativeIndex);
+
+    if(variableIndex == representativeIndex || !std::isfinite(factor) || factor == 0.0 || !std::isfinite(offset))
+    {
+        throw std::invalid_argument(fmt::format("The substitution of the variable {} by {} * {} + {} is not valid.",
+            presolvedProblem->allVariables[variableIndex]->name, factor,
+            presolvedProblem->allVariables[representativeIndex]->name, offset));
+    }
+
+    auto edit = PresolveEdit::substituteVariable(variableIndex, representativeIndex, factor, offset);
+    edit.reason = "substitute a variable by a callback";
+    edits.push_back(edit);
+}
+
+PresolveEdits PresolveContext::getEdits() const
+{
+    checkValid();
+
+    PresolveEdits result;
+
+    for(size_t i = 0; i < proposedVariableLowerBounds.size(); i++)
+    {
+        if(proposedVariableLowerBounds[i] == variableLowerBounds[i]
+            && proposedVariableUpperBounds[i] == variableUpperBounds[i])
+            continue;
+
+        // The context reports a missing bound as infinite, which SHOT stores as the largest double
+        result.push_back(PresolveEdit::tightenVariableBounds(static_cast<int>(i),
+            std::max(proposedVariableLowerBounds[i], SHOT_DBL_MIN),
+            std::min(proposedVariableUpperBounds[i], SHOT_DBL_MAX)));
+    }
+
+    result.insert(result.end(), edits.begin(), edits.end());
+
+    return (result);
+}
+
+void PresolveContext::discardActions()
+{
+    CallbackContext::discardActions();
+    proposedVariableLowerBounds = variableLowerBounds;
+    proposedVariableUpperBounds = variableUpperBounds;
+    fixedValues.assign(variableLowerBounds.size(), std::numeric_limits<double>::quiet_NaN());
+    edits.clear();
+}
+
+void PresolveContext::releaseData()
+{
+    presolvedProblem.reset();
+    VectorDouble().swap(variableLowerBounds);
+    VectorDouble().swap(variableUpperBounds);
+    VectorDouble().swap(proposedVariableLowerBounds);
+    VectorDouble().swap(proposedVariableUpperBounds);
+    VectorDouble().swap(fixedValues);
+    PresolveEdits().swap(edits);
 }
 
 TerminationCheckContext::TerminationCheckContext(EnvironmentPtr envPtr) : CallbackContext(envPtr, Location) { }
