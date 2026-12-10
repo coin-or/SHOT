@@ -1466,6 +1466,8 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
         solver->updateSetting("Presolve.Monotonicity.Use", useReductions);
         solver->updateSetting("Presolve.Substitution.Use", useReductions);
+        // Bounds from optimality-based bound tightening depend on the LP solver and would remove more constraints
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
 
         auto problem = createReductionModel(env);
 
@@ -1856,6 +1858,9 @@ bool presolveProportionalVariablesTest()
         // Otherwise, a variable of the signomial constraint is fixed where the constraints and the objective are
         // monotone in it, and the constraint whose convexity is checked is removed
         runSolver->updateSetting("Presolve.Monotonicity.Use", false);
+        // The problem is nonconvex, so that the runs are only compared once the gaps are closed
+        runSolver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        runSolver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
 
         // The third run only allows factors in [1 / 1.3, 1.3], so that one of p = 1.2q and q = 1.2s is kept
         if(run == 2)
@@ -2400,6 +2405,9 @@ bool presolveDefinitionSubstitutionTest()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Substitution.Use", useSubstitution);
         solver->updateSetting("Presolve.Monotonicity.Use", false);
+        // The problem is nonconvex, so that the runs are only compared once the gaps are closed
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
 
         auto problem = createDefinitionModel(env);
 
@@ -2648,6 +2656,9 @@ bool presolveEpigraphSubstitutionTest()
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Monotonicity.Use", false);
+        // The problem is nonconvex, so that the runs are only compared once the gaps are closed
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
         solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
             static_cast<int>(variant == 1 ? ES_ObjectiveEpigraphStrategy::Unchanged
                                           : ES_ObjectiveEpigraphStrategy::ObjectiveFunction));
