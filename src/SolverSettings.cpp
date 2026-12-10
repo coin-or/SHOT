@@ -395,6 +395,16 @@ void Solver::initializeSettings()
         "Maximal number of rounds of the reductions, which are repeated while a round changes the problem", 1,
         SHOT_INT_MAX);
 
+    env->settings->createSetting("Presolve.Parallel", false,
+        "Solve the LP problems of optimality-based bound tightening in parallel threads, each with its own instance of "
+        "the MIP solver. An LP problem does not see the bounds tightened by those solved at the same time, so the "
+        "bounds can differ from those without, but they only depend on the number of threads.");
+
+    env->settings->createSetting("Presolve.Threads", 0,
+        "Number of threads with Presolve.Parallel (0: the number of hardware threads). Each MIP solver also uses "
+        "Dual.MIP.NumberOfThreads threads, or one if it is 0.",
+        0, SHOT_INT_MAX);
+
     env->settings->createSetting("Presolve.TerminateIfInfeasible", true,
         "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
         "would empty the domain of a variable");
