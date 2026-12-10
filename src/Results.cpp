@@ -834,9 +834,6 @@ std::string Results::getResultsOSrL()
         totalReformulations += count;
     }
 
-    if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
-        totalReformulations++;
-
     otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "TotalNumberOfReformulations");
     otherNode->SetAttribute("value", totalReformulations);
@@ -949,15 +946,6 @@ std::string Results::getResultsOSrL()
         otherNode->SetAttribute("name", "NumberOfAbsoluteValueUpperBounds");
         otherNode->SetAttribute("value", count);
         otherNode->SetAttribute("description", "Absolute values bounded from above with a binary");
-        otherResultsNode->InsertEndChild(otherNode);
-    }
-
-    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AntiEpigraph); count > 0)
-    {
-        otherNode = osrlDocument.NewElement("other");
-        otherNode->SetAttribute("name", "NumberOfAntiEpigraphReformulations");
-        otherNode->SetAttribute("value", count);
-        otherNode->SetAttribute("description", "Anti-epigraph reformulations");
         otherResultsNode->InsertEndChild(otherNode);
     }
 

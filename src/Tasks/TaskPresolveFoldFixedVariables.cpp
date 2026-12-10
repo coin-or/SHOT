@@ -48,7 +48,7 @@ void TaskPresolveFoldFixedVariables::run()
         if(!V->properties.isNonlinear || V->lowerBound != V->upperBound || V->properties.hasArtificialLowerBound
             || V->properties.hasArtificialUpperBound || V->properties.type == E_VariableType::Semicontinuous
             || V->properties.type == E_VariableType::Semiinteger || V == problem->auxiliaryObjectiveVariable
-            || V == problem->antiEpigraphObjectiveVariable || problem->isEliminated(V->getIndex()))
+            || problem->isEliminated(V->getIndex()))
             continue;
 
         candidates.insert(V);

@@ -321,10 +321,7 @@ class TestPresolveSummary:
         share x, y and z1."""
         import SHOTpy
 
-        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
-        # presolve does not reduce it
         solver = make_solver()
-        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
 
         # Otherwise, z1 is fixed to 0, since the objective and both constraints increase with it
         solver.updateSetting("Presolve.Monotonicity.Use", False)
@@ -356,10 +353,7 @@ class TestPresolveSummary:
         constraint, one of them in each round."""
         import SHOTpy
 
-        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
-        # presolve does not reduce it
         solver = make_solver()
-        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
         problem = SHOTpy.Problem(solver)
         x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 4.0)
         y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 4.0)
@@ -392,10 +386,7 @@ class TestPresolveSummary:
         which share x, would improve the objective upwards, where the constraint is not fulfilled, and are kept."""
         import SHOTpy
 
-        # Without the reformulation, a MIP solver that supports quadratic constraints solves the problem directly, and
-        # presolve does not reduce it
         solver = make_solver()
-        solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 0)
         problem = SHOTpy.Problem(solver)
         x = problem.addVariable("x", SHOTpy.VariableType.Real, 1.0, 3.0)
         y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 5.0)

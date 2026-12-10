@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "../Presolve/PresolveEditBuffer.h"
 #include "../Presolve/PresolveRecord.h"
@@ -40,6 +41,12 @@ private:
     PresolveRecordPtr record;
     PresolveEditBufferPtr buffer;
     AfterApply afterApply;
+
+    // By edit, the variables whose bounds may be the only place of what a constraint implied once the edit is applied
+    std::vector<std::vector<int>> getBoundCarriers();
+
+    // Sets the initial bounds of substitution of these variables to their current bounds, for the applied edits
+    void updateInitialBounds(const PresolveEditResult& result, const std::vector<std::vector<int>>& boundCarriers);
 };
 
 } // namespace SHOT

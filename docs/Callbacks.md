@@ -140,7 +140,8 @@ be used for the functions of the original problem. The problems must not be modi
 Presolve changes the presolved problem, a copy of the original problem, which is then reformulated.
 `getOriginalProblem()` is always the problem as it was given, with all its constraints. Presolve can replace a variable
 by an affine function of another variable, `x_k = a * x_j + b`, or by its definition in a nonlinear equality
-`d * x_k + h(y) = c`, i.e., `x_k = (c - h(y)) / d`; the eliminated variable keeps its index, but no constraint or
+`d * x_k + h(y) = c`, i.e., `x_k = (c - h(y)) / d`, or, for a variable of the objective, in a one-sided constraint with
+the side `c`, e.g., `min t` with `t >= f(x)`; the eliminated variable keeps its index, but no constraint or
 objective uses it, so it is an unused column of the reformulated and the dual problem. Then:
 
 - The points SHOT gives in the reformulated problem, e.g., by `HyperplaneSelection`, `InteriorPointSearch` and the
@@ -168,8 +169,8 @@ All contexts derive from `CallbackContext`, which has:
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
   reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a
-  copy of the original problem, which presolve changes, or the original problem itself when the MIP solver solves the
-  problem directly; the bounds presolve tightens are also bounds of the original problem
+  copy of the original problem, which presolve changes, also when the MIP solver solves the problem directly; the
+  bounds presolve tightens are also bounds of the original problem
 - `hasPrimalSolution()`, `getPrimalSolution()`: the best solution, in the variables of the original problem
 - `isTerminationPending()`: termination was requested before SHOT reached the location, e.g., by a callback at
   another location, so SHOT is stopping; it stays true while the solution is finalized
