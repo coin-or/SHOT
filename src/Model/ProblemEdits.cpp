@@ -1080,6 +1080,25 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         parts = getParts(replacement);
     };
 
+    // The bounds before the first edit that only holds for some optimal solutions are those that hold for every
+    // feasible point, which the original problem gets
+    auto saveGlobalBounds = [this](E_PresolveReductionClass reductionClass)
+    {
+        if(globalBounds
+            || (reductionClass != E_PresolveReductionClass::AllOptima
+                && reductionClass != E_PresolveReductionClass::OneOptimum))
+            return;
+
+        globalBounds.emplace();
+        globalBounds->reserve(allVariables.size());
+
+        for(auto& V : allVariables)
+        {
+            globalBounds->push_back({ V->lowerBound, V->upperBound, V->properties.hasLowerBoundBeenTightened,
+                V->properties.hasUpperBoundBeenTightened });
+        }
+    };
+
     // The constraints whose side has been replaced by TightenCoefficientAndSide, so that another such edit, made from
     // the side before, is rejected
     std::unordered_set<NumericConstraintPtr> constraintsWithTightenedSide;
@@ -1099,21 +1118,8 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
             auto& variable = allVariables[edit.variableIndex];
 
-            // The bounds before the first one that only holds for some optimal solutions are those that hold for every
-            // feasible point
-            if((edit.reductionClass == E_PresolveReductionClass::AllOptima
-                   || edit.reductionClass == E_PresolveReductionClass::OneOptimum)
-                && !globalBounds && (edit.lowerBound > variable->lowerBound || edit.upperBound < variable->upperBound))
-            {
-                globalBounds.emplace();
-                globalBounds->reserve(allVariables.size());
-
-                for(auto& V : allVariables)
-                {
-                    globalBounds->push_back({ V->lowerBound, V->upperBound, V->properties.hasLowerBoundBeenTightened,
-                        V->properties.hasUpperBoundBeenTightened });
-                }
-            }
+            if(edit.lowerBound > variable->lowerBound || edit.upperBound < variable->upperBound)
+                saveGlobalBounds(edit.reductionClass);
 
             status = tightenBounds(variable, edit.lowerBound, edit.upperBound);
             break;
@@ -1689,6 +1695,56 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             addEliminatedVariable(substitution);
 
             result.numberOfSubstitutedVariables++;
+            isStructureChanged = true;
+            status = E_PresolveEditStatus::Applied;
+            break;
+        }
+        case E_PresolveEditType::AddLinearConstraint:
+        {
+            bool hasLowerSide = edit.lowerBound > SHOT_DBL_MIN;
+            bool hasUpperSide = edit.upperBound < SHOT_DBL_MAX;
+
+            if(edit.terms.empty() || std::isnan(edit.lowerBound) || std::isnan(edit.upperBound)
+                || (!hasLowerSide && !hasUpperSide) || edit.lowerBound > edit.upperBound
+                || edit.reductionClass == E_PresolveReductionClass::Cutoff)
+                break;
+
+            bool isValid = true;
+
+            for(auto& [index, coefficient] : edit.terms)
+            {
+                if(!isValidVariable(index) || isEliminated(index) || !std::isfinite(coefficient))
+                    isValid = false;
+            }
+
+            if(!isValid)
+                break;
+
+            // The bounds tightened from the constraint later only hold for the optimal solutions it keeps
+            saveGlobalBounds(edit.reductionClass);
+
+            auto constraint = std::make_shared<LinearConstraint>(
+                edit.name.empty() ? fmt::format("presolve_{}", numericConstraints.size()) : edit.name,
+                hasLowerSide ? edit.lowerBound : SHOT_DBL_MIN, hasUpperSide ? edit.upperBound : SHOT_DBL_MAX);
+
+            for(auto& [index, coefficient] : edit.terms)
+            {
+                if(coefficient != 0.0)
+                    constraint->add(std::make_shared<LinearTerm>(coefficient, allVariables[index]));
+            }
+
+            add(constraint);
+            constraintsInProblem.insert(constraint);
+
+            // The new constraint is in the functions of its variables the next time they are needed
+            if(areFunctionsIndexed)
+            {
+                indexedFunctions.clear();
+                functionsOfVariable.clear();
+                areFunctionsIndexed = false;
+            }
+
+            result.numberOfAddedConstraints++;
             isStructureChanged = true;
             status = E_PresolveEditStatus::Applied;
             break;
