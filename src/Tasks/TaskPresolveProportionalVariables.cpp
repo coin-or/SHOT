@@ -18,8 +18,8 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace SHOT
 {
@@ -44,13 +44,39 @@ void TaskPresolveProportionalVariables::run()
     double relativeTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Relative");
     double maxFactor = env->settings->getSetting<double>("Presolve.ProportionalVariables.MaxFactor");
 
+    // The data of the variables are found by their indexes, since hash maps of all variables and constraints take
+    // most of the time of this step in a large problem. A variable that is not in the problem at its index has none.
+    size_t numberOfVariables = problem->allVariables.size();
+
+    auto indexOf = [&](const VariablePtr& V)
+    {
+        int index = V->getIndex();
+        bool isInProblem
+            = (index >= 0 && index < static_cast<int>(numberOfVariables) && problem->allVariables[index] == V);
+
+        return (isInProblem ? index : -1);
+    };
+
     // The number of nonlinear terms of each variable, to eliminate the variable whose substitution changes fewer
     // terms
-    std::unordered_map<VariablePtr, int> numberOfNonlinearTerms;
+    std::vector<int> numberOfNonlinearTerms(numberOfVariables, 0);
 
     // A monomial or signomial term with a substituted variable becomes an expression, whose convexity SHOT may not be
     // able to show, e.g., -x^0.5 * y^0.5 with x = 3z + 1, and which the reformulations of these terms no longer see
-    std::unordered_set<VariablePtr> variablesInMonomialOrSignomialTerms;
+    std::vector<bool> isInMonomialOrSignomialTerms(numberOfVariables, false);
+
+    auto countNonlinearTerm = [&](const VariablePtr& V, bool isMonomialOrSignomial)
+    {
+        int index = indexOf(V);
+
+        if(index < 0)
+            return;
+
+        numberOfNonlinearTerms[index]++;
+
+        if(isMonomialOrSignomial)
+            isInMonomialOrSignomialTerms[index] = true;
+    };
 
     auto countNonlinearTerms = [&](const auto& quadraticTerms, const auto& monomialTerms, const auto& signomialTerms,
                                    const Variables& variablesInExpression)
@@ -59,8 +85,8 @@ void TaskPresolveProportionalVariables::run()
         {
             for(auto& T : *quadraticTerms)
             {
-                numberOfNonlinearTerms[T->firstVariable]++;
-                numberOfNonlinearTerms[T->secondVariable]++;
+                countNonlinearTerm(T->firstVariable, false);
+                countNonlinearTerm(T->secondVariable, false);
             }
         }
 
@@ -69,10 +95,7 @@ void TaskPresolveProportionalVariables::run()
             for(auto& T : *monomialTerms)
             {
                 for(auto& V : T->variables)
-                {
-                    numberOfNonlinearTerms[V]++;
-                    variablesInMonomialOrSignomialTerms.insert(V);
-                }
+                    countNonlinearTerm(V, true);
             }
         }
 
@@ -81,27 +104,44 @@ void TaskPresolveProportionalVariables::run()
             for(auto& T : *signomialTerms)
             {
                 for(auto& E : T->elements)
-                {
-                    numberOfNonlinearTerms[E->variable]++;
-                    variablesInMonomialOrSignomialTerms.insert(E->variable);
-                }
+                    countNonlinearTerm(E->variable, true);
             }
         }
 
         for(auto& V : variablesInExpression)
-            numberOfNonlinearTerms[V]++;
+            countNonlinearTerm(V, false);
     };
 
-    // The linear coefficients of each variable in the constraints and the objective, which is given as nullptr
-    std::unordered_map<VariablePtr, std::unordered_map<NumericConstraintPtr, double>> linearCoefficients;
+    // The linear coefficients of each variable in the functions, given by the positions of the constraints in the
+    // problem and, for the objective, the number of constraints. The functions are visited in this order, so each
+    // list is sorted by function.
+    std::vector<std::vector<std::pair<size_t, double>>> linearCoefficients(numberOfVariables);
+    size_t objectivePosition = problem->numericConstraints.size();
 
-    for(auto& C : problem->numericConstraints)
+    auto addLinearCoefficients = [&](const LinearTerms& terms, size_t function)
     {
-        if(auto linear = std::dynamic_pointer_cast<LinearConstraint>(C))
+        for(auto& T : terms)
         {
-            for(auto& T : linear->linearTerms)
-                linearCoefficients[T->variable][C] += T->coefficient;
+            int index = indexOf(T->variable);
+
+            if(index < 0)
+                continue;
+
+            auto& coefficients = linearCoefficients[index];
+
+            if(!coefficients.empty() && coefficients.back().first == function)
+                coefficients.back().second += T->coefficient;
+            else
+                coefficients.emplace_back(function, T->coefficient);
         }
+    };
+
+    for(size_t position = 0; position < problem->numericConstraints.size(); position++)
+    {
+        auto& C = problem->numericConstraints[position];
+
+        if(auto linear = std::dynamic_pointer_cast<LinearConstraint>(C))
+            addLinearCoefficients(linear->linearTerms, position);
 
         auto quadratic = std::dynamic_pointer_cast<QuadraticConstraint>(C);
         auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(C);
@@ -112,10 +152,7 @@ void TaskPresolveProportionalVariables::run()
     }
 
     if(auto linear = std::dynamic_pointer_cast<LinearObjectiveFunction>(problem->objectiveFunction))
-    {
-        for(auto& T : linear->linearTerms)
-            linearCoefficients[T->variable][nullptr] += T->coefficient;
-    }
+        addLinearCoefficients(linear->linearTerms, objectivePosition);
 
     {
         auto quadratic = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(problem->objectiveFunction);
@@ -183,15 +220,20 @@ void TaskPresolveProportionalVariables::run()
         double offset = 0.0;
     };
 
-    // Whether x_k = factor * x_j + offset can be substituted for the equality
-    auto isValid = [&](const Substitution& S, const NumericConstraintPtr& equality)
+    // Whether x_k = factor * x_j + offset can be substituted for the equality at the given position
+    auto isValid = [&](const Substitution& S, size_t equality)
     {
         auto& k = S.eliminated;
         auto& j = S.representative;
+        int indexOfK = indexOf(k);
+        int indexOfJ = indexOf(j);
+
+        if(indexOfK < 0 || indexOfJ < 0)
+            return (false);
 
         if(k->properties.isPresolveProtected || isSemi(k) || isSemi(j) || k == problem->auxiliaryObjectiveVariable
-            || problem->isEliminated(k->getIndex()) || problem->isEliminated(j->getIndex())
-            || variablesInMonomialOrSignomialTerms.count(k) > 0)
+            || problem->isEliminated(indexOfK) || problem->isEliminated(indexOfJ)
+            || isInMonomialOrSignomialTerms[indexOfK])
             return (false);
 
         if(!std::isfinite(S.factor) || S.factor == 0.0 || !std::isfinite(S.offset))
@@ -214,23 +256,40 @@ void TaskPresolveProportionalVariables::run()
 
         // A coefficient of x_j that becomes almost but not exactly zero when the linear terms of x_k and x_j are merged
         // in another constraint is mostly rounding error, which would then, e.g., fix x_j far from where it should be
-        auto& coefficientsOfJ = linearCoefficients[j];
+        // The functions of both are found by merging their sorted lists
+        auto& coefficientsOfK = linearCoefficients[indexOfK];
+        auto& coefficientsOfJ = linearCoefficients[indexOfJ];
+        size_t positionOfK = 0;
+        size_t positionOfJ = 0;
 
-        for(auto& [constraint, coefficientOfK] : linearCoefficients[k])
+        while(positionOfK < coefficientsOfK.size() && positionOfJ < coefficientsOfJ.size())
         {
-            if(constraint == equality)
+            auto [functionOfK, coefficientOfK] = coefficientsOfK[positionOfK];
+            auto [functionOfJ, coefficientOfJ] = coefficientsOfJ[positionOfJ];
+
+            if(functionOfK < functionOfJ)
+            {
+                positionOfK++;
                 continue;
+            }
 
-            auto coefficientOfJ = coefficientsOfJ.find(constraint);
+            if(functionOfJ < functionOfK)
+            {
+                positionOfJ++;
+                continue;
+            }
 
-            if(coefficientOfJ == coefficientsOfJ.end())
+            positionOfK++;
+            positionOfJ++;
+
+            if(functionOfK == equality)
                 continue;
 
             // The product is rounded on its own, as when the substitution adds it as a term, and not fused with the
             // sum, which compilers do in one expression on some platforms
             double product = coefficientOfK * S.factor;
-            double merged = coefficientOfJ->second + product;
-            double scale = std::max(std::abs(coefficientOfJ->second), std::abs(product));
+            double merged = coefficientOfJ + product;
+            double scale = std::max(std::abs(coefficientOfJ), std::abs(product));
 
             if(merged != 0.0 && std::abs(merged) <= relativeTolerance * scale)
                 return (false);
@@ -239,10 +298,12 @@ void TaskPresolveProportionalVariables::run()
         return (true);
     };
 
-    std::unordered_set<VariablePtr> usedVariables;
+    std::vector<bool> isUsed(numberOfVariables, false);
 
-    for(auto& C : problem->numericConstraints)
+    for(size_t position = 0; position < problem->numericConstraints.size(); position++)
     {
+        auto& C = problem->numericConstraints[position];
+
         if(C->properties.isPresolveProtected || C->properties.hasNonalgebraicPart || C->valueLHS != C->valueRHS
             || !std::isfinite(C->valueRHS) || C->properties.hasQuadraticTerms || C->properties.hasMonomialTerms
             || C->properties.hasSignomialTerms || C->properties.hasNonlinearExpression)
@@ -267,7 +328,10 @@ void TaskPresolveProportionalVariables::run()
         auto& first = terms[0]->variable;
         auto& second = terms[1]->variable;
 
-        if(usedVariables.count(first) > 0 || usedVariables.count(second) > 0)
+        int indexOfFirst = indexOf(first);
+        int indexOfSecond = indexOf(second);
+
+        if(indexOfFirst < 0 || indexOfSecond < 0 || isUsed[indexOfFirst] || isUsed[indexOfSecond])
             continue;
 
         // Substituting a variable that is only in linear terms is left to the MIP solver
@@ -287,7 +351,7 @@ void TaskPresolveProportionalVariables::run()
 
         for(auto& S : { orient(terms[1], terms[0]), orient(terms[0], terms[1]) })
         {
-            if(isValid(S, C))
+            if(isValid(S, position))
                 candidates.push_back(S);
         }
 
@@ -298,8 +362,8 @@ void TaskPresolveProportionalVariables::run()
         // then the one with the higher index, for determinism
         auto rank = [&](const Substitution& S)
         {
-            return (std::make_tuple(
-                isDiscrete(S.eliminated) ? 1 : 0, numberOfNonlinearTerms[S.eliminated], -S.eliminated->getIndex()));
+            return (std::make_tuple(isDiscrete(S.eliminated) ? 1 : 0, numberOfNonlinearTerms[indexOf(S.eliminated)],
+                -S.eliminated->getIndex()));
         };
 
         auto best = std::min_element(candidates.begin(), candidates.end(),
@@ -311,8 +375,8 @@ void TaskPresolveProportionalVariables::run()
             best->representative->name, best->offset, C->name);
         buffer->edits.push_back(edit);
 
-        usedVariables.insert(first);
-        usedVariables.insert(second);
+        isUsed[indexOfFirst] = true;
+        isUsed[indexOfSecond] = true;
     }
 
     buffer->step.type = E_PresolveStepType::ProportionalVariables;
