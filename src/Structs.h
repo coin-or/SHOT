@@ -200,6 +200,9 @@ struct PresolveStep
     // The variables eliminated by substituting them with another variable
     int numberOfSubstitutedVariables = 0;
 
+    // The constraints added, e.g., by a Presolve callback
+    int numberOfAddedConstraints = 0;
+
     // The round of the reductions the step is in, or 0 for the bound tightening before them
     int round = 0;
 
