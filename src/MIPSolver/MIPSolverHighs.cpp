@@ -524,8 +524,13 @@ void MIPSolverHighs::initializeSolverSettings()
         break;
     }
 
-    int numberOfThreads = env->settings->getSetting<int>("Dual.MIP.NumberOfThreads");
-    prepareGlobalScheduler(numberOfThreads);
+    int numberOfThreads = getNumberOfThreadsSetting();
+
+    // The scheduler of HiGHS belongs to the thread that runs it, so an instance with its own number of threads, which
+    // runs in a thread of its own, leaves the scheduler of the calling thread alone
+    if(!numberOfThreadsOverride)
+        prepareGlobalScheduler(numberOfThreads);
+
     highsInstance.setOptionValue("threads", numberOfThreads);
 
     // The random seed is only set when it is not left at the default of the solver
@@ -1915,7 +1920,7 @@ void MIPSolverHighs::checkParameters() { }
 
 int MIPSolverHighs::getNumberOfExploredNodes() { return (static_cast<int>(highsInstance.getInfo().mip_node_count)); }
 
-int MIPSolverHighs::getNumberOfThreads() { return (env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")); }
+int MIPSolverHighs::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
 std::string MIPSolverHighs::getSolverVersion()
 {
