@@ -165,6 +165,14 @@ bool isSameProblem(const ProblemPtr& source, const ProblemPtr& copy, const std::
     return (passed);
 }
 
+// Whether an NLP solver other than SHOT itself is available. Without one, the solution of a nonconvex problem is only
+// feasible to the tolerances of SHOT, and it is a local solution whose gap is not closed.
+bool hasExternalNLPSolver()
+{
+    return (Solver::hasNLPSolver(ES_PrimalNLPSolver::Ipopt) || Solver::hasNLPSolver(ES_PrimalNLPSolver::Uno)
+        || Solver::hasNLPSolver(ES_PrimalNLPSolver::Conopt));
+}
+
 bool isClose(double first, double second)
 {
     if(std::isnan(first) || std::isnan(second))
@@ -2504,7 +2512,8 @@ bool presolveDefinitionSubstitutionTest()
         }
     }
 
-    if(objectiveValues.size() == 2 && std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-4)
+    if(hasExternalNLPSolver() && objectiveValues.size() == 2
+        && std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-4)
     {
         std::cout << "  The objective value is " << objectiveValues[0] << " with substitution and "
                   << objectiveValues[1] << " without.\n";
@@ -2707,7 +2716,11 @@ bool presolveEpigraphSubstitutionTest()
         auto solution = solver->getPrimalSolution();
         auto& point = solution.point;
 
-        if(!problem->areNumericConstraintsFulfilled(point, 1e-6) || !problem->areVariableBoundsFulfilled(point, 1e-6))
+        // The tolerance of SHOT for a nonlinear constraint, when no NLP solver polishes the solution
+        double tolerance = hasExternalNLPSolver() ? 1e-6 : 1e-5;
+
+        if(!problem->areNumericConstraintsFulfilled(point, tolerance)
+            || !problem->areVariableBoundsFulfilled(point, tolerance))
         {
             std::cout << "  The solution is not feasible (" << run << ").\n";
             passed = false;
@@ -2716,7 +2729,7 @@ bool presolveEpigraphSubstitutionTest()
         objectiveValues.push_back(solution.objValue);
     }
 
-    for(size_t i = 1; i < objectiveValues.size(); i++)
+    for(size_t i = 1; hasExternalNLPSolver() && i < objectiveValues.size(); i++)
     {
         if(std::abs(objectiveValues[0] - objectiveValues[i]) > 1e-4)
         {
