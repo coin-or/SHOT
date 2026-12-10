@@ -18,6 +18,7 @@
 #include "../Model/Problem.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace SHOT
 {
@@ -55,6 +56,141 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     int numberOfPasses = 0;
     bool anyBoundsUpdated = false;
 
+    // The constraints in the order of a pass: the linear, quadratic and, if used, nonlinear ones
+    std::vector<NumericConstraintPtr> constraints;
+    constraints.reserve(problem->linearConstraints.size() + problem->quadraticConstraints.size()
+        + (useNonlinearBoundTightening ? problem->nonlinearConstraints.size() : 0));
+
+    // Tightening with a constraint only reads and changes the bounds of its variables, so it gives the same bounds
+    // again unless one of them has changed since it was last used, also by the constraint itself. Later passes skip
+    // the other constraints. The indexes of the variables of constraint c are at [variableStart[c],
+    // variableStart[c + 1]) in variableIndexes, and a constraint with a variable that is not in the problem at its
+    // index is used in every pass.
+    size_t numberOfVariables = problem->allVariables.size();
+    std::vector<size_t> variableStart;
+    std::vector<int> variableIndexes;
+    std::vector<bool> isAlwaysUsed;
+    variableStart.reserve(constraints.capacity() + 1);
+    isAlwaysUsed.reserve(constraints.capacity());
+
+    auto addVariable = [&](const VariablePtr& V)
+    {
+        int index = V->getIndex();
+
+        if(index < 0 || index >= static_cast<int>(numberOfVariables) || problem->allVariables[index] != V)
+            isAlwaysUsed.back() = true;
+        else
+            variableIndexes.push_back(index);
+    };
+
+    auto startConstraint = [&](const NumericConstraintPtr& C)
+    {
+        constraints.push_back(C);
+        variableStart.push_back(variableIndexes.size());
+        isAlwaysUsed.push_back(false);
+    };
+
+    // The terms of a constraint can have a variable several times
+    auto endConstraint = [&]()
+    {
+        auto first = variableIndexes.begin() + static_cast<std::ptrdiff_t>(variableStart.back());
+        std::sort(first, variableIndexes.end());
+        variableIndexes.erase(std::unique(first, variableIndexes.end()), variableIndexes.end());
+    };
+
+    auto addLinearTerms = [&](const LinearTerms& terms)
+    {
+        for(auto& T : terms)
+            addVariable(T->variable);
+    };
+
+    auto addQuadraticTerms = [&](const QuadraticTerms& terms)
+    {
+        for(auto& T : terms)
+        {
+            addVariable(T->firstVariable);
+            addVariable(T->secondVariable);
+        }
+    };
+
+    for(auto& C : problem->linearConstraints)
+    {
+        startConstraint(C);
+        addLinearTerms(C->linearTerms);
+        endConstraint();
+    }
+
+    for(auto& C : problem->quadraticConstraints)
+    {
+        startConstraint(C);
+        addLinearTerms(C->linearTerms);
+        addQuadraticTerms(C->quadraticTerms);
+        endConstraint();
+    }
+
+    if(useNonlinearBoundTightening)
+    {
+        for(auto& C : problem->nonlinearConstraints)
+        {
+            startConstraint(C);
+            addLinearTerms(C->linearTerms);
+            addQuadraticTerms(C->quadraticTerms);
+
+            for(auto& T : C->monomialTerms)
+            {
+                for(auto& V : T->variables)
+                    addVariable(V);
+            }
+
+            for(auto& T : C->signomialTerms)
+            {
+                for(auto& E : T->elements)
+                    addVariable(E->variable);
+            }
+
+            if(C->nonlinearExpression)
+            {
+                Variables variables;
+                C->nonlinearExpression->appendNonlinearVariables(variables);
+
+                for(auto& V : variables)
+                    addVariable(V);
+            }
+
+            endConstraint();
+        }
+    }
+
+    variableStart.push_back(variableIndexes.size());
+
+    // Each use of a constraint gets the next stamp. A variable has the stamp of the use that last changed its bounds,
+    // which are kept to find the changes.
+    std::vector<size_t> lastUseOfConstraint(constraints.size(), 0);
+    std::vector<size_t> lastChangeOfVariable(numberOfVariables, 0);
+    std::vector<double> lowerBounds(numberOfVariables);
+    std::vector<double> upperBounds(numberOfVariables);
+    size_t stamp = 0;
+
+    for(size_t i = 0; i < numberOfVariables; i++)
+    {
+        lowerBounds[i] = problem->allVariables[i]->lowerBound;
+        upperBounds[i] = problem->allVariables[i]->upperBound;
+    }
+
+    auto hasChangedVariable = [&](size_t c)
+    {
+        if(isAlwaysUsed[c] || lastUseOfConstraint[c] == 0)
+            return (true);
+
+        for(size_t k = variableStart[c]; k < variableStart[c + 1]; k++)
+        {
+            if(lastChangeOfVariable[variableIndexes[k]] >= lastUseOfConstraint[c])
+                return (true);
+        }
+
+        return (false);
+    };
+
     for(int i = 0; i < numberOfIterations; i++)
     {
         bool boundsUpdated = false;
@@ -62,7 +198,7 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
 
         env->output->outputDebug(fmt::format("  Bound tightening pass {} of {}.", i + 1, numberOfIterations));
 
-        for(auto& C : problem->linearConstraints)
+        for(size_t c = 0; c < constraints.size(); c++)
         {
             if(stopwatch.elapsed() > timeEnd)
             {
@@ -70,41 +206,25 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
                 break;
             }
 
-            boundsUpdated = problem->doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
-        }
+            if(!hasChangedVariable(c))
+                continue;
 
-        anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
+            stamp++;
+            lastUseOfConstraint[c] = stamp;
 
-        if(stopTightening)
-            break;
+            boundsUpdated = problem->doFBBTOnConstraint(constraints[c], stopwatch, timeEnd) || boundsUpdated;
 
-        for(auto& C : problem->quadraticConstraints)
-        {
-            if(stopwatch.elapsed() > timeEnd)
+            for(size_t k = variableStart[c]; k < variableStart[c + 1]; k++)
             {
-                stopTightening = true;
-                break;
-            }
+                int index = variableIndexes[k];
+                auto& V = problem->allVariables[index];
 
-            boundsUpdated = problem->doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
-        }
-
-        anyBoundsUpdated = anyBoundsUpdated || boundsUpdated;
-
-        if(stopTightening)
-            break;
-
-        if(useNonlinearBoundTightening)
-        {
-            for(auto& C : problem->nonlinearConstraints)
-            {
-                if(stopwatch.elapsed() > timeEnd)
+                if(V->lowerBound != lowerBounds[index] || V->upperBound != upperBounds[index])
                 {
-                    stopTightening = true;
-                    break;
+                    lowerBounds[index] = V->lowerBound;
+                    upperBounds[index] = V->upperBound;
+                    lastChangeOfVariable[index] = stamp;
                 }
-
-                boundsUpdated = problem->doFBBTOnConstraint(C, stopwatch, timeEnd) || boundsUpdated;
             }
         }
 

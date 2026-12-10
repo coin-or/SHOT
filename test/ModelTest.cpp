@@ -100,6 +100,7 @@ bool ModelTestKnownSignSimplification();
 bool ModelTestConstantPowerSimplification();
 bool ModelTestComplementarityReformulation();
 bool ModelTestProductOfSums();
+bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -587,6 +588,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 83:
         passed = ModelTestProductOfSums();
+        break;
+    case 84:
+        passed = ModelTestBoundTighteningSkipsUnchangedConstraints();
         break;
     default:
         passed = false;
@@ -8468,6 +8472,140 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
     if(numberOfTightenedVariables == 0)
     {
         std::cout << "  FAILED: no bounds were tightened in the instances.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+bool ModelTestBoundTighteningSkipsUnchangedConstraints()
+{
+    // A chain of equalities x_i - x_(i-1) = 0, listed from its end, so that the bound x_0 in [0, 1] only moves one link
+    // further in each pass, two quadratic constraints that share their variables, and many constraints that no pass
+    // tightens. Later passes only use the constraints whose variables have changed since they were last used, which
+    // must give the bounds and the number of passes of using all the constraints in each pass.
+
+    bool passed = true;
+
+    const int chainLength = 30;
+    const int numberOfOtherConstraints = 2000;
+    const int maxPasses = 100;
+
+    auto createProblem = [&](EnvironmentPtr env)
+    {
+        DisableBoundTighteningTimeLimit(env);
+        env->settings->updateSetting("Presolve.FeasibilityBased.MaxPasses", maxPasses);
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "chain";
+
+        Variables chain;
+
+        for(int i = 0; i < chainLength; i++)
+        {
+            chain.push_back(std::make_shared<Variable>(
+                "x" + std::to_string(i), E_VariableType::Real, i == 0 ? 0.0 : -100.0, i == 0 ? 1.0 : 100.0));
+        }
+
+        problem->add(chain);
+
+        auto w = std::make_shared<Variable>("w", E_VariableType::Real, -5.0, 5.0);
+        auto v = std::make_shared<Variable>("v", E_VariableType::Real, -5.0, 5.0);
+        problem->add(Variables { w, v });
+
+        Variables others;
+
+        for(int k = 0; k < numberOfOtherConstraints; k++)
+        {
+            others.push_back(std::make_shared<Variable>("y" + std::to_string(k), E_VariableType::Real, 0.0, 10.0));
+            others.push_back(std::make_shared<Variable>("z" + std::to_string(k), E_VariableType::Real, 0.0, 10.0));
+        }
+
+        problem->add(others);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, chain[chainLength - 1]));
+        problem->add(objective);
+
+        for(int i = chainLength - 1; i >= 1; i--)
+        {
+            auto constraint = std::make_shared<LinearConstraint>("c" + std::to_string(i), 0.0, 0.0);
+            constraint->add(std::make_shared<LinearTerm>(1.0, chain[i]));
+            constraint->add(std::make_shared<LinearTerm>(-1.0, chain[i - 1]));
+            problem->add(constraint);
+        }
+
+        // x_3^2 + w^2 <= 2 and w^2 + v^2 <= 1 tighten w and v, and are used again when x_3 is tightened
+        auto q1 = std::make_shared<QuadraticConstraint>("q1", SHOT_DBL_MIN, 2.0);
+        q1->add(std::make_shared<QuadraticTerm>(1.0, chain[3], chain[3]));
+        q1->add(std::make_shared<QuadraticTerm>(1.0, w, w));
+        problem->add(q1);
+
+        auto q2 = std::make_shared<QuadraticConstraint>("q2", SHOT_DBL_MIN, 1.0);
+        q2->add(std::make_shared<QuadraticTerm>(1.0, w, w));
+        q2->add(std::make_shared<QuadraticTerm>(1.0, v, v));
+        problem->add(q2);
+
+        // y_k + z_k <= 15 holds for all the bounds
+        for(int k = 0; k < numberOfOtherConstraints; k++)
+        {
+            auto constraint = std::make_shared<LinearConstraint>("o" + std::to_string(k), SHOT_DBL_MIN, 15.0);
+            constraint->add(std::make_shared<LinearTerm>(1.0, others[2 * k]));
+            constraint->add(std::make_shared<LinearTerm>(1.0, others[2 * k + 1]));
+            problem->add(constraint);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    auto solver = std::make_unique<Solver>();
+    auto problem = createProblem(solver->getEnvironment());
+    auto result = FeasibilityBasedBoundTightening::run(problem);
+
+    auto referenceSolver = std::make_unique<Solver>();
+    auto referenceProblem = createProblem(referenceSolver->getEnvironment());
+    int referencePasses = 0;
+
+    for(int i = 0; i < maxPasses; i++)
+    {
+        bool boundsUpdated = false;
+        referencePasses++;
+
+        for(auto& C : referenceProblem->linearConstraints)
+            boundsUpdated = BoundTighteningReference::tightenConstraint(referenceProblem, C) || boundsUpdated;
+
+        for(auto& C : referenceProblem->quadraticConstraints)
+            boundsUpdated = BoundTighteningReference::tightenConstraint(referenceProblem, C) || boundsUpdated;
+
+        if(!boundsUpdated)
+            break;
+    }
+
+    if(!AreVariableBoundsEqual(problem->allVariables, referenceProblem->allVariables, problem->name))
+        passed = false;
+
+    if(result.numberOfPasses != referencePasses)
+    {
+        std::cout << "  FAILED: " << result.numberOfPasses << " passes, but the reference needs " << referencePasses
+                  << ".\n";
+        passed = false;
+    }
+
+    // The chain needs a pass for each link, and one that tightens nothing
+    if(referencePasses != chainLength)
+    {
+        std::cout << "  FAILED: the reference needs " << referencePasses << " passes instead of " << chainLength
+                  << ".\n";
+        passed = false;
+    }
+
+    auto& last = problem->allVariables[chainLength - 1];
+
+    if(last->lowerBound != 0.0 || last->upperBound != 1.0)
+    {
+        std::cout << "  FAILED: the end of the chain has the bounds [" << last->lowerBound << ", " << last->upperBound
+                  << "] instead of [0, 1].\n";
         passed = false;
     }
 

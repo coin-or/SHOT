@@ -298,6 +298,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   instead of 22 s. An optimal solution of the scaled problem that is not
   feasible or optimal in the original one is solved further without scaling
   ([#359]).
+- Feasibility-based bound tightening only uses a constraint again in a later
+  pass if the bounds of one of its variables have changed since it was last
+  used, since it would give the same bounds otherwise. The bounds and the
+  number of passes are the same, but a contradiction is only counted once.
+  E.g., five passes over a million constraints take 1.3 s instead of reaching
+  the time limit of 2 s ([#390]).
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
@@ -888,6 +894,7 @@ Changes since SHOT 1.1.
 [#382]: https://github.com/coin-or/SHOT/pull/382
 [#383]: https://github.com/coin-or/SHOT/pull/383
 [#387]: https://github.com/coin-or/SHOT/pull/387
+[#390]: https://github.com/coin-or/SHOT/pull/390
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
