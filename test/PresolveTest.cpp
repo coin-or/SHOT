@@ -1373,10 +1373,11 @@ ProblemPtr createProportionalModel(EnvironmentPtr env)
     problem->numericConstraints.back()->valueLHS = 1.0;
     problem->numericConstraints.back()->valueRHS = 1.0;
 
-    // u - 3.0000000000000004 * v + x <= 5, where u = 3v leaves the coefficient -4.4e-16 of v
+    // u - 3.000000000000001 * v + x <= 5, where u = 3v leaves the coefficient -8.9e-16 of v and v = u / 3 the
+    // coefficient -2.2e-16 of u
     auto r5 = std::make_shared<LinearConstraint>("r5", SHOT_DBL_MIN, 5.0);
     r5->add(std::make_shared<LinearTerm>(1.0, u));
-    r5->add(std::make_shared<LinearTerm>(-3.0000000000000004, v));
+    r5->add(std::make_shared<LinearTerm>(-3.000000000000001, v));
     r5->add(std::make_shared<LinearTerm>(1.0, x));
     problem->add(r5);
 
