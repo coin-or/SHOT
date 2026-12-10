@@ -1,4 +1,10 @@
 @PACKAGE_INIT@
 
+if(@USE_EXTERNAL_CPPAD@)
+    include(CMakeFindDependencyMacro)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+    find_dependency(CPPAD)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/SHOTTargets.cmake")
 check_required_components(SHOT)
