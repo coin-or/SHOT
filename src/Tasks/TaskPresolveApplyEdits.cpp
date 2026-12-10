@@ -62,9 +62,10 @@ void TaskPresolveApplyEdits::run()
     if(result.numberOfAppliedEdits > 0)
         record->isChangedInRound = true;
 
-    // A step in a later round of the reductions is only shown if it has changed the problem
-    if(buffer->hasStep && (buffer->step.round <= 1 || result.numberOfAppliedEdits > 0))
+    // Keep later rounds that changed the problem or encountered a contradiction.
+    if(buffer->hasStep && (buffer->step.round <= 1 || result.numberOfAppliedEdits > 0 || result.isInfeasible))
     {
+        buffer->step.numberOfContradictions = result.isInfeasible ? 1 : 0;
         buffer->step.numberOfTightenedVariables = result.numberOfTightenedVariables;
         buffer->step.numberOfFoldedVariables = result.numberOfFoldedVariables;
         buffer->step.numberOfRemovedConstraints = result.numberOfRemovedConstraints;

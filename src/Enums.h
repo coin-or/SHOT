@@ -57,7 +57,8 @@ enum class E_PresolveStepType
     BigM,
     ProportionalVariables,
     Monotonicity,
-    Substitution
+    Substitution,
+    InitialPOA
 };
 
 enum class E_Convexity

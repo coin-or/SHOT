@@ -270,6 +270,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `PresolveFBBTReformulated`), and bound tightening after the primal bound has
   improved is `bound tightening during the solution`
   (`BoundTighteningDuringSolution`) instead of a part of it ([#376]).
+- The presolve report shows, for the original and the reformulated problem,
+  what each technique changed over all its steps, e.g., `4 variables
+  tightened` or `1 constraint removed`, the techniques that changed nothing,
+  why a technique stopped early, and the objective bounds. The table with one
+  row for each step is shown with `Output.Console.LogLevel=1`. The problem
+  instance report has a **Presolved** column. The initial polyhedral outer
+  approximation is a presolve step (`InitialPOA`) with the linear constraints
+  it added (`numberOfAddedLinearizations`) and the problems it solved
+  (`numberOfDirectionalSolves`). `numberOfTightenedVariables` of a step also
+  counts variables that an earlier step has already tightened.
 - The output of bound tightening is one line for each method, with the number
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the

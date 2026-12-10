@@ -45,7 +45,8 @@ public:
 private:
     PresolveRecordPtr record;
 
-    void createPOA();
+    // Adds the outer approximation to the source problem, and records what it did in the step
+    void createPOA(PresolveStep& step);
 
     // Creates a solver for a convex relaxation of the source problem, whose cuts are used in the outer approximation
     std::shared_ptr<NLPSolverSHOT> createPOASolver(ProblemPtr problem);

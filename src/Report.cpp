@@ -521,21 +521,245 @@ void Report::outputModelingSystemReport(ES_ModelingSystem system, std::string fi
     env->output->outputInfo("");
 }
 
+namespace
+{
+    struct PresolveTechnique
+    {
+        PresolveStep total;
+        int tighteningSteps = 0;
+    };
+
+    std::vector<PresolveTechnique> summarizePresolveTechniques(const std::vector<PresolveStep>& steps)
+    {
+        // Keep the execution order, combining follow-up tightening and repeated reduction rounds by technique.
+        std::vector<PresolveTechnique> totals;
+
+        for(const auto& step : steps)
+        {
+            auto it = totals.begin();
+
+            while(it != totals.end() && it->total.type != step.type)
+                ++it;
+
+            if(it == totals.end())
+            {
+                totals.emplace_back();
+                it = std::prev(totals.end());
+                it->total.type = step.type;
+                it->total.description = step.description;
+
+                if(step.type == E_PresolveStepType::FeasibilityBased)
+                    it->total.description = "Feasibility-based";
+                else if(step.type == E_PresolveStepType::OptimalityBased)
+                    it->total.description = "Optimality-based";
+                else if(step.type == E_PresolveStepType::FoldFixedVariables)
+                    it->total.description = "Fixed-variable folding";
+            }
+
+            if(step.numberOfTightenedVariables > 0)
+                ++it->tighteningSteps;
+
+            auto& total = it->total;
+            total.numberOfTightenedVariables += step.numberOfTightenedVariables;
+            total.numberOfFoldedVariables += step.numberOfFoldedVariables;
+            total.numberOfRemovedConstraints += step.numberOfRemovedConstraints;
+            total.numberOfRemovedConstraintSides += step.numberOfRemovedConstraintSides;
+            total.numberOfAddedConstraints += step.numberOfAddedConstraints;
+            total.numberOfTightenedCoefficients += step.numberOfTightenedCoefficients;
+            total.numberOfSubstitutedVariables += step.numberOfSubstitutedVariables;
+            total.numberOfAddedLinearizations += step.numberOfAddedLinearizations;
+            total.numberOfContradictions += step.numberOfContradictions;
+
+            if(!step.stopReason.empty())
+                total.stopReason = step.stopReason;
+        }
+
+        return totals;
+    }
+
+    // A row of the presolve summary, with the label as " - label:"
+    std::string formatPresolveRow(const std::string& label, const std::string& result)
+    {
+        return (fmt::format(" {:35s}{}", label.empty() ? "" : " - " + label + ":", result));
+    }
+
+    void writePresolveRow(const EnvironmentPtr& env, const std::string& label, const std::string& result)
+    {
+        env->output->outputInfo(formatPresolveRow(label, result));
+    }
+
+    // The entries are separated by commas and wrapped between entries within the 116-column console report
+    void writePresolveList(const EnvironmentPtr& env, std::string label, const std::vector<std::string>& entries)
+    {
+        std::string line;
+
+        for(const auto& name : entries)
+        {
+            if(!line.empty() && line.size() + 2 + name.size() > 80)
+            {
+                writePresolveRow(env, label, line);
+                label.clear();
+                line.clear();
+            }
+
+            if(!line.empty())
+                line += ", ";
+
+            line += name;
+        }
+
+        if(!line.empty())
+            writePresolveRow(env, label, line);
+    }
+
+    void addPresolveChange(std::vector<std::string>& changes, int count, const char* singular, const char* plural)
+    {
+        if(count > 0)
+            changes.push_back(fmt::format("{} {}", count, count == 1 ? singular : plural));
+    }
+
+    void writePresolveDetailLine(const EnvironmentPtr& env, const std::string& line, bool debug)
+    {
+        if(debug)
+            env->output->outputDebug(line);
+        else
+            env->output->outputInfo(line);
+    }
+
+    // A label too long for its column is on a line of its own
+    void writePresolveDetailRow(const EnvironmentPtr& env, bool debug, std::string label, const std::string& tightened,
+        const std::string& work, const std::string& time)
+    {
+        if(label.size() >= 35)
+        {
+            writePresolveDetailLine(env, " " + label, debug);
+            label.clear();
+        }
+
+        writePresolveDetailLine(env, fmt::format(" {:35s}{:20s} {:20s} {}", label, tightened, work, time), debug);
+    }
+} // namespace
+
+void Report::outputPresolveReport(const PresolveProblemSummary& summary, const ProblemPtr& problem)
+{
+    bool reformulated = problem->properties.isReformulated;
+    env->output->outputInfo("");
+    env->output->outputInfo(
+        fmt::format(" {:35s}{:.2f} s", reformulated ? "Reformulated problem:" : "Original problem:", summary.time));
+
+    if(env->results->isInfeasibilityProven)
+        writePresolveRow(env, "Infeasible", "Presolve proved the problem infeasible.");
+    else if(summary.numberOfContradictions > 0)
+    {
+        if(problem->hasArtificialBounds() || env->problem->hasArtificialBounds())
+            env->output->outputWarning(
+                formatPresolveRow("Bound contradiction", "Artificial bounds prevent an infeasibility proof."));
+        else
+            env->output->outputWarning(
+                formatPresolveRow("Bound contradiction", "SHOT continues with Presolve.TerminateIfInfeasible off."));
+    }
+
+    if(env->tasks->isTerminated())
+        writePresolveRow(env, "Stopped early", "Solver termination requested.");
+
+    std::vector<std::string> unchanged;
+
+    for(const auto& technique : summarizePresolveTechniques(summary.steps))
+    {
+        const auto& total = technique.total;
+        std::vector<std::string> changes;
+
+        if(total.type == E_PresolveStepType::Monotonicity)
+            addPresolveChange(changes, total.numberOfTightenedVariables, "variable fixed", "variables fixed");
+        else if(technique.tighteningSteps > 1)
+            changes.push_back(fmt::format("{} variable tightenings across {} steps", total.numberOfTightenedVariables,
+                technique.tighteningSteps));
+        else
+            addPresolveChange(changes, total.numberOfTightenedVariables, "variable tightened", "variables tightened");
+
+        addPresolveChange(changes, total.numberOfFoldedVariables, "variable folded", "variables folded");
+        addPresolveChange(changes, total.numberOfSubstitutedVariables, "variable substituted", "variables substituted");
+        addPresolveChange(changes, total.numberOfRemovedConstraints, "constraint removed", "constraints removed");
+        addPresolveChange(
+            changes, total.numberOfRemovedConstraintSides, "constraint side removed", "constraint sides removed");
+        addPresolveChange(changes, total.numberOfAddedConstraints, "constraint added", "constraints added");
+        addPresolveChange(
+            changes, total.numberOfTightenedCoefficients, "coefficient tightened", "coefficients tightened");
+        addPresolveChange(changes, total.numberOfAddedLinearizations, "linearization added", "linearizations added");
+        addPresolveChange(changes, total.numberOfContradictions, "bound contradiction", "bound contradictions");
+
+        if(!changes.empty())
+            writePresolveList(env, total.description, changes);
+        else if(total.stopReason.empty())
+            unchanged.push_back(total.description);
+
+        if(!total.stopReason.empty())
+            writePresolveRow(env, "Stopped early", fmt::format("{} ({})", total.description, total.stopReason));
+    }
+
+    if(summary.steps.empty() && !env->tasks->isTerminated())
+        writePresolveRow(env, "Techniques", "None run");
+
+    if(!reformulated && summary.numberOfRounds > 0)
+    {
+        const auto& original = env->problem->properties;
+        const auto& presolved = problem->properties;
+
+        if(original.numberOfNumericConstraints != presolved.numberOfNumericConstraints)
+            writePresolveRow(env, "Constraints",
+                fmt::format("{} -> {}", original.numberOfNumericConstraints, presolved.numberOfNumericConstraints));
+
+        if(original.getClassification() != presolved.getClassification())
+            writePresolveRow(env, "Problem class",
+                fmt::format("{} -> {}", original.getClassification(), presolved.getClassification()));
+    }
+
+    if(summary.objectiveLowerBound && summary.objectiveUpperBound)
+    {
+        double lower = *summary.objectiveLowerBound;
+        double upper = *summary.objectiveUpperBound;
+
+        if(problem->objectiveFunction->direction != env->problem->objectiveFunction->direction)
+        {
+            std::swap(lower, upper);
+            lower = -lower;
+            upper = -upper;
+        }
+
+        const auto& original = env->presolveSummary.originalProblem;
+
+        if(!reformulated || !original.objectiveLowerBound || !original.objectiveUpperBound
+            || lower > *original.objectiveLowerBound || upper < *original.objectiveUpperBound)
+            writePresolveRow(env, "Objective bounds", fmt::format("[{:g}, {:g}]", lower, upper));
+    }
+
+    writePresolveList(env, "No change", unchanged);
+
+    if(!summary.steps.empty() && env->output->isDebugActive())
+        outputPresolveDetails(summary.steps, reformulated, true);
+}
+
 void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool isReformulatedProblem)
 {
-    std::string problem = isReformulatedProblem ? "reformulated problem" : "original problem";
+    outputPresolveDetails(steps, isReformulatedProblem, false);
+}
 
-    env->output->outputInfo("");
+void Report::outputPresolveDetails(const std::vector<PresolveStep>& steps, bool isReformulatedProblem, bool debug)
+{
+    writePresolveDetailLine(env, "", debug);
 
     if(steps.empty())
     {
-        env->output->outputInfo(fmt::format(" Presolve is not used on the {}.", problem));
+        writePresolveDetailLine(env,
+            fmt::format(
+                " Presolve is not used on the {} problem.", isReformulatedProblem ? "reformulated" : "original"),
+            debug);
         return;
     }
 
-    env->output->outputInfo(
-        fmt::format(" {:<51}{:>20}   {:<20}{:>10}", isReformulatedProblem ? "Reformulated problem" : "Original problem",
-            "Variables tightened", "Work", "Time (s)"));
+    writePresolveDetailRow(env, debug,
+        isReformulatedProblem ? "Reformulated problem:" : "Original problem:", "Variables tightened", "Work",
+        "Time (s)");
 
     for(auto& S : steps)
     {
@@ -586,31 +810,189 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             tightened = "";
             work = fmt::format("{} substituted", S.numberOfSubstitutedVariables);
             break;
+        case E_PresolveStepType::InitialPOA:
+            tightened = "";
+            work = fmt::format("{} {}", S.numberOfAddedLinearizations,
+                S.numberOfAddedLinearizations == 1 ? "linearization" : "linearizations");
+            break;
         }
 
         // The first round of the reductions follows the bound tightening, and the later ones are numbered
         std::string description = (S.round > 1) ? fmt::format("{}, round {}", S.description, S.round) : S.description;
 
-        env->output->outputInfo(
-            fmt::format("  - {:<48}{:>20}   {:<20}{:>10.2f}", description, tightened, work, S.time));
+        writePresolveDetailRow(env, debug, " - " + description + ":", tightened, work, fmt::format("{:.2f}", S.time));
 
         if(S.objectiveCutoff)
-            env->output->outputInfo(fmt::format("      with the objective cutoff {:g}", *S.objectiveCutoff));
+            writePresolveDetailLine(
+                env, fmt::format("      with the objective cutoff {:g}", *S.objectiveCutoff), debug);
+
+        if(S.numberOfDirectionalSolves > 0)
+        {
+            writePresolveDetailLine(env,
+                fmt::format("      with {} {} minimizing or maximizing a variable", S.numberOfDirectionalSolves,
+                    S.numberOfDirectionalSolves == 1 ? "problem" : "problems"),
+                debug);
+        }
 
         if(S.numberOfContradictions > 0)
         {
-            env->output->outputInfo(
-                fmt::format("      {} bounds would have emptied the domains of variables", S.numberOfContradictions));
+            writePresolveDetailLine(env,
+                fmt::format("      {} bounds would have emptied the domains of variables", S.numberOfContradictions),
+                debug);
         }
 
         if(!S.stopReason.empty())
-            env->output->outputInfo(fmt::format("      stopped: {}", S.stopReason));
+            writePresolveDetailLine(env, fmt::format("      stopped: {}", S.stopReason), debug);
     }
 }
 
+namespace
+{
+    std::string describeObjective(const ObjectiveFunctionProperties& objective)
+    {
+        std::string description;
+
+        switch(objective.classification)
+        {
+        case(E_ObjectiveFunctionClassification::Linear):
+            description = "linear";
+            break;
+
+        case(E_ObjectiveFunctionClassification::Quadratic):
+            description = "quadratic";
+            break;
+
+        case(E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear):
+            description = "quadratic but considered as nonlinear";
+            break;
+
+        case(E_ObjectiveFunctionClassification::Signomial):
+            description = "signomial";
+            break;
+
+        case(E_ObjectiveFunctionClassification::Nonlinear):
+            description = "nonlinear";
+            break;
+
+        case(E_ObjectiveFunctionClassification::GeneralizedSignomial):
+            description = "generalized signomial";
+            break;
+
+        case(E_ObjectiveFunctionClassification::Nonalgebraic):
+            description = "nonalgebraic";
+            break;
+
+        default:
+            description = "unknown";
+            break;
+        }
+
+        switch(objective.convexity)
+        {
+        case(E_Convexity::Linear):
+            break;
+
+        case(E_Convexity::Convex):
+            description += ", convex";
+            break;
+
+        case(E_Convexity::Concave):
+            description += ", concave";
+            break;
+
+        case(E_Convexity::Nonconvex):
+            description += ", nonconvex";
+            break;
+
+        default:
+            break;
+        }
+
+        return (description);
+    }
+
+    // A column of the problem instance report: the original, presolved or reformulated problem
+    struct ModelColumn
+    {
+        const char* heading;
+        const Problem* problem;
+        std::string classification;
+        std::string objectiveType;
+        size_t width;
+    };
+
+    ModelColumn createModelColumn(const char* heading, const ProblemPtr& problem)
+    {
+        auto classification = problem->properties.getClassification();
+        auto objectiveType = describeObjective(problem->objectiveFunction->properties);
+        // Keep the customary spacing, allowing extra room for longer classifications.
+        size_t width = std::max({ size_t(21), classification.size() + 1, objectiveType.size() + 1 });
+        return (ModelColumn { heading, problem.get(), std::move(classification), std::move(objectiveType), width });
+    }
+
+    // A row with a value for each column, where the last value is not padded
+    void writeModelRow(const EnvironmentPtr& env, const char* label, const std::vector<ModelColumn>& columns,
+        const std::vector<std::string>& values)
+    {
+        std::string row = fmt::format(" {:35s}", label);
+
+        for(size_t i = 0; i < columns.size(); i++)
+        {
+            if(i + 1 == columns.size())
+                row += values[i];
+            else
+                row += fmt::format("{:{}}", values[i], columns[i].width);
+        }
+
+        env->output->outputInfo(row);
+    }
+
+    // A row of counts, which is left out if they are all zero
+    void writeModelCounts(const EnvironmentPtr& env, const char* label, const std::vector<ModelColumn>& columns,
+        const std::vector<int>& counts)
+    {
+        bool hasNonzeroCount = false;
+        std::vector<std::string> values;
+
+        for(int count : counts)
+        {
+            hasNonzeroCount = hasNonzeroCount || (count != 0);
+            values.push_back(std::to_string(count));
+        }
+
+        if(hasNonzeroCount)
+            writeModelRow(env, label, columns, values);
+    }
+
+    void writeModelCount(const EnvironmentPtr& env, const char* label, const std::vector<ModelColumn>& columns,
+        int ProblemProperties::* count)
+    {
+        std::vector<int> counts;
+
+        for(const auto& column : columns)
+            counts.push_back(column.problem->properties.*count);
+
+        writeModelCounts(env, label, columns, counts);
+    }
+
+    void writeTransformation(const EnvironmentPtr& env, const char* label, size_t resultColumn, int count)
+    {
+        env->output->outputInfo(fmt::format(" {:{}}{}", label, resultColumn, count));
+    }
+} // namespace
+
 void Report::outputProblemInstanceReport()
 {
-    bool isReformulated = (env->problem == env->reformulatedProblem) ? false : true;
+    std::vector<ModelColumn> columns;
+    columns.push_back(createModelColumn("Original", env->problem));
+
+    if(env->isPresolved && env->presolvedProblem)
+        columns.push_back(createModelColumn("Presolved", env->presolvedProblem));
+
+    bool isReformulated = env->reformulatedProblem && env->problem != env->reformulatedProblem;
+
+    if(isReformulated)
+        columns.push_back(createModelColumn("Reformulated", env->reformulatedProblem));
 
     env->output->outputInfo("");
 
@@ -626,323 +1008,88 @@ void Report::outputProblemInstanceReport()
 
     env->output->outputInfo("");
 
-    if(isReformulated)
-        env->output->outputInfo(fmt::format(" {:35s}{:21s}{:s}", "", "Original", "Reformulated"));
-    else
-        env->output->outputInfo(fmt::format(" {:35s}{:21s}{:s}", "", "Original", ""));
+    std::vector<std::string> headings;
+    std::vector<std::string> classifications;
+    std::vector<std::string> directions;
+    std::vector<std::string> objectiveTypes;
+    std::vector<int> numbersOfConstraints;
+    std::vector<int> numbersOfLinearConstraints;
+    bool hasSpecialOrderedSets = false;
 
-    env->output->outputInfo("");
-
-    std::string problemClassificationOrig = env->problem->properties.getClassification();
-    std::string problemClassificationRef
-        = isReformulated ? env->reformulatedProblem->properties.getClassification() : "";
-
-    env->output->outputInfo(fmt::format(
-        " {:35s}{:21s}{:s}", "Problem classification:", problemClassificationOrig, problemClassificationRef));
-
-    std::string objectiveClassificationOrig;
-    std::string objectiveClassificationRef = "";
-    std::string objectiveDirectionOrig
-        = env->problem->objectiveFunction->properties.isMinimize ? "minimize" : "maximize";
-    std::string objectiveDirectionRef = "";
-
-    switch(static_cast<E_ObjectiveFunctionClassification>(env->problem->objectiveFunction->properties.classification))
+    for(const auto& column : columns)
     {
-    case(E_ObjectiveFunctionClassification::Linear):
-        objectiveClassificationOrig = "linear";
-        break;
+        const auto& properties = column.problem->properties;
 
-    case(E_ObjectiveFunctionClassification::Quadratic):
-        objectiveClassificationOrig = "quadratic";
-        break;
-
-    case(E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear):
-        objectiveClassificationOrig = "quadratic but considered as nonlinear";
-        break;
-
-    case(E_ObjectiveFunctionClassification::Signomial):
-        objectiveClassificationOrig = "signomial";
-        break;
-
-    case(E_ObjectiveFunctionClassification::Nonlinear):
-        objectiveClassificationOrig = "nonlinear";
-        break;
-
-    case(E_ObjectiveFunctionClassification::GeneralizedSignomial):
-        objectiveClassificationOrig = "generalized signomial";
-        break;
-
-    case(E_ObjectiveFunctionClassification::Nonalgebraic):
-        objectiveClassificationOrig = "nonalgebraic";
-        break;
-
-    default:
-        objectiveClassificationOrig = "unknown";
-        break;
+        headings.push_back(column.heading);
+        classifications.push_back(column.classification);
+        directions.push_back(column.problem->objectiveFunction->properties.isMinimize ? "minimize" : "maximize");
+        objectiveTypes.push_back(column.objectiveType);
+        numbersOfConstraints.push_back(
+            properties.numberOfNumericConstraints - (isReformulated ? 0 : properties.numberOfAddedLinearizations));
+        numbersOfLinearConstraints.push_back(
+            properties.numberOfLinearConstraints - properties.numberOfAddedLinearizations);
+        hasSpecialOrderedSets = hasSpecialOrderedSets || (properties.numberOfSpecialOrderedSets > 0);
     }
 
-    switch(static_cast<E_Convexity>(env->problem->objectiveFunction->properties.convexity))
-    {
-    case(E_Convexity::Linear):
-        break;
-
-    case(E_Convexity::Convex):
-        objectiveClassificationOrig += ", convex";
-        break;
-
-    case(E_Convexity::Concave):
-        objectiveClassificationOrig += ", concave";
-        break;
-
-    case(E_Convexity::Nonconvex):
-        objectiveClassificationOrig += ", nonconvex";
-        break;
-
-    default:
-        break;
-    }
-
-    if(isReformulated)
-    {
-        objectiveDirectionRef
-            = env->reformulatedProblem->objectiveFunction->properties.isMinimize ? "minimize" : "maximize";
-
-        switch(static_cast<E_ObjectiveFunctionClassification>(
-            env->reformulatedProblem->objectiveFunction->properties.classification))
-        {
-
-        case(E_ObjectiveFunctionClassification::Linear):
-            objectiveClassificationRef = "linear";
-            break;
-
-        case(E_ObjectiveFunctionClassification::Quadratic):
-            objectiveClassificationRef = "quadratic";
-            break;
-
-        case(E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear):
-            objectiveClassificationRef = "quadratic but considered as nonlinear";
-            break;
-
-        case(E_ObjectiveFunctionClassification::Signomial):
-            objectiveClassificationRef = "signomial";
-            break;
-
-        case(E_ObjectiveFunctionClassification::Nonlinear):
-            objectiveClassificationRef = "nonlinear";
-            break;
-
-        case(E_ObjectiveFunctionClassification::GeneralizedSignomial):
-            objectiveClassificationRef = "generalized signomial";
-            break;
-
-        case(E_ObjectiveFunctionClassification::Nonalgebraic):
-            objectiveClassificationRef = "nonalgebraic";
-            break;
-
-        default:
-            objectiveClassificationRef = "unknown";
-            break;
-        }
-
-        switch(static_cast<E_Convexity>(env->reformulatedProblem->objectiveFunction->properties.convexity))
-        {
-        case(E_Convexity::Linear):
-            break;
-
-        case(E_Convexity::Convex):
-            objectiveClassificationRef += ", convex";
-            break;
-
-        case(E_Convexity::Concave):
-            objectiveClassificationRef += ", concave";
-            break;
-
-        case(E_Convexity::Nonconvex):
-            objectiveClassificationRef += ", nonconvex";
-            break;
-
-        default:
-            break;
-        }
-    }
+    writeModelRow(env, "", columns, headings);
+    env->output->outputInfo("");
+    writeModelRow(env, "Problem classification:", columns, classifications);
 
     env->output->outputInfo("");
-
-    env->output->outputInfo(fmt::format(
-        " {:35s}{:21s}{:s}", "Objective function direction:", objectiveDirectionOrig, objectiveDirectionRef));
-
-    env->output->outputInfo(fmt::format(
-        " {:35s}{:21s}{:s}", "Objective function type:", objectiveClassificationOrig, objectiveClassificationRef));
+    writeModelRow(env, "Objective function direction:", columns, directions);
+    writeModelRow(env, "Objective function type:", columns, objectiveTypes);
 
     env->output->outputInfo("");
+    writeModelCounts(env, "Number of constraints:", columns, numbersOfConstraints);
+    writeModelCounts(env, " - linear:", columns, numbersOfLinearConstraints);
 
-    if(isReformulated)
+    if(columns.size() > 1)
     {
-        if(env->problem->properties.numberOfNumericConstraints > 0
-            || env->reformulatedProblem->properties.numberOfNumericConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                "Number of constraints:", env->problem->properties.numberOfNumericConstraints,
-                env->reformulatedProblem->properties.numberOfNumericConstraints));
-
-        if(env->problem->properties.numberOfLinearConstraints > 0
-            || env->reformulatedProblem->properties.numberOfLinearConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}", " - linear:",
-                env->problem->properties.numberOfLinearConstraints
-                    - env->problem->properties.numberOfAddedLinearizations,
-                env->reformulatedProblem->properties.numberOfLinearConstraints
-                    - env->reformulatedProblem->properties.numberOfAddedLinearizations));
-
-        if(env->problem->properties.numberOfConvexQuadraticConstraints > 0
-            || env->reformulatedProblem->properties.numberOfConvexQuadraticConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - convex quadratic:", env->problem->properties.numberOfConvexQuadraticConstraints,
-                env->reformulatedProblem->properties.numberOfConvexQuadraticConstraints));
-
-        if(env->problem->properties.numberOfNonconvexQuadraticConstraints > 0
-            || env->reformulatedProblem->properties.numberOfNonconvexQuadraticConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - nonconvex quadratic:", env->problem->properties.numberOfNonconvexQuadraticConstraints,
-                env->reformulatedProblem->properties.numberOfNonconvexQuadraticConstraints));
-
-        if(env->problem->properties.numberOfConvexNonlinearConstraints > 0
-            || env->reformulatedProblem->properties.numberOfConvexNonlinearConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - convex nonlinear:", env->problem->properties.numberOfConvexNonlinearConstraints,
-                env->reformulatedProblem->properties.numberOfConvexNonlinearConstraints));
-
-        if(env->problem->properties.numberOfNonconvexNonlinearConstraints > 0
-            || env->reformulatedProblem->properties.numberOfNonconvexNonlinearConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - nonconvex nonlinear:", env->problem->properties.numberOfNonconvexNonlinearConstraints,
-                env->reformulatedProblem->properties.numberOfNonconvexNonlinearConstraints));
-
-        if(env->problem->properties.numberOfAddedLinearizations > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - added linearizations:", env->problem->properties.numberOfAddedLinearizations,
-                env->reformulatedProblem->properties.numberOfAddedLinearizations));
+        writeModelCount(env, " - convex quadratic:", columns, &ProblemProperties::numberOfConvexQuadraticConstraints);
+        writeModelCount(
+            env, " - nonconvex quadratic:", columns, &ProblemProperties::numberOfNonconvexQuadraticConstraints);
+        writeModelCount(env, " - convex nonlinear:", columns, &ProblemProperties::numberOfConvexNonlinearConstraints);
+        writeModelCount(
+            env, " - nonconvex nonlinear:", columns, &ProblemProperties::numberOfNonconvexNonlinearConstraints);
     }
     else
     {
-        if(env->problem->properties.numberOfNumericConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:s}", "Number of constraints:",
-                env->problem->properties.numberOfNumericConstraints
-                    - env->problem->properties.numberOfAddedLinearizations,
-                ""));
-
-        if(env->problem->properties.numberOfLinearConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:s}", " - linear:",
-                env->problem->properties.numberOfLinearConstraints
-                    - env->problem->properties.numberOfAddedLinearizations,
-                ""));
-
-        if(env->problem->properties.numberOfQuadraticConstraints > 0)
-            env->output->outputInfo(fmt::format(
-                " {:35s}{:<21d}{:s}", " - quadratic:", env->problem->properties.numberOfQuadraticConstraints, ""));
-
-        if(env->problem->properties.numberOfNonlinearConstraints > 0)
-            env->output->outputInfo(fmt::format(
-                " {:35s}{:<21d}{:s}", " - nonlinear:", env->problem->properties.numberOfNonlinearConstraints, ""));
-
-        if(env->problem->properties.numberOfNonlinearConstraints > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:s}",
-                " - added linearizations:", env->problem->properties.numberOfAddedLinearizations, ""));
+        writeModelCount(env, " - quadratic:", columns, &ProblemProperties::numberOfQuadraticConstraints);
+        writeModelCount(env, " - nonlinear:", columns, &ProblemProperties::numberOfNonlinearConstraints);
     }
+
+    writeModelCount(env, " - added linearizations:", columns, &ProblemProperties::numberOfAddedLinearizations);
 
     env->output->outputInfo("");
+    writeModelCount(env, "Number of variables:", columns, &ProblemProperties::numberOfVariables);
+    writeModelCount(env, " - real:", columns, &ProblemProperties::numberOfRealVariables);
+    writeModelCount(env, " - binary:", columns, &ProblemProperties::numberOfBinaryVariables);
+    writeModelCount(env, " - integer:", columns, &ProblemProperties::numberOfIntegerVariables);
+    writeModelCount(env, " - semicontinuous:", columns, &ProblemProperties::numberOfSemicontinuousVariables);
+    writeModelCount(env, " - semiinteger:", columns, &ProblemProperties::numberOfSemiintegerVariables);
 
-    if(isReformulated)
-    {
-        if(env->problem->properties.numberOfVariables > 0 || env->reformulatedProblem->properties.numberOfVariables > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}", "Number of variables:",
-                env->problem->properties.numberOfVariables, env->reformulatedProblem->properties.numberOfVariables));
+    if(columns.size() > 1)
+        writeModelCount(env, " - nonlinear:", columns, &ProblemProperties::numberOfNonlinearVariables);
 
-        if(env->problem->properties.numberOfRealVariables > 0
-            || env->reformulatedProblem->properties.numberOfRealVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:d}", " - real:", env->problem->properties.numberOfRealVariables,
-                    env->reformulatedProblem->properties.numberOfRealVariables));
-
-        if(env->problem->properties.numberOfBinaryVariables > 0
-            || env->reformulatedProblem->properties.numberOfBinaryVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:d}", " - binary:", env->problem->properties.numberOfBinaryVariables,
-                    env->reformulatedProblem->properties.numberOfBinaryVariables));
-
-        if(env->problem->properties.numberOfIntegerVariables > 0
-            || env->reformulatedProblem->properties.numberOfIntegerVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:d}", " - integer:", env->problem->properties.numberOfIntegerVariables,
-                    env->reformulatedProblem->properties.numberOfIntegerVariables));
-
-        if(env->problem->properties.numberOfSemicontinuousVariables > 0
-            || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - semicontinuous:", env->problem->properties.numberOfSemicontinuousVariables,
-                env->reformulatedProblem->properties.numberOfSemicontinuousVariables));
-
-        if(env->problem->properties.numberOfSemiintegerVariables > 0
-            || env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                " - semiinteger:", env->problem->properties.numberOfSemiintegerVariables,
-                env->reformulatedProblem->properties.numberOfSemiintegerVariables));
-
-        if(env->problem->properties.numberOfNonlinearVariables > 0
-            || env->reformulatedProblem->properties.numberOfNonlinearVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:d}", " - nonlinear:", env->problem->properties.numberOfNonlinearVariables,
-                    env->reformulatedProblem->properties.numberOfNonlinearVariables));
-    }
-    else
-    {
-        if(env->problem->properties.numberOfVariables > 0)
-            env->output->outputInfo(fmt::format(
-                " {:35s}{:<21d}{:s}", "Number of variables:", env->problem->properties.numberOfVariables, ""));
-
-        if(env->problem->properties.numberOfRealVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:s}", " - real:", env->problem->properties.numberOfRealVariables, ""));
-
-        if(env->problem->properties.numberOfBinaryVariables > 0)
-            env->output->outputInfo(
-                fmt::format(" {:35s}{:<21d}{:s}", " - binary:", env->problem->properties.numberOfBinaryVariables, ""));
-
-        if(env->problem->properties.numberOfIntegerVariables > 0)
-            env->output->outputInfo(fmt::format(
-                " {:35s}{:<21d}{:s}", " - integer:", env->problem->properties.numberOfIntegerVariables, ""));
-
-        if(env->problem->properties.numberOfSemicontinuousVariables > 0)
-            env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:s}",
-                " - semicontinuous:", env->problem->properties.numberOfSemicontinuousVariables, ""));
-
-        if(env->problem->properties.numberOfSemiintegerVariables > 0)
-            env->output->outputInfo(fmt::format(
-                " {:35s}{:<21d}{:s}", " - semiinteger:", env->problem->properties.numberOfSemiintegerVariables, ""));
-    }
-
-    if(env->problem->properties.numberOfSpecialOrderedSets
-            + env->reformulatedProblem->properties.numberOfSpecialOrderedSets
-        > 0)
+    if(hasSpecialOrderedSets)
     {
         env->output->outputInfo("");
-
-        if(isReformulated)
-        {
-            if(env->problem->properties.numberOfVariables > 0
-                || env->reformulatedProblem->properties.numberOfSpecialOrderedSets > 0)
-                env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:d}",
-                    "Number of special ordered sets:", env->problem->properties.numberOfSpecialOrderedSets,
-                    env->reformulatedProblem->properties.numberOfSpecialOrderedSets));
-        }
-        else
-        {
-            if(env->problem->properties.numberOfVariables > 0)
-                env->output->outputInfo(fmt::format(" {:35s}{:<21d}{:s}",
-                    "Number of special ordered sets:", env->problem->properties.numberOfSpecialOrderedSets, ""));
-        }
+        writeModelCount(
+            env, "Number of special ordered sets:", columns, &ProblemProperties::numberOfSpecialOrderedSets);
     }
 
     if(env->results->auxiliaryVariablesIntroduced.size() > 0)
     {
+        size_t resultColumn = 35;
+
+        for(const auto& column : columns)
+        {
+            if(&column == &columns.back() && isReformulated)
+                break;
+
+            resultColumn += column.width;
+        }
+
         int totalNumberOfTransformations = 0;
 
         for(auto& AUXVAR : env->results->auxiliaryVariablesIntroduced)
@@ -950,76 +1097,73 @@ void Report::outputProblemInstanceReport()
 
         env->output->outputInfo("");
 
-        env->output->outputInfo(
-            fmt::format(" {:56s}{:d}", "Number of transformations performed:", totalNumberOfTransformations));
+        writeTransformation(env, "Number of transformations performed:", resultColumn, totalNumberOfTransformations);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::NonlinearObjectiveFunction);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - epigraph:", value));
+            writeTransformation(env, " - epigraph:", resultColumn, value);
 
         if(auto value
             = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::NonlinearExpressionPartitioning);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - nonlinear expression partitioning:", value));
+            writeTransformation(env, " - nonlinear expression partitioning:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::MonomialTermsPartitioning);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - monomial terms partitioning:", value));
+            writeTransformation(env, " - monomial terms partitioning:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::SignomialTermsPartitioning);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - signomial terms partitioning:", value));
+            writeTransformation(env, " - signomial terms partitioning:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::SquareTermsPartitioning);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - square terms partitioning:", value));
+            writeTransformation(env, " - square terms partitioning:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ContinuousBilinear);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - continuous bilinear term extraction:", value));
+            writeTransformation(env, " - continuous bilinear term extraction:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryBilinear); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - binary bilinear term reformulation:", value));
+            writeTransformation(env, " - binary bilinear term reformulation:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryContinuousBilinear);
             value > 0)
-            env->output->outputInfo(
-                fmt::format(" {:56s}{:d}", " - binary/continuous bilinear term reformulation:", value));
+            writeTransformation(env, " - binary/continuous bilinear term reformulation:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::IntegerBilinear); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - integer bilinear term reformulation:", value));
+            writeTransformation(env, " - integer bilinear term reformulation:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomial); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - binary monomial term reformulation:", value));
+            writeTransformation(env, " - binary monomial term reformulation:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AbsoluteValue); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - absolute value reformulation:", value));
+            writeTransformation(env, " - absolute value reformulation:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AbsoluteValueSign);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - absolute value upper bound (binary):", value));
+            writeTransformation(env, " - absolute value upper bound (binary):", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::EigenvalueDecomposition);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - quadratic eigenvalue decomposition:", value));
+            writeTransformation(env, " - quadratic eigenvalue decomposition:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LDLDecomposition); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - quadratic LDL decomposition:", value));
+            writeTransformation(env, " - quadratic LDL decomposition:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LinearArgument); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - linear arguments of nonlinear expressions:", value));
+            writeTransformation(env, " - linear arguments of nonlinear expressions:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::QuadraticArgument);
             value > 0)
-            env->output->outputInfo(
-                fmt::format(" {:56s}{:d}", " - quadratic arguments of nonlinear expressions:", value));
+            writeTransformation(env, " - quadratic arguments of nonlinear expressions:", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity); value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (binary):", value));
+            writeTransformation(env, " - complementarity constraints (binary):", resultColumn, value);
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
             value > 0)
-            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (SOS1):", value));
+            writeTransformation(env, " - complementarity constraints (SOS1):", resultColumn, value);
     }
 }
 

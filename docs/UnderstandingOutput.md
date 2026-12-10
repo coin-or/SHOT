@@ -20,8 +20,8 @@ Read the selected strategy in the **Options** section before comparing logs.
 | --- | --- |
 | Header | SHOT version, Git revision, and build date. Record these when reporting a problem. |
 | Modeling system | Input interface and, for file input, the problem filename. |
-| Presolve | The steps of presolve on the original and the reformulated problem: the variables whose bounds each step tightened, its passes or LP problems, and its time, followed by the objective bounds after presolve. These objective bounds do not mean a feasible solution has been found. See [the presolve section](#presolve-section). |
-| Problem instance | Classification, objective direction and type, constraint and variable counts, and transformations. Compare **Original** and **Reformulated** to see the effect of auxiliary variables and rewritten expressions. |
+| Presolve | Changes to the original and reformulated problems, techniques that found no change, and reasons a technique stopped early. See [the presolve section](#presolve-section). |
+| Problem instance | Classification, objective direction and type, constraint and variable counts, and transformations. **Presolved** shows the model after SHOT's presolve. **Reformulated** shows the model after reformulation and its presolve. |
 | Options | Non-default settings and their sources, dual strategy, cut algorithm, MIP solver and threads, and primal NLP solver. The selected primal solver can still be reported as unused if no NLP call is needed. |
 | Interior point search | An auxiliary search for a point strictly inside the nonlinear constraints, used to generate ESH hyperplanes. Its objective and iteration counter belong to that auxiliary problem. |
 | Main iteration step | Progress of dual subproblems, primal NLP searches, and, where applicable, callbacks, repairs, and reduction cuts. |
@@ -44,17 +44,36 @@ See [configuration and precedence](Configuration.md#which-setting-value-wins).
 
 Presolve tightens the variable bounds of the original problem before it is
 reformulated, reduces a copy of it in rounds, and then tightens the bounds of
-the reformulated problem. Each problem has a table with one row per step:
+the reformulated problem. The default report groups repeated steps by technique.
+For example:
 
 ```text
- Original problem                                    Variables tightened   Work                  Time (s)
-  - Feasibility-based                                                  8   5 passes                  0.00
-  - Optimality-based                                                   8   20 LP problems            0.03
-  - Feasibility-based after optimality-based                           0   2 passes                  0.00
-  - Optimality-based, round 2                                          7   20 LP problems            0.01
-  - Feasibility-based after optimality-based                           0   2 passes                  0.00
-  - Objective bounds: [0, 1.22279e+06]
+ Original problem:                  0.01 s
+  - Feasibility-based:              4 variables tightened
+  - Optimality-based:               1 variable tightened
+  - Redundant constraints:          1 constraint removed
+  - Constraints:                    9 -> 8
+  - Objective bounds:               [0.674022, 9.2495e+06]
+  - No change:                      Proportional variables, Substitution, Fixed-variable folding, Big-M coefficients
+                                    Monotonicity
+
+ Reformulated problem:              0.00 s
+  - No change:                      Feasibility-based
 ```
+
+**No change** lists techniques that ran and produced no change across their
+steps. **Stopped early** gives the reason a technique stopped and any changes
+it made still appear in its result row. A proof of infeasibility appears first.
+The original problem's time includes making the presolve copy.
+
+A variable tightened more than once in one step counts once. When several
+steps of one technique tighten bounds, the report gives the number of variable
+tightenings across those steps. The objective interval is shown in the original
+objective's direction and repeated only if the reformulated problem improves a
+bound. The interval can be available before SHOT has found a feasible solution.
+
+Set `Output.Console.LogLevel=1` for the detailed step table, or
+`Output.File.LogLevel=1` to write the details to the log file. In that table:
 
 - **Feasibility-based** rows (`Presolve.FeasibilityBased`) propagate the bounds through
   the constraints; **Work** is the number of passes over the constraints.
@@ -65,6 +84,12 @@ the reformulated problem. Each problem has a table with one row per step:
   `Presolve.Parallel`, the LP problems are solved in parallel threads, and
   **Time (s)** is the wall time.
 - A **Callback** row shows the bounds given by a `BoundTightening` callback.
+- An **Initial outer approximation** row (`Presolve.InitialPOA.Use`), only
+  in the table of the reformulated problem and before its bound tightening,
+  counts the linear constraints added as cuts for the convex nonlinear
+  constraints. The cuts are used by the bound tightening that follows and
+  are part of the dual problem. A note gives the number of problems that
+  minimize or maximize a variable, solved for constraints without cuts.
 - The reductions follow, in rounds that are repeated while a round changes
   the problem, up to `Presolve.MaxRounds`. They change a copy of the
   original problem, the presolved problem, and the problem given by the user
@@ -95,15 +120,14 @@ the reformulated problem. Each problem has a table with one row per step:
   it added.
   From the second round, feasibility-based bound tightening is also part of a
   round.
-  Rows of later rounds are numbered, e.g., `Redundant constraints, round 2`,
-  and only shown if they changed the problem.
+  Later reduction rounds are numbered, e.g., `Redundant constraints, round 2`.
+  Their rows appear when a step changes the problem, encounters a contradiction,
+  or stops early.
 - A note under a row gives the objective cutoff of optimality-based bound
   tightening, the number of bounds that would have emptied the domains of
   variables, or why the step stopped early, e.g., `stopped: time limit`.
 
-A variable tightened by several steps is counted by each of them. The initial
-polyhedral outer approximation (`Presolve.InitialPOA.Use`) is reported between
-the two tables. `Solver::getPresolveSummary()`, and `getPresolveSummary()` in
+`Solver::getPresolveSummary()`, and `getPresolveSummary()` in
 SHOTpy, give the same steps. The time of presolve is `presolve` in the timing
 report and `presolveTime` in the solution statistics; bound tightening during
 the main iterations is reported as `bound tightening during the solution`.

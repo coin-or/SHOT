@@ -7074,6 +7074,32 @@ bool ModelTestInitialPOAConvexRelaxation()
         passed = false;
     }
 
+    // The outer approximation is a step of the presolve of the reformulated problem only, which counts the cuts
+    auto summary = solver->getPresolveSummary();
+
+    auto isInitialPOA = [](const PresolveStep& S) { return (S.type == E_PresolveStepType::InitialPOA); };
+
+    if(std::any_of(summary.originalProblem.steps.begin(), summary.originalProblem.steps.end(), isInitialPOA))
+    {
+        std::cout << "  FAILED: the initial POA is a step of the presolve of the original problem.\n";
+        passed = false;
+    }
+
+    auto step = std::find_if(
+        summary.reformulatedProblem.steps.begin(), summary.reformulatedProblem.steps.end(), isInitialPOA);
+
+    if(step == summary.reformulatedProblem.steps.end())
+    {
+        std::cout << "  FAILED: the initial POA is not a step of the presolve of the reformulated problem.\n";
+        passed = false;
+    }
+    else if(step->numberOfAddedLinearizations != convexCuts + otherCuts)
+    {
+        std::cout << "  FAILED: the initial POA step reports " << step->numberOfAddedLinearizations
+                  << " linearizations, but " << convexCuts + otherCuts << " were added.\n";
+        passed = false;
+    }
+
     return passed;
 }
 
@@ -13724,6 +13750,18 @@ bool ModelTestBoundTighteningOutcome()
         {
             std::cout << "  FAILED: expected x and y in [" << C.lowerBound << ", " << C.expectedUpperBound << "].\n";
             passed = false;
+        }
+
+        if(C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Reduced)
+        {
+            row->valueRHS = 0.5;
+            auto next = FeasibilityBasedBoundTightening::run(problem);
+
+            if(next.numberOfTightenedVariables != 2 || next.hasNewlyTightenedVariable)
+            {
+                std::cout << "  FAILED: further tightening of x and y should count both variables in this step.\n";
+                passed = false;
+            }
         }
 
         bool isContradiction = C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Infeasible;

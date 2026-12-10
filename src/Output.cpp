@@ -35,6 +35,8 @@ bool Output::isTraceActive() const
 #endif
 }
 
+bool Output::isDebugActive() const { return (logger->should_log(spdlog::level::debug)); }
+
 void Output::flush() { logger->flush(); }
 
 Output::Output()
