@@ -485,6 +485,10 @@ void Solver::initializeSettings()
         "over an LP relaxation solved with the MIP solver");
     env->settings->addConditionalValue("Presolve.OptimalityBased.Use", nonconvex, true);
 
+    // When the MIP solver solves the problem directly, its own presolve tightens the bounds, and OBBT mostly costs time
+    env->settings->addConditionalValue("Presolve.OptimalityBased.Use",
+        { E_SettingCondition::Nonconvex, E_SettingCondition::SolvedByMIPSolver }, false);
+
     VectorString enumOptimalityBasedVariableSelection;
     enumOptimalityBasedVariableSelection.push_back("Variables in nonlinear terms");
     enumOptimalityBasedVariableSelection.push_back("All variables");
@@ -530,7 +534,9 @@ void Solver::initializeSettings()
 
     env->settings->createSettingGroup("Presolve", "Substitution", "Substitution",
         "A continuous variable defined by a nonlinear equality is replaced by its definition in the presolved problem, "
-        "e.g., t <= 4 with t = x^2 becomes x^2 <= 4.");
+        "e.g., t <= 4 with t = x^2 becomes x^2 <= 4. With Model.Reformulation.ObjectiveFunction.EpigraphStrategy set "
+        "to an objective function, a variable of the objective is also replaced by its only other constraint, e.g., "
+        "min t s.t. t >= x^2 becomes min x^2.");
 
     env->settings->createSetting("Presolve.Substitution.Use", true,
         "Substitute continuous variables defined by a nonlinear equality in the presolved problem");
@@ -725,7 +731,8 @@ void Solver::initializeSettings()
         static_cast<int>(ES_ObjectiveEpigraphStrategy::Unchanged),
         "How to choose between objective-function and epigraph-constraint form for the objective. 'Unchanged' "
         "performs no epigraph or anti-epigraph reformulation, keeping the objective function exactly as given; "
-        "'Objective function' always keeps (or folds back to) a direct objective function; 'Epigraph constraint' "
+        "'Objective function' always keeps a direct objective function, and presolve substitutes, e.g., min t s.t. t "
+        ">= f(x) by min f(x) (Presolve.Substitution.Use); 'Epigraph constraint' "
         "always introduces an epigraph auxiliary-variable constraint for nonlinear or quadratic objectives",
         enumObjectiveEpigraphStrategy, 0);
     enumObjectiveEpigraphStrategy.clear();

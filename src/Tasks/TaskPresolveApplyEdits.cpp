@@ -15,6 +15,7 @@
 
 #include "../Model/Problem.h"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -47,7 +48,16 @@ void TaskPresolveApplyEdits::run()
 
     double startTime = env->timing->getElapsedTime("Total");
 
+    // The variables whose bounds an edit may make the only place of what a constraint implied, by the edit
+    std::vector<std::vector<int>> boundCarriers;
+
+    if(!record->initialBounds.empty())
+        boundCarriers = getBoundCarriers();
+
     auto result = problem->applyPresolveEdits(buffer->edits);
+
+    if(!record->initialBounds.empty())
+        updateInitialBounds(result, boundCarriers);
 
     if(result.numberOfAppliedEdits > 0)
         record->isChangedInRound = true;
@@ -72,6 +82,68 @@ void TaskPresolveApplyEdits::run()
         afterApply(result);
 
     buffer->clear();
+}
+
+std::vector<std::vector<int>> TaskPresolveApplyEdits::getBoundCarriers()
+{
+    std::vector<std::vector<int>> carriers(buffer->edits.size());
+
+    for(size_t i = 0; i < buffer->edits.size(); i++)
+    {
+        const auto& edit = buffer->edits[i];
+
+        switch(edit.type)
+        {
+        case E_PresolveEditType::RemoveConstraint:
+        case E_PresolveEditType::RemoveConstraintSide:
+        case E_PresolveEditType::SubstituteDefinition:
+            // The removed constraint, or the definition moved into the other functions, may have implied the bounds
+            // of its variables
+            if(edit.constraint)
+            {
+                for(auto& V : *edit.constraint->getGradientSparsityPattern())
+                    carriers[i].push_back(V->getIndex());
+            }
+
+            break;
+        case E_PresolveEditType::SubstituteVariable:
+            // The bounds of the substituted variable are moved to the representative
+            if(edit.representativeIndex >= 0)
+                carriers[i].push_back(edit.representativeIndex);
+
+            break;
+        default:
+            break;
+        }
+    }
+
+    return (carriers);
+}
+
+void TaskPresolveApplyEdits::updateInitialBounds(
+    const PresolveEditResult& result, const std::vector<std::vector<int>>& boundCarriers)
+{
+    auto& problem = record->problem;
+
+    for(size_t i = 0; i < boundCarriers.size() && i < result.statuses.size(); i++)
+    {
+        if(result.statuses[i] != E_PresolveEditStatus::Applied)
+            continue;
+
+        // The current bounds are no longer only implied by the constraints, so a substitution has to keep them
+        for(int index : boundCarriers[i])
+        {
+            auto position = static_cast<size_t>(index);
+
+            if(position >= record->initialBounds.size())
+                continue;
+
+            auto& V = problem->allVariables[position];
+            auto& [lowerBound, upperBound] = record->initialBounds[position];
+            lowerBound = std::max(lowerBound, V->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : V->lowerBound);
+            upperBound = std::min(upperBound, V->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : V->upperBound);
+        }
+    }
 }
 
 std::string TaskPresolveApplyEdits::getType()

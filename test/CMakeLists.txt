@@ -366,6 +366,9 @@ set(Presolve_parts
     11
     12
     13
+    14
+    15
+    16
 )
 set(cpptests ${cpptests} Presolve)
 

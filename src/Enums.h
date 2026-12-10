@@ -28,7 +28,6 @@ enum class E_AuxiliaryVariableType
     BinaryMonomial, // Fram linearizing a monomial term b1 * b2 * ... * bn, where bi are binary
     AbsoluteValue, // From rewriting an absolute value
     AbsoluteValueSign, // The binary that tells the sign of the argument of an absolute value (one if nonnegative)
-    AntiEpigraph, // For rewriting an epigraph formulation as objective
     EigenvalueDecomposition, // From performing an eigenvalue decomposition on quadratic sums
     LDLDecomposition, // From performing an LDL decomposition on quadratic sums
     IntegerDiscretization, // One-hot binary for an integer value; constant + linearTerms gives the offset from it
@@ -254,7 +253,10 @@ enum class E_SettingCondition
     MIPSolverCbc,
     MIPSolverHighs,
     MIPSolverSCIP,
-    Continuous
+    Continuous,
+    // The MIP solver solves the problem directly, i.e., it is linear, or quadratic with quadratic functions that the
+    // MIP solver supports and that the quadratic strategy keeps
+    SolvedByMIPSolver
 };
 
 enum class E_SolutionStrategy
@@ -500,9 +502,9 @@ enum class ES_ObjectiveEpigraphStrategy
     Unchanged, // Perform no epigraph or anti-epigraph reformulation at all; the objective function is kept
                // exactly as given (an already epigraph-shaped objective stays an epigraph-shaped objective, a
                // direct nonlinear/quadratic objective stays direct)
-    ObjectiveFunction, // Always represent the objective as a direct objective function; folds an epigraph-shaped
-                       // objective back into a real objective when structurally possible, and never introduces an
-                       // epigraph auxiliary-variable constraint
+    ObjectiveFunction, // Always represent the objective as a direct objective function, and never introduce an
+                       // epigraph auxiliary-variable constraint; presolve substitutes an epigraph-shaped objective
+                       // min t s.t. t >= f(x) by min f(x) when t is in no other constraint
     EpigraphConstraint // Always represent a nonlinear or quadratic objective as an epigraph auxiliary-variable
                        // constraint; linear objectives are unaffected
 };

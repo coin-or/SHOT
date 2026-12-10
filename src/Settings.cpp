@@ -465,6 +465,7 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
     {
         std::string problem;
         VectorString solvers;
+        bool isSolvedByMIPSolver = false;
 
         for(auto& C : V.conditions)
         {
@@ -491,6 +492,9 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
             case E_SettingCondition::Continuous:
                 problem += problem.empty() ? "Continuous" : " continuous";
                 break;
+            case E_SettingCondition::SolvedByMIPSolver:
+                isSolvedByMIPSolver = true;
+                break;
             }
         }
 
@@ -498,6 +502,9 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
 
         for(size_t i = 0; i < solvers.size(); i++)
             label += (i == 0 ? " with " : " and ") + solvers[i];
+
+        if(isSolvedByMIPSolver)
+            label += " when the MIP solver solves the problem directly";
 
         std::string value;
 

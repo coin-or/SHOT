@@ -190,8 +190,8 @@ void TaskPresolveProportionalVariables::run()
         auto& j = S.representative;
 
         if(k->properties.isPresolveProtected || isSemi(k) || isSemi(j) || k == problem->auxiliaryObjectiveVariable
-            || k == problem->antiEpigraphObjectiveVariable || problem->isEliminated(k->getIndex())
-            || problem->isEliminated(j->getIndex()) || variablesInMonomialOrSignomialTerms.count(k) > 0)
+            || problem->isEliminated(k->getIndex()) || problem->isEliminated(j->getIndex())
+            || variablesInMonomialOrSignomialTerms.count(k) > 0)
             return (false);
 
         if(!std::isfinite(S.factor) || S.factor == 0.0 || !std::isfinite(S.offset))
@@ -226,8 +226,11 @@ void TaskPresolveProportionalVariables::run()
             if(coefficientOfJ == coefficientsOfJ.end())
                 continue;
 
-            double merged = coefficientOfJ->second + coefficientOfK * S.factor;
-            double scale = std::max(std::abs(coefficientOfJ->second), std::abs(coefficientOfK * S.factor));
+            // The product is rounded on its own, as when the substitution adds it as a term, and not fused with the
+            // sum, which compilers do in one expression on some platforms
+            double product = coefficientOfK * S.factor;
+            double merged = coefficientOfJ->second + product;
+            double scale = std::max(std::abs(coefficientOfJ->second), std::abs(product));
 
             if(merged != 0.0 && std::abs(merged) <= relativeTolerance * scale)
                 return (false);
