@@ -279,7 +279,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   approximation is a presolve step (`InitialPOA`) with the linear constraints
   it added (`numberOfAddedLinearizations`) and the problems it solved
   (`numberOfDirectionalSolves`). `numberOfTightenedVariables` of a step also
-  counts variables that an earlier step has already tightened.
+  counts variables that an earlier step has already tightened ([#391]).
 - The output of bound tightening is one line for each method, with the number
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the
@@ -905,6 +905,7 @@ Changes since SHOT 1.1.
 [#383]: https://github.com/coin-or/SHOT/pull/383
 [#387]: https://github.com/coin-or/SHOT/pull/387
 [#390]: https://github.com/coin-or/SHOT/pull/390
+[#391]: https://github.com/coin-or/SHOT/pull/391
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
