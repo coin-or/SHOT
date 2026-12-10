@@ -363,12 +363,6 @@ void TaskSolveIteration::run()
                 env->presolvedProblem->recoverEliminatedVariables(SOL.point);
         }
 
-        if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
-        {
-            for(auto& SOL : sols)
-                env->reformulatedProblem->updateAntiEpigraphObjectiveVariableValue(SOL.point, SOL.objectiveValue);
-        }
-
         currIter->solutionPoints = sols;
 
         if(env->reformulatedProblem->properties.numberOfNonlinearConstraints > 0)

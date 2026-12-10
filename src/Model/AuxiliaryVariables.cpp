@@ -210,10 +210,6 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
         auxtype << "abs. value sign";
         break;
 
-    case E_AuxiliaryVariableType::AntiEpigraph:
-        auxtype << "anti epigraph ref.";
-        break;
-
     case E_AuxiliaryVariableType::EigenvalueDecomposition:
         auxtype << "eigenval. decomp. ref.";
         break;
