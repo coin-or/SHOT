@@ -7032,11 +7032,14 @@ bool ModelTestInitialPOAConvexRelaxation()
 
     int convexCuts = 0;
     int otherCuts = 0;
+    int allCuts = 0;
 
     for(auto& C : env->reformulatedProblem->linearConstraints)
     {
         if(C->name.rfind("initPOA_", 0) != 0)
             continue;
+
+        allCuts++;
 
         if(C->name.rfind("initPOA_c_convex_", 0) == 0)
         {
@@ -7093,10 +7096,10 @@ bool ModelTestInitialPOAConvexRelaxation()
         std::cout << "  FAILED: the initial POA is not a step of the presolve of the reformulated problem.\n";
         passed = false;
     }
-    else if(step->numberOfAddedLinearizations != convexCuts + otherCuts)
+    else if(step->numberOfAddedLinearizations != allCuts)
     {
         std::cout << "  FAILED: the initial POA step reports " << step->numberOfAddedLinearizations
-                  << " linearizations, but " << convexCuts + otherCuts << " were added.\n";
+                  << " linearizations, but " << allCuts << " were added.\n";
         passed = false;
     }
 
