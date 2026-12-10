@@ -121,21 +121,21 @@ namespace
     NonlinearExpressionPtr replaceVariable(const NonlinearExpressionPtr& expression, const VariablePtr& variable,
         const std::function<NonlinearExpressionPtr()>& createReplacement)
     {
-        if(auto node = std::dynamic_pointer_cast<ExpressionVariable>(expression))
-            return (node->variable == variable ? createReplacement() : expression);
+        if(auto variableNode = std::dynamic_pointer_cast<ExpressionVariable>(expression))
+            return (variableNode->variable == variable ? createReplacement() : expression);
 
-        if(auto node = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        if(auto unaryNode = std::dynamic_pointer_cast<ExpressionUnary>(expression))
         {
-            node->child = replaceVariable(node->child, variable, createReplacement);
+            unaryNode->child = replaceVariable(unaryNode->child, variable, createReplacement);
         }
-        else if(auto node = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        else if(auto binaryNode = std::dynamic_pointer_cast<ExpressionBinary>(expression))
         {
-            node->firstChild = replaceVariable(node->firstChild, variable, createReplacement);
-            node->secondChild = replaceVariable(node->secondChild, variable, createReplacement);
+            binaryNode->firstChild = replaceVariable(binaryNode->firstChild, variable, createReplacement);
+            binaryNode->secondChild = replaceVariable(binaryNode->secondChild, variable, createReplacement);
         }
-        else if(auto node = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        else if(auto generalNode = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
         {
-            for(auto& child : node->children)
+            for(auto& child : generalNode->children)
                 child = replaceVariable(child, variable, createReplacement);
         }
 
