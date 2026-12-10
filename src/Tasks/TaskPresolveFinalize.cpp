@@ -11,8 +11,6 @@
 #include "TaskPresolveFinalize.h"
 
 #include "../DualSolver.h"
-#include "../Output.h"
-#include "../Report.h"
 #include "../Results.h"
 #include "../Settings.h"
 
@@ -37,23 +35,6 @@ void TaskPresolveFinalize::run()
     record->result.numberOfContradictions
         = record->problem->numberOfBoundContradictions - record->numberOfContradictionsBefore;
 
-    env->report->outputPresolveReport(record->steps, record->problem->properties.isReformulated);
-
-    // What the reductions changed in the presolved problem, compared with the problem given by the user
-    if(record->round > 0 && env->problem && env->problem != record->problem)
-    {
-        auto& original = env->problem->properties;
-        auto& presolved = record->problem->properties;
-
-        if(original.numberOfNumericConstraints != presolved.numberOfNumericConstraints
-            || original.getClassification() != presolved.getClassification())
-        {
-            env->output->outputInfo(fmt::format("  - Presolved problem: {} -> {} constraints, {} -> {}",
-                original.numberOfNumericConstraints, presolved.numberOfNumericConstraints, original.getClassification(),
-                presolved.getClassification()));
-        }
-    }
-
     if(record->result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
         terminateIfInfeasible();
 
@@ -66,23 +47,9 @@ void TaskPresolveFinalize::run()
 
 void TaskPresolveFinalize::terminateIfInfeasible()
 {
-    if(!env->settings->getSetting<bool>("Presolve.TerminateIfInfeasible"))
-    {
-        env->output->outputWarning("  - Bound tightening shows that the problem is infeasible, but SHOT continues "
-                                   "since Presolve.TerminateIfInfeasible is off.");
+    if(!env->settings->getSetting<bool>("Presolve.TerminateIfInfeasible") || env->problem->hasArtificialBounds()
+        || record->problem->hasArtificialBounds())
         return;
-    }
-
-    // An artificial bound is not a bound of the problem, so a bound contradicting it shows nothing
-    if(env->problem->hasArtificialBounds() || record->problem->hasArtificialBounds())
-    {
-        env->output->outputInfo("  - Bound tightening gives bounds that would empty the domains of variables, but "
-                                "this does not show that the problem is infeasible, since there are artificial "
-                                "bounds.");
-        return;
-    }
-
-    env->output->outputInfo("  - Bound tightening shows that the problem is infeasible.");
 
     // Solver::solveProblem() then finalizes the solution without solving the problem
     env->results->isInfeasibilityProven = true;
@@ -96,9 +63,6 @@ void TaskPresolveFinalize::updateObjectiveBounds()
     auto objectiveBoundsAfter = record->problem->objectiveFunction->getBounds(); // To get objecive variable bounds
     record->objectiveLowerBound = objectiveBoundsAfter.l();
     record->objectiveUpperBound = objectiveBoundsAfter.u();
-
-    env->output->outputInfo(
-        fmt::format("  - Objective bounds: [{:g}, {:g}]", objectiveBoundsAfter.l(), objectiveBoundsAfter.u()));
 
     // record->problem is either env->problem or env->reformulatedProblem, and the latter's objective can
     // have a different direction than env->problem's (e.g. a maximize objective reformulated into an

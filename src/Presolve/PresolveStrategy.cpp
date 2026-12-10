@@ -12,6 +12,7 @@
 
 #include "../Callback.h"
 #include "../Output.h"
+#include "../Report.h"
 #include "../Results.h"
 #include "../Settings.h"
 #include "../TaskHandler.h"
@@ -278,6 +279,7 @@ void PresolveStrategy::run()
     }
 
     env->solutionStatistics.presolveTime = env->timing->getElapsedTime("Presolve");
+    env->report->outputPresolveReport(summary, record->problem);
 }
 
 } // namespace SHOT

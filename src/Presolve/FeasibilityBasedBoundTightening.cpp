@@ -48,9 +48,15 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     double timeLeft = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
     double timeEnd = std::min(timeLimit, std::max(timeLeft, 0.0));
 
-    int numberOfTightenedVariablesBefore
-        = static_cast<int>(std::count_if(problem->allVariables.begin(), problem->allVariables.end(), [](auto V)
-            { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
+    // The flags count variables tightened for the first time. Keep the bounds of the others so that a
+    // further improvement from this step is counted as well.
+    std::vector<std::pair<const Variable*, Interval>> previouslyTightened;
+
+    for(const auto& variable : problem->allVariables)
+    {
+        if(variable->properties.hasLowerBoundBeenTightened || variable->properties.hasUpperBoundBeenTightened)
+            previouslyTightened.emplace_back(variable.get(), Interval(variable->lowerBound, variable->upperBound));
+    }
 
     int numberOfContradictionsBefore = problem->numberOfBoundContradictions;
     int numberOfPasses = 0;
@@ -244,7 +250,18 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
             { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
 
     BoundTighteningResult result;
-    result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore;
+    result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - static_cast<int>(previouslyTightened.size());
+    result.hasNewlyTightenedVariable = result.numberOfTightenedVariables > 0;
+
+    if(anyBoundsUpdated)
+    {
+        for(const auto& [variable, before] : previouslyTightened)
+        {
+            if(variable->lowerBound > before.l() || variable->upperBound < before.u())
+                ++result.numberOfTightenedVariables;
+        }
+    }
+
     result.numberOfContradictions = problem->numberOfBoundContradictions - numberOfContradictionsBefore;
     result.isInterrupted = stopTightening;
     result.numberOfPasses = numberOfPasses;

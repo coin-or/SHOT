@@ -42,11 +42,12 @@ void TaskPerformFeasibilityBasedBoundTightening::run()
     step.time = result.time;
     step.round = record->round;
 
-    if(result.numberOfTightenedVariables > 0)
+    if(result.hasNewlyTightenedVariable)
         record->isChangedInRound = true;
 
-    // A step in a later round of the reductions is only shown if it has changed the problem
-    if(step.round <= 1 || result.numberOfTightenedVariables > 0 || result.numberOfContradictions > 0)
+    // Omit uneventful later rounds, keeping interruptions even when they produced no tightening.
+    if(step.round <= 1 || result.numberOfTightenedVariables > 0 || result.numberOfContradictions > 0
+        || result.isInterrupted)
         record->steps.push_back(step);
 }
 
