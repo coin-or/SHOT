@@ -305,6 +305,7 @@ public:
     using std::vector<VariablePtr>::clear;
     using std::vector<VariablePtr>::end;
     using std::vector<VariablePtr>::erase;
+    using std::vector<VariablePtr>::insert;
     using std::vector<VariablePtr>::push_back;
     using std::vector<VariablePtr>::reserve;
     using std::vector<VariablePtr>::resize;

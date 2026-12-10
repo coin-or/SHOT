@@ -427,6 +427,7 @@ bool Solver::setProblem(std::string fileName)
         createPresolvedProblem();
 
         env->isPresolved = true;
+        isPresolvedWithHyperplaneCallback = env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -569,6 +570,7 @@ bool Solver::setProblem(
         createPresolvedProblem();
 
         env->isPresolved = true;
+        isPresolvedWithHyperplaneCallback = env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
         PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -886,6 +888,28 @@ bool Solver::solveProblem()
 
     // Verify settings in case they were changed after setProblem() was called
     verifySettings();
+
+    // A HyperplaneSelection callback registered after setProblem() adds constraints that presolve did not know of, so
+    // its fixings by monotonicity and its substitutions may not hold for them. The problem is then presolved again.
+    if(env->isPresolved && !isPresolvedWithHyperplaneCallback
+        && env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection)
+        && (env->presolvedProblem->hasNonGlobalBounds() || env->presolvedProblem->hasEliminatedVariables()))
+    {
+        env->output->outputInfo(
+            " The problem is presolved again, since a hyperplane selection callback was registered after it was set.");
+
+        env->tasks->clearTasks();
+        env->dualSolver->isSingleTree = false;
+        pendingStartingPoint = startingPoint;
+
+        bool isSet = setProblem(env->problem, nullptr, env->modelingSystem);
+
+        // setProblem() pauses the timer at its end
+        env->timing->startTimer("Total");
+
+        if(!isSet)
+            return (false);
+    }
 
     // Cut callbacks can be registered or removed after setProblem(). They need a tree strategy to add their
     // restrictions during the search, whereas a complete MILP can be solved directly without them.
@@ -1309,18 +1333,65 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
         break;
     }
 
+    if(isSolvedByMIPSolver(problem))
+        conditions.insert(E_SettingCondition::SolvedByMIPSolver);
+
     return (conditions);
+}
+
+bool Solver::isSolvedByMIPSolver(ProblemPtr problem)
+{
+    const auto& properties = problem->properties;
+
+    if(properties.isLPProblem || properties.isMILPProblem)
+        return (!env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection));
+
+    if(!(properties.isQPProblem || properties.isMIQPProblem || properties.isQCQPProblem || properties.isMIQCQPProblem))
+        return (false);
+
+    auto capabilities
+        = getMIPSolverCapabilities(static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver")));
+
+    if(!capabilities)
+        return (false);
+
+    // The quadratic strategy decides which quadratic functions are kept. Its default is not used, since the recommended
+    // value, set before the reformulation, keeps the quadratic functions that the MIP solver supports.
+    if(env->settings->getSettingPriority("Model.Reformulation.Quadratics.Strategy") > E_SettingPriority::Default)
+    {
+        auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
+            env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
+
+        if(quadraticStrategy == ES_QuadraticProblemStrategy::Nonlinear)
+            return (false);
+
+        if(quadraticStrategy < ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained)
+        {
+            capabilities->convexQuadraticConstraints = false;
+            capabilities->nonconvexQuadraticConstraints = false;
+        }
+        else if(quadraticStrategy < ES_QuadraticProblemStrategy::NonconvexQuadraticallyConstrained)
+        {
+            capabilities->nonconvexQuadraticConstraints = false;
+        }
+    }
+
+    // A quadratic objective made an epigraph is a quadratic constraint, which the MIP solver has to support as such
+    if(env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.EpigraphStrategy")
+        == static_cast<int>(ES_ObjectiveEpigraphStrategy::EpigraphConstraint))
+    {
+        capabilities->convexQuadraticObjective = capabilities->convexQuadraticConstraints;
+        capabilities->nonconvexQuadraticObjective = capabilities->nonconvexQuadraticConstraints;
+        capabilities->nonconvexObjectiveExcludesQuadraticConstraints = false;
+    }
+
+    return (supportsQuadraticModel(*capabilities, *problem));
 }
 
 void Solver::createPresolvedProblem()
 {
-    // Presolve changes a copy, so that the problem given by the user keeps all its constraints. A problem solved by
-    // the MIP solver is not presolved, and is not copied.
-    if(TaskPresolveInitialize::isSolvedByMIPSolver(env, env->problem))
-    {
-        env->presolvedProblem = env->problem;
-        return;
-    }
+    // Presolve changes a copy, so that the problem given by the user keeps all its constraints, also when the MIP
+    // solver solves the problem directly
 
     // Read before the timer starts, so that all the time it runs is in the time of the copy
     double startTime = env->timing->getElapsedTime("Presolve");

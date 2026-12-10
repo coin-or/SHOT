@@ -83,6 +83,10 @@ std::shared_ptr<Solver> makeSolver(ES_MIPSolver mipSolver, ModelKind kind, bool 
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
+    // Otherwise, presolve shows that the infeasible variant is infeasible, before the dual problem is solved
+    if(kind == ModelKind::Infeasible)
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
     double unbounded = (kind == ModelKind::Unbounded) ? 1e50 : 3.0;
 
     auto problem = std::make_shared<Problem>(env);
@@ -1134,6 +1138,9 @@ bool testIntegerCutsExcludeTheirCombination(ES_MIPSolver mipSolver,
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    // Otherwise, presolve fixes the variables at their lower bounds, since the objective increases with them
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
 
     auto problem = std::make_shared<Problem>(env);
     auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
