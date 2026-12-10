@@ -58,8 +58,7 @@ void TaskPresolveRedundantConstraints::run()
 
     for(auto& C : problem->numericConstraints)
     {
-        // An equality is kept, since it is only implied if its function is constant over the box
-        if(C->properties.isPresolveProtected || C->properties.hasNonalgebraicPart || C->valueLHS == C->valueRHS)
+        if(C->properties.isPresolveProtected || C->properties.hasNonalgebraicPart)
             continue;
 
         bool hasLowerSide = (C->valueLHS > SHOT_DBL_MIN);
@@ -71,6 +70,21 @@ void TaskPresolveRedundantConstraints::run()
 
         if(!derivatives.isDefinedOnBox)
             continue;
+
+        // An equality is only implied if its function is constant over the box, e.g., if all its variables are fixed,
+        // so it is removed if the function stays within the margin of the right-hand side
+        if(C->valueLHS == C->valueRHS)
+        {
+            if(derivatives.value.l() >= C->valueRHS - margin(C->valueRHS)
+                && derivatives.value.u() <= C->valueRHS + margin(C->valueRHS))
+            {
+                auto edit = PresolveEdit::removeConstraint(C);
+                edit.reason = "remove the equality " + C->name + ", which is constant over the bounds";
+                buffer->edits.push_back(edit);
+            }
+
+            continue;
+        }
 
         bool isLowerSideImplied = !hasLowerSide || derivatives.value.l() >= C->valueLHS + margin(C->valueLHS);
         bool isUpperSideImplied = !hasUpperSide || derivatives.value.u() <= C->valueRHS - margin(C->valueRHS);

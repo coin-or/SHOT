@@ -38,7 +38,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   constraint `L <= f(x) <= U`, which then becomes convex
   (`Presolve.RedundantConstraints.Use`). A structural reduction needs a
   margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
-  |bound|`, since the interval values are not rounded outwards. The presolve
+  |bound|`, since the interval values are not rounded outwards. An equality
+  is removed if its function stays within this margin of the right-hand side
+  over the bounds, e.g., if all its variables are fixed. The presolve
   report and `PresolveSummary` show what each round changed ([#379]).
 - Presolve tightens big-M coefficients of binary variables in one-sided
   nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
