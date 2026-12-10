@@ -16,6 +16,7 @@
 #include "spdlog/spdlog.h"
 #include "spdlog/sinks/stdout_sinks.h"
 #include "spdlog/sinks/basic_file_sink.h"
+#include "spdlog/sinks/dist_sink.h"
 
 #include <iostream>
 
@@ -43,7 +44,8 @@ Output::Output()
     SetConsoleOutputCP(CP_UTF8); // For correct output of special characters on Windows
 #endif
 
-    consoleSink = std::make_shared<spdlog::sinks::stdout_sink_st>();
+    // The sinks are thread-safe, since, e.g., the MIP solvers of parallel bound tightening log from their threads
+    consoleSink = std::make_shared<spdlog::sinks::stdout_sink_mt>();
     std::vector<spdlog::sink_ptr> sinks { consoleSink };
     logger = std::make_shared<spdlog::logger>("multi_sink", sinks.begin(), sinks.end());
 
@@ -166,19 +168,25 @@ void Output::setLogLevels(E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel)
 
 void Output::setConsoleSink(std::shared_ptr<spdlog::sinks::sink> newSink)
 {
+    // The sink of the caller need not be thread-safe, but the MIP solvers of parallel bound tightening log from their
+    // threads, so it gets the messages one at a time through a sink with a lock, which has the level instead
+    auto lockedSink = std::make_shared<spdlog::sinks::dist_sink_mt>();
+    lockedSink->add_sink(newSink);
+    newSink->set_level(spdlog::level::trace);
+
     // copy loglevel from previous consoleSink
-    newSink->set_level(consoleSink->level());
+    lockedSink->set_level(consoleSink->level());
     // set our pattern
-    newSink->set_pattern("%v");
+    lockedSink->set_pattern("%v");
 
     // install new consoleSink
-    consoleSink = newSink;
+    consoleSink = lockedSink;
     logger->sinks()[0] = consoleSink;
 }
 
 void Output::setFileSink(std::string filename)
 {
-    fileSink = std::make_shared<spdlog::sinks::basic_file_sink_st>(filename, true);
+    fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename, true);
     fileSink->set_pattern("%v");
     fileSink->set_level(consoleSink->level());
 

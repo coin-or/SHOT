@@ -61,7 +61,9 @@ the reformulated problem. Each problem has a table with one row per step:
 - **Optimality-based** rows (`Presolve.OptimalityBased`) minimize and maximize variables
   over an LP relaxation; **Work** is the number of LP problems. A further
   round, with envelopes over the tightened bounds, follows a round that
-  tightened a bound, up to `Presolve.OptimalityBased.MaxRounds`.
+  tightened a bound, up to `Presolve.OptimalityBased.MaxRounds`. With
+  `Presolve.Parallel`, the LP problems are solved in parallel threads, and
+  **Time (s)** is the wall time.
 - A **Callback** row shows the bounds given by a `BoundTightening` callback.
 - The reductions follow, in rounds that are repeated while a round changes
   the problem, up to `Presolve.MaxRounds`. They change a copy of the

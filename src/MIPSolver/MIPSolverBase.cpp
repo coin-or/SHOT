@@ -551,6 +551,12 @@ void MIPSolverBase::mergeConstraintTerms()
         constraintTermPositions[variableIndex] = -1;
 }
 
+int MIPSolverBase::getNumberOfThreadsSetting()
+{
+    return (numberOfThreadsOverride ? *numberOfThreadsOverride
+                                    : env->settings->getSetting<int>("Dual.MIP.NumberOfThreads"));
+}
+
 bool MIPSolverBase::isMainDualMIPSolver()
 {
     return (env->dualSolver && dynamic_cast<MIPSolverBase*>(env->dualSolver->MIPSolver.get()) == this);

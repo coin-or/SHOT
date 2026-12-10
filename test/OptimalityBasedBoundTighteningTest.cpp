@@ -1321,6 +1321,169 @@ bool filteringTest()
     return (passed);
 }
 
+// Parallel optimality-based bound tightening: with one thread it gives the bounds without it, with several threads the
+// same bounds in every run, and these contain a feasible point of the problem
+bool parallelTest()
+{
+    bool passed = true;
+
+    std::vector<std::tuple<std::string, std::function<ProblemPtr(EnvironmentPtr)>, VectorDouble>> problems = {
+        { "coupled linear", [](EnvironmentPtr env) { return (createCoupledLinearProblem(env)); }, { 0.5, 0.5 } },
+        { "products and squares", [](EnvironmentPtr env) { return (createQuadraticProblem(env)); }, { 1.0, 2.0, 1.0 } },
+        { "min x + y with x*y >= 4", [](EnvironmentPtr env) { return (createCutoffProblem(env, false)); },
+            { 2.0, 2.0 } }
+    };
+
+    auto areEqual
+        = [](const std::vector<std::pair<double, double>>& first, const std::vector<std::pair<double, double>>& second)
+    {
+        if(first.empty() || first.size() != second.size())
+            return (false);
+
+        auto tolerance = [](double value) { return (1e-9 * std::max(1.0, std::abs(value))); };
+
+        for(size_t i = 0; i < first.size(); i++)
+        {
+            if(std::abs(first[i].first - second[i].first) > tolerance(second[i].first)
+                || std::abs(first[i].second - second[i].second) > tolerance(second[i].second))
+                return (false);
+        }
+
+        return (true);
+    };
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(auto& [problemName, createProblem, point] : problems)
+        {
+            auto getBounds = [mipSolver = mipSolver, &create = createProblem](bool isParallel, int threads)
+            {
+                return (getBoundsAfterOBBT(mipSolver, create,
+                    [isParallel, threads](Solver& solver)
+                    {
+                        solver.updateSetting("Presolve.Parallel", isParallel);
+                        solver.updateSetting("Presolve.Threads", threads);
+                    }));
+            };
+
+            auto sequential = getBounds(false, 0);
+            auto oneThread = getBounds(true, 1);
+            auto threeThreads = getBounds(true, 3);
+            auto threeThreadsAgain = getBounds(true, 3);
+
+            // With the automatic number of threads of the MIP solver, each instance uses one thread
+            auto automaticThreads = getBoundsAfterOBBT(mipSolver, createProblem,
+                [](Solver& solver)
+                {
+                    solver.updateSetting("Dual.MIP.NumberOfThreads", 0);
+                    solver.updateSetting("Presolve.Parallel", true);
+                    solver.updateSetting("Presolve.Threads", 3);
+                });
+
+            bool containsPoint = threeThreads.size() == point.size();
+
+            for(size_t i = 0; containsPoint && i < point.size(); i++)
+            {
+                containsPoint = threeThreads[i].first <= point[i] + 1e-6 && threeThreads[i].second >= point[i] - 1e-6;
+            }
+
+            // The LP problems of the coupled linear problem give x = y = 0.5 whatever the order
+            bool isTightened = problemName != "coupled linear"
+                || std::all_of(threeThreads.begin(), threeThreads.end(), [](const std::pair<double, double>& bounds)
+                    { return (bounds.first >= 0.5 - 1e-4 && bounds.second <= 0.5 + 1e-4); });
+
+            std::cout << name << ", " << problemName << ": one thread "
+                      << (areEqual(oneThread, sequential) ? "as sequential" : "differs from sequential")
+                      << ", three threads " << (areEqual(threeThreads, threeThreadsAgain) ? "repeatable" : "differ")
+                      << (containsPoint ? " and contain" : " and cut off") << " the feasible point\n";
+
+            if(!areEqual(oneThread, sequential) || !areEqual(threeThreads, threeThreadsAgain)
+                || !areEqual(automaticThreads, threeThreads) || !containsPoint || !isTightened)
+            {
+                std::cout << "  FAILED\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
+// min x s.t. 2 x <= 1, y - 2 x <= 1, z - y = 0 and exp(x) + exp(y) <= 1000, with x integer in [0, 4], y in [0, 4] and
+// z in [0, 2]. Maximizing x gives x <= 0 after rounding, and then y, z <= 1. A point of an LP problem solved in the
+// same batch, e.g., x = 0.5 and y = z = 2, is outside x <= 0, so it must not filter the LP problem of the upper bound
+// of z.
+ProblemPtr createRoundedBoundProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Integer, 0.0, 4.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 2.0);
+    problem->add(Variables { x, y, z });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    problem->add(linearConstraint("half", { { 2.0, x } }, SHOT_DBL_MIN, 1.0));
+    problem->add(linearConstraint("slope", { { 1.0, y }, { -2.0, x } }, SHOT_DBL_MIN, 1.0));
+    problem->add(linearConstraint("copy", { { 1.0, z }, { -1.0, y } }, 0.0, 0.0));
+    problem->add(std::make_shared<NonlinearConstraint>(
+        "exp", std::make_shared<ExpressionSum>(exp(x), exp(y)), SHOT_DBL_MIN, 1000.0));
+
+    problem->finalize();
+    return (problem);
+}
+
+// In parallel, filtering skips no LP problem that would tighten a bound, also after a bound of the same batch is
+// rounded, so the bounds are the same with and without it
+bool parallelFilteringTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        for(int threads : { 3, 4 })
+        {
+            auto getBounds = [mipSolver = mipSolver, threads](bool useFiltering)
+            {
+                return (getBoundsAfterOBBT(mipSolver, createRoundedBoundProblem,
+                    [threads, useFiltering](Solver& solver)
+                    {
+                        solver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                        solver.updateSetting("Presolve.OptimalityBased.MaxRounds", 1);
+                        solver.updateSetting("Presolve.Parallel", true);
+                        solver.updateSetting("Presolve.Threads", threads);
+                        solver.updateSetting("Presolve.OptimalityBased.Filtering", useFiltering);
+                    }));
+            };
+
+            auto withFiltering = getBounds(true);
+            auto withoutFiltering = getBounds(false);
+
+            bool isEqual = withFiltering.size() == 3 && withoutFiltering.size() == 3;
+
+            for(size_t i = 0; isEqual && i < 3; i++)
+            {
+                isEqual = std::abs(withFiltering[i].first - withoutFiltering[i].first) <= 1e-6
+                    && std::abs(withFiltering[i].second - withoutFiltering[i].second) <= 1e-6;
+            }
+
+            std::cout << name << ", " << threads << " threads: the upper bound of z is "
+                      << (withFiltering.size() == 3 ? withFiltering[2].second : 0.0) << " with filtering and "
+                      << (withoutFiltering.size() == 3 ? withoutFiltering[2].second : 0.0) << " without\n";
+
+            if(!isEqual)
+            {
+                std::cout << "  FAILED\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
 // Another round has a relaxation over the bounds of the previous one, so its bounds are at least as tight, and they
 // still contain the optimum x = y = 2
 bool roundsTest()
@@ -1824,6 +1987,12 @@ int OptimalityBasedBoundTighteningTest(int argc, char* argv[])
         break;
     case 18:
         passed = boundPushContradictionTest();
+        break;
+    case 19:
+        passed = parallelTest();
+        break;
+    case 20:
+        passed = parallelFilteringTest();
         break;
     }
 
