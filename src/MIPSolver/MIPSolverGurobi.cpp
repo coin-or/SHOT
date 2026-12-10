@@ -473,7 +473,7 @@ void MIPSolverGurobi::initializeSolverSettings()
         gurobiModel->set(GRB_DoubleParam_Heuristics, env->settings->getSetting<double>("Subsolver.Gurobi.Heuristics"));
 
         // Set number of threads
-        gurobiModel->set(GRB_IntParam_Threads, env->settings->getSetting<int>("Dual.MIP.NumberOfThreads"));
+        gurobiModel->set(GRB_IntParam_Threads, getNumberOfThreadsSetting());
 
         // Set the random seed, where zero means that the default of the solver is kept
         if(int randomSeed = env->settings->getSetting<int>("Dual.MIP.RandomSeed"); randomSeed != 0)
@@ -1756,7 +1756,7 @@ int MIPSolverGurobi::getNumberOfExploredNodes()
     }
 }
 
-int MIPSolverGurobi::getNumberOfThreads() { return (env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")); }
+int MIPSolverGurobi::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
 std::string MIPSolverGurobi::getSolverVersion()
 {

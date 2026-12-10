@@ -2153,7 +2153,7 @@ int MIPSolverCbc::getNumberOfThreads()
     if(!cbcModel || !cbcModel->haveMultiThreadSupport())
         return (1);
 
-    int threads = env->settings->getSetting<int>("Dual.MIP.NumberOfThreads");
+    int threads = getNumberOfThreadsSetting();
 
     // Cbc runs serially if zero threads are given, so the automatic number of threads is one per logical core, as
     // with the other MIP solvers

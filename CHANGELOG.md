@@ -78,6 +78,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   active, since a bound or cut on the variable could not be translated. The
   solution gets values for the substituted variables from the equalities
   ([#383]).
+- Optimality-based bound tightening solves its LP problems in parallel
+  threads with `Presolve.Parallel`, each thread with its own instance of the
+  MIP solver, and `Presolve.Threads` threads (0: the number of hardware
+  threads). The LP problems are solved in batches of one per thread, so an LP
+  problem does not see the bounds tightened in its own batch, but the bounds
+  are the same in every run with the same number of threads. Each instance
+  uses `Dual.MIP.NumberOfThreads` threads, or one if it is 0. The log sinks
+  are thread-safe, and a console sink given to `Solver` gets the messages one
+  at a time.
 - A callback at the new location `Presolve` (`PresolveContext`,
   `SHOTpy.CallbackLocation.Presolve`) is called in each round of the presolve
   reductions, after SHOT's own reductions, and can reduce the presolved
