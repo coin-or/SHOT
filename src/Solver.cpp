@@ -98,7 +98,7 @@ void Solver::createTimers()
     env->timing->createTimer("ProblemReformulationEigenDecomp", "  - eigenvalue decomposition");
     env->timing->createTimer("ProblemReformulationLDLDecomp", "  - LDL decomposition");
     env->timing->createTimer("Presolve", "- presolve");
-    env->timing->createTimer("PresolveInitialPOA", "  - initial outer approximation");
+    env->timing->createTimer("PresolveInitialPOA", "  - initial POA (reformulated problem)");
     env->timing->createTimer("PresolveOBBTOriginal", "  - optimality-based (original problem)");
     env->timing->createTimer("PresolveOBBTReformulated", "  - optimality-based (reformulated problem)");
     env->timing->createTimer("PresolveFBBTOriginal", "  - feasibility-based (original problem)");
@@ -550,14 +550,14 @@ bool Solver::setProblem(
         env->dualSolver->cutOffToUse = env->results->getPrimalBound();
     }
 
-    // Bound tightening is performed here as well as in the overload that reads the problem from a file, so that
-    // a problem provided directly through the API (e.g. from the Python interface or the GAMS entry point) is
-    // treated the same way. It is controlled by Presolve.FeasibilityBased.Use like everywhere else.
+    // Presolve is performed here as well as in the overload that reads the problem from a file, so that a problem
+    // provided directly through the API (e.g. from the Python interface or the GAMS entry point) is treated the same
+    // way. Its steps are controlled by the Presolve settings like everywhere else.
     //
     // It is skipped when the caller supplies its own reformulated problem: no reformulation is performed in that
-    // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
-    // creates when Presolve.InitialPOA.Use is active -- passes its problem that way, so it would
-    // otherwise recurse indefinitely.
+    // case either, and the nested solver created by NLPSolverSHOT -- which the initial outer approximation in the
+    // presolve of the reformulated problem creates when Presolve.InitialPOA.Use is active -- passes its problem that
+    // way, so it would otherwise recurse indefinitely.
     if(!initializeStartingPoint())
         return (false);
 

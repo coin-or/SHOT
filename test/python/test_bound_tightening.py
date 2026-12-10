@@ -277,7 +277,50 @@ class TestPresolveSummary:
         assert 0.0 <= summary.copyTime <= original.time
         assert sum(S.time for S in original.steps) <= original.time + 1e-6
 
-    def test_summary_of_reductions(self):
+    @pytest.mark.parametrize("level", [2, 1])
+    def test_console_report(self, level, capfd):
+        import SHOTpy
+
+        solver = make_solver()
+        solver.updateSetting("Output.Console.LogLevel", level)
+        solver.updateSetting("Presolve.OptimalityBased.Use", True)
+        solver.updateSetting("Presolve.OptimalityBased.TimeLimit", 0.0)
+        solver.updateLogLevels()
+
+        assert solver.setProblem(self.make_problem(solver))
+        output = capfd.readouterr().out
+        lines = iter(output.splitlines())
+        header = next(line for line in lines if line.startswith(" Original problem:"))
+        assert header[:36] == " Original problem:".ljust(36)
+        assert header[36].isdigit()
+
+        results = {}
+        for line in lines:
+            if not line.strip():
+                break
+            label, value = line[:36].rstrip(), line[36:]
+            assert value and value == value.lstrip()
+            assert "│" not in line and "|" not in line
+            if label:
+                assert label.startswith("  - ") and label.endswith(":")
+                name = label[4:-1]
+                results[name] = value
+            else:
+                results[name] += " " + value
+
+        tightened = [
+            step.numberOfTightenedVariables
+            for step in solver.getPresolveSummary().originalProblem.steps
+            if step.type == SHOTpy.PresolveStepType.FeasibilityBased and step.numberOfTightenedVariables
+        ]
+        assert len(tightened) > 1
+        assert results["Feasibility-based"] == f"{sum(tightened)} variable tightenings across {len(tightened)} steps"
+        assert results["Stopped early"] == "Optimality-based (time limit)"
+        assert "Optimality-based" not in results["No change"]
+        detail_header = f"{' Original problem:':36}{'Variables tightened':21}{'Work':21}Time (s)"
+        assert (detail_header in output) == (level == 1)
+
+    def test_summary_of_reductions(self, capfd):
         """The reductions fold the variable f, which bound tightening fixes, in two nonlinear constraints and remove two
         redundant constraints in the presolved problem."""
         import SHOTpy
@@ -313,6 +356,19 @@ class TestPresolveSummary:
 
         # The reductions are not performed on the reformulated problem
         assert solver.getPresolveSummary().reformulatedProblem.numberOfRounds == 0
+
+        solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateLogLevels()
+        solver.outputProblemInstanceReport()
+        report = capfd.readouterr().out.splitlines()
+        header = next(line for line in report if "Original" in line and "Presolved" in line)
+        assert header.split() == ["Original", "Presolved", "Reformulated"]
+        first = header.index("Original")
+        second = header.index("Presolved")
+        third = header.index("Reformulated")
+        constraints = next(line for line in report if line.startswith(" Number of constraints:"))
+        assert constraints[first:second].strip() == "5"
+        assert constraints[second:third].strip() == "3"
 
         assert solver.solveProblem()
 

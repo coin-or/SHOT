@@ -144,6 +144,9 @@ struct BoundTighteningResult
     // Whether a time limit stopped the tightening before it converged or reached its iteration limit
     bool isInterrupted = false;
 
+    // Feasibility-based tightening starts another reduction round when it reaches a previously untightened variable.
+    bool hasNewlyTightenedVariable = false;
+
     // The passes over the constraints of feasibility-based bound tightening and their time
     int numberOfPasses = 0;
     double time = 0.0;
@@ -162,6 +165,7 @@ struct BoundTighteningResult
 
     BoundTighteningResult& operator+=(const BoundTighteningResult& other)
     {
+        hasNewlyTightenedVariable = hasNewlyTightenedVariable || other.hasNewlyTightenedVariable;
         numberOfTightenedVariables += other.numberOfTightenedVariables;
         numberOfContradictions += other.numberOfContradictions;
         isInterrupted = isInterrupted || other.isInterrupted;
@@ -202,6 +206,10 @@ struct PresolveStep
 
     // The constraints added, e.g., by a Presolve callback
     int numberOfAddedConstraints = 0;
+    // The linear constraints added by the initial polyhedral outer approximation, and the problems minimizing or
+    // maximizing a variable it solved after the problem with the objective function
+    int numberOfAddedLinearizations = 0;
+    int numberOfDirectionalSolves = 0;
 
     // The round of the reductions the step is in, or 0 for the bound tightening before them
     int round = 0;

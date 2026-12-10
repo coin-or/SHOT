@@ -47,6 +47,7 @@ public:
     // Whether trace output is written at all, so that the messages are not built when they are not used. Trace
     // output is compiled out in release builds.
     bool isTraceActive() const;
+    bool isDebugActive() const;
 
     void setLogLevels(E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel);
 

@@ -3622,7 +3622,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("BigM", E_PresolveStepType::BigM)
         .value("ProportionalVariables", E_PresolveStepType::ProportionalVariables)
         .value("Monotonicity", E_PresolveStepType::Monotonicity)
-        .value("Substitution", E_PresolveStepType::Substitution);
+        .value("Substitution", E_PresolveStepType::Substitution)
+        .value("InitialPOA", E_PresolveStepType::InitialPOA);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
         .def_readonly("description", &PresolveStep::description,
@@ -3654,6 +3655,11 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of variables eliminated by substituting them with another variable")
         .def_readonly("numberOfAddedConstraints", &PresolveStep::numberOfAddedConstraints,
             "The number of constraints added, e.g., by a Presolve callback")
+        .def_readonly("numberOfAddedLinearizations", &PresolveStep::numberOfAddedLinearizations,
+            "The number of linear constraints added by the initial polyhedral outer approximation")
+        .def_readonly("numberOfDirectionalSolves", &PresolveStep::numberOfDirectionalSolves,
+            "The number of problems minimizing or maximizing a variable solved by the initial polyhedral outer\n"
+            "approximation after the problem with the objective function")
         .def_readonly("round", &PresolveStep::round,
             "The round of the reductions the step is in, or 0 for the bound tightening before them")
         .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
