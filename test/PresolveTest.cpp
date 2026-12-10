@@ -22,6 +22,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
+#include "../src/Results.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1608,10 +1609,6 @@ bool presolveBigMTest()
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         solver->updateSetting("Presolve.OptimalityBased.Use", false);
 
-        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
-        // not reduce it
-        solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
-
         auto problem = createLargeBigMModel(env);
 
         if(!solver->setProblem(problem))
@@ -1859,10 +1856,6 @@ bool presolveProportionalVariablesTest()
         // Otherwise, a variable of the signomial constraint is fixed where the constraints and the objective are
         // monotone in it, and the constraint whose convexity is checked is removed
         runSolver->updateSetting("Presolve.Monotonicity.Use", false);
-
-        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
-        // not reduce it
-        runSolver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
 
         // The third run only allows factors in [1 / 1.3, 1.3], so that one of p = 1.2q and q = 1.2s is kept
         if(run == 2)
@@ -2140,10 +2133,6 @@ bool presolveMonotonicityTest()
         // The NLP solver fails at sqrt(q) for q = 0, which the dual problem does not need
         solver->updateSetting("Primal.FixedInteger.Use", false);
         solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
-
-        // Otherwise, a MIP solver that supports quadratic constraints solves the problem directly, and presolve does
-        // not reduce it
-        solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
 
         auto problem = createMonotonicityModel(env, R.isMaximize);
 
@@ -2516,6 +2505,469 @@ bool presolveDefinitionSubstitutionTest()
     return (passed);
 }
 
+namespace
+{
+
+// min t1 + 2 t2 - t3 + t4 + t5 with one-sided definitions of the variables of the objective that share x:
+// - e1: x^2 + y^2 - t1 <= 0 and e2: t2 - (x + y)^2 >= 1, which define t1 and t2 from above and below,
+// - e3: x * y - t3 <= 0, a lower bound of t3, which the objective moves up,
+// - e4: x^2 - t4 <= 0, with t4 also in c4,
+// - e5: x * z - t5 <= 0, which is nonconvex, and so may make the objective nonconvex
+ProblemPtr createEpigraphModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "epigraphs";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 2.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 3.0);
+    auto t1 = std::make_shared<Variable>("t1", E_VariableType::Real, -100.0, 100.0);
+    auto t2 = std::make_shared<Variable>("t2", E_VariableType::Real, -100.0, 100.0);
+    auto t3 = std::make_shared<Variable>("t3", E_VariableType::Real, -100.0, 3.0);
+    auto t4 = std::make_shared<Variable>("t4", E_VariableType::Real, -100.0, 100.0);
+    auto t5 = std::make_shared<Variable>("t5", E_VariableType::Real, -100.0, 100.0);
+    problem->add(Variables { x, y, z, t1, t2, t3, t4, t5 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, t1));
+    objective->add(std::make_shared<LinearTerm>(2.0, t2));
+    objective->add(std::make_shared<LinearTerm>(-1.0, t3));
+    objective->add(std::make_shared<LinearTerm>(1.0, t4));
+    objective->add(std::make_shared<LinearTerm>(1.0, t5));
+    problem->add(objective);
+
+    auto e1 = std::make_shared<QuadraticConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(-1.0, t1));
+    e1->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    e1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<QuadraticConstraint>("e2", 1.0, SHOT_DBL_MAX);
+    e2->add(std::make_shared<LinearTerm>(1.0, t2));
+    e2->add(std::make_shared<QuadraticTerm>(-1.0, x, x));
+    e2->add(std::make_shared<QuadraticTerm>(-2.0, x, y));
+    e2->add(std::make_shared<QuadraticTerm>(-1.0, y, y));
+    problem->add(e2);
+
+    auto e3 = std::make_shared<QuadraticConstraint>("e3", SHOT_DBL_MIN, 0.0);
+    e3->add(std::make_shared<LinearTerm>(-1.0, t3));
+    e3->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    problem->add(e3);
+
+    auto e4 = std::make_shared<QuadraticConstraint>("e4", SHOT_DBL_MIN, 0.0);
+    e4->add(std::make_shared<LinearTerm>(-1.0, t4));
+    e4->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    problem->add(e4);
+
+    auto e5 = std::make_shared<QuadraticConstraint>("e5", SHOT_DBL_MIN, 0.0);
+    e5->add(std::make_shared<LinearTerm>(-1.0, t5));
+    e5->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    problem->add(e5);
+
+    auto c4 = std::make_shared<LinearConstraint>("c4", SHOT_DBL_MIN, 2.0);
+    c4->add(std::make_shared<LinearTerm>(1.0, t4));
+    c4->add(std::make_shared<LinearTerm>(-1.0, z));
+    problem->add(c4);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+} // namespace
+
+// A variable of the objective that is only in one other constraint, which bounds it from the side the objective moves
+// it to, is substituted by the constraint when the objective is asked for as an objective function. A constraint
+// that bounds it from the other side, or a variable also in another constraint, is kept, and the solution is the same
+// as without the substitutions.
+bool presolveEpigraphSubstitutionTest()
+{
+    bool passed = true;
+    using S = E_PresolveEditStatus;
+
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createEpigraphModel(env);
+        auto copy = problem->createPresolveCopy();
+
+        // A constraint with a lower side can be given with an upper side in the copy, with the terms negated
+        auto e2 = getConstraint(copy, "e2");
+        bool isUpper = e2->valueLHS <= SHOT_DBL_MIN;
+        auto side = isUpper ? E_ConstraintSide::Upper : E_ConstraintSide::Lower;
+        auto otherSide = isUpper ? E_ConstraintSide::Lower : E_ConstraintSide::Upper;
+        double coefficient = isUpper ? -1.0 : 1.0;
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::substituteDefinition(3, getConstraint(copy, "e1"), -1.0, E_ConstraintSide::Upper),
+            PresolveEdit::substituteDefinition(5, getConstraint(copy, "e3"), -1.0, E_ConstraintSide::Upper),
+            PresolveEdit::substituteDefinition(6, getConstraint(copy, "e4"), -1.0, E_ConstraintSide::Upper),
+            PresolveEdit::substituteDefinition(4, e2, coefficient, otherSide), // the side that is infinite
+            PresolveEdit::substituteDefinition(4, e2, coefficient, side),
+            PresolveEdit::substituteDefinition(4, e2, coefficient) // not an equality
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Rejected, S::Rejected, S::Rejected, S::Applied, S::Rejected },
+                     "substituting one-sided definitions")
+            && passed;
+
+        auto objective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(copy->objectiveFunction);
+
+        if(getConstraint(copy, "e1") || getConstraint(copy, "e2") || !getConstraint(copy, "e3")
+            || !getConstraint(copy, "e4") || !objective
+            || std::abs(objective->calculateValue(VectorDouble { 1.0, -0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0 }) - 3.75)
+                > 1e-12)
+        {
+            std::cout << "  The problem after the substitutions is:\n" << *copy << '\n';
+            passed = false;
+        }
+
+        VectorDouble point = { 1.0, -0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        copy->recoverEliminatedVariables(point);
+
+        if(std::abs(point[3] - 1.25) > 1e-12 || std::abs(point[4] - 1.25) > 1e-12)
+        {
+            std::cout << "  The recovered values are t1 = " << point[3] << " and t2 = " << point[4]
+                      << " instead of 1.25 and 1.25.\n";
+            passed = false;
+        }
+    }
+
+    // Only with an objective function as the epigraph strategy and with dual reductions
+    VectorDouble objectiveValues;
+
+    for(int variant = 0; variant < 3; variant++)
+    {
+        bool isSubstituted = variant == 0;
+        std::string run = variant == 0 ? "objective function" : variant == 1 ? "unchanged" : "no dual reductions";
+
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+        solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
+            static_cast<int>(variant == 1 ? ES_ObjectiveEpigraphStrategy::Unchanged
+                                          : ES_ObjectiveEpigraphStrategy::ObjectiveFunction));
+
+        if(variant == 2)
+            solver->updateSetting("Presolve.DualReductions", static_cast<int>(ES_PresolveDualReductions::None));
+
+        auto problem = createEpigraphModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set (" << run << ").\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        int numberOfSubstituted = solver->getPresolveSummary().originalProblem.numberOfSubstitutedVariables;
+
+        std::vector<std::string> removed = { "e1", "e2", "e5" };
+        std::vector<std::string> kept = { "e3", "e4", "c4" };
+
+        bool hasExpected = std::all_of(kept.begin(), kept.end(),
+            [&](const std::string& name) { return (getConstraint(presolved, name) != nullptr); });
+
+        for(auto& name : removed)
+        {
+            if((getConstraint(presolved, name) != nullptr) == isSubstituted)
+                hasExpected = false;
+        }
+
+        if(!hasExpected || numberOfSubstituted != (isSubstituted ? 3 : 0))
+        {
+            std::cout << "  The presolved problem has " << numberOfSubstituted << " substituted variables (" << run
+                      << "):\n"
+                      << *presolved << '\n';
+            passed = false;
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            return (false);
+        }
+
+        auto solution = solver->getPrimalSolution();
+        auto& point = solution.point;
+
+        if(!problem->areNumericConstraintsFulfilled(point, 1e-6) || !problem->areVariableBoundsFulfilled(point, 1e-6))
+        {
+            std::cout << "  The solution is not feasible (" << run << ").\n";
+            passed = false;
+        }
+
+        objectiveValues.push_back(solution.objValue);
+    }
+
+    for(size_t i = 1; i < objectiveValues.size(); i++)
+    {
+        if(std::abs(objectiveValues[0] - objectiveValues[i]) > 1e-4)
+        {
+            std::cout << "  The objective values are " << objectiveValues[0] << " and " << objectiveValues[i] << ".\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+namespace
+{
+
+// min t5 + t1 + b with one-sided definitions of the variables of the objective that share x and y, and x + y + 2 b >= 1
+// with b binary, an MIQCQP problem whose optimum is 0.75 at x = y = 0.5 and b = 0:
+// - e5: x * y - t5 <= 0, which is nonconvex, and so makes the objective nonconvex,
+// - e1: x^2 + y^2 - t1 <= 0, which is convex
+ProblemPtr createDirectSolveMIQCQPModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "directsolvemiqcqp";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 2.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    auto t1 = std::make_shared<Variable>("t1", E_VariableType::Real, -100.0, 100.0);
+    auto t5 = std::make_shared<Variable>("t5", E_VariableType::Real, -100.0, 100.0);
+    problem->add(Variables { x, y, b, t1, t5 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, t5));
+    objective->add(std::make_shared<LinearTerm>(1.0, t1));
+    objective->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(objective);
+
+    auto e5 = std::make_shared<QuadraticConstraint>("e5", SHOT_DBL_MIN, 0.0);
+    e5->add(std::make_shared<LinearTerm>(-1.0, t5));
+    e5->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    problem->add(e5);
+
+    auto e1 = std::make_shared<QuadraticConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(-1.0, t1));
+    e1->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    e1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(e1);
+
+    auto c = std::make_shared<LinearConstraint>("c", 1.0, SHOT_DBL_MAX);
+    c->add(std::make_shared<LinearTerm>(1.0, x));
+    c->add(std::make_shared<LinearTerm>(1.0, y));
+    c->add(std::make_shared<LinearTerm>(2.0, b));
+    problem->add(c);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+} // namespace
+
+// A problem that the MIP solver solves directly is presolved without OBBT, and substitution keeps it one that the MIP
+// solver solves directly
+bool presolveDirectSolveTest()
+{
+    bool passed = true;
+
+    // With a MIP solver that solves the MIQCQP problem directly, the problem is presolved and still solved directly
+    for(auto mipSolver : { ES_MIPSolver::Gurobi, ES_MIPSolver::SCIP })
+    {
+        if(!Solver::hasMIPSolver(mipSolver))
+            continue;
+
+        VectorDouble objectiveValues;
+
+        for(bool useSubstitution : { true, false })
+        {
+            auto solver = std::make_unique<Solver>();
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Presolve.Substitution.Use", useSubstitution);
+            solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
+                static_cast<int>(ES_ObjectiveEpigraphStrategy::ObjectiveFunction));
+
+            std::string run = std::string(mipSolver == ES_MIPSolver::Gurobi ? "Gurobi" : "SCIP")
+                + (useSubstitution ? ", substitution" : ", no substitution");
+
+            if(!solver->setProblem(createDirectSolveMIQCQPModel(env)))
+            {
+                std::cout << "  The problem could not be set (" << run << ").\n";
+                return (false);
+            }
+
+            int numberOfSubstituted = solver->getPresolveSummary().originalProblem.numberOfSubstitutedVariables;
+
+            // t5 and t1, in two rounds, since the objective is only changed once in a round
+            if(numberOfSubstituted != (useSubstitution ? 2 : 0))
+            {
+                std::cout << "  The presolved problem has " << numberOfSubstituted << " substituted variables (" << run
+                          << "):\n"
+                          << *solver->getPresolvedProblem() << '\n';
+                passed = false;
+            }
+
+            // The problem is nonconvex, but OBBT is not recommended, since the MIP solver solves it directly
+            if(env->settings->getSetting<bool>("Presolve.OptimalityBased.Use"))
+            {
+                std::cout << "  Optimality-based bound tightening is used (" << run << ").\n";
+                passed = false;
+            }
+
+            if(!solver->solveProblem() || !solver->hasPrimalSolution())
+            {
+                std::cout << "  The problem could not be solved (" << run << ").\n";
+                return (false);
+            }
+
+            auto strategy = env->results->usedSolutionStrategy;
+
+            if(strategy != E_SolutionStrategy::MIQP && strategy != E_SolutionStrategy::MIQCQP)
+            {
+                std::cout << "  The problem is not solved directly by the MIP solver (" << run << ").\n";
+                passed = false;
+            }
+
+            objectiveValues.push_back(solver->getPrimalSolution().objValue);
+        }
+
+        if(std::abs(objectiveValues[0] - 0.75) > 1e-4 || std::abs(objectiveValues[1] - 0.75) > 1e-4)
+        {
+            std::cout << "  The objective values are " << objectiveValues[0] << " and " << objectiveValues[1]
+                      << " instead of 0.75.\n";
+            passed = false;
+        }
+
+        // min x * y + x * z + b, a nonconvex MIQP problem, is solved directly with its objective, but its epigraph is a
+        // nonconvex quadratic constraint, which is not kept with only a quadratic objective, so OBBT is then
+        // recommended
+        for(bool useEpigraph : { false, true })
+        {
+            auto solver = std::make_unique<Solver>();
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
+                static_cast<int>(ES_QuadraticProblemStrategy::QuadraticObjective));
+            solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
+                static_cast<int>(useEpigraph ? ES_ObjectiveEpigraphStrategy::EpigraphConstraint
+                                             : ES_ObjectiveEpigraphStrategy::Unchanged));
+
+            auto problem = std::make_shared<Problem>(env);
+            problem->name = "nonconvexmiqp";
+
+            auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 1.0);
+            auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 1.0);
+            auto z = std::make_shared<Variable>("z", E_VariableType::Real, -1.0, 1.0);
+            auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+            problem->add(Variables { x, y, z, b });
+
+            auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+            objective->add(std::make_shared<LinearTerm>(1.0, b));
+            objective->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+            objective->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+            problem->add(objective);
+
+            auto c = std::make_shared<LinearConstraint>("c", 0.5, SHOT_DBL_MAX);
+            c->add(std::make_shared<LinearTerm>(1.0, y));
+            c->add(std::make_shared<LinearTerm>(1.0, z));
+            c->add(std::make_shared<LinearTerm>(1.0, b));
+            problem->add(c);
+
+            problem->updateProperties();
+            problem->finalize();
+
+            if(!solver->setProblem(problem))
+            {
+                std::cout << "  The nonconvex MIQP problem could not be set.\n";
+                return (false);
+            }
+
+            if(env->settings->getSetting<bool>("Presolve.OptimalityBased.Use") != useEpigraph)
+            {
+                std::cout << "  Optimality-based bound tightening is " << (useEpigraph ? "not " : "")
+                          << "used for the nonconvex MIQP problem" << (useEpigraph ? " with an epigraph" : "") << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
+
+// min t s.t. e: x^2 + y^2 - t <= 0, p: z - t = 0 and r: t^2 <= 200 with z >= 3, whose optimum is 3. The proportional
+// variables move the bound of z onto t, and r is redundant, so no constraint implies the bound of t. Substituting t by
+// its one-sided definition would drop it, so the definition is not substituted.
+bool presolveSubstitutionTransferredBoundTest()
+{
+    bool passed = true;
+
+    for(bool useSubstitution : { true, false })
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Substitution.Use", useSubstitution);
+        solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
+            static_cast<int>(ES_ObjectiveEpigraphStrategy::ObjectiveFunction));
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "transferredbound";
+
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 2.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 2.0);
+        auto t = std::make_shared<Variable>("t", E_VariableType::Real, -10.0, 10.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 3.0, 10.0);
+        problem->add(Variables { x, y, t, z });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, t));
+        problem->add(objective);
+
+        auto e = std::make_shared<QuadraticConstraint>("e", SHOT_DBL_MIN, 0.0);
+        e->add(std::make_shared<LinearTerm>(-1.0, t));
+        e->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        e->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+        problem->add(e);
+
+        auto p = std::make_shared<LinearConstraint>("p", 0.0, 0.0);
+        p->add(std::make_shared<LinearTerm>(1.0, z));
+        p->add(std::make_shared<LinearTerm>(-1.0, t));
+        problem->add(p);
+
+        auto r = std::make_shared<QuadraticConstraint>("r", SHOT_DBL_MIN, 200.0);
+        r->add(std::make_shared<QuadraticTerm>(1.0, t, t));
+        problem->add(r);
+
+        problem->updateProperties();
+        problem->finalize();
+
+        std::string run = useSubstitution ? "substitution" : "no substitution";
+
+        if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            return (false);
+        }
+
+        double primal = solver->getPrimalSolution().objValue;
+        double dual = env->results->getCurrentDualBound();
+
+        if(std::abs(primal - 3.0) > 1e-4 || dual < 3.0 - 1e-3)
+        {
+            std::cout << "  The objective value is " << primal << " and the dual bound " << dual << " instead of 3 ("
+                      << run << "):\n"
+                      << *solver->getPresolvedProblem() << '\n';
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -2578,6 +3030,18 @@ int PresolveTest(int argc, char* argv[])
     case 13:
         std::cout << "Starting test of substituting variables defined by nonlinear equalities:\n";
         passed = presolveDefinitionSubstitutionTest();
+        break;
+    case 14:
+        std::cout << "Starting test of substituting variables of the objective defined by one-sided constraints:\n";
+        passed = presolveEpigraphSubstitutionTest();
+        break;
+    case 15:
+        std::cout << "Starting test of presolving a problem that the MIP solver solves directly:\n";
+        passed = presolveDirectSolveTest();
+        break;
+    case 16:
+        std::cout << "Starting test of keeping a bound moved from a removed constraint in substitution:\n";
+        passed = presolveSubstitutionTransferredBoundTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

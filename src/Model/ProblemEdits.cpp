@@ -1306,7 +1306,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             if(isSemi(eliminated) || isSemi(representative))
                 break;
 
-            if(eliminated == auxiliaryObjectiveVariable || eliminated == antiEpigraphObjectiveVariable)
+            if(eliminated == auxiliaryObjectiveVariable)
                 break;
 
             // An integer x_k is only integer for every integer x_j if the factor and offset are integers
@@ -1462,10 +1462,29 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             int k = edit.variableIndex;
             auto& defining = edit.constraint;
             double d = edit.coefficient;
+            bool isOneSided = edit.reductionClass == E_PresolveReductionClass::AllOptima;
 
-            if(!isValidVariable(k) || isEliminated(k) || !isInProblem(defining)
-                || defining->valueLHS != defining->valueRHS || !std::isfinite(defining->valueRHS)
-                || std::abs(defining->valueRHS) >= SHOT_DBL_MAX || !std::isfinite(d) || d == 0.0)
+            if(!isValidVariable(k) || isEliminated(k) || !isInProblem(defining) || !std::isfinite(d) || d == 0.0)
+                break;
+
+            // The value of the equality, or of the side of a one-sided constraint, whose other side is infinite
+            double definedValue = defining->valueRHS;
+
+            if(isOneSided)
+            {
+                bool isUpper = edit.side == E_ConstraintSide::Upper;
+                definedValue = isUpper ? defining->valueRHS : defining->valueLHS;
+                double otherSide = isUpper ? defining->valueLHS : defining->valueRHS;
+
+                if(otherSide > SHOT_DBL_MIN && otherSide < SHOT_DBL_MAX)
+                    break;
+            }
+            else if(defining->valueLHS != defining->valueRHS)
+            {
+                break;
+            }
+
+            if(!std::isfinite(definedValue) || std::abs(definedValue) >= SHOT_DBL_MAX)
                 break;
 
             auto& eliminated = allVariables[k];
@@ -1476,8 +1495,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 break;
             }
 
-            if(eliminated->properties.type != E_VariableType::Real || eliminated == auxiliaryObjectiveVariable
-                || eliminated == antiEpigraphObjectiveVariable)
+            if(eliminated->properties.type != E_VariableType::Real || eliminated == auxiliaryObjectiveVariable)
                 break;
 
             if(std::any_of(specialOrderedSets.begin(), specialOrderedSets.end(),
@@ -1514,6 +1532,46 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             {
                 status = E_PresolveEditStatus::Protected;
                 break;
+            }
+
+            // A one-sided constraint defines x_k only if it is the only other function of x_k, and if moving x_k away
+            // from the side makes the objective worse
+            if(isOneSided)
+            {
+                if(functions.size() != 2)
+                    break;
+
+                double objectiveCoefficient = 0.0;
+                bool isInObjective = false;
+
+                for(size_t index : functions)
+                {
+                    auto& [constraint, F] = indexedFunctions[index];
+
+                    if(constraint)
+                        continue;
+
+                    isInObjective = true;
+
+                    for(auto& T : *F.linearTerms)
+                    {
+                        if(T->variable == eliminated)
+                            objectiveCoefficient += T->coefficient;
+                    }
+                }
+
+                if(objectiveCoefficient == 0.0 || !isInObjective)
+                    break;
+
+                // The properties of an objective upgraded by an earlier edit are not updated yet
+                if(objectiveFunction->direction == E_ObjectiveFunctionDirection::Maximize)
+                    objectiveCoefficient = -objectiveCoefficient;
+
+                // E.g., d * x_k + h(y) <= c with d < 0 gives a lower bound of x_k, which a minimization moves it onto
+                bool definesLowerBound = (edit.side == E_ConstraintSide::Upper) ? d < 0.0 : d > 0.0;
+
+                if(definesLowerBound != (objectiveCoefficient > 0.0))
+                    break;
             }
 
             // The coefficient of x_k in the definition has to be the one the task used
@@ -1574,7 +1632,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 (*definition.nonlinearExpression)->appendNonlinearVariables(variablesOfDefinition);
 
             // d * x_k + h(y) + constant = c gives a * x_k = a / d * (c - constant) - a / d * h(y)
-            double value = defining->valueRHS - *definition.constant;
+            double value = definedValue - *definition.constant;
 
             for(size_t index : functions)
             {
@@ -1627,7 +1685,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             substitution.factor = d;
             substitution.offset = 0.0;
             substitution.definition = defining;
-            substitution.value = defining->valueRHS;
+            substitution.value = definedValue;
             addEliminatedVariable(substitution);
 
             result.numberOfSubstitutedVariables++;
@@ -1648,8 +1706,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             if(fixed->lowerBound != fixed->upperBound || !std::isfinite(value) || std::abs(value) >= SHOT_DBL_MAX
                 || fixed->properties.hasArtificialLowerBound || fixed->properties.hasArtificialUpperBound
                 || fixed->properties.type == E_VariableType::Semicontinuous
-                || fixed->properties.type == E_VariableType::Semiinteger || fixed == auxiliaryObjectiveVariable
-                || fixed == antiEpigraphObjectiveVariable)
+                || fixed->properties.type == E_VariableType::Semiinteger || fixed == auxiliaryObjectiveVariable)
                 break;
 
             // A function given by the user as convex or concave, with a part SHOT cannot read, or of a protected

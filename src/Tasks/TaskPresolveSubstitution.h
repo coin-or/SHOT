@@ -25,6 +25,9 @@ namespace SHOT
 // of x_k, so that no bound constraint is needed. A substitution is only used if it does not make a convex constraint or
 // objective nonconvex, e.g., t = x^2 in t <= 4 gives the convex x^2 <= 4 but in t >= 1 the nonconvex x^2 >= 1, and if
 // copying h(y) into the functions of x_k adds at most Presolve.Substitution.MaxGrowth terms and expression nodes.
+// When PresolveRecord::useOneSidedSubstitution is set, a one-sided constraint d * x_k + h(y) <= c (or >= c) also
+// defines x_k if x_k is only in it and in the linear terms of the objective, which gets worse when x_k moves away from
+// the side, e.g., min t s.t. t >= f(x) becomes min f(x). This only removes feasible points that are not optimal.
 class TaskPresolveSubstitution : public TaskBase
 {
 public:

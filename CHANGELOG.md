@@ -316,8 +316,34 @@ for how to add entries. Changes in versions before 2.0 are described in the
   handled as the exponential function everywhere, e.g., by the relaxations.
   Before, the LP relaxation of optimality-based bound tightening left out its
   constraint ([#361]).
+- With `Model.Reformulation.ObjectiveFunction.EpigraphStrategy` set to an
+  objective function, presolve substitutes the variable of an epigraph-shaped
+  objective instead of the reformulation, e.g., `min t` with `t >= f(x)`
+  becomes `min f(x)`. The variable may also be in other terms of the
+  objective, but in no other constraint, and the constraint has to bound it
+  from the side the objective moves it to. Since feasible points with
+  `t > f(x)` are removed, this needs `Presolve.Substitution.Use` and
+  `Presolve.DualReductions` other than 0. The report shows it as a
+  substitution in presolve, and it is no longer counted in
+  `TotalNumberOfReformulations` in the OSrL results.
+- Presolve is also performed for a problem that the MIP solver solves
+  directly, e.g., an LP, MILP or MIQCQP problem, with feasibility-based bound
+  tightening and the reductions. Before, it was skipped. The reductions keep
+  such a problem one that the MIP solver solves directly.
+  `Presolve.OptimalityBased.Use` is not recommended for such a problem, also
+  when it is nonconvex, since it mostly costs time there.
 
 ### Fixed
+
+- Presolve no longer fixes variables by monotonicity when a
+  `HyperplaneSelection` callback is active, since its cuts are constraints
+  that presolve does not know of. If the callback is registered after
+  `setProblem()`, `solveProblem()` presolves the problem again. Before, e.g.,
+  a cut x >= 2 on min x with x fixed at 0 made the problem infeasible.
+- Substitution in presolve keeps a bound that another reduction has moved
+  from a removed constraint or variable, e.g., the bound of a variable
+  substituted by a proportional one. Before, the substituted definition could
+  violate it, and the dual bound was wrong.
 
 - A solution reported instead of an incumbent that only fulfils the looser
   primal tolerances ([#265]) also has to be integral to

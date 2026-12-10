@@ -190,8 +190,8 @@ void TaskPresolveProportionalVariables::run()
         auto& j = S.representative;
 
         if(k->properties.isPresolveProtected || isSemi(k) || isSemi(j) || k == problem->auxiliaryObjectiveVariable
-            || k == problem->antiEpigraphObjectiveVariable || problem->isEliminated(k->getIndex())
-            || problem->isEliminated(j->getIndex()) || variablesInMonomialOrSignomialTerms.count(k) > 0)
+            || problem->isEliminated(k->getIndex()) || problem->isEliminated(j->getIndex())
+            || variablesInMonomialOrSignomialTerms.count(k) > 0)
             return (false);
 
         if(!std::isfinite(S.factor) || S.factor == 0.0 || !std::isfinite(S.offset))

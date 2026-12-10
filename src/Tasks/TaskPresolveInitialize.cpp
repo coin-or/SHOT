@@ -31,13 +31,11 @@ void TaskPresolveInitialize::run()
 {
     auto& problem = record->problem;
 
-    bool isSolvedByMIPSolver = TaskPresolveInitialize::isSolvedByMIPSolver(env, problem);
-
-    record->useFBBT = env->settings->getSetting<bool>("Presolve.FeasibilityBased.Use") && !isSolvedByMIPSolver;
+    record->useFBBT = env->settings->getSetting<bool>("Presolve.FeasibilityBased.Use");
 
     // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
     // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
-    record->useOBBT = env->settings->getSetting<bool>("Presolve.OptimalityBased.Use") && !isSolvedByMIPSolver
+    record->useOBBT = env->settings->getSetting<bool>("Presolve.OptimalityBased.Use")
         && (!problem->properties.isReformulated
             || env->settings->getSetting<bool>("Presolve.OptimalityBased.ReformulatedProblem"))
         && problem->properties.numberOfNonlinearVariables > 0;
@@ -65,6 +63,14 @@ void TaskPresolveInitialize::run()
 
     record->useSubstitution = isSubstitutionUsed && !hasCallbackOnEliminatedVariables;
 
+    // Moving a variable of the objective onto its defining constraint removes the feasible points not on it, which are
+    // worse. It is only used when the objective is asked for as an objective function and not as an epigraph.
+    record->useOneSidedSubstitution = record->useSubstitution
+        && env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.EpigraphStrategy")
+            == static_cast<int>(ES_ObjectiveEpigraphStrategy::ObjectiveFunction)
+        && env->settings->getSetting<int>("Presolve.DualReductions")
+            != static_cast<int>(ES_PresolveDualReductions::None);
+
     if(record->useSubstitution)
     {
         record->initialBounds.clear();
@@ -83,10 +89,21 @@ void TaskPresolveInitialize::run()
                                 "hyperplane selection is active.");
     }
 
-    // Fixing a variable by monotonicity removes feasible points
-    record->useMonotonicity = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Monotonicity.Use")
+    // Fixing a variable by monotonicity removes feasible points, which can be the only ones that fulfil the cuts of a
+    // hyperplane selection callback, since presolve does not know them
+    bool isMonotonicityUsed = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Monotonicity.Use")
         && env->settings->getSetting<int>("Presolve.DualReductions")
             != static_cast<int>(ES_PresolveDualReductions::None);
+    bool hasCallbackWithConstraints = env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
+
+    record->useMonotonicity = isMonotonicityUsed && !hasCallbackWithConstraints;
+
+    if(isMonotonicityUsed && hasCallbackWithConstraints)
+    {
+        env->output->outputInfo(
+            "  Fixing variables by monotonicity in presolve is not used, since a callback for hyperplane selection is "
+            "active.");
+    }
 
     if(!record->useFBBT)
         return;
@@ -109,16 +126,6 @@ void TaskPresolveInitialize::run()
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(problem->objectiveFunction)
             ->nonlinearExpression->tightenBounds(infiniteInterval);
     }
-}
-
-bool TaskPresolveInitialize::isSolvedByMIPSolver(EnvironmentPtr env, ProblemPtr problem)
-{
-    auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
-        env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
-
-    return (problem->properties.isLPProblem || problem->properties.isMILPProblem
-        || (problem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        || (problem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear));
 }
 
 std::string TaskPresolveInitialize::getType()

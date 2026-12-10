@@ -829,6 +829,10 @@ bool CplexRelaxationConversionTest()
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    // Otherwise, the bounds that presolve tightens are also bounds of the problem, whose LP relaxation then has the
+    // optimum of the MIP problem
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<Problem>(env);
