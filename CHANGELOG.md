@@ -38,8 +38,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   constraint `L <= f(x) <= U`, which then becomes convex
   (`Presolve.RedundantConstraints.Use`). A structural reduction needs a
   margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
-  |bound|`, since the interval values are not rounded outwards. The presolve
-  report and `PresolveSummary` show what each round changed ([#379]).
+  |bound|`, since the interval values are not rounded outwards. An equality
+  is removed if its function stays within this margin of the right-hand side
+  over the bounds, e.g., if all its variables are fixed ([#387]). The
+  presolve report and `PresolveSummary` show what each round changed
+  ([#379]).
 - Presolve tightens big-M coefficients of binary variables in one-sided
   nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
   terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
@@ -884,6 +887,7 @@ Changes since SHOT 1.1.
 [#381]: https://github.com/coin-or/SHOT/pull/381
 [#382]: https://github.com/coin-or/SHOT/pull/382
 [#383]: https://github.com/coin-or/SHOT/pull/383
+[#387]: https://github.com/coin-or/SHOT/pull/387
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
