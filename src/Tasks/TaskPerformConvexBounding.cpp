@@ -268,13 +268,6 @@ void TaskPerformConvexBounding::run()
         env->output->outputDebug(
             fmt::format("        Number of solutions in solution pool: {} ", solutionPoints.size()));
 
-        if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
-        {
-
-            for(auto& SOL : solutionPoints)
-                env->reformulatedProblem->updateAntiEpigraphObjectiveVariableValue(SOL.point, SOL.objectiveValue);
-        }
-
         env->primalSolver->addPrimalSolutionCandidates(solutionPoints, E_PrimalSolutionSource::ConvexBounding);
 
         // Without the fixed-integer NLP strategy, nothing would solve or clear the candidates before the final polish

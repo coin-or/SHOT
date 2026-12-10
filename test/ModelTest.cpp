@@ -4427,6 +4427,18 @@ bool ModelTestObjectiveEpigraphStrategy()
     return passed;
 }
 
+// Whether presolve has substituted the variable of an epigraph-shaped objective by its defining constraint
+static bool IsObjectiveVariableSubstituted(const std::shared_ptr<SHOT::Environment>& env, int variableIndex)
+{
+    return (env->presolvedProblem && env->presolvedProblem->isEliminated(variableIndex));
+}
+
+// Presolve is not used, and nothing substituted, e.g., when the MIP solver solves a quadratic problem directly
+static bool IsPresolveUsed(const std::shared_ptr<SHOT::Environment>& env)
+{
+    return (env->presolvedProblem && env->presolvedProblem != env->problem);
+}
+
 // Verifies the "anti-epigraph" direction: a linear objective that is a thin wrapper around an epigraph-style
 // defining constraint (single objective variable, appearing linearly in exactly one nonlinear/quadratic
 // constraint) should be folded back into a direct nonlinear/quadratic objective function, with the defining
@@ -4478,10 +4490,10 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout
-                        << "  FAILED: anti-epigraph fold did not happen (antiEpigraphObjectiveVariable not set).\n";
+                        << "  FAILED: anti-epigraph fold did not happen (the objective variable is not substituted).\n";
                     passed = false;
                 }
 
@@ -4518,7 +4530,7 @@ bool ModelTestAntiEpigraphReformulation()
 
                 auto [solver, env] = SolveWithEpigraphStrategy(strategy, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=" << strategyName
                               << ".\n";
@@ -4583,7 +4595,7 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold did not happen for the quadratic case.\n";
                     passed = false;
@@ -4606,7 +4618,7 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::Unchanged, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=Unchanged.\n";
                     passed = false;
@@ -4668,10 +4680,10 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 3))
                 {
                     std::cout << "  FAILED: anti-epigraph fold did not happen for the mixed-term case "
-                                 "(antiEpigraphObjectiveVariable not set).\n";
+                                 "(the objective variable is not substituted).\n";
                     passed = false;
                 }
 
@@ -4708,7 +4720,7 @@ bool ModelTestAntiEpigraphReformulation()
 
                 auto [solver, env] = SolveWithEpigraphStrategy(strategy, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 3))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=" << strategyName
                               << " for the mixed-term case.\n";
@@ -8416,6 +8428,10 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 DisableBoundTighteningTimeLimit(env);
                 solver->updateSetting("Presolve.FeasibilityBased.Use", false);
                 solver->updateSetting("Presolve.InitialPOA.Use", false);
+
+                // The reference copies the bounds to the original problem, which SHOT only does when the bounds of the
+                // presolved problem hold for all solutions
+                solver->updateSetting("Presolve.DualReductions", static_cast<int>(ES_PresolveDualReductions::None));
                 return (solver->setProblem(file));
             };
 
@@ -13085,12 +13101,10 @@ bool ModelTestAntiEpigraphEligibility()
                             continue;
                         }
 
-                        bool antiepigraphApplied
-                            = static_cast<bool>(env->reformulatedProblem->antiEpigraphObjectiveVariable);
+                        bool antiepigraphApplied = IsObjectiveVariableSubstituted(env, 2);
 
                         if((kind != "safe" && antiepigraphApplied)
-                            || (kind == "safe" && partitioning == ES_PartitionNonlinearSums::Never
-                                && !antiepigraphApplied))
+                            || (kind == "safe" && IsPresolveUsed(env) && !antiepigraphApplied))
                         {
                             std::cout << "  FAILED (" << description
                                       << "): unexpected antiepigraph reformulation: " << antiepigraphApplied << ".\n";
@@ -13244,7 +13258,8 @@ bool ModelTestAntiEpigraphReconstruction()
                                         : 1);
                             });
 
-                        if(!env->reformulatedProblem || !env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                        if(!env->reformulatedProblem
+                            || (IsPresolveUsed(env) && !IsObjectiveVariableSubstituted(env, 2)))
                         {
                             std::cout << "  FAILED (" << description << "): no antiepigraph reformulation.\n";
                             passed = false;
@@ -13253,14 +13268,19 @@ bool ModelTestAntiEpigraphReconstruction()
 
                         bool graphPassed = true;
 
-                        for(const auto& [x, y] :
-                            std::vector<std::pair<double, double>> { { 0.0, 0.0 }, { 0.25, 1.0 }, { -0.5, -1.0 } })
+                        // The substituted variable is recovered from its definition
+                        std::vector<std::pair<double, double>> graphPoints;
+
+                        if(IsPresolveUsed(env))
+                            graphPoints = { { 0.0, 0.0 }, { 0.25, 1.0 }, { -0.5, -1.0 } };
+
+                        for(const auto& [x, y] : graphPoints)
                         {
                             const double value = nonlinear
                                 ? std::exp(x) + std::exp(-x) + std::exp(x + y) + std::exp(-x - y) + 5.0
                                 : x * x + x * y + y * y + 4.0;
                             VectorDouble point { x, y, -17.0 };
-                            env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+                            env->presolvedProblem->recoverEliminatedVariables(point);
 
                             if(std::abs(point[2] - variableSign * value) > 1e-9
                                 || !env->problem->areNumericConstraintsFulfilled(point, 1e-8)
@@ -13270,18 +13290,6 @@ bool ModelTestAntiEpigraphReconstruction()
                             {
                                 std::cout << "  FAILED (" << description << "): reconstructed t=" << point[2]
                                           << ", expected " << variableSign * value << ".\n";
-                                graphPassed = false;
-                            }
-
-                            // A MIP relaxation can underestimate the nonlinear value. Reconstruction must use the
-                            // value of this solution, rather than replacing it by an exact function evaluation.
-                            const double relaxationValue
-                                = std::abs(coefficient) * (value - 0.5) + objectiveSign * constant;
-                            env->reformulatedProblem->updateAntiEpigraphObjectiveVariableValue(point, relaxationValue);
-
-                            if(std::abs(point[2] - variableSign * (value - 0.5)) > 1e-9)
-                            {
-                                std::cout << "  FAILED (" << description << "): MIP objective value not preserved.\n";
                                 graphPassed = false;
                             }
                         }

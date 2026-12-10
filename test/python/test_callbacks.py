@@ -1313,6 +1313,10 @@ class TestDirectMIQCQPCallbacks:
         solver.updateSetting("Output.Console.LogLevel", 6)
         solver.updateSetting("Dual.MIP.Solver", backend)
         solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 2)
+
+        # Otherwise, presolve fixes x and y at 0 when minimizing, since the objective and the constraint increase with
+        # them, and the problem is no longer an MIQCQP problem
+        solver.updateSetting("Presolve.Monotonicity.Use", False)
         problem = SHOTpy.Problem(solver.getEnvironment())
         x = SHOTpy.Variable("x", SHOTpy.VariableType.Integer, 0.0, 2.0)
         y = SHOTpy.Variable("y", SHOTpy.VariableType.Integer, 0.0, 2.0)
@@ -2520,6 +2524,52 @@ def test_linear_tree_hyperplane_callback(backend, available, tree):
     assert calls, "MILP bypassed the tree strategy's hyperplane callback"
     assert solver.getPrimalSolution().objValue == pytest.approx(2.0)
     assert bounds[-1] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("register_before_set", [True, False])
+@pytest.mark.parametrize(
+    "backend,available",
+    [(2, "HAS_CBC"), (3, "HAS_HIGHS"), (0, "HAS_CPLEX"), (1, "HAS_GUROBI")],
+)
+def test_hyperplane_callback_with_default_presolve(backend, available, register_before_set):
+    """Presolve must not fix a variable by monotonicity that a cut of a hyperplane callback restricts, whether the
+    callback is registered before or after setProblem()."""
+    import SHOTpy
+
+    if not getattr(SHOTpy, available):
+        pytest.skip(f"SHOT is not built with {available[4:]}")
+    solver = SHOTpy.Solver()
+    solver.updateSetting("Output.Console.LogLevel", 6)
+    solver.updateSetting("Dual.MIP.Solver", backend)
+    problem = SHOTpy.Problem(solver)
+    x = problem.addVariable("x", SHOTpy.VariableType.Integer, 0, 4)
+    y = problem.addVariable("y", SHOTpy.VariableType.Integer, 0, 4)
+    problem.setObjective(x + y, SHOTpy.ObjectiveDirection.Minimize)
+    problem.finalize()
+
+    def cut(ctx):
+        # x + y >= 3, which presolve does not know of
+        hp = SHOTpy.ExternalHyperplane()
+        hp.variableIndexes = [0, 1]
+        hp.variableCoefficients = [-1.0, -1.0]
+        hp.rhsValue = -3.0
+        hp.isGlobal = True
+        ctx.addHyperplane(hp)
+
+    def review(ctx):
+        if ctx.point[0] + ctx.point[1] < 3.0 - 1e-6:
+            ctx.rejectCandidate()
+
+    if register_before_set:
+        solver.registerCallback(SHOTpy.CallbackLocation.HyperplaneSelection, cut)
+        solver.registerCallback(SHOTpy.CallbackLocation.PrimalCandidateCheck, review)
+    assert solver.setProblem(problem)
+    if not register_before_set:
+        solver.registerCallback(SHOTpy.CallbackLocation.HyperplaneSelection, cut)
+        solver.registerCallback(SHOTpy.CallbackLocation.PrimalCandidateCheck, review)
+    assert solver.solveProblem()
+    assert solver.getPrimalSolutions(), "no primal solution, so presolve fixed x and y at 0"
+    assert solver.getPrimalSolution().objValue == pytest.approx(3.0)
 
 
 @pytest.mark.parametrize(

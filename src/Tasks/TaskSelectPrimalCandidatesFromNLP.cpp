@@ -580,16 +580,6 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             double tmpObj = NLPSolver->getObjectiveValue();
             auto variableSolution = NLPSolver->getSolution();
 
-            // The objective variable of an epigraph constraint that has been reformulated into an objective function
-            // is not in any constraint of the reformulated problem, so the NLP solver can give it any value.
-            // Reconstruct it using the coefficient, constant and direction of the antiepigraph objective.
-            if(sourceIsReformulatedProblem && env->reformulatedProblem->antiEpigraphObjectiveVariable
-                && !variableSolution.empty())
-            {
-                sourceProblem->updateAntiEpigraphObjectiveVariableValue(
-                    variableSolution, sourceProblem->objectiveFunction->calculateValue(variableSolution));
-            }
-
             bool isAccepted = env->primalSolver->addPrimalSolutionCandidate(
                 variableSolution, E_PrimalSolutionSource::NLPFixedIntegers, currIter->iterationNumber);
 

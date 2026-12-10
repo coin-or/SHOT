@@ -139,9 +139,9 @@ public:
 
     ProblemPtr getOriginalProblem() const;
 
-    /// The problem after presolve, which is reformulated: a copy of the original problem, whose bounds presolve
-    /// tightens, or the original problem itself when the MIP solver solves it directly. Empty before presolve has
-    /// started, and when it is skipped since a reformulated problem was given.
+    /// The problem after presolve, which is reformulated: a copy of the original problem, which presolve changes and
+    /// whose bounds it tightens. Empty before presolve has started, and when it is skipped since a reformulated problem
+    /// was given.
     ProblemPtr getPresolvedProblem() const;
 
     ProblemPtr getReformulatedProblem() const;

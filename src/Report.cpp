@@ -941,15 +941,12 @@ void Report::outputProblemInstanceReport()
         }
     }
 
-    if(env->results->auxiliaryVariablesIntroduced.size() > 0 || env->reformulatedProblem->antiEpigraphObjectiveVariable)
+    if(env->results->auxiliaryVariablesIntroduced.size() > 0)
     {
         int totalNumberOfTransformations = 0;
 
         for(auto& AUXVAR : env->results->auxiliaryVariablesIntroduced)
             totalNumberOfTransformations += AUXVAR.second;
-
-        if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
-            totalNumberOfTransformations++;
 
         env->output->outputInfo("");
 
@@ -1001,9 +998,6 @@ void Report::outputProblemInstanceReport()
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AbsoluteValueSign);
             value > 0)
             env->output->outputInfo(fmt::format(" {:56s}{:d}", " - absolute value upper bound (binary):", value));
-
-        if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
-            env->output->outputInfo(fmt::format(" {:56s}", " - anti-epigraph reformulation"));
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::EigenvalueDecomposition);
             value > 0)

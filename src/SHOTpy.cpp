@@ -3168,8 +3168,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The problem given to setProblem(), or None before it has been set")
         .def("getPresolvedProblem", &Solver::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given. It is a copy of the original problem, whose bounds\n"
-            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
+            "is skipped since a reformulated problem is given. It is a copy of the original problem, which presolve\n"
+            "changes and whose bounds it tightens")
         .def("getReformulatedProblem", &Solver::getReformulatedProblem,
             "The problem that SHOT solves, created from the original problem by setProblem(), e.g., with\n"
             "auxiliary variables for nonlinear terms, or None before the problem has been set")
@@ -3761,8 +3761,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "originalProblem", &CallbackContext::getOriginalProblem, "The problem given to the solver")
         .def_property_readonly("presolvedProblem", &CallbackContext::getPresolvedProblem,
             "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
-            "is skipped since a reformulated problem is given; a copy of the original problem, whose bounds\n"
-            "presolve tightens, or the original problem itself when the MIP solver solves it directly")
+            "is skipped since a reformulated problem is given; a copy of the original problem, which presolve\n"
+            "changes and whose bounds it tightens")
         .def_property_readonly("reformulatedProblem", &CallbackContext::getReformulatedProblem,
             "The problem that SHOT solves, created from the original one by the reformulation")
         .def_property_readonly(

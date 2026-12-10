@@ -29,9 +29,6 @@ public:
     void run() override;
     std::string getType() override;
 
-    // Whether the problem is solved by the MIP solver, so that its bounds are not tightened
-    static bool isSolvedByMIPSolver(EnvironmentPtr env, ProblemPtr problem);
-
 private:
     PresolveRecordPtr record;
 };

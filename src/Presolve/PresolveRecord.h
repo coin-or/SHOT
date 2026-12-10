@@ -52,12 +52,18 @@ struct PresolveRecord
     bool useMonotonicity = false;
     bool useSubstitution = false;
 
+    // Whether substitution also uses a one-sided constraint that defines the only other occurrence of a variable in
+    // the objective, i.e., the antiepigraph form min t s.t. t >= f(x) becomes min f(x)
+    bool useOneSidedSubstitution = false;
+
     // Whether the callbacks at the Presolve location are called in each round
     bool useCallback = false;
 
     // The bounds of the variables when the tasks started, with an artificial bound as infinite, set by
     // TaskPresolveInitialize when substitution is used. A bound tightened since is implied by the constraints, so a
-    // variable defined by an equality is only substituted if its definition is within these bounds.
+    // variable defined by an equality is only substituted if its definition is within these bounds. An edit that
+    // removes a constraint or substitutes a variable can make a bound the only place of what a constraint implied, and
+    // TaskPresolveApplyEdits then sets the bounds here to the current ones.
     std::vector<std::pair<double, double>> initialBounds;
 
     bool useReductions() const

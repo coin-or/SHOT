@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -177,14 +178,38 @@ void TaskPresolveSubstitution::run()
     auto isChanged = [&](const NumericConstraintPtr& constraint)
     { return (constraint ? changedConstraints.count(constraint) > 0 : isObjectiveChanged); };
 
+    auto isFiniteSide = [](double side) { return (std::isfinite(side) && std::abs(side) < SHOT_DBL_MAX); };
+
     for(auto& C : problem->numericConstraints)
     {
         if(C->properties.isPresolveProtected || C->properties.hasNonalgebraicPart
-            || C->properties.userFunctionConvexity != E_Convexity::NotSet || C->valueLHS != C->valueRHS
-            || !std::isfinite(C->valueRHS) || std::abs(C->valueRHS) >= SHOT_DBL_MAX || isChanged(C))
+            || C->properties.userFunctionConvexity != E_Convexity::NotSet || isChanged(C))
             continue;
 
-        // A linear equality is left to the proportional variables and to the MIP solver
+        // An equality, or a one-sided constraint, whose side is the value of the definition
+        std::optional<E_ConstraintSide> side;
+        double definedValue = C->valueRHS;
+
+        if(C->valueLHS == C->valueRHS)
+        {
+            if(!isFiniteSide(C->valueRHS))
+                continue;
+        }
+        else if(record->useOneSidedSubstitution && isFiniteSide(C->valueRHS) && C->valueLHS <= SHOT_DBL_MIN)
+        {
+            side = E_ConstraintSide::Upper;
+        }
+        else if(record->useOneSidedSubstitution && isFiniteSide(C->valueLHS) && C->valueRHS >= SHOT_DBL_MAX)
+        {
+            side = E_ConstraintSide::Lower;
+            definedValue = C->valueLHS;
+        }
+        else
+        {
+            continue;
+        }
+
+        // A linear constraint is left to the proportional variables and to the MIP solver
         if(!C->properties.hasQuadraticTerms && !C->properties.hasMonomialTerms && !C->properties.hasSignomialTerms
             && !C->properties.hasNonlinearExpression)
             continue;
@@ -235,11 +260,41 @@ void TaskPresolveSubstitution::run()
                 || V->properties.type != E_VariableType::Real || V->properties.isPresolveProtected
                 || problem->isEliminated(V->getIndex()) || nonlinearVariables.count(V) > 0
                 || variablesInSpecialOrderedSets.count(V) > 0 || addedVariables.count(V) > 0
-                || V == problem->auxiliaryObjectiveVariable || V == problem->antiEpigraphObjectiveVariable)
+                || V == problem->auxiliaryObjectiveVariable)
                 continue;
 
             Candidate candidate { V, d, { } };
             bool isAllowed = true;
+
+            // A one-sided constraint is a definition of x_k only if x_k is in no other constraint, and the objective
+            // gets worse when x_k moves away from the side, e.g., min t s.t. t >= f(x), so that every optimal solution
+            // has x_k on the side
+            if(side)
+            {
+                auto& functionsOfVariable = linearCoefficients[V];
+
+                if(functionsOfVariable.size() != 2)
+                    continue;
+
+                double objectiveCoefficient = 0.0;
+
+                for(auto& [constraint, a] : functionsOfVariable)
+                {
+                    if(!constraint)
+                        objectiveCoefficient = a;
+                }
+
+                if(objectiveCoefficient == 0.0)
+                    continue;
+
+                if(objective->properties.isMaximize)
+                    objectiveCoefficient = -objectiveCoefficient;
+
+                bool definesLowerBound = (*side == E_ConstraintSide::Upper) ? d < 0.0 : d > 0.0;
+
+                if(definesLowerBound != (objectiveCoefficient > 0.0))
+                    continue;
+            }
 
             for(auto& [constraint, a] : linearCoefficients[V])
             {
@@ -303,7 +358,10 @@ void TaskPresolveSubstitution::run()
                         after = Utilities::negateConvexity(after);
                     }
 
-                    if(isConvexConstraint(before) && !isConvexConstraint(after))
+                    // The nonconvex constraint of a one-sided definition is replaced by the objective, which may then
+                    // be nonconvex
+                    if(isConvexConstraint(before) && !isConvexConstraint(after)
+                        && (!side || isConvexConstraint(C->properties.convexity)))
                     {
                         isAllowed = false;
                         break;
@@ -366,7 +424,7 @@ void TaskPresolveSubstitution::run()
                 || values.value.u() >= SHOT_DBL_MAX)
                 continue;
 
-            Interval definedValues = (Interval(C->valueRHS) - values.value) / Interval(d);
+            Interval definedValues = (Interval(definedValue) - values.value) / Interval(d);
 
             // A bound tightened since presolve started is implied by the constraints, which still imply it for the
             // definition after the substitution
@@ -385,7 +443,7 @@ void TaskPresolveSubstitution::run()
                 || !isBelowUpperBound)
                 continue;
 
-            auto edit = PresolveEdit::substituteDefinition(V->getIndex(), C, d);
+            auto edit = PresolveEdit::substituteDefinition(V->getIndex(), C, d, side);
             edit.reason = fmt::format("substitute {} defined by {} in {} {}", V->name, C->name,
                 candidate.targets.size(), candidate.targets.size() == 1 ? "function" : "functions");
             buffer->edits.push_back(edit);

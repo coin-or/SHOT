@@ -162,6 +162,17 @@ jobs:
           $scip = "$deps/SCIP/scipoptsuite-$env:SCIP_VERSION-win-x64"
           "$scip/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
           "SOLVER_ARGS=-DCBC_DIR=$cbc -DIPOPT_DIR=$ipopt -DSCIP_DIR=$scip" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+      # ccache-action installs ccache on Windows with unzip, which the Git shell of the runner image no longer has
+      - name: Install ccache on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = '4.13.6'
+          $name = "ccache-$version-windows-x86_64"
+          $archive = "$env:RUNNER_TEMP/$name.zip"
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$version/$name.zip" -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force
+          "$env:RUNNER_TEMP\$name" | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
       - name: Install SCIP on Linux
         if: runner.os == 'Linux' && contains(matrix.cmake_args, 'HAS_SCIP=ON')
         run: |

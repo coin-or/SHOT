@@ -14,6 +14,7 @@
 #include "Constraints.h"
 
 #include <limits>
+#include <optional>
 #include <utility>
 #include <string>
 #include <vector>
@@ -37,7 +38,9 @@ enum class E_PresolveEditType
                                // and the value of the side change together, to a side that is not looser
     SubstituteDefinition, // the equality coefficient * x_variableIndex + h(y) = c defines x_variableIndex =
                           // (c - h(y)) / coefficient, which replaces it in the linear terms of all constraints and the
-                          // objective, and the equality is removed
+                          // objective, and the equality is removed. With the reduction class AllOptima, the side of a
+                          // one-sided constraint is c, and x_variableIndex is only in it and in the objective, which
+                          // it makes worse when moved away from the side.
     AddLinearConstraint // the linear constraint lowerBound <= sum of the terms <= upperBound is added
 };
 
@@ -164,15 +167,24 @@ struct PresolveEdit
     }
 
     // The task proves that the values of (c - h(y)) / coefficient over the bounds of y are within the bounds of the
-    // variable, and that the substitution is acceptable; the edit checks that the variable is only in linear terms
-    static PresolveEdit substituteDefinition(
-        int variableIndex, NumericConstraintPtr definingConstraint, double coefficient)
+    // variable, and that the substitution is acceptable; the edit checks that the variable is only in linear terms.
+    // Without a side, the constraint is an equality; with one, it is a one-sided constraint whose side the variable is
+    // moved onto, which only keeps the optimal solutions.
+    static PresolveEdit substituteDefinition(int variableIndex, NumericConstraintPtr definingConstraint,
+        double coefficient, std::optional<E_ConstraintSide> side = std::nullopt)
     {
         PresolveEdit edit;
         edit.type = E_PresolveEditType::SubstituteDefinition;
         edit.constraint = std::move(definingConstraint);
         edit.variableIndex = variableIndex;
         edit.coefficient = coefficient;
+
+        if(side)
+        {
+            edit.side = *side;
+            edit.reductionClass = E_PresolveReductionClass::AllOptima;
+        }
+
         return (edit);
     }
 
@@ -210,7 +222,8 @@ struct PresolveEdit
 using PresolveEdits = std::vector<PresolveEdit>;
 
 // A variable eliminated by presolve: x_variableIndex = factor * x_representativeIndex + offset, or, with a definition,
-// x_variableIndex = (value - h(x)) / factor, where the removed equality is factor * x_variableIndex + h(x) = value
+// x_variableIndex = (value - h(x)) / factor, where the removed equality is factor * x_variableIndex + h(x) = value, or
+// value is the side of the removed one-sided constraint
 struct PresolveSubstitution
 {
     int variableIndex = -1;
