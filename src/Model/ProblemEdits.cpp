@@ -19,6 +19,7 @@
 #include "Simplifications.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <optional>
 #include <set>
@@ -304,22 +305,21 @@ namespace
             isChanged = true;
         }
 
-        // The new terms are merged with the existing ones of the same variables
-        for(auto& T : addedLinearTerms)
-        {
-            if(T->coefficient == 0.0)
-                continue;
+        // The new terms are merged with the existing ones of the same variables, all at once, since merging them one
+        // by one searches all terms for each new one
+        addedLinearTerms.erase(std::remove_if(addedLinearTerms.begin(), addedLinearTerms.end(),
+                                   [](const LinearTermPtr& T) { return (T->coefficient == 0.0); }),
+            addedLinearTerms.end());
 
-            parts.linearTerms->add(T);
-        }
+        addedQuadraticTerms.erase(std::remove_if(addedQuadraticTerms.begin(), addedQuadraticTerms.end(),
+                                      [](const QuadraticTermPtr& T) { return (T->coefficient == 0.0); }),
+            addedQuadraticTerms.end());
 
-        for(auto& T : addedQuadraticTerms)
-        {
-            if(T->coefficient == 0.0)
-                continue;
+        if(!addedLinearTerms.empty())
+            parts.linearTerms->add(addedLinearTerms);
 
-            parts.quadraticTerms->add(T);
-        }
+        if(!addedQuadraticTerms.empty())
+            parts.quadraticTerms->add(addedQuadraticTerms);
 
         if(parts.linearTerms)
         {
@@ -391,20 +391,31 @@ namespace
     bool addScaledDefinition(
         FunctionParts& target, const FunctionParts& definition, const VariablePtr& eliminated, double scale)
     {
+        // The terms are merged all at once, since merging them one by one searches all terms of the target for each
+        LinearTerms scaledLinearTerms;
+
         for(auto& T : *definition.linearTerms)
         {
             if(T->variable != eliminated && T->coefficient != 0.0)
-                target.linearTerms->add(std::make_shared<LinearTerm>(scale * T->coefficient, T->variable));
+                scaledLinearTerms.push_back(std::make_shared<LinearTerm>(scale * T->coefficient, T->variable));
         }
+
+        if(!scaledLinearTerms.empty())
+            target.linearTerms->add(scaledLinearTerms);
 
         if(definition.quadraticTerms)
         {
+            QuadraticTerms scaledQuadraticTerms;
+
             for(auto& T : *definition.quadraticTerms)
             {
                 if(T->coefficient != 0.0)
-                    target.quadraticTerms->add(
+                    scaledQuadraticTerms.push_back(
                         std::make_shared<QuadraticTerm>(scale * T->coefficient, T->firstVariable, T->secondVariable));
             }
+
+            if(!scaledQuadraticTerms.empty())
+                target.quadraticTerms->add(scaledQuadraticTerms);
         }
 
         if(definition.monomialTerms)
@@ -617,12 +628,23 @@ namespace
         if(!isChanged)
             return (false);
 
+        // The terms are merged all at once, since merging them one by one searches all terms for each new one
+        LinearTerms newLinearTerms;
+
         for(auto& T : addedLinearTerms)
-            parts.linearTerms->add(std::make_shared<LinearTerm>(T->coefficient, T->variable));
+            newLinearTerms.push_back(std::make_shared<LinearTerm>(T->coefficient, T->variable));
+
+        QuadraticTerms newQuadraticTerms;
 
         for(auto& T : addedQuadraticTerms)
-            parts.quadraticTerms->add(
+            newQuadraticTerms.push_back(
                 std::make_shared<QuadraticTerm>(T->coefficient, T->firstVariable, T->secondVariable));
+
+        if(!newLinearTerms.empty())
+            parts.linearTerms->add(newLinearTerms);
+
+        if(!newQuadraticTerms.empty())
+            parts.quadraticTerms->add(newQuadraticTerms);
 
         // Terms whose coefficients have cancelled are removed
         parts.linearTerms->erase(std::remove_if(parts.linearTerms->begin(), parts.linearTerms->end(),
@@ -878,28 +900,44 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     auto isValidVariable = [this](int index) { return (index >= 0 && index < static_cast<int>(allVariables.size())); };
 
     // The constraints are removed from the lists once, after all edits, since a presolve step can remove many of them.
-    // Until then, a removed constraint is only left out of the set of constraints in the problem.
-    std::unordered_set<NumericConstraintPtr> constraintsInProblem;
+    // Until then, a constraint keeps its position in numericConstraints, which is its index, so a constraint is in the
+    // problem if it is at its index and not removed. A set of all constraints would be built for each step.
     std::unordered_set<NumericConstraintPtr> removedConstraints;
 
-    for(auto& C : numericConstraints)
-        constraintsInProblem.insert(C);
-
-    auto isInProblem = [&constraintsInProblem](const NumericConstraintPtr& constraint)
-    { return (constraint && constraintsInProblem.count(constraint) > 0); };
-
-    auto removeFromProblem = [&](const NumericConstraintPtr& constraint)
+    auto isInProblem = [this, &removedConstraints](const NumericConstraintPtr& constraint)
     {
-        constraintsInProblem.erase(constraint);
-        removedConstraints.insert(constraint);
+        return (constraint && constraint->index >= 0 && constraint->index < static_cast<int>(numericConstraints.size())
+            && numericConstraints[constraint->index] == constraint && removedConstraints.count(constraint) == 0);
     };
+
+    auto removeFromProblem = [&](const NumericConstraintPtr& constraint) { removedConstraints.insert(constraint); };
+
+#ifndef NDEBUG
+    for(size_t i = 0; i < numericConstraints.size(); i++)
+        assert(numericConstraints[i]->index == static_cast<int>(i));
+#endif
 
     // The functions of the constraints and the objective, with the variables in them, found for the first edit that
     // needs them. A substitution adds the functions of the eliminated variable to its representative, and folding a
     // variable adds no variable, so they stay valid for the later edits.
     std::vector<std::pair<NumericConstraintPtr, FunctionParts>> indexedFunctions;
-    std::unordered_map<VariablePtr, std::vector<size_t>> functionsOfVariable;
     bool areFunctionsIndexed = false;
+
+    // The functions of a variable are found by its index, and through a map for a variable that is not in the problem
+    std::vector<std::vector<size_t>> functionsOfVariableIndex;
+    std::unordered_map<VariablePtr, std::vector<size_t>> functionsOfOtherVariable;
+
+    auto functionsOf = [&](const VariablePtr& variable) -> std::vector<size_t>&
+    {
+        int index = variable->index;
+
+        if(index >= 0 && index < static_cast<int>(functionsOfVariableIndex.size()) && allVariables[index] == variable)
+            return (functionsOfVariableIndex[index]);
+
+        return (functionsOfOtherVariable[variable]);
+    };
+
+    auto clearFunctionsOf = [&](const VariablePtr& variable) { functionsOf(variable).clear(); };
 
     auto indexFunctions = [&]()
     {
@@ -947,14 +985,19 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
             size_t index = indexedFunctions.size();
             indexedFunctions.emplace_back(constraint, parts);
-            std::unordered_set<VariablePtr> added;
 
+            // The function is the last one of a variable already added for it
             for(auto& V : variables)
             {
-                if(added.insert(V).second)
-                    functionsOfVariable[V].push_back(index);
+                auto& functions = functionsOf(V);
+
+                if(functions.empty() || functions.back() != index)
+                    functions.push_back(index);
             }
         };
+
+        functionsOfVariableIndex.assign(allVariables.size(), { });
+        functionsOfOtherVariable.clear();
 
         for(auto& C : numericConstraints)
         {
@@ -973,11 +1016,11 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
         std::vector<size_t> indexes;
 
-        for(size_t index : functionsOfVariable[variable])
+        for(size_t index : functionsOf(variable))
         {
             auto& constraint = indexedFunctions[index].first;
 
-            if(!constraint || constraintsInProblem.count(constraint) > 0)
+            if(!constraint || isInProblem(constraint))
                 indexes.push_back(index);
         }
 
@@ -1068,8 +1111,6 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
         NumericConstraintPtr replacement = upgraded;
         std::replace(numericConstraints.begin(), numericConstraints.end(), constraint, replacement);
-        constraintsInProblem.erase(constraint);
-        constraintsInProblem.insert(replacement);
 
         auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(replacement);
         replaceInList(linearConstraints, constraint, LinearConstraintPtr());
@@ -1401,7 +1442,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             }
 
             // The functions of x_k now contain x_j instead
-            auto& functionsOfRepresentative = functionsOfVariable[representative];
+            auto& functionsOfRepresentative = functionsOf(representative);
             std::unordered_set<size_t> representativeFunctions(
                 functionsOfRepresentative.begin(), functionsOfRepresentative.end());
 
@@ -1420,7 +1461,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                     functionsOfRepresentative.push_back(index);
             }
 
-            functionsOfVariable.erase(eliminated);
+            clearFunctionsOf(eliminated);
 
             // A cycle of substitutions, e.g., x = y, y = z and z = x, leaves a constraint without variables. It is
             // removed if its constant fulfils its sides, with the presolve tolerances since the constant is rounded,
@@ -1675,7 +1716,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
                 for(auto& V : variablesOfDefinition)
                 {
-                    auto& functionsOfV = functionsOfVariable[V];
+                    auto& functionsOfV = functionsOf(V);
 
                     if(std::find(functionsOfV.begin(), functionsOfV.end(), index) == functionsOfV.end())
                         functionsOfV.push_back(index);
@@ -1684,7 +1725,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
             removeFromProblem(defining);
             result.numberOfRemovedConstraints++;
-            functionsOfVariable.erase(eliminated);
+            clearFunctionsOf(eliminated);
 
             PresolveSubstitution substitution;
             substitution.variableIndex = k;
@@ -1734,13 +1775,13 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             }
 
             add(constraint);
-            constraintsInProblem.insert(constraint);
 
             // The new constraint is in the functions of its variables the next time they are needed
             if(areFunctionsIndexed)
             {
                 indexedFunctions.clear();
-                functionsOfVariable.clear();
+                functionsOfVariableIndex.clear();
+                functionsOfOtherVariable.clear();
                 areFunctionsIndexed = false;
             }
 
