@@ -1104,7 +1104,8 @@ namespace
 {
 
 // A problem with two redundant constraints, a redundant side, a protected redundant constraint, a constraint that is
-// not defined everywhere in the box, and a fixed variable in two nonlinear constraints
+// not defined everywhere in the box, a fixed variable in two nonlinear constraints, and two equalities with only fixed
+// variables
 ProblemPtr createReductionModel(EnvironmentPtr env)
 {
     auto problem = std::make_shared<Problem>(env);
@@ -1115,7 +1116,8 @@ ProblemPtr createReductionModel(EnvironmentPtr env)
     auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 4.0);
     auto f = std::make_shared<Variable>("f", E_VariableType::Real, 2.0, 2.0);
     auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
-    problem->add(Variables { x, y, v, f, b });
+    auto g = std::make_shared<Variable>("g", E_VariableType::Real, 3.0, 3.0);
+    problem->add(Variables { x, y, v, f, b, g });
 
     auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
 
@@ -1172,6 +1174,17 @@ ProblemPtr createReductionModel(EnvironmentPtr env)
     e1->add(std::make_shared<LinearTerm>(1.0, b));
     e1->add(std::make_shared<LinearTerm>(-1.0, f));
     problem->add(e1);
+
+    // f + g = 5 and f^2 + g = 7 hold for f = 2 and g = 3, so they are removed
+    auto e2 = std::make_shared<LinearConstraint>("e2", 5.0, 5.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, f));
+    e2->add(std::make_shared<LinearTerm>(1.0, g));
+    problem->add(e2);
+
+    auto e3 = std::make_shared<QuadraticConstraint>("e3", 7.0, 7.0);
+    e3->add(std::make_shared<QuadraticTerm>(1.0, f, f));
+    e3->add(std::make_shared<LinearTerm>(1.0, g));
+    problem->add(e3);
 
     problem->finalize();
     return (problem);
@@ -1455,8 +1468,8 @@ std::vector<double> getComposedFactors(const ProblemPtr& problem)
 
 } // namespace
 
-// Presolve removes the redundant constraints and the redundant side, folds the fixed variable, keeps the problem given
-// by the user, and gives the same solution as without the reductions
+// Presolve removes the redundant constraints, the constant equalities and the redundant side, folds the fixed variable,
+// keeps the problem given by the user, and gives the same solution as without the reductions
 bool presolveReductionsTest()
 {
     bool passed = true;
@@ -1491,7 +1504,7 @@ bool presolveReductionsTest()
 
         if(useReductions)
         {
-            for(const std::string name : { "r1", "r2" })
+            for(const std::string name : { "r1", "r2", "e2", "e3" })
             {
                 if(getConstraint(presolved, name))
                 {
@@ -1523,7 +1536,7 @@ bool presolveReductionsTest()
                 passed = false;
             }
 
-            if(summary.numberOfRemovedConstraints != 2 || summary.numberOfRemovedConstraintSides != 1
+            if(summary.numberOfRemovedConstraints != 4 || summary.numberOfRemovedConstraintSides != 1
                 || summary.numberOfFoldedVariables != 1 || summary.numberOfRounds < 1)
             {
                 std::cout << "  The summary has " << summary.numberOfRemovedConstraints << " removed constraints, "
@@ -1532,14 +1545,14 @@ bool presolveReductionsTest()
                 passed = false;
             }
         }
-        else if(summary.numberOfRounds != 0 || presolved->numericConstraints.size() != 8)
+        else if(summary.numberOfRounds != 0 || presolved->numericConstraints.size() != 10)
         {
             std::cout << "  The reductions are performed although they are off.\n";
             passed = false;
         }
 
         // The problem given by the user keeps all its constraints
-        if(problem->numericConstraints.size() != 8 || !problem->allVariables[3]->properties.isNonlinear)
+        if(problem->numericConstraints.size() != 10 || !problem->allVariables[3]->properties.isNonlinear)
         {
             std::cout << "  The problem given by the user has changed.\n";
             passed = false;
