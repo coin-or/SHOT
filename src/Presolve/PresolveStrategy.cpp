@@ -30,6 +30,7 @@
 #include "../Tasks/TaskPresolveInitialize.h"
 #include "../Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
 #include "../Tasks/TaskPresolveBigM.h"
+#include "../Tasks/TaskPresolveCallback.h"
 #include "../Tasks/TaskPresolveMonotonicity.h"
 #include "../Tasks/TaskPresolveProportionalVariables.h"
 #include "../Tasks/TaskPresolveSubstitution.h"
@@ -218,6 +219,11 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction(
         "Monotonicity", &PresolveRecord::useMonotonicity, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveMonotonicity>(env, presolveRecord, buffer)); }, afterReduction);
+
+    // After SHOT's own reductions, so that the callbacks see what they have changed in the round
+    addReduction(
+        "PresolveCallback", &PresolveRecord::useCallback, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveCallback>(env, presolveRecord, buffer)); }, afterReduction);
 
     tasks->addTask(std::make_shared<TaskConditional>(
                        env,

@@ -553,6 +553,13 @@ void Report::outputPresolveReport(const std::vector<PresolveStep>& steps, bool i
             work = fmt::format("{} LP {}", S.numberOfPasses, S.numberOfPasses == 1 ? "problem" : "problems");
             break;
         case E_PresolveStepType::Callback:
+            // A Presolve callback in a round of the reductions can also change the constraints
+            if(S.round > 0)
+            {
+                work = fmt::format("{} removed, {} added",
+                    S.numberOfRemovedConstraints + S.numberOfRemovedConstraintSides, S.numberOfAddedConstraints);
+            }
+
             break;
         case E_PresolveStepType::FoldFixedVariables:
             tightened = "";

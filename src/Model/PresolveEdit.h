@@ -15,6 +15,7 @@
 
 #include <limits>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -35,11 +36,12 @@ enum class E_PresolveEditType
     FoldFixedVariable, // the fixed x_variableIndex is replaced by its value in the nonlinear terms of the functions
     TightenCoefficientAndSide, // the coefficient of x_variableIndex in the linear terms of the one-sided constraint
                                // and the value of the side change together, to a side that is not looser
-    SubstituteDefinition // the equality coefficient * x_variableIndex + h(y) = c defines x_variableIndex =
-                         // (c - h(y)) / coefficient, which replaces it in the linear terms of all constraints and the
-                         // objective, and the equality is removed. With the reduction class AllOptima, the side of a
-                         // one-sided constraint is c, and x_variableIndex is only in it and in the objective, which
-                         // it makes worse when moved away from the side.
+    SubstituteDefinition, // the equality coefficient * x_variableIndex + h(y) = c defines x_variableIndex =
+                          // (c - h(y)) / coefficient, which replaces it in the linear terms of all constraints and the
+                          // objective, and the equality is removed. With the reduction class AllOptima, the side of a
+                          // one-sided constraint is c, and x_variableIndex is only in it and in the objective, which
+                          // it makes worse when moved away from the side.
+    AddLinearConstraint // the linear constraint lowerBound <= sum of the terms <= upperBound is added
 };
 
 // What an edit guarantees, and so where its results may be used:
@@ -90,6 +92,10 @@ struct PresolveEdit
     int representativeIndex = -1;
     double factor = 1.0;
     double offset = 0.0;
+
+    // The terms of AddLinearConstraint, as the indexes of the variables and their coefficients, and its name
+    std::vector<std::pair<int, double>> terms;
+    std::string name;
 
     // Why the edit was made, for the debug output
     std::string reason;
@@ -182,6 +188,22 @@ struct PresolveEdit
         return (edit);
     }
 
+    // A constraint that holds for every feasible point, or, with another reduction class, for the optimal solutions it
+    // keeps. Infinite values of the sides are the largest double.
+    static PresolveEdit addLinearConstraint(std::vector<std::pair<int, double>> terms, double lowerBound,
+        double upperBound, std::string name,
+        E_PresolveReductionClass reductionClass = E_PresolveReductionClass::Equivalent)
+    {
+        PresolveEdit edit;
+        edit.type = E_PresolveEditType::AddLinearConstraint;
+        edit.reductionClass = reductionClass;
+        edit.terms = std::move(terms);
+        edit.lowerBound = lowerBound;
+        edit.upperBound = upperBound;
+        edit.name = std::move(name);
+        return (edit);
+    }
+
     // The defining constraint is removed only if the substitution is applied
     static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset,
         NumericConstraintPtr definingConstraint = nullptr)
@@ -233,6 +255,7 @@ struct PresolveEditResult
     int numberOfRemovedConstraintSides = 0;
     int numberOfChangedCoefficients = 0;
     int numberOfSubstitutedVariables = 0;
+    int numberOfAddedConstraints = 0;
 
     // The fixed variables whose nonlinear terms were folded, and the functions changed by it
     int numberOfFoldedVariables = 0;

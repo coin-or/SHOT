@@ -859,6 +859,17 @@ PYBIND11_MODULE(SHOTpy, m)
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
     py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
     py::enum_<E_PresolveStepType> presolveStepTypeEnum(m, "PresolveStepType");
+
+    py::enum_<E_PresolveReductionClass>(
+        m, "PresolveReductionClass", "Which solutions a presolve reduction keeps, and so where its results may be used")
+        .value("Equivalent", E_PresolveReductionClass::Equivalent, "Every feasible point")
+        .value("AllOptima", E_PresolveReductionClass::AllOptima, "Every optimal solution")
+        .value("OneOptimum", E_PresolveReductionClass::OneOptimum, "At least one optimal solution")
+        .value("Cutoff", E_PresolveReductionClass::Cutoff, "The points better than an objective cutoff");
+
+    py::enum_<E_ConstraintSide>(m, "ConstraintSide", "A side of a constraint L <= f(x) <= U")
+        .value("Lower", E_ConstraintSide::Lower, "L <= f(x)")
+        .value("Upper", E_ConstraintSide::Upper, "f(x) <= U");
     py::class_<PresolveStep> presolveStepClass(
         m, "PresolveStep", "One step of presolve, e.g., a round of optimality-based bound tightening, and what it did");
     py::class_<PresolveProblemSummary> presolveProblemSummaryClass(
@@ -3365,6 +3376,7 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("HyperplaneSelection", E_CallbackLocation::HyperplaneSelection)
         .value("BoundsUpdated", E_CallbackLocation::BoundsUpdated)
         .value("BoundTightening", E_CallbackLocation::BoundTightening)
+        .value("Presolve", E_CallbackLocation::Presolve)
         .def(
             "__or__", [](E_CallbackLocation first, E_CallbackLocation second)
             { return (static_cast<std::uint64_t>(first) | static_cast<std::uint64_t>(second)); }, py::is_operator())
@@ -3640,6 +3652,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "constraint")
         .def_readonly("numberOfSubstitutedVariables", &PresolveStep::numberOfSubstitutedVariables,
             "The number of variables eliminated by substituting them with another variable")
+        .def_readonly("numberOfAddedConstraints", &PresolveStep::numberOfAddedConstraints,
+            "The number of constraints added, e.g., by a Presolve callback")
         .def_readonly("round", &PresolveStep::round,
             "The round of the reductions the step is in, or 0 for the bound tightening before them")
         .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
@@ -3883,6 +3897,49 @@ PYBIND11_MODULE(SHOTpy, m)
             py::overload_cast<const VectorDouble&, const VectorDouble&>(&BoundTighteningContext::setVariableBounds),
             "Propose bounds for all variables of the problem, as setVariableBounds() for each variable",
             py::arg("lowerBounds"), py::arg("upperBounds"));
+
+    py::class_<PresolveContext, CallbackContext, std::shared_ptr<PresolveContext>>(m, "PresolveContext",
+        "Called in each round of the presolve reductions of the original problem, after SHOT's own reductions. The\n"
+        "actions are applied as presolve edits after the callbacks have returned; the user is responsible for their\n"
+        "validity, and the guarantee says which solutions an action keeps")
+        .def_property_readonly("problem", &PresolveContext::getProblem,
+            "The presolved problem, a copy of the original problem with the same variables; the indexes of its\n"
+            "constraints change between rounds")
+        .def_property_readonly("round", &PresolveContext::getRound, "The round of the reductions, from 1")
+        .def_property_readonly(
+            "variableLowerBounds",
+            [](const PresolveContext& self) { return (VectorDouble(self.getVariableLowerBounds())); },
+            "SHOT's lower bounds of the variables of the problem, -inf if there is none")
+        .def_property_readonly(
+            "variableUpperBounds",
+            [](const PresolveContext& self) { return (VectorDouble(self.getVariableUpperBounds())); },
+            "SHOT's upper bounds of the variables of the problem, inf if there is none")
+        .def("setVariableBounds", &PresolveContext::setVariableBounds,
+            "Propose bounds that hold for every feasible point, as in BoundTighteningContext. Raises ValueError if\n"
+            "the bounds are not valid or the intersection is empty",
+            py::arg("variableIndex"), py::arg("lowerBound"), py::arg("upperBound"))
+        .def("fixVariable", &PresolveContext::fixVariable,
+            "Fix the variable at a value within its bounds; with the guarantee AllOptima or OneOptimum, the fixing\n"
+            "may remove feasible points",
+            py::arg("variableIndex"), py::arg("value"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
+        .def("removeConstraint", &PresolveContext::removeConstraint,
+            "Remove the constraint with the index in problem, which the other constraints and the bounds imply",
+            py::arg("constraintIndex"))
+        .def("removeConstraintSide", &PresolveContext::removeConstraintSide,
+            "Remove a side of the constraint with the index in problem, which the other constraints and the bounds\n"
+            "imply",
+            py::arg("constraintIndex"), py::arg("side"))
+        .def("addLinearConstraint", &PresolveContext::addLinearConstraint,
+            "Add the linear constraint lowerBound <= sum of coefficients[i] * x[variableIndexes[i]] <= upperBound,\n"
+            "with an infinite value for a missing side. With the guarantee Equivalent it holds for every feasible\n"
+            "point, with AllOptima or OneOptimum for every or for one optimal solution",
+            py::arg("variableIndexes"), py::arg("coefficients"), py::arg("lowerBound"), py::arg("upperBound"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
+        .def("substituteVariable", &PresolveContext::substituteVariable,
+            "Replace the variable by factor * x[representativeIndex] + offset in all constraints and the objective,\n"
+            "which the constraints imply for every feasible point",
+            py::arg("variableIndex"), py::arg("representativeIndex"), py::arg("factor"), py::arg("offset"));
 
     py::class_<TerminationCheckContext, CallbackContext, std::shared_ptr<TerminationCheckContext>>(
         m, "TerminationCheckContext");

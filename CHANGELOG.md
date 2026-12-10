@@ -87,6 +87,20 @@ for how to add entries. Changes in versions before 2.0 are described in the
   uses `Dual.MIP.NumberOfThreads` threads, or one if it is 0. The log sinks
   are thread-safe, and a console sink given to `Solver` gets the messages one
   at a time.
+- A callback at the new location `Presolve` (`PresolveContext`,
+  `SHOTpy.CallbackLocation.Presolve`) is called in each round of the presolve
+  reductions, after SHOT's own reductions, and can reduce the presolved
+  problem: tighten bounds, fix a variable, remove a constraint or one of its
+  sides, add a linear constraint and substitute a variable by an affine
+  function of another. The actions are applied as presolve edits, with the
+  same checks as SHOT's reductions, and a guarantee
+  (`E_PresolveReductionClass`, `SHOTpy.PresolveReductionClass`) says whether
+  an action keeps every feasible point or only every or one optimal solution,
+  which `Presolve.DualReductions` has to allow. A fixing that differs from
+  one made before in the round, e.g., by another callback, or of a
+  semicontinuous or semi-integer variable, is an error. `PresolveStep` has the
+  number of added constraints, and `SHOTpy.ConstraintSide` names the sides of
+  a constraint.
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license

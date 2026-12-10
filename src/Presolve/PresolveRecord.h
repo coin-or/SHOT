@@ -56,6 +56,9 @@ struct PresolveRecord
     // the objective, i.e., the antiepigraph form min t s.t. t >= f(x) becomes min f(x)
     bool useOneSidedSubstitution = false;
 
+    // Whether the callbacks at the Presolve location are called in each round
+    bool useCallback = false;
+
     // The bounds of the variables when the tasks started, with an artificial bound as infinite, set by
     // TaskPresolveInitialize when substitution is used. A bound tightened since is implied by the constraints, so a
     // variable defined by an equality is only substituted if its definition is within these bounds. An edit that
@@ -66,7 +69,7 @@ struct PresolveRecord
     bool useReductions() const
     {
         return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables
-            || useMonotonicity || useSubstitution);
+            || useMonotonicity || useSubstitution || useCallback);
     }
 
     // The current round of the reductions, and whether it has changed the problem
