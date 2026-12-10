@@ -296,6 +296,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - An installed CppAD can be used instead of building the bundled submodule,
   with the CMake option `USE_EXTERNAL_CPPAD` (off by default; by Julien
   Schueller, [#356]).
+- SHOT builds with MinGW-w64, natively on Windows (e.g., MSYS2) and as a
+  cross-compile from Linux, with the bundled solvers and Cbc, Ipopt and HiGHS
+  from the MinGW packages. The CMake option `SHOT_INSTALL_RUNTIME_DLLS` (on
+  by default) copies the solver DLLs beside SHOT so running from the build
+  tree needs no `PATH` modifications.
 
 ### Changed
 
