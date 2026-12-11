@@ -230,7 +230,8 @@ protected:
     void deleteMIPStartsWithName(const char* name);
 
     // CPLEX can only tell whether a problem is infeasible or unbounded if presolve reductions are not used, so such a
-    // problem is solved again without them
+    // problem is solved again without them. An unbounded ray without a solution does not prove that the problem is
+    // feasible, so such a problem is solved again without objective.
     E_ProblemSolutionStatus resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status);
 
     // Retry numerical trouble or apparent infeasibility with numerical emphasis and, if still infeasible, without

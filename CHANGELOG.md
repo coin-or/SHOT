@@ -282,6 +282,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   variables in a constraint that is a sum of terms, e.g.,
   `x*y*z + w*y*z <= 6`, are kept. Before, they were removed, so that the
   constraint became an empty linear constraint ([#395]).
+- A problem with Gurobi or CPLEX as MIP solver that is infeasible but has an
+  improving ray, e.g., minimizing `y` with `y >= x` and `y <= x - 1`, is
+  reported as infeasible. Before, it was reported as unbounded without a
+  solution, since these solvers report an improving ray as unbounded also
+  when there is no feasible point ([#396]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -723,6 +728,7 @@ Changes since SHOT 1.1.
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#395]: https://github.com/coin-or/SHOT/pull/395
+[#396]: https://github.com/coin-or/SHOT/pull/396
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

@@ -934,15 +934,57 @@ E_ProblemSolutionStatus MIPSolverCplex::resolveInfeasibleOrUnbounded(E_ProblemSo
 {
     try
     {
-        if(cplexInstance.getCplexStatus() != IloCplex::CplexStatus::InfOrUnbd)
+        auto cplexStatus = cplexInstance.getCplexStatus();
+
+        if(cplexStatus != IloCplex::CplexStatus::InfOrUnbd && cplexStatus != IloCplex::CplexStatus::Unbounded)
             return (status);
 
         auto reduce = cplexInstance.getParam(IloCplex::Param::Preprocessing::Reduce);
 
-        cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
-        cplexInstance.solve();
-        status = MIPSolverCplex::getSolutionStatus();
-        cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+        if(cplexStatus == IloCplex::CplexStatus::InfOrUnbd)
+        {
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
+            cplexInstance.solve();
+            status = MIPSolverCplex::getSolutionStatus();
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+        }
+
+        // CPLEX reports a problem as unbounded when it finds an improving ray, which says nothing about whether the
+        // problem has a feasible point, e.g., for contradicting rows y >= x and y <= x - 1 when minimizing y. Without
+        // a solution, the problem is therefore solved without an objective, and thus without the cutoff that refers
+        // to it, to find out whether it is infeasible.
+        if(cplexInstance.getCplexStatus() == IloCplex::CplexStatus::Unbounded && !cplexInstance.isPrimalFeasible())
+        {
+            auto cutOffParameter = isMinimizationProblem ? IloCplex::Param::MIP::Tolerances::UpperCutoff
+                                                         : IloCplex::Param::MIP::Tolerances::LowerCutoff;
+            double cutOff = cplexInstance.getParam(cutOffParameter);
+
+            cplexModel.remove(cplexInstance.getObjective());
+            cplexModel.add(isMinimizationProblem ? IloMinimize(cplexEnv, 0.0) : IloMaximize(cplexEnv, 0.0));
+            extractModel();
+
+            cplexInstance.setParam(cutOffParameter, isMinimizationProblem ? 1e75 : -1e75);
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
+            cplexInstance.solve();
+
+            if(cplexInstance.getCplexStatus() == IloCplex::CplexStatus::Infeasible)
+            {
+                env->output->outputDebug("        CPLEX reports an unbounded ray, but the problem is infeasible.");
+                status = E_ProblemSolutionStatus::Infeasible;
+            }
+
+            cplexInstance.setParam(cutOffParameter, cutOff);
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+
+            cplexModel.remove(cplexInstance.getObjective());
+
+            if(isMinimizationProblem)
+                cplexModel.add(IloMinimize(cplexEnv, cplexObjectiveExpression));
+            else
+                cplexModel.add(IloMaximize(cplexEnv, cplexObjectiveExpression));
+
+            extractModel();
+        }
     }
     catch(IloException& e)
     {

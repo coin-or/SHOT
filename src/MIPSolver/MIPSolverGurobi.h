@@ -214,7 +214,8 @@ public:
     std::vector<GRBVar> constraintTermVariables;
 
     // Gurobi can only tell whether a problem is infeasible or unbounded if dual reductions are not used in presolve,
-    // so such a problem is solved again without them
+    // so such a problem is solved again without them. An unbounded ray without a solution does not prove that the
+    // problem is feasible, so such a problem is solved again without objective.
     E_ProblemSolutionStatus resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status);
 
     // Numerical trouble and apparent infeasibility can be caused by badly scaled cuts. Retry with careful numerical
