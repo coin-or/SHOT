@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <stdexcept>
+#include <typeinfo>
 
 namespace SHOT
 {
@@ -56,13 +57,41 @@ namespace
         parts.hasNonalgebraicPart = constraint->properties.hasNonalgebraicPart;
         parts.isPresolveProtected = constraint->properties.isPresolveProtected;
 
-        if(auto linear = std::dynamic_pointer_cast<LinearConstraint>(constraint))
+        // A nonlinear constraint is also quadratic and linear, and a quadratic one also linear. The exact type is
+        // checked first, since a dynamic cast is slow for the many constraints of a large problem.
+        const NumericConstraint& object = *constraint;
+        const auto& type = typeid(object);
+        LinearConstraintPtr linear;
+        QuadraticConstraintPtr quadratic;
+        NonlinearConstraintPtr nonlinear;
+
+        if(type == typeid(LinearConstraint))
+            linear = std::static_pointer_cast<LinearConstraint>(constraint);
+        else if(type == typeid(QuadraticConstraint))
+        {
+            quadratic = std::static_pointer_cast<QuadraticConstraint>(constraint);
+            linear = quadratic;
+        }
+        else if(type == typeid(NonlinearConstraint))
+        {
+            nonlinear = std::static_pointer_cast<NonlinearConstraint>(constraint);
+            quadratic = nonlinear;
+            linear = nonlinear;
+        }
+        else
+        {
+            linear = std::dynamic_pointer_cast<LinearConstraint>(constraint);
+            quadratic = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
+            nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(constraint);
+        }
+
+        if(linear)
             parts.linearTerms = &linear->linearTerms;
 
-        if(auto quadratic = std::dynamic_pointer_cast<QuadraticConstraint>(constraint))
+        if(quadratic)
             parts.quadraticTerms = &quadratic->quadraticTerms;
 
-        if(auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(constraint))
+        if(nonlinear)
         {
             parts.monomialTerms = &nonlinear->monomialTerms;
             parts.signomialTerms = &nonlinear->signomialTerms;
@@ -971,22 +1000,23 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     {
         areFunctionsIndexed = true;
 
-        auto add = [&](const NumericConstraintPtr& constraint, const FunctionParts& parts)
-        {
-            Variables variables;
+        Variables nonlinearVariables;
 
+        // Calls visit for each variable of the function, in place, without copying the variables to a list
+        auto forEachVariable = [&nonlinearVariables](const FunctionParts& parts, auto&& visit)
+        {
             if(parts.linearTerms)
             {
                 for(auto& T : *parts.linearTerms)
-                    variables.push_back(T->variable);
+                    visit(T->variable);
             }
 
             if(parts.quadraticTerms)
             {
                 for(auto& T : *parts.quadraticTerms)
                 {
-                    variables.push_back(T->firstVariable);
-                    variables.push_back(T->secondVariable);
+                    visit(T->firstVariable);
+                    visit(T->secondVariable);
                 }
             }
 
@@ -995,7 +1025,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 for(auto& T : *parts.monomialTerms)
                 {
                     for(auto& V : T->variables)
-                        variables.push_back(V);
+                        visit(V);
                 }
             }
 
@@ -1004,36 +1034,72 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                 for(auto& T : *parts.signomialTerms)
                 {
                     for(auto& E : T->elements)
-                        variables.push_back(E->variable);
+                        visit(E->variable);
                 }
             }
 
             if(parts.nonlinearExpression && *parts.nonlinearExpression)
-                (*parts.nonlinearExpression)->appendNonlinearVariables(variables);
-
-            size_t index = indexedFunctions.size();
-            indexedFunctions.emplace_back(constraint, parts);
-
-            // The function is the last one of a variable already added for it
-            for(auto& V : variables)
             {
-                auto& functions = functionsOf(V);
+                nonlinearVariables.clear();
+                (*parts.nonlinearExpression)->appendNonlinearVariables(nonlinearVariables);
 
-                if(functions.empty() || functions.back() != index)
-                    functions.push_back(index);
+                for(auto& V : nonlinearVariables)
+                    visit(V);
             }
         };
 
-        functionsOfVariableIndex.assign(allVariables.size(), { });
-        functionsOfOtherVariable.clear();
+        indexedFunctions.clear();
+        indexedFunctions.reserve(numericConstraints.size() + 1);
 
         for(auto& C : numericConstraints)
         {
             if(isInProblem(C))
-                add(C, getParts(C));
+                indexedFunctions.emplace_back(C, getParts(C));
         }
 
-        add(nullptr, getParts(objectiveFunction));
+        indexedFunctions.emplace_back(nullptr, getParts(objectiveFunction));
+
+        // The functions of each variable in the problem are counted first, so that its list is allocated once
+        auto isIndexed = [this](const VariablePtr& variable)
+        {
+            int index = variable->index;
+            return (index >= 0 && index < static_cast<int>(allVariables.size()) && allVariables[index] == variable);
+        };
+
+        std::vector<size_t> numberOfFunctions(allVariables.size(), 0);
+        std::vector<size_t> lastFunction(allVariables.size(), indexedFunctions.size());
+
+        for(size_t index = 0; index < indexedFunctions.size(); index++)
+        {
+            forEachVariable(indexedFunctions[index].second,
+                [&](const VariablePtr& V)
+                {
+                    if(isIndexed(V) && lastFunction[V->index] != index)
+                    {
+                        lastFunction[V->index] = index;
+                        numberOfFunctions[V->index]++;
+                    }
+                });
+        }
+
+        functionsOfVariableIndex.assign(allVariables.size(), { });
+        functionsOfOtherVariable.clear();
+
+        for(size_t i = 0; i < allVariables.size(); i++)
+            functionsOfVariableIndex[i].reserve(numberOfFunctions[i]);
+
+        // The function is the last one of a variable already added for it
+        for(size_t index = 0; index < indexedFunctions.size(); index++)
+        {
+            forEachVariable(indexedFunctions[index].second,
+                [&](const VariablePtr& V)
+                {
+                    auto& functions = functionsOf(V);
+
+                    if(functions.empty() || functions.back() != index)
+                        functions.push_back(index);
+                });
+        }
     };
 
     // The functions of the variable that are still in the problem, i.e., the objective and the constraints not removed
