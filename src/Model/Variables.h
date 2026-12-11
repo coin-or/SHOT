@@ -330,10 +330,14 @@ public:
         }
     }
 
+    // The variables are usually in the order of their indexes already, and checking this is faster than sorting
     inline void sortByIndex()
     {
-        std::sort(this->begin(), this->end(), [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
-            { return (variableOne->getIndex() < variableTwo->getIndex()); });
+        auto isBefore = [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
+        { return (variableOne->getIndex() < variableTwo->getIndex()); };
+
+        if(!std::is_sorted(this->begin(), this->end(), isBefore))
+            std::sort(this->begin(), this->end(), isBefore);
     }
 };
 
