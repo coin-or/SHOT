@@ -405,7 +405,7 @@ void simplifyNonlinearExpressions(
                 {
                     auto product = std::dynamic_pointer_cast<ExpressionProduct>(T);
                     Variables variables;
-                    double constant = 0.0;
+                    double constant = 1.0;
                     int numVariables = 0;
                     int numConstants = 0;
 
@@ -415,7 +415,7 @@ void simplifyNonlinearExpressions(
                         if(eType == E_NonlinearExpressionTypes::Constant)
                         {
                             numConstants++;
-                            constant = std::dynamic_pointer_cast<ExpressionConstant>(E)->constant;
+                            constant *= std::dynamic_pointer_cast<ExpressionConstant>(E)->constant;
                         }
                         else if(eType == E_NonlinearExpressionTypes::Variable)
                         {
@@ -424,9 +424,16 @@ void simplifyNonlinearExpressions(
                         }
                     }
 
-                    if(numVariables + numConstants != 3)
+                    // A product of three variables is neither linear nor quadratic, so it stays in the nonlinear
+                    // expression
+                    if(numVariables + numConstants != 3 || numVariables == 3)
                     {
                         continue;
+                    }
+
+                    if(numVariables == 0)
+                    {
+                        C->constant += constant;
                     }
 
                     if(numVariables == 1)

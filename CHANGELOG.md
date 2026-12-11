@@ -277,6 +277,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   function was treated as nonconvex, while the same problem from a GAMS file
   was quadratic. Linear and quadratic terms that cancel are also removed
   ([#372]).
+- With `Model.Reformulation.Monomials.Extract` and
+  `Model.Reformulation.Signomials.Extract` set to false, products of three
+  variables in a constraint that is a sum of terms, e.g.,
+  `x*y*z + w*y*z <= 6`, are kept. Before, they were removed, so that the
+  constraint became an empty linear constraint ([#395]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -717,6 +722,7 @@ Changes since SHOT 1.1.
 [#370]: https://github.com/coin-or/SHOT/pull/370
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
+[#395]: https://github.com/coin-or/SHOT/pull/395
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

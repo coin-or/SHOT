@@ -1023,3 +1023,67 @@ class TestTerminationWithPrimalSolution:
         assert solver.getPrimalBound() == pytest.approx(1.1041, abs=1e-3)
         assert solver.getTerminationReason() != SHOTpy.TerminationReason.InfeasibleProblem
         assert solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.FeasibleSolution
+
+
+class TestProductsOfThreeVariablesWithoutExtraction:
+    """Products of three variables stay nonlinear when monomials and signomials are not extracted."""
+
+    EXTRACTION = {"Extracted": True, "NotExtracted": False}
+
+    def make_problem(self, solver):
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x = [problem.addVariable(f"x{i}", SHOTpy.VariableType.Real, 1.0, 2.0) for i in range(4)]
+
+        problem.setObjective(-(x[0] + x[1] + x[2] + x[3]))
+
+        # Sums of products of three variables, which share variables with each other and with the bilinear term
+        problem.addConstraint(x[0] * x[1] * x[3] + x[2] * x[3] * x[1] <= 6, "c1")
+        problem.addConstraint(x[0] * x[2] * x[3] + 2 * x[1] * x[2] - x[0] <= 7, "c2")
+        problem.finalize()
+        return problem
+
+    @pytest.mark.parametrize("extract", EXTRACTION.values(), ids=EXTRACTION.keys())
+    def test_terms_kept(self, extract):
+        """With the sums of the constraints, the products were replaced by zero, which gave empty linear constraints."""
+        import SHOTpy
+
+        solver = make_solver(
+            {
+                "Model.Reformulation.Monomials.Extract": extract,
+                "Model.Reformulation.Signomials.Extract": extract,
+            }
+        )
+        problem = self.make_problem(solver)
+
+        point = [1.0, 1.25, 1.5, 1.5]
+        c1 = problem.getConstraint("c1")
+        c2 = problem.getConstraint("c2")
+
+        assert isinstance(c1, SHOTpy.NonlinearConstraint), c1
+        assert isinstance(c2, SHOTpy.NonlinearConstraint), c2
+        assert c1.calculateNumericValue(point).functionValue == pytest.approx(1.875 + 2.8125)
+        assert c2.calculateNumericValue(point).functionValue == pytest.approx(2.25 + 3.75 - 1.0)
+
+    def test_optimal_value(self):
+        """The optimal value does not depend on whether the products are extracted."""
+        values = []
+
+        for extract in self.EXTRACTION.values():
+            solver = make_solver(
+                {
+                    "Model.Reformulation.Monomials.Extract": extract,
+                    "Model.Reformulation.Signomials.Extract": extract,
+                }
+            )
+            problem = self.make_problem(solver)
+            assert solver.setProblem(problem)
+            assert solver.solveProblem()
+
+            point = list(solver.getPrimalSolution().point)
+            for name in ("c1", "c2"):
+                assert problem.getConstraint(name).calculateNumericValue(point).error <= 1e-6
+            values.append(solver.getPrimalBound())
+
+        assert values[0] == pytest.approx(values[1], abs=1e-4)
