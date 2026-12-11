@@ -1992,11 +1992,12 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         convertConstraintsWithoutNonlinearTerms();
 
     // The same update as when the problem was finalized. The expressions are only simplified if they have changed,
-    // e.g., to extract the quadratic terms of a substituted expression.
-    updateProperties();
-
+    // e.g., to extract the quadratic terms of a substituted expression, which needs the properties to be updated
+    // first. Otherwise, the update after renumbering the constraints is enough, since renumbering does not change them.
     if(isExpressionChanged)
     {
+        updateProperties();
+
         bool extractMonomialTerms = env->settings->getSetting<bool>("Model.Reformulation.Monomials.Extract");
         bool extractSignomialTerms = env->settings->getSetting<bool>("Model.Reformulation.Signomials.Extract");
         bool extractQuadraticTerms = (env->settings->getSetting<int>("Model.Reformulation.Quadratics.ExtractStrategy")
