@@ -60,6 +60,10 @@ the iteration columns, labels, bounds and gaps in the console output.
   line is needed when it starts the block. Put `else if` and `else` on their
   own lines after the preceding branch. Separate a completed control-flow
   block from a following `return` with a blank line.
+- Do not use raw pointers. Use the shared pointers of the model
+  (`VariablePtr`, `NumericConstraintPtr`, ...), also in casts
+  (`std::static_pointer_cast`, `std::dynamic_pointer_cast`) and as keys of
+  maps and sets.
 - Do not name test instances (MINLPLib, QPLIB, ...) in code comments;
   describe the case in general terms, e.g., "a square of a variable with a
   negative lower bound". Instance names belong in commit messages, PRs,
