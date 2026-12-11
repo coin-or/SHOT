@@ -676,10 +676,13 @@ namespace
 
 void Problem::convertConstraintsWithoutNonlinearTerms()
 {
-    std::set<NumericConstraintPtr> converted;
-    std::set<NumericConstraintPtr> linear(linearConstraints.begin(), linearConstraints.end());
+    // A constraint is in one of the lists of linear, quadratic and nonlinear constraints, so only those in the last two
+    // can have lost their nonlinear terms. The linear constraints, which can be most of the problem, are not checked.
+    std::unordered_map<NumericConstraintPtr, LinearConstraintPtr> converted;
+    std::vector<NumericConstraintPtr> candidates(quadraticConstraints.begin(), quadraticConstraints.end());
+    candidates.insert(candidates.end(), nonlinearConstraints.begin(), nonlinearConstraints.end());
 
-    for(auto& C : numericConstraints)
+    for(auto& C : candidates)
     {
         auto parts = getParts(C);
 
@@ -688,7 +691,7 @@ void Problem::convertConstraintsWithoutNonlinearTerms()
             && (!parts.signomialTerms || parts.signomialTerms->size() == 0)
             && (!parts.nonlinearExpression || !*parts.nonlinearExpression);
 
-        if(!isLinear || !std::dynamic_pointer_cast<QuadraticConstraint>(C))
+        if(!isLinear)
             continue;
 
         auto linearConstraint = std::make_shared<LinearConstraint>(C->name, C->valueLHS, C->valueRHS);
@@ -697,28 +700,53 @@ void Problem::convertConstraintsWithoutNonlinearTerms()
         linearConstraint->linearTerms = *parts.linearTerms;
         linearConstraint->properties.isPresolveProtected = C->properties.isPresolveProtected;
         linearConstraint->takeOwnership(shared_from_this());
-
-        auto isOld = [&C](const auto& D) { return (D == C); };
-
-        quadraticConstraints.erase(std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isOld),
-            quadraticConstraints.end());
-        nonlinearConstraints.erase(std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isOld),
-            nonlinearConstraints.end());
-
-        C = linearConstraint;
-        converted.insert(C);
+        converted.emplace(C, linearConstraint);
     }
 
     if(converted.empty())
         return;
 
-    // The linear constraints keep the order of the constraints
+    QuadraticConstraints remainingQuadraticConstraints;
+
+    for(auto& C : quadraticConstraints)
+    {
+        if(converted.count(C) == 0)
+            remainingQuadraticConstraints.push_back(C);
+    }
+
+    quadraticConstraints = std::move(remainingQuadraticConstraints);
+
+    NonlinearConstraints remainingNonlinearConstraints;
+
+    for(auto& C : nonlinearConstraints)
+    {
+        if(converted.count(C) == 0)
+            remainingNonlinearConstraints.push_back(C);
+    }
+
+    nonlinearConstraints = std::move(remainingNonlinearConstraints);
+
+    // The linear constraints are listed in the order of the constraints. The existing ones may not be, since
+    // simplifying the expressions adds the constraints it makes linear at the end.
+    std::unordered_set<NumericConstraintPtr> linear;
+    linear.reserve(linearConstraints.size());
+
+    for(auto& C : linearConstraints)
+        linear.insert(C);
+
     linearConstraints.clear();
 
     for(auto& C : numericConstraints)
     {
-        if(converted.count(C) > 0 || linear.count(C) > 0)
+        if(auto it = converted.find(C); it != converted.end())
+        {
+            C = it->second;
+            linearConstraints.push_back(it->second);
+        }
+        else if(linear.count(C) > 0)
+        {
             linearConstraints.push_back(std::dynamic_pointer_cast<LinearConstraint>(C));
+        }
     }
 }
 
