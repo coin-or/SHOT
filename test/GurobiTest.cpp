@@ -22,6 +22,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "IntegerCutTestCommon.h"
+#include "UnboundedRayTestCommon.h"
 
 #include <cmath>
 #include <cstdio>
@@ -897,6 +898,11 @@ int GurobiTest(int argc, char* argv[])
         std::cout << "Starting test for quadratic objectives without recommended settings" << std::endl;
         passed = GurobiQuadraticObjectiveWithoutRecommendedSettingsTest();
         std::cout << "Finished test for quadratic objectives without recommended settings." << std::endl;
+        break;
+    case 23:
+        std::cout << "Starting test for an infeasible LP with an unbounded ray" << std::endl;
+        passed = unboundedRayWithoutFeasiblePoint(ES_MIPSolver::Gurobi);
+        std::cout << "Finished test for an infeasible LP with an unbounded ray." << std::endl;
         break;
     default:
         passed = false;

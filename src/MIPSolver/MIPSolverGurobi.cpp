@@ -1040,20 +1040,52 @@ E_ProblemSolutionStatus MIPSolverGurobi::resolveInfeasibleOrUnbounded(E_ProblemS
 {
     try
     {
-        if(gurobiModel->get(GRB_IntAttr_Status) != GRB_INF_OR_UNBD)
+        int gurobiStatus = gurobiModel->get(GRB_IntAttr_Status);
+
+        if(gurobiStatus != GRB_INF_OR_UNBD && gurobiStatus != GRB_UNBOUNDED)
             return (status);
 
         int dualReductions = gurobiModel->get(GRB_IntParam_DualReductions);
         int presolve = gurobiModel->get(GRB_IntParam_Presolve);
 
-        // Solved again after INF_OR_UNBD with only the dual reductions turned off, Gurobi can report a bounded
-        // problem as unbounded, e.g., a minimax problem whose rows presolve removes, so presolve is turned off too
-        gurobiModel->set(GRB_IntParam_DualReductions, 0);
-        gurobiModel->set(GRB_IntParam_Presolve, 0);
-        gurobiModel->optimize();
-        status = getSolutionStatus();
-        gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
-        gurobiModel->set(GRB_IntParam_Presolve, presolve);
+        if(gurobiStatus == GRB_INF_OR_UNBD)
+        {
+            // Solved again after INF_OR_UNBD with only the dual reductions turned off, Gurobi can report a bounded
+            // problem as unbounded, e.g., a minimax problem whose rows presolve removes, so presolve is turned off too
+            gurobiModel->set(GRB_IntParam_DualReductions, 0);
+            gurobiModel->set(GRB_IntParam_Presolve, 0);
+            gurobiModel->optimize();
+            status = getSolutionStatus();
+            gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+            gurobiModel->set(GRB_IntParam_Presolve, presolve);
+        }
+
+        // Gurobi reports a problem as unbounded when it finds an improving ray, which says nothing about whether the
+        // problem has a feasible point, e.g., for contradicting rows y >= x and y <= x - 1 when minimizing y. Without
+        // a solution, the problem is therefore solved without an objective, and thus without callbacks and cutoff
+        // that refer to it, to find out whether it is infeasible. Each solve attaches its own callback again.
+        if(gurobiModel->get(GRB_IntAttr_Status) == GRB_UNBOUNDED && gurobiModel->get(GRB_IntAttr_SolCount) == 0)
+        {
+            auto objective = gurobiModel->getObjective();
+            double cutOff = gurobiModel->get(GRB_DoubleParam_Cutoff);
+
+            gurobiModel->setObjective(GRBLinExpr(0.0));
+            gurobiModel->set(GRB_DoubleParam_Cutoff, isMinimizationProblem ? GRB_INFINITY : -GRB_INFINITY);
+            gurobiModel->set(GRB_IntParam_DualReductions, 0);
+            gurobiModel->setCallback(nullptr);
+            gurobiModel->optimize();
+
+            if(gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE)
+            {
+                env->output->outputDebug("        Gurobi reports an unbounded ray, but the problem is infeasible.");
+                status = E_ProblemSolutionStatus::Infeasible;
+            }
+
+            gurobiModel->setObjective(objective);
+            gurobiModel->set(GRB_DoubleParam_Cutoff, cutOff);
+            gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+            gurobiModel->update();
+        }
     }
     catch(GRBException& e)
     {

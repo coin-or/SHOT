@@ -22,6 +22,7 @@
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Tasks/TaskCreateMIPProblem.h"
 #include "IntegerCutTestCommon.h"
+#include "UnboundedRayTestCommon.h"
 
 #include <cmath>
 #include <functional>
@@ -1162,6 +1163,10 @@ int CplexTest(int argc, char* argv[])
     case 31:
         std::cout << "Testing direct Cplex solves of nonconvex QP and MIQP models.\n";
         passed = CplexDirectNonconvexQPTest();
+        break;
+    case 32:
+        std::cout << "Testing Cplex on an infeasible LP with an unbounded ray.\n";
+        passed = unboundedRayWithoutFeasiblePoint(ES_MIPSolver::Cplex);
         break;
     default:
         passed = false;

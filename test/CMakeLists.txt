@@ -185,6 +185,7 @@ if(HAS_CPLEX)
         29
         30
         31
+        32
     )
     set(cpptests ${cpptests} Cplex)
 endif()
@@ -213,6 +214,7 @@ if(HAS_GUROBI)
         20
         21
         22
+        23
     )
     set(cpptests ${cpptests} Gurobi)
 endif()
