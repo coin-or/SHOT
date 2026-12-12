@@ -14690,6 +14690,9 @@ bool ModelTestQuadraticObjectiveDecomposition()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Model.Reformulation.Quadratics.Decomposition.Objective", decompose);
+        // A MIP solver without quadratic objective functions converges with cutting planes to the default gaps of 1e-3
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
 
         auto problem = std::make_shared<Problem>(env);
         auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
