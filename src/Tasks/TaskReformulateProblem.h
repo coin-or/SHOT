@@ -192,13 +192,19 @@ private:
     // dual problem infeasible.
     static constexpr double decompositionCoefficientTolerance = 1e-12;
 
-    // The terms replacing the quadratic terms, or none if the decomposition could not be calculated
-    std::optional<LinearTerms> doEigenvalueDecomposition(QuadraticTerms& quadraticTerms);
-    std::optional<LinearTerms> doLDLDecomposition(QuadraticTerms& quadraticTerms);
+    // The terms replacing the quadratic terms, or none if the decomposition could not be calculated. With
+    // squareTerms, the components y^2 are added to it as square terms, and only the components of binary variables
+    // are returned as linear terms; otherwise, the components are replaced by auxiliary variables w >= y^2.
+    std::optional<LinearTerms> doEigenvalueDecomposition(
+        QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
+    std::optional<LinearTerms> doLDLDecomposition(
+        QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
 
-    // Adds the term value * y^2 of a decomposition with y given by the linear terms
+    // Adds the term value * y^2 of a decomposition with y given by the linear terms, as a square term to squareTerms if
+    // it is given and otherwise as a linear term of an auxiliary variable w >= y^2
     void addDecompositionComponent(const LinearTerms& componentTerms, double value,
-        E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms);
+        E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms,
+        std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
 
     NonlinearExpressionPtr reformulateNonlinearExpression(NonlinearExpressionPtr source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionAbs> source);

@@ -129,9 +129,10 @@ void TaskRepairInfeasibleDualProblem::run()
     currIter->hasInfeasibilityRepairBeenPerformed = true;
 
     // The repair may not use more than the time left
-    env->dualSolver->MIPSolver->setTimeLimit(
+    double repairTimeLimit = std::max(0.0,
         std::min(env->settings->getSetting<double>("Dual.MIP.InfeasibilityRepair.TimeLimit"),
             env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total")));
+    env->dualSolver->MIPSolver->setTimeLimit(repairTimeLimit);
 
     // Otherwise repair problem might not be solved to optimality
     env->dualSolver->MIPSolver->setSolutionLimit(2100000000);
@@ -139,7 +140,18 @@ void TaskRepairInfeasibleDualProblem::run()
     std::stringstream tmpType;
     tmpType << "REP";
 
-    if(env->dualSolver->MIPSolver->repairInfeasibility())
+    double startTime = env->timing->getElapsedTime("Total");
+    bool isRepaired = env->dualSolver->MIPSolver->repairInfeasibility();
+    double usedTime = env->timing->getElapsedTime("Total") - startTime;
+
+    if(usedTime > repairTimeLimit + std::max(5.0, 0.1 * repairTimeLimit))
+    {
+        env->output->outputDebug(fmt::format("        The MIP solver used {:.1f} s on the infeasibility repair in "
+                                             "iteration {}, although its time limit was {:.1f} s.",
+            usedTime, currIter->iterationNumber, repairTimeLimit));
+    }
+
+    if(isRepaired)
     {
         env->tasks->setNextTask(taskIDIfTrue);
         env->solutionStatistics.hasInfeasibilityRepairBeenPerformedSincePrimalImprovement = true;
