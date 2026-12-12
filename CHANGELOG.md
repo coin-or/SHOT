@@ -144,6 +144,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.Reformulation.Complementarity.Formulation`. The reformulated problem
   is then linear in these constraints, so that MIP solvers without nonconvex
   quadratic constraints solve such problems to global optimality ([#371]).
+- The iterations that `Output.Console.Iteration.Detail` does not show are
+  written as debug messages, so that a console or file log level of Debug or
+  Trace shows all of them, e.g., `--log shot.log Output.File.LogLevel=1` gives
+  every iteration in the log file and the usual selection on the console
+  ([#399]).
 
 ### Changed
 
@@ -749,6 +754,7 @@ Changes since SHOT 1.1.
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
 [#398]: https://github.com/coin-or/SHOT/pull/398
+[#399]: https://github.com/coin-or/SHOT/pull/399
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
