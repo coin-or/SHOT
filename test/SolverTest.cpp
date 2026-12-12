@@ -53,6 +53,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 using namespace SHOT;
 
@@ -5288,21 +5289,22 @@ bool SolveConstrainedNonlinearSystem(const std::string& filename)
     return true;
 }
 
-// The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug
+// The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug.
+// The console and the file of the same solve are compared, since the shown iterations depend on the solution time.
 bool TestIterationOutputWithDebugLogLevel()
 {
     bool passed = true;
     std::string logFile = "iteration_output_debug.log";
 
-    // Returns the numbers of iteration rows written to the console and to the log file
-    auto solve = [&](E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel, ES_IterationOutputDetail detail)
+    // Returns the iteration rows written to the console and to the log file
+    auto solve = [&](E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel)
     {
         std::ostringstream console;
         auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(console));
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(consoleLogLevel));
         solver->updateSetting("Output.File.LogLevel", static_cast<int>(fileLogLevel));
-        solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(detail));
         solver->updateSetting("Termination.IterationLimit", 15);
+        solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
 
         std::remove(logFile.c_str());
@@ -5312,7 +5314,7 @@ bool TestIterationOutputWithDebugLogLevel()
         {
             std::cout << "  FAIL: Could not load fo7.osil." << std::endl;
             passed = false;
-            return std::make_pair(0, 0);
+            return std::make_pair(VectorString(), VectorString());
         }
 
         solver->solveProblem();
@@ -5320,15 +5322,15 @@ bool TestIterationOutputWithDebugLogLevel()
 
         std::regex row(R"(^ +[0-9]+: )");
 
-        auto countRows = [&](std::istream& stream)
+        auto getRows = [&](std::istream& stream)
         {
-            int rows = 0;
+            VectorString rows;
             std::string line;
 
             while(std::getline(stream, line))
             {
                 if(std::regex_search(line, row))
-                    rows++;
+                    rows.push_back(line);
             }
 
             return rows;
@@ -5337,36 +5339,47 @@ bool TestIterationOutputWithDebugLogLevel()
         std::istringstream consoleStream(console.str());
         std::ifstream fileStream(logFile);
 
-        return std::make_pair(countRows(consoleStream), countRows(fileStream));
+        return std::make_pair(getRows(consoleStream), getRows(fileStream));
     };
 
-    auto [consoleDefault, fileDefault]
-        = solve(E_LogLevel::Info, E_LogLevel::Info, ES_IterationOutputDetail::ObjectiveGapUpdates);
-    auto [consoleFull, fileFull] = solve(E_LogLevel::Info, E_LogLevel::Info, ES_IterationOutputDetail::Full);
-    auto [consoleDebug, fileDebug]
-        = solve(E_LogLevel::Info, E_LogLevel::Debug, ES_IterationOutputDetail::ObjectiveGapUpdates);
-
-    std::cout << "  Iteration rows on the console and in the file: default " << consoleDefault << "/" << fileDefault
-              << ", all " << consoleFull << "/" << fileFull << ", file log level Debug " << consoleDebug << "/"
-              << fileDebug << std::endl;
-
-    if(consoleDefault == 0 || consoleDefault >= consoleFull || fileDefault != consoleDefault || fileFull != consoleFull)
+    // Whether the rows of the output with the log level Info are all of the other output and the other has more rows
+    auto showsHiddenRows = [](const VectorString& infoRows, const VectorString& debugRows)
     {
-        std::cout << "  FAIL: The default iteration detail should hide some of the iterations on both outputs."
+        if(infoRows.empty() || infoRows.size() >= debugRows.size())
+            return false;
+
+        size_t index = 0;
+
+        for(const auto& debugRow : debugRows)
+        {
+            if(index < infoRows.size() && debugRow == infoRows[index])
+                index++;
+        }
+
+        return index == infoRows.size();
+    };
+
+    auto [consoleRows, fileRows] = solve(E_LogLevel::Info, E_LogLevel::Debug);
+    std::cout << "  Console Info and file Debug: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
+
+    if(!showsHiddenRows(consoleRows, fileRows))
+    {
+        std::cout << "  FAIL: The log file with the log level Debug should contain the iterations shown on the console "
+                     "and those that are hidden."
                   << std::endl;
         passed = false;
     }
 
-    if(consoleDebug != consoleDefault)
-    {
-        std::cout << "  FAIL: The console with the log level Info should show the same iterations as by default."
-                  << std::endl;
-        passed = false;
-    }
+    std::tie(consoleRows, fileRows) = solve(E_LogLevel::Debug, E_LogLevel::Info);
+    std::cout << "  Console Debug and file Info: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
 
-    if(fileDebug != consoleFull)
+    if(!showsHiddenRows(fileRows, consoleRows))
     {
-        std::cout << "  FAIL: The log file with the log level Debug should contain all iterations." << std::endl;
+        std::cout << "  FAIL: The console with the log level Debug should contain the iterations in the log file and "
+                     "those that are hidden."
+                  << std::endl;
         passed = false;
     }
 
