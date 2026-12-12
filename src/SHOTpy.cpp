@@ -3234,12 +3234,27 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("setProblem", py::overload_cast<std::string>(&Solver::setProblem), "Load problem from file",
             py::arg("filename"))
         .def(
-            "setProblem", [](Solver& self, ProblemPtr problem) { return self.setProblem(problem, nullptr, nullptr); },
-            "Set problem from Problem object", py::arg("problem"))
+            "setProblem",
+            [](Solver& self, ProblemPtr problem)
+            {
+                // Solver::setProblem() finalizes a problem that has not been finalized; its variables are checked
+                // first, as by finalize()
+                if(!problem->hasBeenFinalized())
+                    checkVariablesInProblem(*problem);
+
+                return self.setProblem(problem, nullptr, nullptr);
+            },
+            "Set problem from Problem object, which is finalized if it has not been", py::arg("problem").none(false))
         .def(
-            "setProblem", [](Solver& self, ProblemPtr problem, ProblemPtr reformulatedProblem)
-            { return self.setProblem(problem, reformulatedProblem, nullptr); }, "Set problem with reformulated problem",
-            py::arg("problem"), py::arg("reformulatedProblem"))
+            "setProblem",
+            [](Solver& self, ProblemPtr problem, ProblemPtr reformulatedProblem)
+            {
+                if(!problem->hasBeenFinalized())
+                    checkVariablesInProblem(*problem);
+
+                return self.setProblem(problem, reformulatedProblem, nullptr);
+            },
+            "Set problem with reformulated problem", py::arg("problem").none(false), py::arg("reformulatedProblem"))
         .def("setStartingPoint", &Solver::setStartingPoint, py::arg("point"),
             "Set a starting point, with a value for each variable of the original problem in its order. Set before\n"
             "setProblem(), it is used for that problem instead of the starting point in the problem file, e.g., the\n"

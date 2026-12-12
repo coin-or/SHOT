@@ -81,6 +81,24 @@ public:
 
 static int dummyCallback(CbcModel* /*model*/, int /*whereFrom*/) { return 0; }
 
+// CoinModel aborts the process on an empty or a duplicate name, so these are replaced by a unique name
+static std::string getUniqueName(
+    const std::string& name, const std::string& prefix, int index, std::unordered_set<std::string>& usedNames)
+{
+    std::string uniqueName = name;
+
+    if(uniqueName.empty() || usedNames.count(uniqueName) > 0)
+    {
+        uniqueName = fmt::format("{}{}", prefix, index);
+
+        for(int suffix = 1; usedNames.count(uniqueName) > 0; suffix++)
+            uniqueName = fmt::format("{}{}_{}", prefix, index, suffix);
+    }
+
+    usedNames.insert(uniqueName);
+    return (uniqueName);
+}
+
 MIPSolverCbc::MIPSolverCbc(EnvironmentPtr envPtr) { env = envPtr; }
 
 MIPSolverCbc::~MIPSolverCbc() = default;
@@ -94,6 +112,8 @@ bool MIPSolverCbc::initializeProblem()
 
     osiInterface = std::make_unique<OsiClpSolverInterface>();
     coinModel = std::make_unique<CoinModel>();
+    columnNames.clear();
+    rowNames.clear();
 
     messageHandler = std::make_unique<CbcMessageHandler>(env);
 
@@ -109,6 +129,7 @@ bool MIPSolverCbc::addVariable(
     std::string name, E_VariableType type, double lowerBound, double upperBound, double semiBound)
 {
     int index = numberOfVariables;
+    name = getUniqueName(name, "x", index, columnNames);
 
     if(lowerBound < -getUnboundedVariableBoundValue())
         lowerBound = -getUnboundedVariableBoundValue();
@@ -312,6 +333,8 @@ bool MIPSolverCbc::addQuadraticTermToConstraint([[maybe_unused]] double coeffici
 bool MIPSolverCbc::finalizeConstraint(std::string name, double valueLHS, double valueRHS, double constant)
 {
     assert(coinModel->numberRows() == numberOfConstraints);
+
+    name = getUniqueName(name, "c", numberOfConstraints, rowNames);
 
     try
     {

@@ -5289,6 +5289,90 @@ bool SolveConstrainedNonlinearSystem(const std::string& filename)
     return true;
 }
 
+// A problem built through the API is finalized by setProblem() if it has not been. The variables have empty names and
+// the constraints the same name, which Cbc does not accept in its model, so Cbc is given unique names instead.
+bool TestSetProblemFinalizesProblemWithUnnamedVariables()
+{
+    bool passed = true;
+
+    std::vector<ES_MIPSolver> backends;
+#ifdef HAS_CBC
+    backends.push_back(ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    backends.push_back(ES_MIPSolver::Highs);
+#endif
+
+    for(auto backend : backends)
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = std::make_shared<Problem>(env);
+
+        auto x = std::make_shared<Variable>("", E_VariableType::Real, 0.0, 4.0);
+        auto y = std::make_shared<Variable>("", E_VariableType::Integer, 0.0, 4.0);
+        auto z = std::make_shared<Variable>("", E_VariableType::Integer, 0.0, 4.0);
+        problem->add({ x, y, z });
+
+        auto nl_x = std::make_shared<ExpressionVariable>(x);
+        auto nl_y = std::make_shared<ExpressionVariable>(y);
+
+        // minimize (x - 1.5)^2 + exp(0.5 y) - y + z
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        problem->add(objective);
+        objective->add(std::make_shared<ExpressionSquare>(
+            std::make_shared<ExpressionSum>(nl_x, std::make_shared<ExpressionConstant>(-1.5))));
+        objective->add(std::make_shared<ExpressionExp>(
+            std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(0.5), nl_y)));
+        objective->add(std::make_shared<LinearTerm>(-1.0, y));
+        objective->add(std::make_shared<LinearTerm>(1.0, z));
+
+        auto c1 = std::make_shared<LinearConstraint>("c", 2.0, SHOT_DBL_MAX);
+        c1->add(std::make_shared<LinearTerm>(1.0, x));
+        c1->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(c1);
+
+        auto c2 = std::make_shared<LinearConstraint>("c", SHOT_DBL_MIN, 6.0);
+        c2->add(std::make_shared<LinearTerm>(1.0, x));
+        c2->add(std::make_shared<LinearTerm>(1.0, y));
+        c2->add(std::make_shared<LinearTerm>(1.0, z));
+        problem->add(c2);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAIL: setProblem() failed with MIP solver " << static_cast<int>(backend) << std::endl;
+            passed = false;
+            continue;
+        }
+
+        if(!problem->hasBeenFinalized() || problem->properties.numberOfVariables != 3)
+        {
+            std::cout << "  FAIL: The problem was not finalized by setProblem()." << std::endl;
+            passed = false;
+            continue;
+        }
+
+        solver->solveProblem();
+
+        // The optimum is x = 1.5, y = 1 and z = 0
+        double optimum = std::exp(0.5) - 1.0;
+
+        if(solver->getModelReturnStatus() != E_ModelReturnStatus::OptimalGlobal
+            || std::abs(solver->getPrimalBound() - optimum) > 1e-4)
+        {
+            std::cout << "  FAIL: MIP solver " << static_cast<int>(backend) << " gave the primal bound "
+                      << solver->getPrimalBound() << " instead of " << optimum << std::endl;
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
 // The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug.
 // The console and the file of the same solve are compared, since the shown iterations depend on the solution time.
 bool TestIterationOutputWithDebugLogLevel()
@@ -5687,6 +5771,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the iterations written with the log level Debug" << std::endl;
         passed = TestIterationOutputWithDebugLogLevel();
         std::cout << "Finished test for the iterations written with the log level Debug." << std::endl;
+        break;
+    case 57:
+        std::cout << "Starting test for setProblem() with a problem that has not been finalized" << std::endl;
+        passed = TestSetProblemFinalizesProblemWithUnnamedVariables();
+        std::cout << "Finished test for setProblem() with a problem that has not been finalized." << std::endl;
         break;
     default:
         passed = false;

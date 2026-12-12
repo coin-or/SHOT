@@ -3181,6 +3181,9 @@ ProblemPtr Problem::createCopy(
     destinationProblem->updateProperties();
     destinationProblem->updateFactorableFunctions();
 
+    // The copy of a finalized problem is ready to be solved, and finalizing it again would rebuild what has been set up
+    destinationProblem->isFinalized = this->isFinalized;
+
     return (destinationProblem);
 }
 

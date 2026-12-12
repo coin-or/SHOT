@@ -310,6 +310,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   Before, the NLP solutions did not fulfill the sets and were rejected, and
   the integer cuts added afterwards could make the problem be reported as
   infeasible ([#398]).
+- With Cbc as MIP solver, variables without a name and variables or
+  constraints with the same name are given unique names in the Cbc model.
+  Before, Cbc stopped the process with "duplicate name", e.g., for variables
+  created with `SHOTpy.Variable('', ...)`.
+- `Solver::setProblem()`, and `setProblem()` in SHOTpy, finalizes a problem
+  that has not been finalized. Before, the solver crashed on such a problem.
 
 ## 2.0.0 — 2026-11-11
 

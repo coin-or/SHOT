@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <tuple>
+#include <unordered_set>
 
 #include "CoinPackedVector.hpp"
 #include "CoinMessageHandler.hpp"
@@ -227,6 +228,10 @@ private:
     std::unique_ptr<CbcModel> cbcModel;
     std::unique_ptr<CoinModel> coinModel;
     std::unique_ptr<CbcMessageHandler> messageHandler;
+
+    // The names given to CoinModel, which must be unique and nonempty
+    std::unordered_set<std::string> columnNames;
+    std::unordered_set<std::string> rowNames;
 
     // The result of the latest solve with Clp, when solveLPsWithLPSolver is set
     bool isSolvedWithLPSolver = false;
