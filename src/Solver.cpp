@@ -505,6 +505,11 @@ bool Solver::setProblem(
         return false;
     }
 
+    // A problem built through the API may not have been finalized, and its properties, e.g., the number of variables,
+    // are only set when it is
+    if(!problem->hasBeenFinalized())
+        problem->finalize();
+
     env->settings->updateSetting("Input.ProblemName", problem->name);
 
     if(!setDebugPath())

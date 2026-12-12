@@ -7,6 +7,8 @@ Verifies that finalize() raises RuntimeError when:
 And that calling finalize() twice warns but does not raise.
 """
 
+import math
+
 import pytest
 import SHOTpy
 from conftest import SHOTContext
@@ -99,3 +101,37 @@ class TestFinalizeCalledTwice:
         num_vars_second = ctx.problem.properties.numberOfVariables
 
         assert num_vars_first == num_vars_second
+
+
+class TestSetProblemFinalizes:
+    """setProblem() finalizes a problem that has not been finalized; without that, the number of variables in its
+    properties was zero, and the solver crashed when it checked the first primal solution."""
+
+    def test_solves_problem_that_is_not_finalized(self):
+        ctx = SHOTContext()
+        x = ctx.problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 4.0)
+        y = ctx.problem.addVariable("y", SHOTpy.VariableType.Integer, 0.0, 4.0)
+        ctx.problem.setObjective((x - 1.5) ** 2 + SHOTpy.exp(0.5 * y) - y, SHOTpy.ObjectiveDirection.Minimize)
+        ctx.problem.addConstraint(x + y >= 2.0, "c")
+
+        assert ctx.solver.setProblem(ctx.problem)
+        assert ctx.problem.isFinalized
+        assert ctx.problem.properties.numberOfVariables == 2
+
+        assert ctx.solver.solveProblem()
+        assert ctx.solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.OptimalGlobal
+        assert ctx.solver.getPrimalBound() == pytest.approx(math.exp(0.5) - 1.0, abs=1e-4)
+
+    def test_raises_for_variable_not_in_problem(self):
+        ctx = SHOTContext()
+        x = ctx.problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 4.0)
+        y = SHOTpy.Variable("y", SHOTpy.VariableType.Real, 0.0, 4.0)
+
+        # A term added to the objective function after it has been set is checked only when the problem is finalized
+        obj = SHOTpy.LinearObjectiveFunction(SHOTpy.ObjectiveDirection.Minimize)
+        obj.add(SHOTpy.LinearTerm(1.0, x))
+        ctx.problem.setObjective(obj)
+        obj.add(SHOTpy.LinearTerm(1.0, y))
+
+        with pytest.raises(ValueError):
+            ctx.solver.setProblem(ctx.problem)

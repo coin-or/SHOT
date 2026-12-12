@@ -324,6 +324,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The times of the primal and dual strategies, root searches and bound
   tightening in the final report are correct. Before, a nested use of a timer
   stopped it, and a task that returned early could leave it running ([#403]).
+- With Cbc as MIP solver, variables without a name and variables or
+  constraints with the same name are given unique names in the Cbc model.
+  Before, Cbc stopped the process with "duplicate name", e.g., for variables
+  created with `SHOTpy.Variable('', ...)` ([#404]).
+- `Solver::setProblem()`, and `setProblem()` in SHOTpy, finalizes a problem
+  that has not been finalized. Before, the solver crashed on such a problem
+  ([#404]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -771,6 +778,7 @@ Changes since SHOT 1.1.
 [#399]: https://github.com/coin-or/SHOT/pull/399
 [#402]: https://github.com/coin-or/SHOT/pull/402
 [#403]: https://github.com/coin-or/SHOT/pull/403
+[#404]: https://github.com/coin-or/SHOT/pull/404
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
