@@ -29,7 +29,7 @@ TaskAddIntegerCuts::~TaskAddIntegerCuts() = default;
 
 void TaskAddIntegerCuts::run()
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     auto currIter = env->results->getCurrentIteration(); // The unsolved new iteration
 
@@ -61,8 +61,6 @@ void TaskAddIntegerCuts::run()
 
         env->dualSolver->integerCutWaitingList.clear();
     }
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 std::string TaskAddIntegerCuts::getType()

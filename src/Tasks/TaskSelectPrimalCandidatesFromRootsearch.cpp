@@ -46,8 +46,8 @@ void TaskSelectPrimalCandidatesFromRootsearch::run(std::vector<SolutionPoint> so
     if((currIter->isMIP() && env->results->getRelativeGlobalObjectiveGap() > 1e-10)
         || env->results->usedSolutionStrategy == E_SolutionStrategy::NLP)
     {
-        env->timing->startTimer("PrimalStrategy");
-        env->timing->startTimer("PrimalBoundStrategyRootSearch");
+        ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+        ScopedTimer rootSearchTimer(env->timing, "PrimalBoundStrategyRootSearch");
 
         for(auto& P : solPoints)
         {
@@ -100,11 +100,6 @@ void TaskSelectPrimalCandidatesFromRootsearch::run(std::vector<SolutionPoint> so
                 }
             }
         }
-
-        // Stopped after the loop, since the timers otherwise keep running when there are no solution points, e.g.,
-        // after an infeasible dual problem, and the following repair of the dual problem is counted as root searches
-        env->timing->stopTimer("PrimalStrategy");
-        env->timing->stopTimer("PrimalBoundStrategyRootSearch");
     }
 }
 } // namespace SHOT

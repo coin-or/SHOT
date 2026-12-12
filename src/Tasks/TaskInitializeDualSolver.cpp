@@ -46,7 +46,7 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
 {
     auto solver = static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver"));
 
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     bool solverSelected = false;
 
@@ -190,8 +190,6 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
 
     if(!env->dualSolver->MIPSolver->initializeProblem())
         throw Exception(" Cannot initialize selected MIP solver.");
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 TaskInitializeDualSolver::~TaskInitializeDualSolver() = default;

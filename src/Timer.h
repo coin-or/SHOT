@@ -65,15 +65,17 @@ public:
         isRunning = false;
     }
 
-    inline void start()
+    // Returns false if the timer was already running
+    inline bool start()
     {
         if(isRunning)
         {
-            return;
+            return (false);
         }
 
         isRunning = true;
         lastStart = std::chrono::high_resolution_clock::now();
+        return (true);
     }
 
     std::string description;

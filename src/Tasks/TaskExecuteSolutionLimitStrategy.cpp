@@ -29,7 +29,7 @@ namespace SHOT
 
 TaskExecuteSolutionLimitStrategy::TaskExecuteSolutionLimitStrategy(EnvironmentPtr envPtr) : TaskBase(envPtr)
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     isInitialized = false;
     temporaryOptLimitUsed = false;
@@ -38,15 +38,14 @@ TaskExecuteSolutionLimitStrategy::TaskExecuteSolutionLimitStrategy(EnvironmentPt
     auto initLim = solutionLimitStrategy->getInitialLimit();
     env->dualSolver->MIPSolver->setSolutionLimit(initLim);
     previousSolLimit = initLim;
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 TaskExecuteSolutionLimitStrategy::~TaskExecuteSolutionLimitStrategy() = default;
 
 void TaskExecuteSolutionLimitStrategy::run()
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
+
     if(!isInitialized)
     {
         isInitialized = true;
@@ -75,7 +74,6 @@ void TaskExecuteSolutionLimitStrategy::run()
         env->output->outputDebug(
             "        Forced optimal iteration since too many iterations since last dual bound update");
 
-        env->timing->stopTimer("DualStrategy");
         return;
     }
 
@@ -89,7 +87,6 @@ void TaskExecuteSolutionLimitStrategy::run()
         currIter->MIPSolutionLimitUpdated = true;
         env->output->outputDebug("        Forced optimal iteration since too long time since last dual bound update");
 
-        env->timing->stopTimer("DualStrategy");
         return;
     }
 
@@ -106,7 +103,6 @@ void TaskExecuteSolutionLimitStrategy::run()
             env->output->outputDebug(
                 "        Forced optimal iteration since difference between MIP solution and primal is small");
 
-            env->timing->stopTimer("DualStrategy");
             return;
         }
     }
@@ -123,7 +119,6 @@ void TaskExecuteSolutionLimitStrategy::run()
         }
     }
 
-    env->timing->stopTimer("DualStrategy");
     return;
 }
 

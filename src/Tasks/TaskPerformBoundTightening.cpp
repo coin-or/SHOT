@@ -36,11 +36,9 @@ namespace SHOT
 TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
     : TaskBase(envPtr), startingPoint(std::move(point))
 {
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     sourceProblem = source;
-
-    env->timing->stopTimer("BoundTightening");
 }
 
 TaskPerformBoundTightening::~TaskPerformBoundTightening() = default;
@@ -52,7 +50,7 @@ void TaskPerformBoundTightening::run()
     if(env->results->isInfeasibilityProven)
         return;
 
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     if(env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
         && (sourceProblem->properties.numberOfNonlinearConstraints > 0
@@ -161,8 +159,6 @@ void TaskPerformBoundTightening::run()
     // They are not needed when the problem is infeasible.
     if((performBoundTightening || isTightenedByOBBT || isTightenedByCallback) && !env->results->isInfeasibilityProven)
         updateObjectiveBounds();
-
-    env->timing->stopTimer("BoundTightening");
 }
 
 bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
