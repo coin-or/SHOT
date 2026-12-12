@@ -330,9 +330,11 @@ the model status and solution availability before using variable values. See
 | `1` (default) | Bound updates, plus the first iteration, selected exceptional events, and periodic progress after more than 100 suppressed calls or more than two seconds. |
 | `2` | The default selection plus all primal NLP calls. |
 
-Both console and file logging receive the rows that survive this selection.
-Lowering the file log level cannot recover suppressed rows; use detail `0` for
-a complete iteration history.
+The selected rows are Info messages. The other rows are written as Debug
+messages, so a console or file log level of `1` (Debug) or `0` (Trace) shows
+all rows. For example, `--log shot.log Output.File.LogLevel=1` gives the
+complete iteration history in the log file and the usual selection on the
+console.
 
 Logging severity is independent: `Output.Console.LogLevel` and
 `Output.File.LogLevel` accept integers `0` (Trace), `1` (Debug), `2` (Info,

@@ -23,6 +23,8 @@
 
 #include "Model/Problem.h"
 
+#include <algorithm>
+
 namespace SHOT
 {
 
@@ -77,10 +79,16 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
             break;
         }
 
+        // The iterations hidden by the iteration detail are written as debug messages, so that they are shown when
+        // the console or file log level is Debug or Trace
         if(!printLine)
         {
             iterationsWithoutPrintoutCounter++;
-            return;
+
+            if(std::min(env->settings->getSetting<int>("Output.Console.LogLevel"),
+                   env->settings->getSetting<int>("Output.File.LogLevel"))
+                > static_cast<int>(E_LogLevel::Debug))
+                return;
         }
 
         if(!firstIterationHeaderPrinted)
@@ -88,15 +96,26 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
             this->outputIterationDetailHeader();
         }
 
-        if(iterationPrintoutsSinceLastHeader > 75)
+        if(printLine)
         {
-            env->output->outputInfo("");
-            this->outputIterationDetailHeader();
+            if(iterationPrintoutsSinceLastHeader > 75)
+            {
+                env->output->outputInfo("");
+                this->outputIterationDetailHeader();
+            }
+
+            iterationsWithoutPrintoutCounter = 0;
+            iterationPrintoutsSinceLastHeader++;
+            lastIterationOutputTimeStamp = env->timing->getElapsedTime("Total");
         }
 
-        iterationsWithoutPrintoutCounter = 0;
-        iterationPrintoutsSinceLastHeader++;
-        lastIterationOutputTimeStamp = env->timing->getElapsedTime("Total");
+        auto outputLine = [&](const std::string& line)
+        {
+            if(printLine)
+                env->output->outputInfo(line);
+            else
+                env->output->outputDebug(line);
+        };
 
         std::string combDualCuts = "";
 
@@ -159,14 +178,14 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
         if(lineType == E_IterationLineType::DualRepair || lineType == E_IterationLineType::DualReductionCut)
         {
             env->output->outputDebug("");
-            env->output->outputInfo(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:^13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
+            outputLine(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:^13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
                 iterationDesc, totalTime, combDualCuts, "", "", ""));
             env->output->outputDebug("");
         }
         else
         {
             env->output->outputDebug("");
-            env->output->outputInfo(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:>13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
+            outputLine(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:>13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
                 iterationDesc, totalTime, combDualCuts, combObjectiveValue, combObjectiveGap, combCurrSol));
             env->output->outputDebug("");
         }
