@@ -300,6 +300,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   longer accepted as a primal solution. Before, the constraint was ignored in
   the check of the solution, so that such a point could be reported as optimal
   ([#397]).
+- Problems with special ordered sets on continuous variables, e.g., choices of
+  pipe diameters, find feasible solutions with the fixed-integer NLP problems.
+  Before, the NLP solutions did not fulfill the sets and were rejected, and
+  the integer cuts added afterwards could make the problem be reported as
+  infeasible ([#398]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -743,6 +748,7 @@ Changes since SHOT 1.1.
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
+[#398]: https://github.com/coin-or/SHOT/pull/398
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

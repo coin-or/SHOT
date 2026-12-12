@@ -1827,6 +1827,87 @@ bool Problem::areSpecialOrderedSetsFulfilled(const VectorDouble& point, double t
     return true;
 }
 
+VectorInteger Problem::getSpecialOrderedSetChoices(const VectorDouble& point)
+{
+    VectorInteger choices;
+    choices.reserve(specialOrderedSets.size());
+
+    for(auto& S : specialOrderedSets)
+    {
+        // A set of type 2 with one variable has the same choice as one of type 1
+        size_t numberOfChoices
+            = (S->type == E_SOSType::Two && S->variables.size() > 1) ? S->variables.size() - 1 : S->variables.size();
+
+        size_t choice = 0;
+        double largestValue = -1.0;
+
+        for(size_t i = 0; i < numberOfChoices; i++)
+        {
+            double value = std::abs(point.at(S->variables[i]->getIndex()));
+
+            if(S->type == E_SOSType::Two && S->variables.size() > 1)
+                value += std::abs(point.at(S->variables[i + 1]->getIndex()));
+
+            if(value > largestValue)
+            {
+                largestValue = value;
+                choice = i;
+            }
+        }
+
+        choices.push_back(static_cast<int>(choice));
+    }
+
+    return (choices);
+}
+
+VectorInteger Problem::getSpecialOrderedSetZeroVariables(const VectorDouble& point)
+{
+    VectorInteger zeroVariables;
+    auto choices = getSpecialOrderedSetChoices(point);
+
+    for(size_t k = 0; k < specialOrderedSets.size(); k++)
+    {
+        auto& S = specialOrderedSets[k];
+        size_t choice = static_cast<size_t>(choices[k]);
+
+        for(size_t i = 0; i < S->variables.size(); i++)
+        {
+            if(i == choice || (S->type == E_SOSType::Two && i == choice + 1))
+                continue;
+
+            auto type = S->variables[i]->properties.type;
+
+            if(type == E_VariableType::Binary || type == E_VariableType::Integer || type == E_VariableType::Semiinteger)
+                continue;
+
+            zeroVariables.push_back(S->variables[i]->getIndex());
+        }
+    }
+
+    // A variable can be in more than one set
+    std::sort(zeroVariables.begin(), zeroVariables.end());
+    zeroVariables.erase(std::unique(zeroVariables.begin(), zeroVariables.end()), zeroVariables.end());
+
+    return (zeroVariables);
+}
+
+bool Problem::hasNondiscreteSpecialOrderedSetVariables()
+{
+    for(auto& S : specialOrderedSets)
+    {
+        for(auto& V : S->variables)
+        {
+            auto type = V->properties.type;
+
+            if(type != E_VariableType::Binary && type != E_VariableType::Integer && type != E_VariableType::Semiinteger)
+                return (true);
+        }
+    }
+
+    return (false);
+}
+
 void Problem::saveProblemToFile(std::string filename)
 {
     std::stringstream stream;

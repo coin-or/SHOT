@@ -624,6 +624,13 @@ PrimalFixedNLPCandidate PrimalSolver::createFixedNLPCandidate(
             discreteVariableValues.push_back(std::round(candidate[VAR->getIndex()]));
     }
 
+    // The fixed NLP problem also has the choices in the special ordered sets fixed, so they are part of the combination
+    if(env->reformulatedProblem->hasNondiscreteSpecialOrderedSetVariables())
+    {
+        for(auto C : env->reformulatedProblem->getSpecialOrderedSetChoices(candidate))
+            discreteVariableValues.push_back(C);
+    }
+
     PairDouble pointHashes;
 
     // Without discrete variables, every point would have the same integer combination
