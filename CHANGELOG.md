@@ -287,6 +287,19 @@ for how to add entries. Changes in versions before 2.0 are described in the
   reported as infeasible. Before, it was reported as unbounded without a
   solution, since these solvers report an improving ray as unbounded also
   when there is no feasible point ([#396]).
+- Bound tightening no longer fixes a variable to zero that equals a product
+  with an unbounded factor, e.g., `w = -x^2*y` with `x` free and `y >= 0`, and
+  so no longer gives an invalid dual bound. The interval product of a zero
+  bound and an infinite one was not a number, so that, e.g.,
+  `[0, inf] * [0, 1]` gave `[0, 0]` ([#397]).
+- A division by an expression whose bounds are, e.g., `[0, inf]` no longer
+  makes bound tightening throw an exception ([#397]).
+- In SHOTpy, an interval error in the SHOT library raises `IntervalError`
+  instead of `RuntimeError: Caught an unknown exception!` ([#397]).
+- A point where a constraint is not defined, e.g., at a quotient 0/0, is no
+  longer accepted as a primal solution. Before, the constraint was ignored in
+  the check of the solution, so that such a point could be reported as optimal
+  ([#397]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -729,6 +742,7 @@ Changes since SHOT 1.1.
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
+[#397]: https://github.com/coin-or/SHOT/pull/397
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

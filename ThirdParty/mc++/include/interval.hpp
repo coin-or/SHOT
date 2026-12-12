@@ -302,21 +302,28 @@ class Interval
     _u -= I._l;
     return *this;
   }
+  // A zero times an infinite bound is zero, as in interval arithmetic, instead of not a number, which  // SHOT
+  // std::min and std::max would drop depending on the order of their arguments  // SHOT
+  static double
+  _mul(double a, double b)  // SHOT
+  {
+    return (a == 0. || b == 0.) ? 0. : a * b;  // SHOT
+  }
   Interval&
   operator*=(double const& c)
   {
-    _l *= c;
-    _u *= c;
+    _l = _mul(_l, c);  // SHOT
+    _u = _mul(_u, c);  // SHOT
     if (c < 0.) std::swap(_l, _u);
     return *this;
   }
   Interval&
   operator*=(Interval const& I)
   {
-    double tmp = std::min(std::min(_l * I._l, _l * I._u),
-                          std::min(_u * I._l, _u * I._u));
-    _u         = std::max(std::max(_l * I._l, _l * I._u),
-                          std::max(_u * I._l, _u * I._u));
+    double tmp = std::min(std::min(_mul(_l, I._l), _mul(_l, I._u)),  // SHOT
+                          std::min(_mul(_u, I._l), _mul(_u, I._u)));  // SHOT
+    _u         = std::max(std::max(_mul(_l, I._l), _mul(_l, I._u)),  // SHOT
+                          std::max(_mul(_u, I._l), _mul(_u, I._u)));  // SHOT
     std::swap(_l, tmp);
     return *this;
   }
@@ -598,22 +605,24 @@ operator-(Interval&& I1, Interval const& I2) noexcept
 inline Interval
 operator*(double const& c, Interval const& I)
 {
-  return Interval(c >= 0 ? c * I._l : c * I._u, c >= 0 ? c * I._u : c * I._l);
+  return Interval(c >= 0 ? Interval::_mul(c, I._l) : Interval::_mul(c, I._u),  // SHOT
+                  c >= 0 ? Interval::_mul(c, I._u) : Interval::_mul(c, I._l));  // SHOT
 }
 
 inline Interval
 operator*(Interval const& I, double const& c)
 {
-  return Interval(c >= 0 ? c * I._l : c * I._u, c >= 0 ? c * I._u : c * I._l);
+  return Interval(c >= 0 ? Interval::_mul(c, I._l) : Interval::_mul(c, I._u),  // SHOT
+                  c >= 0 ? Interval::_mul(c, I._u) : Interval::_mul(c, I._l));  // SHOT
 }
 
 inline Interval
 operator*(Interval const& I1, Interval const& I2)
 {
-  return Interval(std::min(std::min(I1._l * I2._l, I1._l * I2._u),
-                           std::min(I1._u * I2._l, I1._u * I2._u)),
-                  std::max(std::max(I1._l * I2._l, I1._l * I2._u),
-                           std::max(I1._u * I2._l, I1._u * I2._u)));
+  return Interval(std::min(std::min(Interval::_mul(I1._l, I2._l), Interval::_mul(I1._l, I2._u)),  // SHOT
+                           std::min(Interval::_mul(I1._u, I2._l), Interval::_mul(I1._u, I2._u))),  // SHOT
+                  std::max(std::max(Interval::_mul(I1._l, I2._l), Interval::_mul(I1._l, I2._u)),  // SHOT
+                           std::max(Interval::_mul(I1._u, I2._l), Interval::_mul(I1._u, I2._u))));  // SHOT
 }
 
 inline Interval

@@ -487,7 +487,7 @@ public:
         auto denominatorBounds = child->calculate(intervalVector);
 
         // The interval division throws for a denominator that contains zero
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
         return (1.0 / denominatorBounds);
@@ -497,10 +497,10 @@ public:
     {
         auto denominatorBounds = child->getBounds();
 
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
-        return (1.0 / child->getBounds());
+        return (1.0 / denominatorBounds);
     }
 
     inline bool tightenBounds(Interval bound) override
@@ -1979,7 +1979,7 @@ public:
     {
         auto denominatorBounds = secondChild->getBounds();
 
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
         return (firstChild->getBounds() / denominatorBounds);
