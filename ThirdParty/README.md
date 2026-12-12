@@ -55,6 +55,9 @@ and `tan()` convert the number of periods to an `int`, which overflows for
 bounds larger than about 6.7e9, e.g. SHOT's artificial bounds, and gives
 wrong intervals. For bounds larger than 1e8 in magnitude, `cos()` (and so
 `sin()`) returns [-1, 1] and `tan()` throws, as for an interval with a pole.
+In the multiplications, a zero times an infinite bound is zero instead of not
+a number, which `std::min` and `std::max` dropped depending on the order of
+their arguments, e.g., [0, inf] * [0, 1] gave [0, 0] instead of [0, inf].
 The patched lines are marked with `// SHOT`.
 
 ## Other vendored files
