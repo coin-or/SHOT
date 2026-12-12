@@ -224,9 +224,26 @@ void TaskSolveIteration::run()
 
     auto solveDualProblem = [&]()
     {
+        // The MIP solver can use more time than it has been given, e.g., when it does not check its time limit often
+        // enough, or when the problem is solved again with the time limit set before the first solve. The time is
+        // measured with the total timer, since the timers of the solution steps can be stopped by nested steps.
+        double timeLeft
+            = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
+        double startTime = env->timing->getElapsedTime("Total");
+
         env->timing->startTimer(solverTimer);
         auto status = env->dualSolver->MIPSolver->solveProblem();
         env->timing->stopTimer(solverTimer);
+
+        double usedTime = env->timing->getElapsedTime("Total") - startTime;
+
+        if(usedTime > std::max(timeLeft, 0.0) + std::max(5.0, 0.1 * std::max(timeLeft, 0.0)))
+        {
+            env->output->outputDebug(
+                fmt::format("        The MIP solver used {:.1f} s on the dual problem in iteration "
+                            "{}, although {:.1f} s were left of the time limit.",
+                    usedTime, currIter->iterationNumber, std::max(timeLeft, 0.0)));
+        }
 
         return (status);
     };
