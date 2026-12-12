@@ -27,17 +27,15 @@ namespace SHOT
 
 TaskAddHyperplanes::TaskAddHyperplanes(EnvironmentPtr envPtr) : TaskBase(envPtr)
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
     itersWithoutAddedHPs = 0;
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 TaskAddHyperplanes::~TaskAddHyperplanes() = default;
 
 void TaskAddHyperplanes::run()
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     auto currIter = env->results->getCurrentIteration();
 
@@ -123,8 +121,6 @@ void TaskAddHyperplanes::run()
     {
         this->itersWithoutAddedHPs++;
     }
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 std::string TaskAddHyperplanes::getType()

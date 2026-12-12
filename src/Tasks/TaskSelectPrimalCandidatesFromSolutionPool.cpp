@@ -30,11 +30,9 @@ void TaskSelectPrimalCandidatesFromSolutionPool::run()
 {
     auto currIter = env->results->getCurrentIteration();
 
-    env->timing->startTimer("PrimalStrategy");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
     auto allSolutions = env->results->getCurrentIteration()->solutionPoints;
     env->primalSolver->addPrimalSolutionCandidates(allSolutions, E_PrimalSolutionSource::MIPSolutionPool);
-
-    env->timing->stopTimer("PrimalStrategy");
 }
 
 std::string TaskSelectPrimalCandidatesFromSolutionPool::getType()

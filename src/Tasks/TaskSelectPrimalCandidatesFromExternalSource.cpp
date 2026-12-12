@@ -30,7 +30,7 @@ TaskSelectPrimalCandidatesFromExternalSource::~TaskSelectPrimalCandidatesFromExt
 
 void TaskSelectPrimalCandidatesFromExternalSource::run()
 {
-    env->timing->startTimer("PrimalStrategy");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
 
     if(env->callbacks->isActive(E_CallbackLocation::PrimalCandidateSearch))
     {
@@ -45,8 +45,6 @@ void TaskSelectPrimalCandidatesFromExternalSource::run()
                 E_PrimalSolutionSource::ExternalPrimalSolution, env->results->getNumberOfIterations());
         }
     }
-
-    env->timing->stopTimer("PrimalStrategy");
 }
 
 std::string TaskSelectPrimalCandidatesFromExternalSource::getType()

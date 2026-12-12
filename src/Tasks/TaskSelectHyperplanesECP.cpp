@@ -22,11 +22,7 @@
 namespace SHOT
 {
 
-TaskSelectHyperplanesECP::TaskSelectHyperplanesECP(EnvironmentPtr envPtr) : TaskBase(envPtr)
-{
-    env->timing->startTimer("DualCutGenerationRootSearch");
-    env->timing->stopTimer("DualCutGenerationRootSearch");
-}
+TaskSelectHyperplanesECP::TaskSelectHyperplanesECP(EnvironmentPtr envPtr) : TaskBase(envPtr) { }
 
 TaskSelectHyperplanesECP::~TaskSelectHyperplanesECP() = default;
 
@@ -39,7 +35,7 @@ void TaskSelectHyperplanesECP::run(std::vector<SolutionPoint> solPoints)
 
     env->output->outputDebug("        Selecting cutting planes using the ECP method:");
 
-    env->timing->startTimer("DualCutGenerationRootSearch");
+    ScopedTimer rootSearchTimer(env->timing, "DualCutGenerationRootSearch");
 
     int addedHyperplanes = 0;
     auto currIter = env->results->getCurrentIteration(); // The unsolved new iteration
@@ -305,8 +301,6 @@ void TaskSelectHyperplanesECP::run(std::vector<SolutionPoint> solPoints)
                                              "point.",
             numberOfDeviatingValues, numberOfValuesAlreadyCut));
     }
-
-    env->timing->stopTimer("DualCutGenerationRootSearch");
 }
 
 std::string TaskSelectHyperplanesECP::getType()
