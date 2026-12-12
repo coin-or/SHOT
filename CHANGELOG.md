@@ -313,9 +313,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With Cbc as MIP solver, variables without a name and variables or
   constraints with the same name are given unique names in the Cbc model.
   Before, Cbc stopped the process with "duplicate name", e.g., for variables
-  created with `SHOTpy.Variable('', ...)`.
+  created with `SHOTpy.Variable('', ...)` ([#404]).
 - `Solver::setProblem()`, and `setProblem()` in SHOTpy, finalizes a problem
-  that has not been finalized. Before, the solver crashed on such a problem.
+  that has not been finalized. Before, the solver crashed on such a problem
+  ([#404]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -761,6 +762,7 @@ Changes since SHOT 1.1.
 [#397]: https://github.com/coin-or/SHOT/pull/397
 [#398]: https://github.com/coin-or/SHOT/pull/398
 [#399]: https://github.com/coin-or/SHOT/pull/399
+[#404]: https://github.com/coin-or/SHOT/pull/404
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
