@@ -77,6 +77,8 @@ class SHOTContext:
 
     def __init__(self):
         self.solver = SHOTpy.Solver()
+        # All iterations are shown, so that the output of a failing test is complete
+        self.solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         self.env = self.solver.getEnvironment()
         self.problem = SHOTpy.Problem(self.env)
 

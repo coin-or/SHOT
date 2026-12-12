@@ -1816,6 +1816,7 @@ bool ModelTestEx1223b()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Output.Debug.Enable", true);
 
     // Initializing a SHOT problem class
@@ -2021,6 +2022,7 @@ bool ModelTestMeanvarxscWithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2284,6 +2286,7 @@ bool ModelTestSOS1WithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2427,6 +2430,7 @@ bool ModelTestSOS2WithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2563,6 +2567,7 @@ bool ModelTestGradientsAndHessians()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
 
     // ========== Test 1: Exponential exp(x) ==========
     {
@@ -5846,6 +5851,7 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -7012,6 +7018,7 @@ bool ModelTestInitialPOAConvexRelaxation()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
 
     // Feasibility-based bound tightening shrinks the bounds of x and y until exp(x) + y = 5 at the corners of the

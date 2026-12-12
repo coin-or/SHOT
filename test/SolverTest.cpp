@@ -41,12 +41,19 @@
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
+#include "spdlog/sinks/ostream_sink.h"
+
 #include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <optional>
+#include <regex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 using namespace SHOT;
 
@@ -765,6 +772,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     if(forceNonlinear)
         solver->updateSetting(
             "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
@@ -1029,6 +1037,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     // Treat quadratic constraints as nonlinear so the interior point is valid for ESH
     solver->updateSetting(
         "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
@@ -5280,6 +5289,108 @@ bool SolveConstrainedNonlinearSystem(const std::string& filename)
     return true;
 }
 
+// The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug.
+// The console and the file of the same solve are compared, since the shown iterations depend on the solution time.
+bool TestIterationOutputWithDebugLogLevel()
+{
+    bool passed = true;
+    std::string logFile = "iteration_output_debug.log";
+
+    // Returns the iteration rows written to the console and to the log file
+    auto solve = [&](E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel)
+    {
+        std::ostringstream console;
+        auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(console));
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(consoleLogLevel));
+        solver->updateSetting("Output.File.LogLevel", static_cast<int>(fileLogLevel));
+        solver->updateSetting("Termination.IterationLimit", 15);
+        solver->updateSetting("Termination.TimeLimit", 10.0);
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+        std::remove(logFile.c_str());
+        solver->setLogFile(logFile);
+
+        if(!solver->setProblem("data/fo7.osil"))
+        {
+            std::cout << "  FAIL: Could not load fo7.osil." << std::endl;
+            passed = false;
+            return std::make_pair(VectorString(), VectorString());
+        }
+
+        solver->solveProblem();
+        solver.reset();
+
+        std::regex row(R"(^ +[0-9]+: )");
+
+        auto getRows = [&](std::istream& stream)
+        {
+            VectorString rows;
+            std::string line;
+
+            while(std::getline(stream, line))
+            {
+                // On Windows, the lines written to the console stream end with a carriage return
+                if(!line.empty() && line.back() == '\r')
+                    line.pop_back();
+
+                if(std::regex_search(line, row))
+                    rows.push_back(line);
+            }
+
+            return rows;
+        };
+
+        std::istringstream consoleStream(console.str());
+        std::ifstream fileStream(logFile);
+
+        return std::make_pair(getRows(consoleStream), getRows(fileStream));
+    };
+
+    // Whether the rows of the output with the log level Info are all of the other output and the other has more rows
+    auto showsHiddenRows = [](const VectorString& infoRows, const VectorString& debugRows)
+    {
+        if(infoRows.empty() || infoRows.size() >= debugRows.size())
+            return false;
+
+        size_t index = 0;
+
+        for(const auto& debugRow : debugRows)
+        {
+            if(index < infoRows.size() && debugRow == infoRows[index])
+                index++;
+        }
+
+        return index == infoRows.size();
+    };
+
+    auto [consoleRows, fileRows] = solve(E_LogLevel::Info, E_LogLevel::Debug);
+    std::cout << "  Console Info and file Debug: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
+
+    if(!showsHiddenRows(consoleRows, fileRows))
+    {
+        std::cout << "  FAIL: The log file with the log level Debug should contain the iterations shown on the console "
+                     "and those that are hidden."
+                  << std::endl;
+        passed = false;
+    }
+
+    std::tie(consoleRows, fileRows) = solve(E_LogLevel::Debug, E_LogLevel::Info);
+    std::cout << "  Console Debug and file Info: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
+
+    if(!showsHiddenRows(fileRows, consoleRows))
+    {
+        std::cout << "  FAIL: The console with the log level Debug should contain the iterations in the log file and "
+                     "those that are hidden."
+                  << std::endl;
+        passed = false;
+    }
+
+    std::remove(logFile.c_str());
+    return passed;
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -5571,6 +5682,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the projection of binary variables to their bounds" << std::endl;
         passed = TestPrimalSolutionBinaryProjectionToBounds();
         std::cout << "Finished test for the projection of binary variables to their bounds." << std::endl;
+        break;
+    case 56:
+        std::cout << "Starting test for the iterations written with the log level Debug" << std::endl;
+        passed = TestIterationOutputWithDebugLogLevel();
+        std::cout << "Finished test for the iterations written with the log level Debug." << std::endl;
         break;
     default:
         passed = false;

@@ -14,10 +14,10 @@ set(MIPCapabilities_parts
     6
     7
 )
-set(PrimalNLP_parts 1 2)
+set(PrimalNLP_parts 1 2 4)
 
 if(HAS_IPOPT)
-    list(APPEND PrimalNLP_parts 3)
+    list(APPEND PrimalNLP_parts 3 5)
 endif()
 
 add_test(
@@ -410,6 +410,7 @@ set(Solver_parts
     51
     54
     55
+    56
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)

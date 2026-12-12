@@ -144,6 +144,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Model.Reformulation.Complementarity.Formulation`. The reformulated problem
   is then linear in these constraints, so that MIP solvers without nonconvex
   quadratic constraints solve such problems to global optimality ([#371]).
+- The iterations that `Output.Console.Iteration.Detail` does not show are
+  written as debug messages, so that a console or file log level of Debug or
+  Trace shows all of them, e.g., `--log shot.log Output.File.LogLevel=1` gives
+  every iteration in the log file and the usual selection on the console
+  ([#399]).
 
 ### Changed
 
@@ -300,6 +305,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   longer accepted as a primal solution. Before, the constraint was ignored in
   the check of the solution, so that such a point could be reported as optimal
   ([#397]).
+- Problems with special ordered sets on continuous variables, e.g., choices of
+  pipe diameters, find feasible solutions with the fixed-integer NLP problems.
+  Before, the NLP solutions did not fulfill the sets and were rejected, and
+  the integer cuts added afterwards could make the problem be reported as
+  infeasible ([#398]).
 - A convex quadratic objective function that is given directly to the MIP
   solver is given as a weighted sum of squares if its matrix is singular or
   ill-conditioned, e.g., for an expanded sum of squares of linear functions.
@@ -750,6 +760,8 @@ Changes since SHOT 1.1.
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
+[#398]: https://github.com/coin-or/SHOT/pull/398
+[#399]: https://github.com/coin-or/SHOT/pull/399
 [#402]: https://github.com/coin-or/SHOT/pull/402
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

@@ -315,6 +315,19 @@ public:
 
     virtual bool areSpecialOrderedSetsFulfilled(const VectorDouble& point, double tolerance);
 
+    // The choice in each special ordered set of a point: the position of the variable with the largest absolute value
+    // in a set of type 1, and of the first variable of the adjacent pair with the largest sum of absolute values in a
+    // set of type 2. The other variables of a set are zero in a solution with the same choices.
+    VectorInteger getSpecialOrderedSetChoices(const VectorDouble& point);
+
+    // The indexes of the variables that are zero in a solution with the same choices in the special ordered sets as
+    // the point. Discrete variables are left out, since they get their values from the point anyway.
+    VectorInteger getSpecialOrderedSetZeroVariables(const VectorDouble& point);
+
+    // Whether a special ordered set contains a variable that is not discrete, so that the discrete variables do not
+    // determine the choices in the sets
+    bool hasNondiscreteSpecialOrderedSetVariables();
+
     bool areVariableBoundsFulfilled(const VectorDouble& point, double tolerance);
 
     void saveProblemToFile(std::string filename);
