@@ -99,6 +99,9 @@ bool ModelTestKnownSignSimplification();
 bool ModelTestConstantPowerSimplification();
 bool ModelTestComplementarityReformulation();
 bool ModelTestProductOfSums();
+bool ModelTestInverseOfUnboundedDenominator();
+bool ModelTestUndefinedConstraintValue();
+bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -586,6 +589,15 @@ int ModelTest(int argc, char* argv[])
         break;
     case 83:
         passed = ModelTestProductOfSums();
+        break;
+    case 84:
+        passed = ModelTestInverseOfUnboundedDenominator();
+        break;
+    case 85:
+        passed = ModelTestUndefinedConstraintValue();
+        break;
+    case 86:
+        passed = ModelTestIntervalProductWithInfiniteBounds();
         break;
     default:
         passed = false;
@@ -14471,6 +14483,177 @@ bool ModelTestProductOfSums()
         std::cout << "  FAILED: the problem is not solved to the optimum.\n";
         passed = false;
     }
+
+    return passed;
+}
+
+// The bounds of a denominator that is a sum of variables with huge upper bounds can be [0, inf], where the product of
+// the bounds is not a number. The bounds of the inverse and the quotient are then unbounded, instead of an interval
+// error from the division by an interval that contains zero.
+bool ModelTestInverseOfUnboundedDenominator()
+{
+    bool passed = true;
+
+    auto makeVariable = [](const std::string& name, double lb, double ub)
+    { return std::make_shared<SHOT::Variable>(name, SHOT::E_VariableType::Real, lb, ub); };
+
+    auto x = makeVariable("x", 0.0, 1e308);
+    auto y = makeVariable("y", 0.0, 1e308);
+
+    auto sum = [&]()
+    {
+        SHOT::NonlinearExpressions terms;
+        terms.add(std::make_shared<SHOT::ExpressionVariable>(x));
+        terms.add(std::make_shared<SHOT::ExpressionVariable>(y));
+        return (std::make_shared<SHOT::ExpressionSum>(terms));
+    };
+
+    auto check = [&passed](const std::string& description, const SHOT::NonlinearExpressionPtr& expression)
+    {
+        try
+        {
+            auto bounds = expression->getBounds();
+            std::cout << "  " << description << ": [" << bounds.l() << ", " << bounds.u() << "]\n";
+
+            if(bounds.l() != SHOT_DBL_MIN || bounds.u() != SHOT_DBL_MAX)
+            {
+                std::cout << "  FAILED: the bounds of " << description << " are not unbounded.\n";
+                passed = false;
+            }
+        }
+        catch(const SHOT::IntervalError&)
+        {
+            std::cout << "  FAILED: the bounds of " << description << " gave an interval error.\n";
+            passed = false;
+        }
+    };
+
+    std::cout << "Denominator bounds: [" << sum()->getBounds().l() << ", " << sum()->getBounds().u() << "]\n";
+
+    check("1/(x + y)", std::make_shared<SHOT::ExpressionInvert>(sum()));
+    check("1/-(x + y)", std::make_shared<SHOT::ExpressionInvert>(std::make_shared<SHOT::ExpressionNegate>(sum())));
+    check("x/(x + y)", std::make_shared<SHOT::ExpressionDivide>(std::make_shared<SHOT::ExpressionVariable>(x), sum()));
+
+    return passed;
+}
+
+// A constraint that is not defined at a point, here a quotient 0/0, has a value there that is not a number. The largest
+// constraint value, e.g., in the check of primal solutions, regards it as the largest violation instead of ignoring it,
+// both when it is the first constraint and when it is not.
+bool ModelTestUndefinedConstraintValue()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    problem->add({ x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    auto sum = [&]()
+    {
+        NonlinearExpressions terms;
+        terms.add(std::make_shared<ExpressionVariable>(x));
+        terms.add(std::make_shared<ExpressionVariable>(y));
+        return (std::make_shared<ExpressionSum>(terms));
+    };
+
+    // x*y/(x + 1) <= 0.5 is defined everywhere, and x/(x + y) <= 1 and y/(x + y) <= 1 are not defined at (0, 0)
+    auto defined = std::make_shared<NonlinearConstraint>("defined",
+        std::make_shared<ExpressionDivide>(
+            std::make_shared<ExpressionProduct>(NonlinearExpressions(
+                { std::make_shared<ExpressionVariable>(x), std::make_shared<ExpressionVariable>(y) })),
+            std::make_shared<ExpressionSum>(NonlinearExpressions(
+                { std::make_shared<ExpressionVariable>(x), std::make_shared<ExpressionConstant>(1.0) }))),
+        SHOT_DBL_MIN, 0.5);
+
+    auto undefinedX = std::make_shared<NonlinearConstraint>("undefined_x",
+        std::make_shared<ExpressionDivide>(std::make_shared<ExpressionVariable>(x), sum()), SHOT_DBL_MIN, 1.0);
+
+    auto undefinedY = std::make_shared<NonlinearConstraint>("undefined_y",
+        std::make_shared<ExpressionDivide>(std::make_shared<ExpressionVariable>(y), sum()), SHOT_DBL_MIN, 1.0);
+
+    problem->add(defined);
+    problem->add(undefinedX);
+    problem->add(undefinedY);
+    problem->finalize();
+
+    VectorDouble point { 0.0, 0.0 };
+
+    for(auto& C : problem->numericConstraints)
+        std::cout << "  " << C->name << ": " << C->calculateFunctionValue(point) << '\n';
+
+    auto check = [&](const std::string& description, const NumericConstraintValue& value)
+    {
+        std::cout << "  Largest value " << description << ": " << value.constraint->name << ", "
+                  << value.normalizedValue << " (error " << value.error << ")\n";
+
+        if(value.constraint->name == "defined" || !(value.error > 1.0))
+        {
+            std::cout << "  FAILED: the undefined constraint is not regarded as the largest violation " << description
+                      << ".\n";
+            passed = false;
+        }
+    };
+
+    check("of the nonlinear constraints", problem->getMaxNumericConstraintValue(point, problem->nonlinearConstraints));
+    check("of the numeric constraints", problem->getMaxNumericConstraintValue(point, problem->numericConstraints));
+
+    // The undefined constraints first
+    NonlinearConstraints reversed(problem->nonlinearConstraints.rbegin(), problem->nonlinearConstraints.rend());
+    check("with the undefined constraints first", problem->getMaxNumericConstraintValue(point, reversed));
+
+    return passed;
+}
+
+// A zero bound times an infinite one is zero in the interval products, so that, e.g., the bounds of x^2*y with x free
+// and y nonnegative are [0, inf] and not [0, 0], which bound tightening used to fix a variable that equals -x^2*y to
+bool ModelTestIntervalProductWithInfiniteBounds()
+{
+    bool passed = true;
+    double infinity = std::numeric_limits<double>::infinity();
+
+    auto check = [&passed](const std::string& description, Interval actual, double lower, double upper)
+    {
+        std::cout << "  " << description << ": [" << actual.l() << ", " << actual.u() << "]\n";
+
+        if(actual.l() != lower || actual.u() != upper)
+        {
+            std::cout << "  FAILED: expected [" << lower << ", " << upper << "].\n";
+            passed = false;
+        }
+    };
+
+    Interval square(0.0, infinity);
+    Interval nonnegative(0.0, SHOT_DBL_MAX);
+
+    check("[0, inf] * [0, max]", square * nonnegative, 0.0, infinity);
+    check("[0, max] * [0, inf]", nonnegative * square, 0.0, infinity);
+    check("[-inf, 0] * [0, max]", Interval(-infinity, 0.0) * nonnegative, -infinity, 0.0);
+    check("[-inf, inf] * [0, 0]", Interval(-infinity, infinity) * Interval(0.0), 0.0, 0.0);
+    check("0 * [-inf, inf]", 0.0 * Interval(-infinity, infinity), 0.0, 0.0);
+    check("[-inf, inf] * 0", Interval(-infinity, infinity) * 0.0, 0.0, 0.0);
+
+    Interval product(1.0);
+    product *= square;
+    product *= nonnegative;
+    check("1 * [0, inf] * [0, max] with *=", product, 0.0, infinity);
+
+    Interval scaled(-infinity, infinity);
+    scaled *= 0.0;
+    check("[-inf, inf] *= 0", scaled, 0.0, 0.0);
+
+    // The bounds of a term x^2*y as an expression
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5e303, 5e303);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, SHOT_DBL_MAX);
+    auto term = std::make_shared<ExpressionProduct>(
+        std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x)),
+        std::make_shared<ExpressionVariable>(y));
+    check("x^2*y", term->getBounds(), 0.0, infinity);
 
     return passed;
 }

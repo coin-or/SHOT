@@ -1450,6 +1450,23 @@ std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> Problem::getLa
 // The values of the constraints below are calculated without the pointer to the constraint, which is only set for the
 // value that is returned, since getPointer() locks the weak pointer to the constraint in every evaluation
 
+// The value of a constraint for the largest value. A constraint that is not defined at the point, e.g., at a quotient
+// 0/0, has a value that is not a number, which no comparison with the other values or a tolerance would see, so that
+// the point would be regarded as feasible. It is regarded as the largest violation instead.
+template <typename T>
+static NumericConstraintValue calculateValueForMaximum(const VectorDouble& point, const T& constraint)
+{
+    auto value = constraint->calculateNumericValueWithoutConstraint(point);
+
+    if(std::isnan(value.normalizedValue))
+    {
+        value.normalizedValue = SHOT_DBL_MAX;
+        value.error = SHOT_DBL_MAX;
+    }
+
+    return (value);
+}
+
 // The largest value of the constraints, the first one if several are equal. If activeConstraints is given, the
 // constraints with positive values are added to it.
 template <typename T>
@@ -1458,7 +1475,7 @@ static NumericConstraintValue getMaxValueOfConstraints(const VectorDouble& point
 {
     assert(constraintSelection.size() > 0);
 
-    auto value = constraintSelection[0]->calculateNumericValueWithoutConstraint(point);
+    auto value = calculateValueForMaximum(point, constraintSelection[0]);
     size_t index = 0;
 
     if(activeConstraints && value.normalizedValue > 0)
@@ -1466,7 +1483,7 @@ static NumericConstraintValue getMaxValueOfConstraints(const VectorDouble& point
 
     for(size_t i = 1; i < constraintSelection.size(); i++)
     {
-        auto tmpValue = constraintSelection[i]->calculateNumericValueWithoutConstraint(point);
+        auto tmpValue = calculateValueForMaximum(point, constraintSelection[i]);
 
         if(tmpValue.normalizedValue > value.normalizedValue)
         {
