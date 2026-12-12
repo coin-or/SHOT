@@ -18,6 +18,7 @@
 #include "../src/Settings.h"
 #include "../src/Structs.h"
 #include "../src/TaskHandler.h"
+#include "../src/Timing.h"
 #include "../src/Utilities.h"
 #include "../src/Callback.h"
 #include "../src/Model/Simplifications.h"
@@ -5289,6 +5290,82 @@ bool SolveConstrainedNonlinearSystem(const std::string& filename)
     return true;
 }
 
+// A nested scope or an early return with the same timer does not stop the timer of the enclosing scope, and a timer
+// that is started is stopped when its scope is left
+bool TestNestedScopedTimers()
+{
+    bool passed = true;
+    auto timing = std::make_shared<Timing>();
+    timing->createTimer("Outer", "outer");
+    auto isRunning = [&]()
+    {
+        double elapsed = timing->getElapsedTime("Outer");
+        auto start = std::chrono::steady_clock::now();
+
+        while(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(2))
+        {
+        }
+
+        return (timing->getElapsedTime("Outer") > elapsed);
+    };
+
+    auto nestedReturn = [&]()
+    {
+        ScopedTimer timer(timing, "Outer");
+        return;
+    };
+
+    {
+        ScopedTimer outer(timing, "Outer");
+
+        {
+            ScopedTimer inner(timing, "Outer");
+        }
+
+        nestedReturn();
+
+        if(!isRunning())
+        {
+            std::cout << "  FAIL: The timer was stopped by a nested scope." << std::endl;
+            passed = false;
+        }
+
+        try
+        {
+            ScopedTimer inner(timing, "Outer");
+            throw std::runtime_error("test");
+        }
+        catch(std::exception&)
+        {
+        }
+
+        if(!isRunning())
+        {
+            std::cout << "  FAIL: The timer was stopped by a nested scope left by an exception." << std::endl;
+            passed = false;
+        }
+    }
+
+    if(isRunning())
+    {
+        std::cout << "  FAIL: The timer is still running after its scope." << std::endl;
+        passed = false;
+    }
+
+    {
+        ScopedTimer outer(timing, "Outer");
+        outer.stop();
+
+        if(isRunning())
+        {
+            std::cout << "  FAIL: The timer is still running after it was stopped." << std::endl;
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
 // A problem built through the API is finalized by setProblem() if it has not been. The variables have empty names and
 // the constraints the same name, which Cbc does not accept in its model, so Cbc is given unique names instead.
 bool TestSetProblemFinalizesProblemWithUnnamedVariables()
@@ -5773,6 +5850,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Finished test for the iterations written with the log level Debug." << std::endl;
         break;
     case 57:
+        std::cout << "Starting test for nested scoped timers" << std::endl;
+        passed = TestNestedScopedTimers();
+        std::cout << "Finished test for nested scoped timers." << std::endl;
+        break;
+    case 58:
         std::cout << "Starting test for setProblem() with a problem that has not been finalized" << std::endl;
         passed = TestSetProblemFinalizesProblemWithUnnamedVariables();
         std::cout << "Finished test for setProblem() with a problem that has not been finalized." << std::endl;

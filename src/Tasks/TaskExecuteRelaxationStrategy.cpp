@@ -24,11 +24,9 @@ TaskExecuteRelaxationStrategy::~TaskExecuteRelaxationStrategy() = default;
 
 void TaskExecuteRelaxationStrategy::run()
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     env->dualSolver->MIPSolver->executeRelaxationStrategy();
-
-    env->timing->stopTimer("DualStrategy");
 }
 std::string TaskExecuteRelaxationStrategy::getType()
 {

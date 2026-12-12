@@ -53,8 +53,8 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
     EnvironmentPtr envPtr, bool useReformulatedProblem, bool isFinalPolish)
     : TaskBase(envPtr), isFinalPolish(isFinalPolish)
 {
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     if(useReformulatedProblem)
     {
@@ -72,8 +72,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
     if(env->timing->getElapsedTime("Total") >= env->settings->getSetting<double>("Termination.TimeLimit"))
     {
         env->output->outputDebug(" NLP solver not created since the time limit has been reached");
-        env->timing->stopTimer("PrimalBoundStrategyNLP");
-        env->timing->stopTimer("PrimalStrategy");
         return;
     }
 
@@ -201,8 +199,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 
     if(!NLPSolver)
     {
-        env->timing->stopTimer("PrimalBoundStrategyNLP");
-        env->timing->stopTimer("PrimalStrategy");
         return;
     }
 
@@ -238,9 +234,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         NLPSolver->updateVariableLowerBound(V->getIndex(), V->lowerBound);
         NLPSolver->updateVariableUpperBound(V->getIndex(), V->upperBound);
     }
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 }
 
 TaskSelectPrimalCandidatesFromNLP::~TaskSelectPrimalCandidatesFromNLP() = default;
@@ -279,13 +272,10 @@ void TaskSelectPrimalCandidatesFromNLP::run()
         return;
     }
 
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     solveFixedNLP();
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 
     return;
 }

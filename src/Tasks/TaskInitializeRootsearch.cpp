@@ -19,11 +19,9 @@ namespace SHOT
 
 TaskInitializeRootsearch::TaskInitializeRootsearch(EnvironmentPtr envPtr) : TaskBase(envPtr)
 {
-    env->timing->startTimer("DualCutGenerationRootSearch");
+    ScopedTimer rootSearchTimer(env->timing, "DualCutGenerationRootSearch");
 
     env->rootsearchMethod = std::dynamic_pointer_cast<IRootsearchMethod>(std::make_shared<RootsearchMethodBoost>(env));
-
-    env->timing->stopTimer("DualCutGenerationRootSearch");
 }
 
 TaskInitializeRootsearch::~TaskInitializeRootsearch() = default;

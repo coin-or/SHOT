@@ -317,6 +317,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   solver stopped with numerical issues. This is set by
   `Model.Reformulation.Quadratics.Decomposition.Objective` and
   `Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio` ([#402]).
+- The dual problem is solved with the time left also when it is solved again
+  after removing artificial bounds, and the repair of an infeasible dual
+  problem uses at most the time left, so that SHOT does not run as far past
+  `Termination.TimeLimit` ([#403]).
+- The times of the primal and dual strategies, root searches and bound
+  tightening in the final report are correct. Before, a nested use of a timer
+  stopped it, and a task that returned early could leave it running ([#403]).
 - With Cbc as MIP solver, variables without a name and variables or
   constraints with the same name are given unique names in the Cbc model.
   Before, Cbc stopped the process with "duplicate name", e.g., for variables
@@ -770,6 +777,7 @@ Changes since SHOT 1.1.
 [#398]: https://github.com/coin-or/SHOT/pull/398
 [#399]: https://github.com/coin-or/SHOT/pull/399
 [#402]: https://github.com/coin-or/SHOT/pull/402
+[#403]: https://github.com/coin-or/SHOT/pull/403
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

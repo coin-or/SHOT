@@ -56,7 +56,7 @@ void TaskSolveIteration::run()
         env->report->outputIterationDetailHeader();
     }
 
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
     auto currIter = env->results->getCurrentIteration();
 
     bool isMinimization
@@ -71,10 +71,6 @@ void TaskSolveIteration::run()
                                                                                                                  : -1.0;
 
     env->dualSolver->relaxCutsViolatedByPrimalSolutions();
-
-    // Sets the iteration time limit
-    auto timeLim = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
-    env->dualSolver->MIPSolver->setTimeLimit(timeLim);
 
     if(env->dualSolver->useCutOff && !currIter->MIPSolutionLimitUpdated)
     {
@@ -222,14 +218,17 @@ void TaskSolveIteration::run()
         ? "DualProblemsDiscrete"
         : "DualProblemsRelaxed";
 
+    // The time limit is set before each solve, since the problem may be solved again, e.g., after removing artificial
+    // bounds
     auto solveDualProblem = [&]()
     {
         // The MIP solver can use more time than it has been given, e.g., when it does not check its time limit often
-        // enough, or when the problem is solved again with the time limit set before the first solve. The time is
-        // measured with the total timer, since the timers of the solution steps can be stopped by nested steps.
+        // enough
         double timeLeft
             = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
         double startTime = env->timing->getElapsedTime("Total");
+
+        env->dualSolver->MIPSolver->setTimeLimit(timeLeft);
 
         env->timing->startTimer(solverTimer);
         auto status = env->dualSolver->MIPSolver->solveProblem();
@@ -507,8 +506,6 @@ void TaskSolveIteration::run()
             env->solutionStatistics.numberOfProblemsFeasibleMILP++;
         }
     }
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 std::string TaskSolveIteration::getType()

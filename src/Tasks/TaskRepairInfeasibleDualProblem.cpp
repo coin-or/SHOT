@@ -36,7 +36,7 @@ TaskRepairInfeasibleDualProblem::~TaskRepairInfeasibleDualProblem() = default;
 
 void TaskRepairInfeasibleDualProblem::run()
 {
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     auto currIter = env->results->getCurrentIteration();
 
@@ -101,7 +101,6 @@ void TaskRepairInfeasibleDualProblem::run()
                     0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0, currIter->maxDeviation,
                     E_IterationLineType::DualRepair, true);
 
-                env->timing->stopTimer("DualStrategy");
                 return;
             }
 
@@ -129,7 +128,10 @@ void TaskRepairInfeasibleDualProblem::run()
 
     currIter->hasInfeasibilityRepairBeenPerformed = true;
 
-    double repairTimeLimit = env->settings->getSetting<double>("Dual.MIP.InfeasibilityRepair.TimeLimit");
+    // The repair may not use more than the time left
+    double repairTimeLimit = std::max(0.0,
+        std::min(env->settings->getSetting<double>("Dual.MIP.InfeasibilityRepair.TimeLimit"),
+            env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total")));
     env->dualSolver->MIPSolver->setTimeLimit(repairTimeLimit);
 
     // Otherwise repair problem might not be solved to optimality
@@ -189,8 +191,6 @@ void TaskRepairInfeasibleDualProblem::run()
     env->report->outputIterationDetail(totRepairTries, tmpType.str(), env->timing->getElapsedTime("Total"),
         currIter->numberOfInfeasibilityRepairedConstraints, 0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0,
         currIter->maxDeviation, E_IterationLineType::DualRepair, true);
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 std::string TaskRepairInfeasibleDualProblem::getType()

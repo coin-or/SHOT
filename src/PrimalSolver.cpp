@@ -91,7 +91,7 @@ void PrimalSolver::addPrimalSolutionCandidates(std::vector<SolutionPoint> pts, E
 
 bool PrimalSolver::checkPrimalSolutionCandidates()
 {
-    env->timing->startTimer("PrimalStrategy");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
 
     bool isAccepted = false;
 
@@ -124,8 +124,6 @@ bool PrimalSolver::checkPrimalSolutionCandidates()
     }
 
     env->primalSolver->primalSolutionCandidates.clear();
-
-    env->timing->stopTimer("PrimalStrategy");
 
     return isAccepted;
 }

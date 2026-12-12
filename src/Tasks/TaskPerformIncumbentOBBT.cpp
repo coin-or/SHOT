@@ -65,7 +65,7 @@ void TaskPerformIncumbentOBBT::run()
             return;
     }
 
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     numberOfRuns++;
     lastCutoff = cutoff;
@@ -94,8 +94,6 @@ void TaskPerformIncumbentOBBT::run()
                                  "bounds that would empty the domains of variables.");
     else if(taskPerformOBBT.numberOfTightenedBounds > 0)
         numberOfUpdatedVariables = updateBounds();
-
-    env->timing->stopTimer("BoundTightening");
 
     // A row in the iteration output, like those of the primal NLP problems
     env->report->outputIterationDetail(numberOfRuns, "OBBT", env->timing->getElapsedTime("Total"),

@@ -1921,7 +1921,7 @@ void Problem::saveProblemToFile(std::string filename)
 
 BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSummaryShown)
 {
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     double startTime = env->timing->getElapsedTime("BoundTightening");
 
@@ -2042,8 +2042,6 @@ BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSum
 
     if(result.isInterrupted)
         outputSummary("  - Bound tightening was stopped by its time limit.");
-
-    env->timing->stopTimer("BoundTightening");
 
     return (result);
 }
