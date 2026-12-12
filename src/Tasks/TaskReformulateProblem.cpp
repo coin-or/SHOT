@@ -990,7 +990,67 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction);
 
         copyLinearTermsToObjectiveFunction(sourceObjective->linearTerms, destinationObjective);
-        copyQuadraticTermsToObjectiveFunction(sourceObjective->quadraticTerms, destinationObjective);
+
+        // A convex quadratic objective function is given to the MIP solver as a weighted sum of squares of linear
+        // functions from its decomposition. Its matrix may otherwise be rank-deficient with a wide range of
+        // coefficients, e.g., for a sum of squares of linear functions that a modeling system has expanded, and
+        // round-off then makes it slightly indefinite, so that the MIP solver fails with numerical issues.
+        auto quadraticDecompositionMethod = static_cast<ES_QuadraticDecomposition>(
+            env->settings->getSetting<int>("Model.Reformulation.Quadratics.Decomposition.Method"));
+
+        std::optional<LinearTerms> decomposedTerms;
+        auto squareTerms = std::make_shared<QuadraticTerms>();
+
+        if(env->settings->getSetting<bool>("Model.Reformulation.Quadratics.Decomposition.Objective")
+            && quadraticDecompositionMethod != ES_QuadraticDecomposition::None && objectiveProperties.isMinimize
+            && objectiveProperties.convexity == E_Convexity::Convex && !isFunctionConvexityUserSpecified
+            && !sourceObjective->quadraticTerms.allSquares)
+        {
+            // A well-conditioned matrix gives the MIP solver no numerical issues, and its decomposition has as many
+            // components as variables, often with dense linear functions, which makes the MIP problem larger and
+            // slower to solve. The condition is estimated by the ratio of the smallest and the largest pivot of the
+            // LDL factorization, which fails for many singular matrices.
+            auto& quadraticTerms = sourceObjective->quadraticTerms;
+
+            quadraticTerms.performLDLFactorization(
+                env->settings->getSetting<double>("Model.Reformulation.Quadratics.Decomposition.LDLMaximumFill"));
+
+            bool isIllConditioned = !quadraticTerms.LDLFactorizationSuccessful;
+
+            if(quadraticTerms.LDLFactorizationSuccessful && quadraticTerms.LDLDiag.size() > 0)
+            {
+                auto pivotRatio = env->settings->getSetting<double>(
+                    "Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio");
+                double smallestPivot = SHOT_DBL_MAX;
+                double largestPivot = 0.0;
+
+                for(auto pivot : quadraticTerms.LDLDiag)
+                {
+                    smallestPivot = std::min(smallestPivot, std::abs(pivot));
+                    largestPivot = std::max(largestPivot, std::abs(pivot));
+                }
+
+                isIllConditioned = smallestPivot < pivotRatio * largestPivot;
+            }
+
+            if(isIllConditioned)
+            {
+                if(quadraticDecompositionMethod == ES_QuadraticDecomposition::EigenValueDecomposition)
+                    decomposedTerms = doEigenvalueDecomposition(quadraticTerms, squareTerms);
+                else
+                    decomposedTerms = doLDLDecomposition(quadraticTerms, squareTerms);
+            }
+        }
+
+        if(decomposedTerms)
+        {
+            destinationObjective->add(*decomposedTerms);
+            destinationObjective->add(*squareTerms);
+        }
+        else
+        {
+            copyQuadraticTermsToObjectiveFunction(sourceObjective->quadraticTerms, destinationObjective);
+        }
 
         destinationObjective->direction = env->problem->objectiveFunction->direction;
 
@@ -3422,7 +3482,8 @@ void TaskReformulateProblem::copyQuadraticTermsToObjectiveFunction(
 }
 
 void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& componentTerms, double value,
-    E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms)
+    E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms,
+    std::shared_ptr<QuadraticTerms> squareTerms)
 {
     auto quadraticDecompositionFormulation = (ES_QuadraticDecompositionFormulation)env->settings->getSetting<int>(
         "Model.Reformulation.Quadratics.Decomposition.Formulation");
@@ -3437,6 +3498,10 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
         if(variable->properties.type == E_VariableType::Binary) // b^2 = b
         {
             resultTerms.push_back(std::make_shared<LinearTerm>(0.5 * coefficient, variable));
+        }
+        else if(squareTerms)
+        {
+            squareTerms->push_back(std::make_shared<QuadraticTerm>(0.5 * coefficient, variable, variable));
         }
         else if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
         {
@@ -3476,7 +3541,11 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
 
     reformulatedProblem->add(auxQuadVariable);
 
-    if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
+    if(squareTerms)
+    {
+        squareTerms->push_back(std::make_shared<QuadraticTerm>(0.5 * value, auxQuadVariable, auxQuadVariable));
+    }
+    else if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
     {
         auto [auxVariable, newVariable] = getSquareAuxiliaryVariable(auxQuadVariable, value, auxVariableType);
         resultTerms.push_back(std::make_shared<LinearTerm>(0.5, auxVariable));
@@ -3491,7 +3560,8 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
     reformulatedProblem->add(std::move(auxConstraint));
 }
 
-std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(QuadraticTerms& quadraticTerms)
+std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
+    QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
     env->timing->startTimer("ProblemReformulationEigenDecomp");
 
@@ -3548,8 +3618,8 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(Qua
                     quadraticTerms.matrixData->eigenvectors(j, i), reformulatedProblem->getVariable(VAR->getIndex())));
         }
 
-        addDecompositionComponent(
-            componentTerms, eigenvalue, E_AuxiliaryVariableType::EigenvalueDecomposition, "q_evd", resultTerms);
+        addDecompositionComponent(componentTerms, eigenvalue, E_AuxiliaryVariableType::EigenvalueDecomposition, "q_evd",
+            resultTerms, squareTerms);
     }
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
@@ -3558,7 +3628,8 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(Qua
     return (resultLinearTerms);
 }
 
-std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticTerms& quadraticTerms)
+std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(
+    QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
     env->timing->startTimer("ProblemReformulationLDLDecomp");
 
@@ -3580,7 +3651,7 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticT
         }
 
         env->timing->stopTimer("ProblemReformulationLDLDecomp");
-        return (doEigenvalueDecomposition(quadraticTerms));
+        return (doEigenvalueDecomposition(quadraticTerms, squareTerms));
     }
 
     auto eigenValueTolerance
@@ -3631,7 +3702,7 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticT
             componentTerms.push_back(std::make_shared<LinearTerm>(value, rowVariables[j]));
 
         addDecompositionComponent(
-            componentTerms, diagValue, E_AuxiliaryVariableType::LDLDecomposition, "q_ldl", resultTerms);
+            componentTerms, diagValue, E_AuxiliaryVariableType::LDLDecomposition, "q_ldl", resultTerms, squareTerms);
     }
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));

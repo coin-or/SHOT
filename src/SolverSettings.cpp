@@ -707,6 +707,15 @@ void Solver::initializeSettings()
         "Terms with corresponding eigenvalues or diagonal elements in D-matrix smaller than this value will be ignored",
         0.0, SHOT_DBL_MAX);
 
+    env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.Objective", true,
+        "Decompose a convex quadratic objective function that is given to the MIP solver into a weighted sum of "
+        "squares");
+
+    env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio", 1e-6,
+        "Decompose the objective function only if the smallest pivot of its LDL factorization is below this times "
+        "the largest, or the factorization fails (1 = always)",
+        0.0, SHOT_DBL_MAX);
+
     env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.LDLMaximumFill", 100.0,
         "Skip the LDL decomposition if L would have more than this times the nonzeros of the quadratic matrix, and "
         "over "
