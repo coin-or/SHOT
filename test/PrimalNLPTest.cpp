@@ -59,6 +59,53 @@ ProblemPtr makeProblem(EnvironmentPtr env, bool discrete, bool convex = false)
     return problem;
 }
 
+// Two special ordered sets of type 1 on continuous variables that share the variable s, a binary variable, and a
+// bilinear constraint with variables of both sets. The objective is smallest with a1 and a2 both nonzero, so a solution
+// of the NLP problem without the sets would not fulfill them.
+ProblemPtr makeSpecialOrderedSetProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto a1 = std::make_shared<Variable>("a1", E_VariableType::Real, 0.0, 2.0);
+    auto a2 = std::make_shared<Variable>("a2", E_VariableType::Real, 0.0, 2.0);
+    auto s = std::make_shared<Variable>("s", E_VariableType::Real, 0.0, 2.0);
+    auto c1 = std::make_shared<Variable>("c1", E_VariableType::Real, 0.0, 2.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ a1, a2, s, c1, b });
+
+    auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, a1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, a2));
+    objective->add(std::make_shared<LinearTerm>(-1.2, c1));
+    objective->add(std::make_shared<LinearTerm>(0.1, b));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, a1, a1));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, a2, a2));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, c1, c1));
+    objective->constant = 0.5 + 0.36;
+    problem->add(objective);
+
+    auto first = std::make_shared<LinearConstraint>("first", 1.0, 1.0);
+    first->add(std::make_shared<LinearTerm>(1.0, a1));
+    first->add(std::make_shared<LinearTerm>(1.0, a2));
+    first->add(std::make_shared<LinearTerm>(1.0, s));
+    problem->add(first);
+
+    auto second = std::make_shared<LinearConstraint>("second", 1.0, 1.0);
+    second->add(std::make_shared<LinearTerm>(1.0, s));
+    second->add(std::make_shared<LinearTerm>(1.0, c1));
+    problem->add(second);
+
+    auto product = std::make_shared<QuadraticConstraint>("product", 0.5, SHOT_DBL_MAX);
+    product->add(std::make_shared<QuadraticTerm>(1.0, a1, c1));
+    product->add(std::make_shared<QuadraticTerm>(1.0, a2, c1));
+    problem->add(product);
+
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { a1, a2, s }));
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { s, c1 }));
+    problem->finalize();
+
+    return problem;
+}
+
 bool defaultsTest()
 {
     bool passed = true;
@@ -241,6 +288,91 @@ bool loggingTest()
         && expect(output.find("NLPUNFEA") == std::string::npos, "the ambiguous infeasibility label remains");
 }
 #endif
+
+bool specialOrderedSetChoicesTest()
+{
+    bool passed = true;
+
+    Solver solver;
+    solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver.updateSetting("Primal.FixedInteger.OnlyUniqueIntegerCombinations", true);
+    auto env = solver.getEnvironment();
+    auto problem = makeSpecialOrderedSetProblem(env);
+    env->problem = problem;
+    env->reformulatedProblem = problem;
+
+    // The point does not fulfill the first set, and the largest value decides the choice
+    VectorDouble point { 0.3, 0.7, 0.0, 1.0, 1.0 };
+    passed = expect(problem->hasNondiscreteSpecialOrderedSetVariables(), "the continuous set variables are not found")
+        && passed;
+    passed = expect(problem->getSpecialOrderedSetChoices(point) == VectorInteger { 1, 1 }, "wrong choices in the sets")
+        && passed;
+    passed = expect(problem->getSpecialOrderedSetZeroVariables(point) == VectorInteger { 0, 2 },
+                 "wrong variables fixed to zero, or the shared variable is not listed once")
+        && passed;
+
+    // With the same binary value, the other choice in the first set is another combination
+    auto firstCandidate = env->primalSolver->createFixedNLPCandidate(
+        { 1.0, 0.0, 0.0, 1.0, 1.0 }, E_PrimalNLPSource::FirstSolution, 0.0, 1, { 0, 0.0 });
+    auto secondCandidate = env->primalSolver->createFixedNLPCandidate(
+        { 0.0, 1.0, 0.0, 1.0, 1.0 }, E_PrimalNLPSource::FirstSolution, 0.0, 1, { 0, 0.0 });
+    auto sameCandidate = env->primalSolver->createFixedNLPCandidate(
+        { 0.9, 0.0, 0.0, 0.8, 1.0 }, E_PrimalNLPSource::FirstSolution, 0.0, 1, { 0, 0.0 });
+    passed = expect(firstCandidate.discreteVariablePointHashes != secondCandidate.discreteVariablePointHashes,
+                 "candidates with different choices in the sets have the same combination")
+        && passed;
+    passed = expect(firstCandidate.discreteVariablePointHashes == sameCandidate.discreteVariablePointHashes,
+                 "candidates with the same choices in the sets have different combinations")
+        && passed;
+
+    // In a set of type 2, the adjacent pair with the largest sum is chosen, and both of them can be nonzero
+    problem->specialOrderedSets[0]->type = E_SOSType::Two;
+    point = { 0.1, 0.4, 0.5, 0.4, 1.0 };
+    passed = expect(problem->getSpecialOrderedSetChoices(point) == VectorInteger { 1, 0 },
+                 "wrong choices in the set of type 2")
+        && passed;
+    passed = expect(problem->getSpecialOrderedSetZeroVariables(point) == VectorInteger { 0, 3 },
+                 "wrong variables fixed to zero with a set of type 2")
+        && passed;
+
+    return passed;
+}
+
+#ifdef HAS_IPOPT
+bool specialOrderedSetNLPTest()
+{
+    std::ostringstream log;
+    Solver solver(std::make_shared<spdlog::sinks::ostream_sink_mt>(log));
+    solver.updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver.updateSetting("Primal.FixedInteger.CreateSupportingHyperplanes", false);
+    solver.updateSetting("Dual.HyperplaneCuts.UseIntegerCuts", true);
+    auto env = solver.getEnvironment();
+    env->output->setLogLevels(E_LogLevel::Debug, E_LogLevel::Off);
+    auto problem = makeSpecialOrderedSetProblem(env);
+    env->problem = problem;
+    env->reformulatedProblem = problem;
+    env->results->createIteration();
+
+    // a1 is chosen in the first set and c1 in the second, so a2 and s are zero, and a1 = c1 = 1 with objective value
+    // 0.66. Without the sets, the optimum would be a1 = a2 = 0.5 and c1 = 1 with objective value 0.16.
+    std::vector<PrimalFixedNLPCandidate> candidates;
+    candidates.push_back(env->primalSolver->createFixedNLPCandidate(
+        { 0.8, 0.1, 0.0, 0.9, 0.0 }, E_PrimalNLPSource::FirstSolution, 0.0, 1, { 0, 0.0 }));
+    TaskSelectPrimalCandidatesFromNLP solve(env, false);
+    auto status = solve.solveFixedNLPCandidates(candidates);
+    env->output->flush();
+    auto output = log.str();
+
+    return expect(status == E_NLPSolutionStatus::Optimal || status == E_NLPSolutionStatus::Feasible,
+               "the NLP did not converge")
+        && expect(env->results->hasPrimalSolution(), "the NLP solution was not accepted as a primal solution")
+        && expect(std::abs(solver.getPrimalBound() - 0.66) < 1e-6,
+            "the NLP solution has the wrong objective, so the choices in the sets were not kept")
+        && expect(
+            output.find("No integer cut: the discrete variables do not determine the choices") != std::string::npos,
+            "an integer cut was created although it would exclude the other choices in the sets");
+}
+#endif
 } // namespace
 
 int PrimalNLPTest(int argc, char* argv[])
@@ -260,9 +392,15 @@ int PrimalNLPTest(int argc, char* argv[])
     case 2:
         passed = selectionTest();
         break;
+    case 4:
+        passed = specialOrderedSetChoicesTest();
+        break;
 #ifdef HAS_IPOPT
     case 3:
         passed = loggingTest();
+        break;
+    case 5:
+        passed = specialOrderedSetNLPTest();
         break;
 #endif
     }
