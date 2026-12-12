@@ -300,6 +300,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   longer accepted as a primal solution. Before, the constraint was ignored in
   the check of the solution, so that such a point could be reported as optimal
   ([#397]).
+- A convex quadratic objective function that is given directly to the MIP
+  solver is given as a weighted sum of squares if its matrix is singular or
+  ill-conditioned, e.g., for an expanded sum of squares of linear functions.
+  Before, round-off could make the matrix slightly indefinite, and the MIP
+  solver stopped with numerical issues. This is set by
+  `Model.Reformulation.Quadratics.Decomposition.Objective` and
+  `Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio` ([#402]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -743,6 +750,7 @@ Changes since SHOT 1.1.
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
+[#402]: https://github.com/coin-or/SHOT/pull/402
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
