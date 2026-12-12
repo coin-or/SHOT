@@ -34,11 +34,7 @@ MCPP_PATCHES = [
         "  const double k = std::ceil(-0.5 - I._l / PI);  // -pi/2 <= xL+k*pi < pi/2\n",
     ),
     (
-        "  Interval&\n"
-        "  operator*=(double const& c)\n"
-        "  {\n"
-        "    _l *= c;\n"
-        "    _u *= c;\n",
+        "  Interval&\n  operator*=(double const& c)\n  {\n    _l *= c;\n    _u *= c;\n",
         "  // A zero times an infinite bound is zero, as in interval arithmetic, instead of not a number, which  // SHOT\n"
         "  // std::min and std::max would drop depending on the order of their arguments  // SHOT\n"
         "  static double\n"
