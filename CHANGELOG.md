@@ -287,6 +287,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   reported as infeasible. Before, it was reported as unbounded without a
   solution, since these solvers report an improving ray as unbounded also
   when there is no feasible point ([#396]).
+- Problems with special ordered sets on continuous variables, e.g., choices of
+  pipe diameters, find feasible solutions with the fixed-integer NLP problems.
+  Before, the NLP solutions did not fulfill the sets and were rejected, and
+  the integer cuts added afterwards could make the problem be reported as
+  infeasible ([#398]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -729,6 +734,7 @@ Changes since SHOT 1.1.
 [#372]: https://github.com/coin-or/SHOT/pull/372
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
+[#398]: https://github.com/coin-or/SHOT/pull/398
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
