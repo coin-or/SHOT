@@ -5329,6 +5329,10 @@ bool TestIterationOutputWithDebugLogLevel()
 
             while(std::getline(stream, line))
             {
+                // On Windows, the lines written to the console stream end with a carriage return
+                if(!line.empty() && line.back() == '\r')
+                    line.pop_back();
+
                 if(std::regex_search(line, row))
                     rows.push_back(line);
             }
