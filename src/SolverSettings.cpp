@@ -751,7 +751,8 @@ void Solver::initializeSettings()
     env->settings->createSetting("Output.Console.Iteration.Detail",
         static_cast<int>(ES_IterationOutputDetail::ObjectiveGapUpdates),
         "Which iterations are shown on the console: all, or only those that update the objective gap (and those with "
-        "a primal NLP call). Some iterations are shown regardless after 100 hidden ones or 2 s",
+        "a primal NLP call). Some iterations are shown regardless after 100 hidden ones or 2 s. The hidden ones are "
+        "written as debug messages, i.e., shown with the console or file log level Debug or Trace",
         enumIterationDetail, 0);
     enumIterationDetail.clear();
 

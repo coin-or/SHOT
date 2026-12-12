@@ -88,6 +88,7 @@ int ConoptTest(int argc, char* argv[])
         if(argc > 2)
         {
             solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Trace));
+            solver.updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
             solver.updateSetting("Output.Console.PrimalSolver.Show", true);
             solver.updateLogLevels();
         }

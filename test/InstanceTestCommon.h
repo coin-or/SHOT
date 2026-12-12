@@ -167,6 +167,7 @@ static E_InstanceResult solveInstance(const InstanceEntry& entry, const std::str
 
     std::unique_ptr<Solver> solver = std::make_unique<Solver>();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(verbose ? E_LogLevel::Info : E_LogLevel::Off));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateLogLevels();
     if(verbose)
         solver->updateSetting("Output.Console.DualSolver.Show", true);

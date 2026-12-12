@@ -47,7 +47,9 @@ usually worth turning up verbosity on top of `--debug`:
   debugging. The default (`1`, "on objective gap update") prints bound
   updates, selected exceptional events, and periodic progress after more than
   100 suppressed calls or two seconds. It can hide intervening iterations.
-  `0` prints all progress rows to both console and file log.
+  `0` prints all progress rows to both console and file log. The rows hidden
+  by the other values are written as debug messages, so a console or file log
+  level of Debug or Trace also shows all of them.
 - `Output.Console.DualSolver.Show=true` — also prints the underlying MIP
   solver's own output (its log lines, e.g. B&C node counts/gaps) inline in
   the console, not just SHOT's summary line. Useful when the MIP solver
