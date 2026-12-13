@@ -319,7 +319,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   Before, round-off could make the matrix slightly indefinite, and the MIP
   solver stopped with numerical issues. This is set by
   `Model.Reformulation.Quadratics.Decomposition.Objective` and
-  `Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio` ([#402]).
+  `Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio` ([#402],
+  [#406]).
 - The dual problem is solved with the time left also when it is solved again
   after removing artificial bounds, and the repair of an infeasible dual
   problem uses at most the time left, so that SHOT does not run as far past
@@ -792,6 +793,7 @@ Changes since SHOT 1.1.
 [#403]: https://github.com/coin-or/SHOT/pull/403
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [#405]: https://github.com/coin-or/SHOT/pull/405
+[#406]: https://github.com/coin-or/SHOT/pull/406
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

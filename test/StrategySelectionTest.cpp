@@ -443,6 +443,9 @@ bool testConvexObjectiveWithNonconvexConstraints(ES_MIPSolver backend)
                 auto env = solver.getEnvironment();
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+                // The objective (x+y)^2 has a singular matrix, so that it would otherwise be given to the MIP solver as
+                // one square of an auxiliary variable
+                solver.updateSetting("Model.Reformulation.Quadratics.Decomposition.Objective", false);
                 solver.updateSetting("Primal.FixedInteger.Use", false);
                 solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                 solver.updateSetting("Termination.TimeLimit", 10.0);
