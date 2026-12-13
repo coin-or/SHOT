@@ -152,7 +152,12 @@ public:
 
     virtual int getNumberOfChildren() const = 0;
 
-    virtual void appendNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) = 0;
+    // Appends the variables in the expression that are not in nonlinearVariables already, in the order they appear
+    void appendNonlinearVariables(Variables& nonlinearVariables);
+
+    // Appends the variables in the expression, a variable once for every time it appears. Checking for every variable
+    // whether it has been appended already would be quadratic in the number of variables
+    virtual void collectNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) = 0;
 
     inline friend std::ostream& operator<<(std::ostream& stream, const NonlinearExpression& expr)
     {
@@ -221,6 +226,18 @@ public:
     };
 };
 
+// Destroys the descendants that are destroyed with an expression one at a time instead of recursively. A sum built by
+// adding one term at a time is as deep as its number of terms, and destroying it recursively would overflow the stack
+void releaseChildren(NonlinearExpressionPtr& child);
+void releaseChildren(NonlinearExpressions& children);
+
+// The expression with every sum or product that is a term of a sum or a factor of a product, respectively, replaced by
+// its terms or factors, e.g., (a + b) + c by a + b + c, without recursion. This keeps a sum built by adding one term
+// at a time from overflowing the stack in the recursive passes over the expression. The expression is not changed,
+// since parts of it can be used elsewhere: the nodes above a flattened one are new, and the parts without nested sums
+// or products are kept
+NonlinearExpressionPtr flattenNestedSumsAndProducts(const NonlinearExpressionPtr& expression);
+
 class ExpressionConstant : public NonlinearExpression
 {
 public:
@@ -249,7 +266,7 @@ public:
 
     inline int getNumberOfChildren() const override { return 0; }
 
-    inline void appendNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) override { };
+    inline void collectNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) override { };
 
     inline bool operator==(const NonlinearExpression& rhs) const override
     {
@@ -295,10 +312,9 @@ public:
 
     inline int getNumberOfChildren() const override { return 0; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        if(std::find(nonlinearVariables.begin(), nonlinearVariables.end(), variable) == nonlinearVariables.end())
-            nonlinearVariables.push_back(variable);
+        nonlinearVariables.push_back(variable);
     };
 
     inline bool operator==(const NonlinearExpression& rhs) const override
@@ -317,6 +333,8 @@ class ExpressionUnary : public NonlinearExpression
 public:
     NonlinearExpressionPtr child;
 
+    ~ExpressionUnary() override { releaseChildren(child); }
+
     inline void takeOwnership(ProblemPtr owner) override
     {
         ownerProblem = owner;
@@ -330,9 +348,9 @@ public:
 
     inline int getNumberOfChildren() const override { return 1; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        child->appendNonlinearVariables(nonlinearVariables);
+        child->collectNonlinearVariables(nonlinearVariables);
     };
 };
 
@@ -342,6 +360,12 @@ private:
 public:
     NonlinearExpressionPtr firstChild;
     NonlinearExpressionPtr secondChild;
+
+    ~ExpressionBinary() override
+    {
+        releaseChildren(firstChild);
+        releaseChildren(secondChild);
+    }
 
     inline void takeOwnership(ProblemPtr owner) override
     {
@@ -357,10 +381,10 @@ public:
 
     inline int getNumberOfChildren() const override { return 2; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        firstChild->appendNonlinearVariables(nonlinearVariables);
-        secondChild->appendNonlinearVariables(nonlinearVariables);
+        firstChild->collectNonlinearVariables(nonlinearVariables);
+        secondChild->collectNonlinearVariables(nonlinearVariables);
     };
 };
 
@@ -368,6 +392,8 @@ class ExpressionGeneral : public NonlinearExpression
 {
 public:
     NonlinearExpressions children;
+
+    ~ExpressionGeneral() override { releaseChildren(children); }
 
     inline void takeOwnership(ProblemPtr owner) override
     {
@@ -384,10 +410,10 @@ public:
 
     inline int getNumberOfChildren() const override { return static_cast<int>(children.size()); }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
         for(auto& C : children)
-            C->appendNonlinearVariables(nonlinearVariables);
+            C->collectNonlinearVariables(nonlinearVariables);
     };
 };
 

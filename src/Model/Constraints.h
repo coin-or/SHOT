@@ -380,7 +380,7 @@ public:
     NonlinearConstraint(std::string constraintName, NonlinearExpressionPtr expression, double LHS, double RHS)
     {
         name = constraintName;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -392,7 +392,7 @@ public:
     {
         name = constraintName;
         quadraticTerms = quadTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -405,7 +405,7 @@ public:
     {
         name = constraintName;
         linearTerms = linTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -419,7 +419,7 @@ public:
         name = constraintName;
         linearTerms = linTerms;
         quadraticTerms = quadTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
