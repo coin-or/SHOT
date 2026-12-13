@@ -531,6 +531,9 @@ void NonlinearConstraint::add(SignomialTermPtr term)
 
 void NonlinearConstraint::add(NonlinearExpressionPtr expression)
 {
+    // A deep sum, e.g., built by adding one term at a time, would overflow the stack in the recursive passes over it
+    expression = flattenNestedSumsAndProducts(expression);
+
     if(nonlinearExpression)
     {
         NonlinearExpressions terms;

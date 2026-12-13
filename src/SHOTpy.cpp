@@ -704,12 +704,15 @@ void addConstraintExpression(Problem& problem, const ConstraintExpression& const
     if(name.empty())
         name = "constraint_" + std::to_string(problem.numericConstraints.size());
 
-    checkVariablesInProblem(problem, constraint.expression, "the constraint '" + name + "'");
+    // The expression is flattened first, since a sum built with + is as deep as its number of terms, and the recursive
+    // passes over it would overflow the stack
+    auto expression = flattenNestedSumsAndProducts(constraint.expression);
+    checkVariablesInProblem(problem, expression, "the constraint '" + name + "'");
 
     // A linear constraint is created as such, as it would be from its class. finalize() splits a nonlinear
     // constraint with two bounds before it extracts its terms, so a linear range given as a nonlinear
     // constraint would become two constraints
-    if(LinearParts parts; collectLinearParts(constraint.expression, 1.0, parts))
+    if(LinearParts parts; collectLinearParts(expression, 1.0, parts))
     {
         std::vector<LinearTermPtr> terms;
 
@@ -728,8 +731,8 @@ void addConstraintExpression(Problem& problem, const ConstraintExpression& const
 
     // finalize() extracts the terms of the expression and changes the class of the constraint if nothing
     // nonlinear is left
-    auto nonlinearConstraint = std::make_shared<NonlinearConstraint>(
-        name, constraint.expression, constraint.lowerBound, constraint.upperBound);
+    auto nonlinearConstraint
+        = std::make_shared<NonlinearConstraint>(name, expression, constraint.lowerBound, constraint.upperBound);
     nonlinearConstraint->setFunctionConvexity(functionConvexity);
     problem.add(nonlinearConstraint);
 }
@@ -1371,50 +1374,58 @@ PYBIND11_MODULE(SHOTpy, m)
             "Whether the variable is in a nonlinear constraint");
 
     // ===== NonlinearExpression Base Class =====
+    // The expression is flattened before the recursive passes over it, since a sum built with + is as deep as its
+    // number of terms and would overflow the stack
     expressionClass
         .def("getType", &NonlinearExpression::getType, "The type of the expression node, e.g., ExpressionType.Sum")
-        .def("getConvexity", &NonlinearExpression::getConvexity,
+        .def(
+            "getConvexity",
+            [](const NonlinearExpressionPtr& self) { return (flattenNestedSumsAndProducts(self)->getConvexity()); },
             "The convexity of the expression as far as SHOT can determine it from its structure")
         .def(
             "calculate",
-            [](NonlinearExpression& self, const std::vector<double>& point)
+            [](const NonlinearExpressionPtr& self, const std::vector<double>& point)
             {
-                checkPointSize(self, point);
-                return (self.calculate(point));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, point);
+                return (expression->calculate(point));
             },
             py::arg("point"), "Calculate the value of the expression at the point, which has a value for each variable")
         .def(
             "calculate",
-            [](NonlinearExpression& self, const std::vector<Interval>& box)
+            [](const NonlinearExpressionPtr& self, const std::vector<Interval>& box)
             {
-                checkPointSize(self, box);
-                return (checkExpressionBounds(self.calculate(box)));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, box);
+                return (checkExpressionBounds(expression->calculate(box)));
             },
             py::arg("box"),
             "Calculate the bounds of the expression over the box, which has an Interval for each variable. The\n"
             "arguments of functions such as log and sqrt are restricted to their domains, and IntervalError is\n"
             "raised if the expression is not defined anywhere in the box")
         .def(
-            "getBounds", [](NonlinearExpression& self) { return (checkExpressionBounds(self.getBounds())); },
+            "getBounds", [](const NonlinearExpressionPtr& self)
+            { return (checkExpressionBounds(flattenNestedSumsAndProducts(self)->getBounds())); },
             "The bounds of the expression over the bounds of its variables, as calculate(box). Raises IntervalError\n"
             "if the expression is not defined anywhere in the bounds")
         .def(
             "calculateIntervalDerivatives",
-            [](NonlinearExpressionPtr self, const std::vector<Interval>& box, int order)
+            [](const NonlinearExpressionPtr& self, const std::vector<Interval>& box, int order)
             {
                 checkIntervalDerivativeOrder(order);
-                checkPointSize(*self, box);
-                return (PythonIntervalDerivatives(calculateIntervalDerivatives(self, box, order)));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, box);
+                return (PythonIntervalDerivatives(calculateIntervalDerivatives(expression, box, order)));
             },
             py::arg("box"), py::arg("order") = 2,
             "Calculate bounds over the box, which has an Interval for each variable, of the value and the\n"
             "derivatives up to the order (0, 1 or 2) with interval arithmetic. See IntervalDerivatives for when they\n"
             "enclose them")
         .def("__repr__",
-            [](NonlinearExpressionPtr self)
+            [](const NonlinearExpressionPtr& self)
             {
                 std::ostringstream oss;
-                oss << *self;
+                oss << *flattenNestedSumsAndProducts(self);
                 return "<Expression: " + oss.str() + ">";
             })
         // Operator overloads for expressions
@@ -1521,7 +1532,7 @@ PYBIND11_MODULE(SHOTpy, m)
                 };
 
                 std::ostringstream oss;
-                oss << *self.expression;
+                oss << *flattenNestedSumsAndProducts(self.expression);
                 return "<ConstraintExpression: " + bound(self.lowerBound) + " <= " + oss.str()
                     + " <= " + bound(self.upperBound) + ">";
             })
@@ -1769,6 +1780,46 @@ PYBIND11_MODULE(SHOTpy, m)
 
         return (arguments);
     };
+
+    // One sum node with all the terms. Adding the terms with + one at a time gives a sum as deep as its number of terms
+    m.def(
+        "sum",
+        [](const py::iterable& items) -> NonlinearExpressionPtr
+        {
+            NonlinearExpressions terms;
+            double constant = 0.0;
+            bool hasConstant = false;
+
+            for(auto item : items)
+            {
+                if(py::isinstance<Variable>(item))
+                {
+                    terms.push_back(wrapInExpression(item.cast<VariablePtr>()));
+                }
+                else if(py::isinstance<NonlinearExpression>(item))
+                {
+                    terms.push_back(item.cast<NonlinearExpressionPtr>());
+                }
+                else if(py::isinstance<py::float_>(item) || py::isinstance<py::int_>(item))
+                {
+                    constant += item.cast<double>();
+                    hasConstant = true;
+                }
+                else
+                {
+                    throw py::type_error("The terms of sum must be variables, expressions or numbers, not "
+                        + std::string(py::str(py::type::of(item).attr("__name__"))));
+                }
+            }
+
+            if(hasConstant || terms.size() == 0)
+                terms.push_back(wrapInExpression(constant));
+
+            return std::make_shared<ExpressionSum>(terms);
+        },
+        "The sum of an iterable of variables, expressions and numbers, e.g., SHOTpy.sum(SHOTpy.exp(x) for x in\n"
+        "variables), as one sum. It is faster than adding the terms with +, which nests a sum for every term",
+        py::arg("terms"));
 
     m.def(
         "min", [minimumOrMaximumArguments](const py::args& args) -> NonlinearExpressionPtr
@@ -2911,6 +2962,7 @@ PYBIND11_MODULE(SHOTpy, m)
                 E_Convexity functionConvexity)
             {
                 checkCanAdd(self);
+                expression = flattenNestedSumsAndProducts(expression);
                 checkVariablesInProblem(self, expression, "the objective function");
 
                 // The expression is added after the convexity is set, since the constructor taking it calculates the

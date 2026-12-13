@@ -10,6 +10,8 @@
 
 #include "NonlinearExpressions.h"
 
+#include <unordered_set>
+
 namespace SHOT
 {
 std::optional<std::tuple<double, VariablePtr, double>> ExpressionSum::getAsLinearTermPlusConstant()
@@ -230,5 +232,239 @@ std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConsta
         return (std::dynamic_pointer_cast<ExpressionSum>(expression)->getAsLinearTermPlusConstant());
 
     return (std::nullopt);
+}
+namespace
+{
+    // Moves a child that is destroyed with its parent, i.e., one that is not shared, and has children of its own to
+    // the stack, so that it is destroyed there after its own children have been moved
+    void moveToRelease(NonlinearExpressionPtr& child, std::vector<NonlinearExpressionPtr>& stack)
+    {
+        if(child && child.use_count() == 1 && child->getNumberOfChildren() > 0)
+            stack.push_back(std::move(child));
+    }
+
+    void releaseStack(std::vector<NonlinearExpressionPtr>& stack)
+    {
+        while(!stack.empty())
+        {
+            auto expression = std::move(stack.back());
+            stack.pop_back();
+
+            if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+            {
+                moveToRelease(unary->child, stack);
+            }
+            else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+            {
+                moveToRelease(binary->firstChild, stack);
+                moveToRelease(binary->secondChild, stack);
+            }
+            else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+            {
+                for(auto& C : general->children)
+                    moveToRelease(C, stack);
+            }
+        }
+    }
+
+    // A node of the expression being flattened, with the operands it is rebuilt from: the terms or factors of a sum or
+    // product, with those of nested sums or products, respectively, or the children of other nodes
+    struct FlatteningNode
+    {
+        NonlinearExpressionPtr expression;
+        NonlinearExpressions operands;
+        NonlinearExpressions flattenedOperands;
+        bool isChanged = false;
+    };
+
+    FlatteningNode createFlatteningNode(const NonlinearExpressionPtr& expression)
+    {
+        FlatteningNode node;
+        node.expression = expression;
+
+        auto type = expression->getType();
+
+        if(type == E_NonlinearExpressionTypes::Sum || type == E_NonlinearExpressionTypes::Product)
+        {
+            // The operands are collected in order, with a stack of the expressions left to visit in reverse order
+            std::vector<NonlinearExpressionPtr> remaining;
+
+            auto pushChildren = [&remaining](const NonlinearExpressionPtr& general)
+            {
+                auto& children = std::static_pointer_cast<ExpressionGeneral>(general)->children;
+
+                for(size_t i = children.size(); i > 0; i--)
+                    remaining.push_back(children[i - 1]);
+            };
+
+            pushChildren(expression);
+
+            while(!remaining.empty())
+            {
+                auto operand = std::move(remaining.back());
+                remaining.pop_back();
+
+                if(operand->getType() == type)
+                {
+                    pushChildren(operand);
+                    node.isChanged = true;
+                }
+                else
+                {
+                    node.operands.push_back(operand);
+                }
+            }
+        }
+        else if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            node.operands.push_back(unary->child);
+        }
+        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            node.operands.push_back(binary->firstChild);
+            node.operands.push_back(binary->secondChild);
+        }
+
+        node.flattenedOperands.reserve(node.operands.size());
+        return (node);
+    }
+
+    template <typename Unary> NonlinearExpressionPtr createUnary(const NonlinearExpressions& operands)
+    {
+        return (std::make_shared<Unary>(operands[0]));
+    }
+
+    NonlinearExpressionPtr createFlattenedExpression(FlatteningNode& node)
+    {
+        for(size_t i = 0; i < node.operands.size() && !node.isChanged; i++)
+            node.isChanged = (node.flattenedOperands[i] != node.operands[i]);
+
+        if(!node.isChanged)
+            return (node.expression);
+
+        auto& operands = node.flattenedOperands;
+
+        switch(node.expression->getType())
+        {
+        case E_NonlinearExpressionTypes::Sum:
+            return (std::make_shared<ExpressionSum>(operands));
+        case E_NonlinearExpressionTypes::Product:
+            return (std::make_shared<ExpressionProduct>(operands));
+        case E_NonlinearExpressionTypes::Divide:
+            return (std::make_shared<ExpressionDivide>(operands[0], operands[1]));
+        case E_NonlinearExpressionTypes::Power:
+            return (std::make_shared<ExpressionPower>(operands[0], operands[1]));
+        case E_NonlinearExpressionTypes::SignPower:
+            return (std::make_shared<ExpressionSignPower>(
+                operands[0], std::static_pointer_cast<ExpressionSignPower>(node.expression)->exponent));
+        case E_NonlinearExpressionTypes::Negate:
+            return (createUnary<ExpressionNegate>(operands));
+        case E_NonlinearExpressionTypes::Invert:
+            return (createUnary<ExpressionInvert>(operands));
+        case E_NonlinearExpressionTypes::SquareRoot:
+            return (createUnary<ExpressionSquareRoot>(operands));
+        case E_NonlinearExpressionTypes::Log:
+            return (createUnary<ExpressionLog>(operands));
+        case E_NonlinearExpressionTypes::Exp:
+            return (createUnary<ExpressionExp>(operands));
+        case E_NonlinearExpressionTypes::Square:
+            return (createUnary<ExpressionSquare>(operands));
+        case E_NonlinearExpressionTypes::Cos:
+            return (createUnary<ExpressionCos>(operands));
+        case E_NonlinearExpressionTypes::Sin:
+            return (createUnary<ExpressionSin>(operands));
+        case E_NonlinearExpressionTypes::Tan:
+            return (createUnary<ExpressionTan>(operands));
+        case E_NonlinearExpressionTypes::ArcCos:
+            return (createUnary<ExpressionArcCos>(operands));
+        case E_NonlinearExpressionTypes::ArcSin:
+            return (createUnary<ExpressionArcSin>(operands));
+        case E_NonlinearExpressionTypes::ArcTan:
+            return (createUnary<ExpressionArcTan>(operands));
+        case E_NonlinearExpressionTypes::Abs:
+            return (createUnary<ExpressionAbs>(operands));
+        case E_NonlinearExpressionTypes::ErrorFunction:
+            return (createUnary<ExpressionErrorFunction>(operands));
+        case E_NonlinearExpressionTypes::Sinh:
+            return (createUnary<ExpressionSinh>(operands));
+        case E_NonlinearExpressionTypes::Cosh:
+            return (createUnary<ExpressionCosh>(operands));
+        case E_NonlinearExpressionTypes::Tanh:
+            return (createUnary<ExpressionTanh>(operands));
+        case E_NonlinearExpressionTypes::Constant:
+        case E_NonlinearExpressionTypes::Variable:
+            break;
+        }
+
+        return (node.expression);
+    }
+} // namespace
+
+void NonlinearExpression::appendNonlinearVariables(Variables& nonlinearVariables)
+{
+    Variables collectedVariables;
+    collectNonlinearVariables(collectedVariables);
+
+    if(collectedVariables.size() == 0)
+        return;
+
+    std::unordered_set<VariablePtr> appendedVariables(nonlinearVariables.begin(), nonlinearVariables.end());
+
+    for(auto& V : collectedVariables)
+    {
+        if(appendedVariables.insert(V).second)
+            nonlinearVariables.push_back(V);
+    }
+}
+
+void releaseChildren(NonlinearExpressionPtr& child)
+{
+    std::vector<NonlinearExpressionPtr> stack;
+    moveToRelease(child, stack);
+    releaseStack(stack);
+}
+
+void releaseChildren(NonlinearExpressions& children)
+{
+    std::vector<NonlinearExpressionPtr> stack;
+
+    for(auto& C : children)
+        moveToRelease(C, stack);
+
+    releaseStack(stack);
+}
+
+NonlinearExpressionPtr flattenNestedSumsAndProducts(const NonlinearExpressionPtr& expression)
+{
+    if(!expression || expression->getNumberOfChildren() == 0)
+        return (expression);
+
+    std::vector<FlatteningNode> stack;
+    stack.push_back(createFlatteningNode(expression));
+
+    while(true)
+    {
+        auto& node = stack.back();
+
+        if(node.flattenedOperands.size() < node.operands.size())
+        {
+            auto operand = node.operands[node.flattenedOperands.size()];
+
+            if(operand->getNumberOfChildren() == 0)
+                node.flattenedOperands.push_back(operand);
+            else
+                stack.push_back(createFlatteningNode(operand));
+
+            continue;
+        }
+
+        auto flattened = createFlattenedExpression(node);
+        stack.pop_back();
+
+        if(stack.empty())
+            return (flattened);
+
+        stack.back().flattenedOperands.push_back(flattened);
+    }
 }
 } // namespace SHOT

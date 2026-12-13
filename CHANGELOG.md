@@ -149,6 +149,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   Trace shows all of them, e.g., `--log shot.log Output.File.LogLevel=1` gives
   every iteration in the log file and the usual selection on the console
   ([#399]).
+- `SHOTpy.sum(terms)` gives the sum of an iterable of variables, expressions
+  and numbers as one sum, e.g., `SHOTpy.sum(SHOTpy.exp(x) for x in variables)`.
+  It is faster than adding the terms with `+` ([#405]).
 
 ### Changed
 
@@ -331,6 +334,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `Solver::setProblem()`, and `setProblem()` in SHOTpy, finalizes a problem
   that has not been finalized. Before, the solver crashed on such a problem
   ([#404]).
+- Long sums and products built one term at a time, e.g., with `+`, `-` or `*`
+  in a loop in SHOTpy, no longer crash SHOT. Such an expression nests a sum
+  for every term, and the recursive passes over it, e.g., in `finalize()`,
+  overflowed the stack from about 8000 terms. Nested sums and products are
+  flattened when the expression is added to a constraint or the objective
+  function, and when SHOTpy evaluates or prints it, and deleting it no longer
+  recurses. Collecting the variables of an expression is no longer quadratic
+  in their number, so that `finalize()` of a sum of 100000 terms takes about
+  1 s instead of minutes ([#405]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -779,6 +791,7 @@ Changes since SHOT 1.1.
 [#402]: https://github.com/coin-or/SHOT/pull/402
 [#403]: https://github.com/coin-or/SHOT/pull/403
 [#404]: https://github.com/coin-or/SHOT/pull/404
+[#405]: https://github.com/coin-or/SHOT/pull/405
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
