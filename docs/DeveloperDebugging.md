@@ -101,8 +101,11 @@ introduced, or reproduce a failure in isolation instead of debugging a full
 - **Core vs. full instance tests**: the `test/data/instances/` subfolders are
   split into two CTest groups (see `kCoreInstanceFolders` in
   `test/InstanceTestCommon.h`). **Core** (`Instance_1`..`Instance_6`) scans
-  only `minlp_tests_jl` and `MINLP-convex-small` — small, fast, and always
-  run, including under a bare `ctest` (which is what CI does). **Full**
+  only `minlp_tests_jl`, `MINLP-convex-small`, `ampl_mp` and `presolve` —
+  small, fast, and always run, including under a bare `ctest` (which is what
+  CI does). `presolve` has one instance for each presolve reduction that
+  applies with the default settings; when adding a reduction, add a small
+  instance where it applies there, with `"strict": true`. **Full**
   (`FullInstance_1`..`FullInstance_6`) scans every other
   `test/data/instances/` subfolder (currently `MINLP-convex`,
   `MINLP-nonconvex`, `MIQCQP-convex`) using the identical solver-combination

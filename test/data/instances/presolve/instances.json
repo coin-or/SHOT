@@ -1,0 +1,31 @@
+{
+    "source": "MINLPLib",
+    "url": "https://www.minlplib.org",
+    "description": "Small MINLPLib instances (osil format) where a presolve reduction applies with the default settings, so that every MIP and NLP solver combination solves a problem changed by it. Objectives from https://www.minlplib.org/minlplib.solu. Each file's description names the reductions.",
+    "instances": [
+        {
+            "file": "ex1223a.osil",
+            "objective": 4.579582402,
+            "strict": true,
+            "description": "Big-M coefficient tightening of a binary variable in a nonlinear constraint"
+        },
+        {
+            "file": "procsel.osil",
+            "objective": -1.923098738,
+            "strict": true,
+            "description": "Substitution of two variables defined by nonlinear equalities, which makes the nonconvex problem convex"
+        },
+        {
+            "file": "st_e14.osil",
+            "objective": 4.579582402,
+            "strict": true,
+            "description": "Proportional variables: four variables substituted and their constraints removed"
+        },
+        {
+            "file": "st_test1.osil",
+            "objective": 0.0,
+            "strict": true,
+            "description": "Fixed-variable folding, a redundant constraint and fixings by monotonicity in a problem that the MIP solver solves directly"
+        }
+    ]
+}
