@@ -42,13 +42,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   is removed if its function stays within this margin of the right-hand side
   over the bounds, e.g., if all its variables are fixed ([#387]). The
   presolve report and `PresolveSummary` show what each round changed
-  ([#379]).
+  ([#379], [#407]).
 - Presolve tightens big-M coefficients of binary variables in one-sided
   nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
   terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
   becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
   to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
-  nonlinear constraints, since it only sees their linearizations ([#380]).
+  nonlinear constraints, since it only sees their linearizations ([#380],
+  [#407]).
 - Presolve substitutes a variable defined by a linear equality with one other
   variable, `x = a*y + b`, if one of them is in a nonlinear term, e.g.,
   `x*y` with `x = 2*y + 1` becomes `2*y^2 + y`, and removes the equality
@@ -58,7 +59,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   A variable in a monomial or signomial term is not substituted, since the
   term would become an expression whose convexity SHOT may not show. The
   solution gets values for the substituted variables from the equalities
-  ([#381]).
+  ([#381], [#407]).
 - Presolve fixes a variable at a bound if moving it there keeps every
   constraint fulfilled and does not make the objective worse, which the signs
   of the interval derivatives over the variable bounds show, e.g., `x` in
@@ -68,7 +69,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Presolve.DualReductions` 2, the default, and those that keep every optimal
   solution with 1. The problem given by the user only gets the bounds from
   before the first such fixing, which hold for every feasible point
-  ([#382]).
+  ([#382], [#407]).
 - Presolve substitutes a continuous variable defined by a nonlinear equality,
   e.g., `t = x^2 + y^2`, in the linear terms of the other constraints and the
   objective, and removes the equality (`Presolve.Substitution.Use`). The
@@ -80,7 +81,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   is not used when a `BoundTightening` or `HyperplaneSelection` callback is
   active, since a bound or cut on the variable could not be translated. The
   solution gets values for the substituted variables from the equalities
-  ([#383]).
+  ([#383], [#407]).
 - Optimality-based bound tightening solves its LP problems in parallel
   threads with `Presolve.Parallel`, each thread with its own instance of the
   MIP solver, and `Presolve.Threads` threads (0: the number of hardware
@@ -381,7 +382,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tightening and the reductions. Before, it was skipped. The reductions keep
   such a problem one that the MIP solver solves directly.
   `Presolve.OptimalityBased.Use` is not recommended for such a problem, also
-  when it is nonconvex, since it mostly costs time there ([#384]).
+  when it is nonconvex, since it mostly costs time there ([#384], [#407]).
 
 ### Fixed
 
@@ -968,6 +969,7 @@ Changes since SHOT 1.1.
 [#403]: https://github.com/coin-or/SHOT/pull/403
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [#405]: https://github.com/coin-or/SHOT/pull/405
+[#407]: https://github.com/coin-or/SHOT/pull/407
 [#373]: https://github.com/coin-or/SHOT/pull/373
 [#375]: https://github.com/coin-or/SHOT/pull/375
 [#376]: https://github.com/coin-or/SHOT/pull/376
