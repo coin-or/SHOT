@@ -89,7 +89,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   are the same in every run with the same number of threads. Each instance
   uses `Dual.MIP.NumberOfThreads` threads, or one if it is 0. The log sinks
   are thread-safe, and a console sink given to `Solver` gets the messages one
-  at a time.
+  at a time ([#385]).
 - A callback at the new location `Presolve` (`PresolveContext`,
   `SHOTpy.CallbackLocation.Presolve`) is called in each round of the presolve
   reductions, after SHOT's own reductions, and can reduce the presolved
@@ -103,7 +103,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   one made before in the round, e.g., by another callback, or of a
   semicontinuous or semi-integer variable, is an error. `PresolveStep` has the
   number of added constraints, and `SHOTpy.ConstraintSide` names the sides of
-  a constraint.
+  a constraint ([#386]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -383,13 +383,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `t > f(x)` are removed, this needs `Presolve.Substitution.Use` and
   `Presolve.DualReductions` other than 0. The report shows it as a
   substitution in presolve, and it is no longer counted in
-  `TotalNumberOfReformulations` in the OSrL results.
+  `TotalNumberOfReformulations` in the OSrL results ([#384]).
 - Presolve is also performed for a problem that the MIP solver solves
   directly, e.g., an LP, MILP or MIQCQP problem, with feasibility-based bound
   tightening and the reductions. Before, it was skipped. The reductions keep
   such a problem one that the MIP solver solves directly.
   `Presolve.OptimalityBased.Use` is not recommended for such a problem, also
-  when it is nonconvex, since it mostly costs time there.
+  when it is nonconvex, since it mostly costs time there ([#384]).
 
 ### Fixed
 
@@ -407,12 +407,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `HyperplaneSelection` callback is active, since its cuts are constraints
   that presolve does not know of. If the callback is registered after
   `setProblem()`, `solveProblem()` presolves the problem again. Before, e.g.,
-  a cut x >= 2 on min x with x fixed at 0 made the problem infeasible.
+  a cut x >= 2 on min x with x fixed at 0 made the problem infeasible
+  ([#384]).
 - Substitution in presolve keeps a bound that another reduction has moved
   from a removed constraint or variable, e.g., the bound of a variable
   substituted by a proportional one. Before, the substituted definition could
-  violate it, and the dual bound was wrong.
-
+  violate it, and the dual bound was wrong ([#384]).
 - A solution reported instead of an incumbent that only fulfils the looser
   primal tolerances ([#265]) also has to be integral to
   `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
@@ -1036,6 +1036,9 @@ Changes since SHOT 1.1.
 [#381]: https://github.com/coin-or/SHOT/pull/381
 [#382]: https://github.com/coin-or/SHOT/pull/382
 [#383]: https://github.com/coin-or/SHOT/pull/383
+[#384]: https://github.com/coin-or/SHOT/pull/384
+[#385]: https://github.com/coin-or/SHOT/pull/385
+[#386]: https://github.com/coin-or/SHOT/pull/386
 [#387]: https://github.com/coin-or/SHOT/pull/387
 [#390]: https://github.com/coin-or/SHOT/pull/390
 [#391]: https://github.com/coin-or/SHOT/pull/391
