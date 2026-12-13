@@ -32,7 +32,7 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     if(usedTimer.empty())
         usedTimer = problem->properties.isReformulated ? "PresolveFBBTReformulated" : "PresolveFBBTOriginal";
 
-    env->timing->startTimer(usedTimer);
+    ScopedTimer fbbtTimer(env->timing, usedTimer);
     // A new timer is not running until it is restarted
     Timer stopwatch("FBBT");
     stopwatch.restart();
@@ -268,7 +268,7 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
 
     stopwatch.stop();
     result.time = stopwatch.elapsed();
-    env->timing->stopTimer(usedTimer);
+    fbbtTimer.stop();
 
     env->output->outputDebug(fmt::format("  - Feasibility-based: {} variables tightened in {} {}, {} contradicting "
                                          "bounds, in {:.2f} s{}.",
