@@ -151,7 +151,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ([#399]).
 - `SHOTpy.sum(terms)` gives the sum of an iterable of variables, expressions
   and numbers as one sum, e.g., `SHOTpy.sum(SHOTpy.exp(x) for x in variables)`.
-  It is faster than adding the terms with `+`.
+  It is faster than adding the terms with `+` ([#405]).
 
 ### Changed
 
@@ -342,7 +342,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   function, and when SHOTpy evaluates or prints it, and deleting it no longer
   recurses. Collecting the variables of an expression is no longer quadratic
   in their number, so that `finalize()` of a sum of 100000 terms takes about
-  1 s instead of minutes.
+  1 s instead of minutes ([#405]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -791,6 +791,7 @@ Changes since SHOT 1.1.
 [#402]: https://github.com/coin-or/SHOT/pull/402
 [#403]: https://github.com/coin-or/SHOT/pull/403
 [#404]: https://github.com/coin-or/SHOT/pull/404
+[#405]: https://github.com/coin-or/SHOT/pull/405
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
