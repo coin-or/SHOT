@@ -250,7 +250,7 @@ void PresolveStrategy::run()
 
     // Read before the timer starts, so that all the time it runs is in the time of the summary
     double startTime = env->timing->getElapsedTime("Presolve");
-    env->timing->startTimer("Presolve");
+    ScopedTimer presolveTimer(env->timing, "Presolve");
 
     tasks->run();
 
@@ -261,7 +261,7 @@ void PresolveStrategy::run()
     if(record->problem == env->presolvedProblem && env->problem && env->problem != env->presolvedProblem)
         record->problem->copyGlobalBoundsTo(env->problem);
 
-    env->timing->stopTimer("Presolve");
+    presolveTimer.stop();
 
     // Also when a task has terminated the task list, e.g., a callback that has terminated SHOT
     auto summary = record->getSummary();

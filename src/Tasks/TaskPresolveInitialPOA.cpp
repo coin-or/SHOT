@@ -216,13 +216,12 @@ void TaskPresolveInitialPOA::addPOACuts(std::shared_ptr<NLPSolverSHOT> solver,
 
 void TaskPresolveInitialPOA::createPOA(PresolveStep& step)
 {
-    env->timing->startTimer("PresolveInitialPOA");
+    ScopedTimer initialPOATimer(env->timing, "PresolveInitialPOA");
 
     // Copying the problem and creating the solver is not worth it when no time is left to solve it
     if(getPOATimeLeft() <= 0.0)
     {
         step.stopReason = "time limit";
-        env->timing->stopTimer("PresolveInitialPOA");
         return;
     }
 
@@ -258,7 +257,6 @@ void TaskPresolveInitialPOA::createPOA(PresolveStep& step)
         env->output->outputWarning(
             fmt::format("  - Initial polyhedral outer approximation not generated: {}", e.what()));
         step.stopReason = "error";
-        env->timing->stopTimer("PresolveInitialPOA");
         return;
     }
 
@@ -373,8 +371,6 @@ void TaskPresolveInitialPOA::createPOA(PresolveStep& step)
 
     if(getPOATimeLeft() <= 0.0)
         step.stopReason = "time limit";
-
-    env->timing->stopTimer("PresolveInitialPOA");
 }
 
 } // namespace SHOT

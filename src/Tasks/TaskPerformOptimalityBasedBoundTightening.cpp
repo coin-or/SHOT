@@ -128,7 +128,7 @@ void TaskPerformOptimalityBasedBoundTightening::run()
     if(timer.empty())
         timer = sourceProblem->properties.isReformulated ? "PresolveOBBTReformulated" : "PresolveOBBTOriginal";
 
-    env->timing->startTimer(timer);
+    ScopedTimer obbtTimer(env->timing, timer);
 
     double startTime = env->timing->getElapsedTime("Total");
     double timeLimit = env->settings->getSetting<double>("Presolve.OptimalityBased.TimeLimit") - timeOfEarlierRounds;
@@ -311,7 +311,6 @@ void TaskPerformOptimalityBasedBoundTightening::run()
             env->output->outputWarning("  - Optimality-based bound tightening not performed, since its relaxation "
                                        "could not be created.");
             stopReason = "no relaxation";
-            env->timing->stopTimer(timer);
             return;
         }
 
@@ -770,8 +769,6 @@ void TaskPerformOptimalityBasedBoundTightening::run()
         numberOfTightenedBounds, numberOfNewlyFiniteBounds, numberOfOptimalSolves, numberOfSolves,
         numberOfFilteredProblems, numberOfMissingSafeBounds, numberOfDualSimplexSolves, totalTime, constructionTime,
         solvers.size(), solvers.size() == 1 ? "thread" : "threads"));
-
-    env->timing->stopTimer(timer);
 }
 
 ProblemPtr TaskPerformOptimalityBasedBoundTightening::getOriginalProblem()

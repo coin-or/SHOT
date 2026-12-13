@@ -1400,11 +1400,11 @@ void Solver::createPresolvedProblem()
 
     // Read before the timer starts, so that all the time it runs is in the time of the copy
     double startTime = env->timing->getElapsedTime("Presolve");
-    env->timing->startTimer("Presolve");
+    ScopedTimer presolveTimer(env->timing, "Presolve");
 
     env->presolvedProblem = env->problem->createPresolveCopy();
 
-    env->timing->stopTimer("Presolve");
+    presolveTimer.stop();
     env->presolveSummary.copyTime = env->timing->getElapsedTime("Presolve") - startTime;
     env->output->outputDebug(
         fmt::format("  The presolved problem was copied in {:.3f} s.", env->presolveSummary.copyTime));
