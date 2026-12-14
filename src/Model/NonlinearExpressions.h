@@ -189,7 +189,8 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
 
 // The convexity of x * log(g) for a variable x, which is known if g = a + b*x with a >= 0: x * log(a + b*x) has the
-// second derivative b(2a + bx)/(a + bx)^2, which has the sign of b where a + bx > 0
+// second derivative b(2a + bx)/(a + bx)^2, which has the sign of b where a + bx > 0. It is also known for the relative
+// entropy, g = x/h or g = h/x with h affine.
 E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const NonlinearExpressionPtr& logArgument);
 
 // The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,

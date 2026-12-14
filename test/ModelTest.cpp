@@ -10737,6 +10737,8 @@ bool ModelTestLogProductConvexity()
     auto sum = [](SHOT::NonlinearExpressionPtr first, SHOT::NonlinearExpressionPtr second)
     { return std::make_shared<SHOT::ExpressionSum>(first, second); };
     auto log = [](SHOT::NonlinearExpressionPtr argument) { return std::make_shared<SHOT::ExpressionLog>(argument); };
+    auto divide = [](SHOT::NonlinearExpressionPtr nominator, SHOT::NonlinearExpressionPtr denominator)
+    { return std::make_shared<SHOT::ExpressionDivide>(nominator, denominator); };
     auto product
         = [](SHOT::NonlinearExpressions factors) { return std::make_shared<SHOT::ExpressionProduct>(factors); };
 
@@ -10755,8 +10757,7 @@ bool ModelTestLogProductConvexity()
             SHOT::E_Convexity::Convex },
         { "x*log(x)", product({ variable(x), log(variable(x)) }), SHOT::E_Convexity::Convex },
         { "x*log((1e-20 + x)/0.05)",
-            product({ variable(x),
-                log(std::make_shared<SHOT::ExpressionDivide>(sum(number(1e-20), variable(x)), number(0.05))) }),
+            product({ variable(x), log(divide(sum(number(1e-20), variable(x)), number(0.05))) }),
             SHOT::E_Convexity::Convex },
         { "-3*x*log(1 + 2*x)", product({ number(-3.0), variable(x), log(sum(number(1.0), times(2.0, x))) }),
             SHOT::E_Convexity::Concave },
@@ -10765,6 +10766,24 @@ bool ModelTestLogProductConvexity()
         // The second derivative (x - 2)/(x - 1)^2 changes sign
         { "x*log(-1 + x)", product({ variable(x), log(sum(number(-1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
         { "y*log(1 + x)", product({ variable(y), log(sum(number(1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        // The relative entropy x * log(x/h) is convex and x * log(h/x) concave for affine h > 0
+        { "x*log(x/y) + 2*x*log(x/(3*x + y + 1))",
+            sum(product({ variable(x), log(divide(variable(x), variable(y))) }),
+                product({ number(2.0), variable(x),
+                    log(divide(variable(x), sum(times(3.0, x), sum(variable(y), number(1.0))))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log((40 - x)/x) + x*log(y/x)",
+            sum(product({ variable(x), log(divide(sum(number(40.0), times(-1.0, x)), variable(x))) }),
+                product({ variable(x), log(divide(variable(y), variable(x))) })),
+            SHOT::E_Convexity::Concave },
+        { "-0.5*x*log(y/x)", product({ number(-0.5), variable(x), log(divide(variable(y), variable(x))) }),
+            SHOT::E_Convexity::Convex },
+        // x * log(x/y^2) has an indefinite Hessian, and x * log(x/(y - 3)) a denominator whose bounds contain zero
+        { "x*log(x/y^2)",
+            product({ variable(x), log(divide(variable(x), std::make_shared<SHOT::ExpressionSquare>(variable(y)))) }),
+            SHOT::E_Convexity::Unknown },
+        { "x*log(x/(y - 3))", product({ variable(x), log(divide(variable(x), sum(variable(y), number(-3.0)))) }),
+            SHOT::E_Convexity::Unknown },
     };
 
     for(auto& C : cases)

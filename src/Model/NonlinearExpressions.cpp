@@ -232,6 +232,31 @@ E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const Nonl
         if(quotient->secondChild->getType() == E_NonlinearExpressionTypes::Constant
             && std::dynamic_pointer_cast<ExpressionConstant>(quotient->secondChild)->constant > 0)
             return (getVariableTimesLogConvexity(variable, quotient->firstChild));
+
+        // The relative entropy x * log(x/g) is convex and x * log(g/x) = -x * log(x/g) concave for x >= 0 and a
+        // nonnegative affine function g, which may also depend on x
+        auto isPositiveMultiple = [&](const NonlinearExpressionPtr& expression)
+        {
+            auto linearTermAndConstant = getAsLinearTermPlusConstant(expression);
+
+            return (linearTermAndConstant && std::get<1>(*linearTermAndConstant) == variable
+                && std::get<0>(*linearTermAndConstant) > 0 && std::get<2>(*linearTermAndConstant) == 0.0);
+        };
+
+        auto isNonnegativeAffine = [](const NonlinearExpressionPtr& expression)
+        {
+            auto bounds = expression->getBounds();
+            return (expression->getConvexity() == E_Convexity::Linear && bounds.l() >= 0 && bounds.u() > 0);
+        };
+
+        if(variable->lowerBound >= 0)
+        {
+            if(isPositiveMultiple(quotient->firstChild) && isNonnegativeAffine(quotient->secondChild))
+                return (E_Convexity::Convex);
+
+            if(isPositiveMultiple(quotient->secondChild) && isNonnegativeAffine(quotient->firstChild))
+                return (E_Convexity::Concave);
+        }
     }
 
     // x * log(a + b*x) with a >= 0; then a + bx > 0 gives 2a + bx > 0
