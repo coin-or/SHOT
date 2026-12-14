@@ -222,6 +222,97 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
     return (isPerspectiveConvex(expression, sign, linearCoefficient, linearVariable, constant));
 }
 
+std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression)
+{
+    std::optional<double> degree;
+
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Product:
+    {
+        double totalDegree = 0.0;
+
+        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+            {
+                if(std::dynamic_pointer_cast<ExpressionConstant>(C)->constant > 0)
+                    continue;
+
+                totalDegree = -1.0;
+                break;
+            }
+
+            auto childDegree = getConcavePowerProductDegree(C);
+
+            if(!childDegree)
+            {
+                totalDegree = -1.0;
+                break;
+            }
+
+            totalDegree += *childDegree;
+        }
+
+        if(totalDegree > 0)
+            degree = totalDegree;
+
+        break;
+    }
+
+    case E_NonlinearExpressionTypes::Square:
+    {
+        if(auto childDegree
+            = getConcavePowerProductDegree(std::dynamic_pointer_cast<ExpressionSquare>(expression)->child))
+            degree = 2.0 * *childDegree;
+
+        break;
+    }
+
+    case E_NonlinearExpressionTypes::SquareRoot:
+    {
+        if(auto childDegree
+            = getConcavePowerProductDegree(std::dynamic_pointer_cast<ExpressionSquareRoot>(expression)->child))
+            degree = 0.5 * *childDegree;
+
+        break;
+    }
+
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = std::dynamic_pointer_cast<ExpressionPower>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            break;
+
+        double exponent = std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant;
+
+        if(exponent <= 0)
+            break;
+
+        if(auto childDegree = getConcavePowerProductDegree(power->firstChild))
+            degree = exponent * *childDegree;
+
+        break;
+    }
+
+    default:
+        break;
+    }
+
+    if(degree)
+        return (degree);
+
+    // A nonnegative concave function, which may reach zero, but which is not identically zero
+    auto convexity = expression->getConvexity();
+    auto bounds = expression->getBounds();
+
+    if((convexity == E_Convexity::Linear || convexity == E_Convexity::Concave) && bounds.l() >= 0 && bounds.u() > 0)
+        return (1.0);
+
+    return (std::nullopt);
+}
+
 std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
     const NonlinearExpressionPtr& expression)
 {

@@ -183,6 +183,11 @@ inline std::ostream& operator<<(std::ostream& stream, NonlinearExpressionPtr exp
 bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable,
     double constant, double sign = 1.0);
 
+// The degree a_1 + ... + a_n if the expression is c * g_1^a_1 * ... * g_n^a_n with c > 0, a_i > 0 and nonnegative
+// concave (or affine) functions g_i, e.g., x^2*y or sqrt((c - x)*y). The logarithm of such a product is concave, its
+// inverse is convex, and with degree at most one it is concave itself.
+std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
+
 // The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
 // e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
 std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
@@ -574,6 +579,10 @@ public:
 
         if(bounds.u() <= 0 && childConvexity == E_Convexity::Linear)
             return E_Convexity::Concave;
+
+        // The inverse of a product of powers of nonnegative concave functions, e.g., 1/(x^2*y), is log-convex
+        if(getConcavePowerProductDegree(child))
+            return E_Convexity::Convex;
 
         return E_Convexity::Unknown;
     };
@@ -2109,6 +2118,11 @@ public:
         if(child1Monotonicity == E_Monotonicity::Constant)
         {
             auto child2Convexity = secondChild->getConvexity();
+
+            // The inverse of a product of powers of nonnegative concave functions, e.g., c/(x^2*y), is log-convex
+            if(child2Convexity != E_Convexity::Linear && child2Convexity != E_Convexity::Concave
+                && getConcavePowerProductDegree(secondChild))
+                return (bounds1.l() >= 0 ? E_Convexity::Convex : E_Convexity::Concave);
 
             if(bounds1.l() >= 0)
             {

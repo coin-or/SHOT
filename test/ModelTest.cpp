@@ -10607,8 +10607,6 @@ bool ModelTestDivideConvexity()
         { "1/(y - 5)", divide(number(1.0), sum(variable(y), number(-5.0))), SHOT::E_Convexity::Unknown },
         { "1/(y - 5) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-5.0))),
             SHOT::E_Convexity::Unknown },
-        { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
-            SHOT::E_Convexity::Unknown },
         { "y/(10 - x)", divide(variable(y), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Unknown },
         // The square of an affine expression over a positive affine expression is convex, also when the denominator
         // reaches zero
@@ -10623,6 +10621,36 @@ bool ModelTestDivideConvexity()
             divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-10.0))),
             SHOT::E_Convexity::Concave },
         { "x^2/(y - 5)", divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        // A constant over a product of powers of nonnegative concave functions is log-convex
+        { "504/(y*x^2) + 3/(x*sqrt(y))",
+            sum(divide(number(504.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(y), std::make_shared<SHOT::ExpressionSquare>(variable(x)))),
+                divide(number(3.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(x), std::make_shared<SHOT::ExpressionSquareRoot>(variable(y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "-2/(x*y)", divide(number(-2.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Concave },
+        { "1/(x*y) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "1/((10 - x)*y)^0.6",
+            divide(number(1.0),
+                std::make_shared<SHOT::ExpressionPower>(
+                    std::make_shared<SHOT::ExpressionProduct>(sum(number(10.0), times(-1.0, x)), variable(y)),
+                    number(0.6))),
+            SHOT::E_Convexity::Convex },
+        { "1/(x*(y - 5))",
+            divide(number(1.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
+            SHOT::E_Convexity::Unknown },
+        { "1/(x*(y - 5)) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
             SHOT::E_Convexity::Unknown },
         // sqrt(x)^2/y = x/y is neither convex nor concave
         { "sqrt(x)^2/y",
