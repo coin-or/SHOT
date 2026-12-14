@@ -2829,14 +2829,13 @@ private:
             }
             else
             {
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex
-                       || baseConvexity == E_Convexity::Concave)
+                // f^-n = (1/f)^n, where 1/f is convex and positive for a positive concave f and 1/|f| for a negative
+                // convex f. A negative power of a convex function, e.g., (1 + x^2)^-2, is neither convex nor concave.
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave)
                     && baseBounds.l() > 0)
                     return E_Convexity::Convex;
 
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex
-                       || baseConvexity == E_Convexity::Concave)
-                    && baseBounds.u() < 0)
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.u() < 0)
                     return E_Convexity::Convex;
             }
         }
@@ -2854,7 +2853,9 @@ private:
             }
             else
             {
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.l() > 0)
+                // 1/f^n is convex for a positive concave f, but not for a convex f, e.g., (1 + x^2)^-1
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave)
+                    && baseBounds.l() > 0)
                     return E_Convexity::Convex;
 
                 if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.u() < 0)
@@ -2874,9 +2875,6 @@ private:
 
             if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave) && exponentValue > 0.0
                 && exponentValue < 1.0)
-                return E_Convexity::Concave;
-
-            if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && exponentValue < 0.0)
                 return E_Convexity::Concave;
         }
 

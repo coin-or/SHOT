@@ -10735,7 +10735,8 @@ bool ModelTestLogAndPowerProductConvexity()
     // The variables are numbered by the problem, which affine functions need
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
     auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 1.0, 5.0);
-    problem->add(SHOT::Variables({ x, y }));
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, -2.0, 2.0);
+    problem->add(SHOT::Variables({ x, y, z }));
 
     auto number = [](double value) { return std::make_shared<SHOT::ExpressionConstant>(value); };
     auto variable = [](SHOT::VariablePtr V) { return std::make_shared<SHOT::ExpressionVariable>(V); };
@@ -10844,6 +10845,25 @@ bool ModelTestLogAndPowerProductConvexity()
             sum(power(divide(number(2.0), product({ variable(x), variable(y) })), -0.5),
                 power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -0.25)),
             SHOT::E_Convexity::Concave },
+        // A negative power of a positive concave or a negative convex function is convex, but a negative power of a
+        // positive convex function, e.g., 1/(1 + z^2), which has inflection points, is neither convex nor concave
+        { "(20 - x)^-1 + (20 - x - y)^-2 + (z - 3)^-2",
+            sum(power(sum(number(20.0), times(-1.0, x)), -1.0),
+                sum(power(sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))), -2.0),
+                    power(sum(variable(z), number(-3.0)), -2.0))),
+            SHOT::E_Convexity::Convex },
+        { "(1 + z^2)^-1", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -1.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-2", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(-1 - z^2)^-2",
+            power(sum(number(-1.0), product({ number(-1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z)) })),
+                -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-0.5", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -0.5),
+            SHOT::E_Convexity::Unknown },
+        { "(1/(x*y))^-1", power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -1.0),
+            SHOT::E_Convexity::Unknown },
         { "x^0.6*y^0.6", product({ power(variable(x), 0.6), power(variable(y), 0.6) }), SHOT::E_Convexity::Unknown },
         { "(x*y)^2", power(product({ variable(x), variable(y) }), 2.0), SHOT::E_Convexity::Unknown },
         { "sqrt(x*y*(20 - x))",
