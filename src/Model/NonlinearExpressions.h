@@ -805,6 +805,11 @@ public:
         if(childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear)
             return E_Convexity::Concave;
 
+        // The logarithm of a product of powers of nonnegative concave functions, e.g., log(x*y), is a sum of their
+        // logarithms with positive factors
+        if(getConcavePowerProductDegree(child))
+            return E_Convexity::Concave;
+
         return E_Convexity::Unknown;
     };
 

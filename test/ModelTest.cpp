@@ -10797,6 +10797,17 @@ bool ModelTestLogProductConvexity()
         // The Hessian of (x + 2*y) * log(1 + x) has the determinant -4/(1 + x)^2
         { "(x + 2*y)*log(1 + x)", product({ sum(variable(x), times(2.0, y)), log(sum(number(1.0), variable(x))) }),
             SHOT::E_Convexity::Unknown },
+        // The logarithm of a product of powers of nonnegative concave functions is concave
+        { "log(x*y) + 2*log(x^2*sqrt(20 - x - y))",
+            sum(log(product({ variable(x), variable(y) })),
+                product({ number(2.0),
+                    log(product({ std::make_shared<SHOT::ExpressionSquare>(variable(x)),
+                        std::make_shared<SHOT::ExpressionSquareRoot>(
+                            sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))) })) })),
+            SHOT::E_Convexity::Concave },
+        { "-log(x*y)", product({ number(-1.0), log(product({ variable(x), variable(y) })) }),
+            SHOT::E_Convexity::Convex },
+        { "log(x*(y - 3))", log(product({ variable(x), sum(variable(y), number(-3.0)) })), SHOT::E_Convexity::Unknown },
         // x * log(x/y^2) has an indefinite Hessian, and x * log(x/(y - 3)) a denominator whose bounds contain zero
         { "x*log(x/y^2)",
             product({ variable(x), log(divide(variable(x), std::make_shared<SHOT::ExpressionSquare>(variable(y)))) }),
