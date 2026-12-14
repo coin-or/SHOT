@@ -19,6 +19,7 @@
 
 #include "CppAD.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -188,10 +189,10 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
 // inverse is convex, and with degree at most one it is concave itself.
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
 
-// The convexity of x * log(g) for a variable x, which is known if g = a + b*x with a >= 0: x * log(a + b*x) has the
-// second derivative b(2a + bx)/(a + bx)^2, which has the sign of b where a + bx > 0. It is also known for the relative
-// entropy, g = x/h or g = h/x with h affine.
-E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const NonlinearExpressionPtr& logArgument);
+// The convexity of u * log(g) for an affine function u, which is known if g = a + b*u with a >= 0: u * log(a + b*u)
+// has the second derivative b(2a + bu)/(a + bu)^2 in u, which has the sign of b where a + bu > 0. It is also known for
+// the relative entropy, g = u/h or g = h/u with h affine.
+E_Convexity getAffineTimesLogConvexity(const NonlinearExpressionPtr& factor, const NonlinearExpressionPtr& logArgument);
 
 // The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
 // e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
@@ -3438,21 +3439,24 @@ public:
 
         if(static_cast<int>(children.size()) - numberOfConstantFactors == 2 && constantFactor != 0.0)
         {
-            // Products of a variable and a logarithm, e.g., x * log(a + b*x)
-            ExpressionVariablePtr variableFactor;
+            // Products of an affine function and a logarithm, e.g., x * log(a + b*x)
+            NonlinearExpressionPtr affineFactor;
             std::shared_ptr<ExpressionLog> logFactor;
 
             for(auto& C : children)
             {
-                if(C->getType() == E_NonlinearExpressionTypes::Variable)
-                    variableFactor = std::dynamic_pointer_cast<ExpressionVariable>(C);
-                else if(C->getType() == E_NonlinearExpressionTypes::Log)
+                if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                    continue;
+
+                if(C->getType() == E_NonlinearExpressionTypes::Log && !logFactor)
                     logFactor = std::dynamic_pointer_cast<ExpressionLog>(C);
+                else
+                    affineFactor = C;
             }
 
-            if(variableFactor && logFactor)
+            if(affineFactor && logFactor)
             {
-                auto convexity = getVariableTimesLogConvexity(variableFactor->variable, logFactor->child);
+                auto convexity = getAffineTimesLogConvexity(affineFactor, logFactor->child);
 
                 if(convexity == E_Convexity::Convex)
                     return (constantFactor > 0 ? E_Convexity::Convex : E_Convexity::Concave);
@@ -3804,6 +3808,100 @@ inline NonlinearExpressionPtr createMaximum(const NonlinearExpressions& argument
 inline NonlinearExpressionPtr createMinimum(const NonlinearExpressions& arguments)
 {
     return (createMinimumOrMaximum(arguments, false));
+}
+
+// An affine expression, with the coefficients of its variables by their indexes, so that their order does not depend
+// on memory addresses
+struct AffineParts
+{
+    double constant = 0.0;
+    std::map<int, std::pair<VariablePtr, double>> linear;
+
+    inline bool operator==(const AffineParts& other) const
+    {
+        if(constant != other.constant || linear.size() != other.linear.size())
+            return (false);
+
+        for(auto it = linear.begin(), otherIt = other.linear.begin(); it != linear.end(); ++it, ++otherIt)
+        {
+            if(it->first != otherIt->first || it->second.second != otherIt->second.second)
+                return (false);
+        }
+
+        return (true);
+    }
+};
+
+// Adds the expression times the factor to the affine parts, if the expression is affine
+inline bool addAffineParts(const NonlinearExpressionPtr& expression, double factor, AffineParts& parts)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+        parts.constant += factor * std::dynamic_pointer_cast<ExpressionConstant>(expression)->constant;
+        return (true);
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        auto variable = std::dynamic_pointer_cast<ExpressionVariable>(expression)->variable;
+
+        if(variable->getIndex() < 0)
+            return (false);
+
+        auto it = parts.linear.try_emplace(variable->getIndex(), variable, 0.0).first;
+        it->second.second += factor;
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Negate:
+        return (addAffineParts(std::dynamic_pointer_cast<ExpressionNegate>(expression)->child, -factor, parts));
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(expression)->children)
+        {
+            if(!addAffineParts(C, factor, parts))
+                return (false);
+        }
+
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        double coefficient = factor;
+        NonlinearExpressionPtr affineFactor;
+
+        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+            else if(affineFactor)
+                return (false);
+            else
+                affineFactor = C;
+        }
+
+        if(!affineFactor)
+        {
+            parts.constant += coefficient;
+            return (true);
+        }
+
+        return (addAffineParts(affineFactor, coefficient, parts));
+    }
+    default:
+        return (false);
+    }
+}
+
+inline std::optional<AffineParts> getAffineParts(const NonlinearExpressionPtr& expression)
+{
+    AffineParts parts;
+
+    if(!addAffineParts(expression, 1.0, parts))
+        return (std::nullopt);
+
+    for(auto it = parts.linear.begin(); it != parts.linear.end();)
+        it = (it->second.second == 0.0) ? parts.linear.erase(it) : std::next(it);
+
+    return (parts);
 }
 
 } // namespace SHOT

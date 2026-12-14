@@ -10723,12 +10723,18 @@ bool ModelTestDivideConvexity()
 
 bool ModelTestLogProductConvexity()
 {
-    // Products of a variable and a logarithm, which are convex or concave, but neither factor is
+    // Products of an affine function and a logarithm, which are convex or concave, but neither factor is
 
     bool passed = true;
 
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<SHOT::Problem>(env);
+
+    // The variables are numbered by the problem, which affine functions need
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
     auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 1.0, 5.0);
+    problem->add(SHOT::Variables({ x, y }));
 
     auto number = [](double value) { return std::make_shared<SHOT::ExpressionConstant>(value); };
     auto variable = [](SHOT::VariablePtr V) { return std::make_shared<SHOT::ExpressionVariable>(V); };
@@ -10778,6 +10784,19 @@ bool ModelTestLogProductConvexity()
             SHOT::E_Convexity::Concave },
         { "-0.5*x*log(y/x)", product({ number(-0.5), variable(x), log(divide(variable(y), variable(x))) }),
             SHOT::E_Convexity::Convex },
+        // u * log(a + b*u) and the relative entropy u * log(u/h) for an affine function u
+        { "(x + 2*y)*log(3*x + 6*y) + 2*(x + y)*log((x + y)/y)",
+            sum(product({ sum(variable(x), times(2.0, y)), log(sum(times(3.0, x), times(6.0, y))) }),
+                product({ number(2.0), sum(variable(x), variable(y)),
+                    log(divide(sum(variable(x), variable(y)), variable(y))) })),
+            SHOT::E_Convexity::Convex },
+        { "(x + 2*y)*log((40 - x - 2*y)/(x + 2*y))",
+            product({ sum(variable(x), times(2.0, y)),
+                log(divide(sum(number(40.0), sum(times(-1.0, x), times(-2.0, y))), sum(variable(x), times(2.0, y)))) }),
+            SHOT::E_Convexity::Concave },
+        // The Hessian of (x + 2*y) * log(1 + x) has the determinant -4/(1 + x)^2
+        { "(x + 2*y)*log(1 + x)", product({ sum(variable(x), times(2.0, y)), log(sum(number(1.0), variable(x))) }),
+            SHOT::E_Convexity::Unknown },
         // x * log(x/y^2) has an indefinite Hessian, and x * log(x/(y - 3)) a denominator whose bounds contain zero
         { "x*log(x/y^2)",
             product({ variable(x), log(divide(variable(x), std::make_shared<SHOT::ExpressionSquare>(variable(y)))) }),
@@ -10806,6 +10825,33 @@ bool ModelTestLogProductConvexity()
         {
             std::cout << "  " << C.description << " classified as expected.\n";
         }
+    }
+
+    // A product of an affine sum and a logarithm, u * log(u) with two copies of u as from a modeling system, is not
+    // multiplied out by the simplification in finalize(), since the terms 3*x*log(u) and 6*y*log(u) are not convex
+    auto objective = std::make_shared<SHOT::NonlinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+    objective->add(sum(product({ log(sum(times(3.0, x), times(6.0, y))), sum(times(3.0, x), times(6.0, y)) }),
+        product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<SHOT::NonlinearConstraint>("relative_entropy",
+        product({ sum(variable(x), variable(y)), log(divide(sum(variable(x), variable(y)), variable(y))) }),
+        SHOT_DBL_MIN, 5.0);
+    problem->add(constraint);
+    problem->finalize();
+
+    if(problem->objectiveFunction->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the objective " << problem->objectiveFunction << " has the convexity "
+                  << (int)problem->objectiveFunction->properties.convexity << " after finalize().\n";
+        passed = false;
+    }
+
+    if(constraint->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the constraint " << constraint << " has the convexity "
+                  << (int)constraint->properties.convexity << " after finalize().\n";
+        passed = false;
     }
 
     return passed;

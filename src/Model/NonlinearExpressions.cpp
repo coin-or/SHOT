@@ -222,25 +222,54 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
     return (isPerspectiveConvex(expression, sign, linearCoefficient, linearVariable, constant));
 }
 
-E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const NonlinearExpressionPtr& logArgument)
+E_Convexity getAffineTimesLogConvexity(const NonlinearExpressionPtr& factor, const NonlinearExpressionPtr& logArgument)
 {
-    // x * log(g/c) = x * log(g) - log(c) * x for a positive constant c
+    auto factorParts = getAffineParts(factor);
+
+    if(!factorParts || factorParts->linear.empty())
+        return (E_Convexity::Unknown);
+
+    // (a, b) if the expression is a + b*u for the affine factor u
+    auto getOffsetAndRatio = [&](const NonlinearExpressionPtr& expression) -> std::optional<std::pair<double, double>>
+    {
+        auto parts = getAffineParts(expression);
+
+        if(!parts || parts->linear.size() != factorParts->linear.size())
+            return (std::nullopt);
+
+        double ratio = parts->linear.begin()->second.second / factorParts->linear.begin()->second.second;
+
+        for(auto it = parts->linear.begin(), factorIt = factorParts->linear.begin(); it != parts->linear.end();
+            ++it, ++factorIt)
+        {
+            if(it->first != factorIt->first
+                || std::abs(it->second.second - ratio * factorIt->second.second) > 1e-12 * std::abs(it->second.second))
+                return (std::nullopt);
+        }
+
+        double offset = parts->constant - ratio * factorParts->constant;
+
+        if(std::abs(offset) <= 1e-12 * std::max(1.0, std::abs(parts->constant)))
+            offset = 0.0;
+
+        return (std::make_pair(offset, ratio));
+    };
+
     if(logArgument->getType() == E_NonlinearExpressionTypes::Divide)
     {
         auto quotient = std::dynamic_pointer_cast<ExpressionDivide>(logArgument);
 
+        // u * log(g/c) = u * log(g) - log(c) * u for a positive constant c
         if(quotient->secondChild->getType() == E_NonlinearExpressionTypes::Constant
             && std::dynamic_pointer_cast<ExpressionConstant>(quotient->secondChild)->constant > 0)
-            return (getVariableTimesLogConvexity(variable, quotient->firstChild));
+            return (getAffineTimesLogConvexity(factor, quotient->firstChild));
 
-        // The relative entropy x * log(x/g) is convex and x * log(g/x) = -x * log(x/g) concave for x >= 0 and a
-        // nonnegative affine function g, which may also depend on x
+        // The relative entropy u * log(u/h) is convex and u * log(h/u) = -u * log(u/h) concave for u >= 0 and a
+        // nonnegative affine function h, since (u, w) -> u * log(u/w) is jointly convex
         auto isPositiveMultiple = [&](const NonlinearExpressionPtr& expression)
         {
-            auto linearTermAndConstant = getAsLinearTermPlusConstant(expression);
-
-            return (linearTermAndConstant && std::get<1>(*linearTermAndConstant) == variable
-                && std::get<0>(*linearTermAndConstant) > 0 && std::get<2>(*linearTermAndConstant) == 0.0);
+            auto offsetAndRatio = getOffsetAndRatio(expression);
+            return (offsetAndRatio && offsetAndRatio->first == 0.0 && offsetAndRatio->second > 0);
         };
 
         auto isNonnegativeAffine = [](const NonlinearExpressionPtr& expression)
@@ -249,7 +278,7 @@ E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const Nonl
             return (expression->getConvexity() == E_Convexity::Linear && bounds.l() >= 0 && bounds.u() > 0);
         };
 
-        if(variable->lowerBound >= 0)
+        if(factor->getBounds().l() >= 0)
         {
             if(isPositiveMultiple(quotient->firstChild) && isNonnegativeAffine(quotient->secondChild))
                 return (E_Convexity::Convex);
@@ -259,14 +288,10 @@ E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const Nonl
         }
     }
 
-    // x * log(a + b*x) with a >= 0; then a + bx > 0 gives 2a + bx > 0
-    if(auto linearTermAndConstant = getAsLinearTermPlusConstant(logArgument); linearTermAndConstant)
-    {
-        auto [coefficient, argumentVariable, constant] = *linearTermAndConstant;
-
-        if(argumentVariable == variable && constant >= 0 && coefficient != 0.0)
-            return (coefficient > 0 ? E_Convexity::Convex : E_Convexity::Concave);
-    }
+    // u * log(a + b*u) with a >= 0; then a + bu > 0 gives 2a + bu > 0
+    if(auto offsetAndRatio = getOffsetAndRatio(logArgument);
+        offsetAndRatio && offsetAndRatio->first >= 0 && offsetAndRatio->second != 0.0)
+        return (offsetAndRatio->second > 0 ? E_Convexity::Convex : E_Convexity::Concave);
 
     return (E_Convexity::Unknown);
 }
