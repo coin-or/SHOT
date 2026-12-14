@@ -351,6 +351,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `(0.001 + 0.999*b)*exp(x/(0.001 + 0.999*b))` from a hull reformulation, is
   no longer multiplied out when simplified. Before, its terms were not
   recognized as convex, also for squares and logarithms ([#409]).
+- A quadratic constraint that is a second-order cone, `sum a_i*x_i^2 <= c*y*z`
+  with `y, z >= 0` or `sum a_i*x_i^2 <= c*y^2` with `y >= 0`, is rewritten in
+  the reformulated problem as a convex Euclidean norm constraint when it is not
+  given to the MIP solver. Before, such a constraint was regarded as
+  nonconvex, since its function is not convex, and SHOT with, e.g., HiGHS
+  stopped far from the optimum, e.g., for perspective formulations of on/off
+  constraints. The setting `Model.Reformulation.Quadratics.SecondOrderCones`
+  turns this off ([#408]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -801,6 +809,7 @@ Changes since SHOT 1.1.
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [#405]: https://github.com/coin-or/SHOT/pull/405
 [#406]: https://github.com/coin-or/SHOT/pull/406
+[#408]: https://github.com/coin-or/SHOT/pull/408
 [#409]: https://github.com/coin-or/SHOT/pull/409
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
