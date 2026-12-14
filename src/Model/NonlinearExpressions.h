@@ -188,6 +188,10 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
 // inverse is convex, and with degree at most one it is concave itself.
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
 
+// The convexity of x * log(g) for a variable x, which is known if g = a + b*x with a >= 0: x * log(a + b*x) has the
+// second derivative b(2a + bx)/(a + bx)^2, which has the sign of b where a + bx > 0
+E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const NonlinearExpressionPtr& logArgument);
+
 // The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
 // e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
 std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
@@ -3428,6 +3432,32 @@ public:
             {
                 constantFactor *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
                 numberOfConstantFactors++;
+            }
+        }
+
+        if(static_cast<int>(children.size()) - numberOfConstantFactors == 2 && constantFactor != 0.0)
+        {
+            // Products of a variable and a logarithm, e.g., x * log(a + b*x)
+            ExpressionVariablePtr variableFactor;
+            std::shared_ptr<ExpressionLog> logFactor;
+
+            for(auto& C : children)
+            {
+                if(C->getType() == E_NonlinearExpressionTypes::Variable)
+                    variableFactor = std::dynamic_pointer_cast<ExpressionVariable>(C);
+                else if(C->getType() == E_NonlinearExpressionTypes::Log)
+                    logFactor = std::dynamic_pointer_cast<ExpressionLog>(C);
+            }
+
+            if(variableFactor && logFactor)
+            {
+                auto convexity = getVariableTimesLogConvexity(variableFactor->variable, logFactor->child);
+
+                if(convexity == E_Convexity::Convex)
+                    return (constantFactor > 0 ? E_Convexity::Convex : E_Convexity::Concave);
+
+                if(convexity == E_Convexity::Concave)
+                    return (constantFactor > 0 ? E_Convexity::Concave : E_Convexity::Convex);
             }
         }
 

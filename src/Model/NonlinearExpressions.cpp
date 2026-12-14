@@ -222,6 +222,30 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
     return (isPerspectiveConvex(expression, sign, linearCoefficient, linearVariable, constant));
 }
 
+E_Convexity getVariableTimesLogConvexity(const VariablePtr& variable, const NonlinearExpressionPtr& logArgument)
+{
+    // x * log(g/c) = x * log(g) - log(c) * x for a positive constant c
+    if(logArgument->getType() == E_NonlinearExpressionTypes::Divide)
+    {
+        auto quotient = std::dynamic_pointer_cast<ExpressionDivide>(logArgument);
+
+        if(quotient->secondChild->getType() == E_NonlinearExpressionTypes::Constant
+            && std::dynamic_pointer_cast<ExpressionConstant>(quotient->secondChild)->constant > 0)
+            return (getVariableTimesLogConvexity(variable, quotient->firstChild));
+    }
+
+    // x * log(a + b*x) with a >= 0; then a + bx > 0 gives 2a + bx > 0
+    if(auto linearTermAndConstant = getAsLinearTermPlusConstant(logArgument); linearTermAndConstant)
+    {
+        auto [coefficient, argumentVariable, constant] = *linearTermAndConstant;
+
+        if(argumentVariable == variable && constant >= 0 && coefficient != 0.0)
+            return (coefficient > 0 ? E_Convexity::Convex : E_Convexity::Concave);
+    }
+
+    return (E_Convexity::Unknown);
+}
+
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression)
 {
     std::optional<double> degree;

@@ -312,6 +312,7 @@ bool ModelTestHyperbolicFunctions();
 bool ModelTestAbsoluteValueUpperBound();
 bool ModelTestMinimumAndMaximum();
 bool ModelTestDivideConvexity();
+bool ModelTestLogProductConvexity();
 bool ModelTestLargeQuadraticConvexity();
 bool ModelTestStartingPointAndInfiniteObjective();
 bool ModelTestPolishFromSeveralPoints();
@@ -602,6 +603,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 87:
         passed = ModelTestQuadraticObjectiveDecomposition();
+        break;
+    case 89:
+        passed = ModelTestLogProductConvexity();
         break;
     default:
         passed = false;
@@ -10711,6 +10715,77 @@ bool ModelTestDivideConvexity()
         else
         {
             std::cout << "  The monotonicity of " << C.description << " is as expected.\n";
+        }
+    }
+
+    return passed;
+}
+
+bool ModelTestLogProductConvexity()
+{
+    // Products of a variable and a logarithm, which are convex or concave, but neither factor is
+
+    bool passed = true;
+
+    auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
+    auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 1.0, 5.0);
+
+    auto number = [](double value) { return std::make_shared<SHOT::ExpressionConstant>(value); };
+    auto variable = [](SHOT::VariablePtr V) { return std::make_shared<SHOT::ExpressionVariable>(V); };
+    auto times = [&](double coefficient, SHOT::VariablePtr V)
+    { return std::make_shared<SHOT::ExpressionProduct>(number(coefficient), variable(V)); };
+    auto sum = [](SHOT::NonlinearExpressionPtr first, SHOT::NonlinearExpressionPtr second)
+    { return std::make_shared<SHOT::ExpressionSum>(first, second); };
+    auto log = [](SHOT::NonlinearExpressionPtr argument) { return std::make_shared<SHOT::ExpressionLog>(argument); };
+    auto product
+        = [](SHOT::NonlinearExpressions factors) { return std::make_shared<SHOT::ExpressionProduct>(factors); };
+
+    struct Case
+    {
+        std::string description;
+        SHOT::NonlinearExpressionPtr expression;
+        SHOT::E_Convexity expected;
+    };
+
+    std::vector<Case> cases = {
+        // x * log(a + b*x) with a >= 0 is convex for b > 0 and concave for b < 0
+        { "x*log(0.13 + 13217.5*x) + 2*x*log(1 + x)",
+            sum(product({ variable(x), log(sum(number(0.13), times(13217.5, x))) }),
+                product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log(x)", product({ variable(x), log(variable(x)) }), SHOT::E_Convexity::Convex },
+        { "x*log((1e-20 + x)/0.05)",
+            product({ variable(x),
+                log(std::make_shared<SHOT::ExpressionDivide>(sum(number(1e-20), variable(x)), number(0.05))) }),
+            SHOT::E_Convexity::Convex },
+        { "-3*x*log(1 + 2*x)", product({ number(-3.0), variable(x), log(sum(number(1.0), times(2.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        { "x*log(20 - x)", product({ variable(x), log(sum(number(20.0), times(-1.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        // The second derivative (x - 2)/(x - 1)^2 changes sign
+        { "x*log(-1 + x)", product({ variable(x), log(sum(number(-1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        { "y*log(1 + x)", product({ variable(y), log(sum(number(1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+    };
+
+    for(auto& C : cases)
+    {
+        auto convexity = C.expression->getConvexity();
+
+        // Unknown and nonconvex both mean that the expression is neither convex nor concave
+        bool isAsExpected = (C.expected == SHOT::E_Convexity::Unknown)
+            ? (convexity != SHOT::E_Convexity::Convex && convexity != SHOT::E_Convexity::Concave
+                  && convexity != SHOT::E_Convexity::Linear)
+            : (convexity == C.expected);
+
+        if(!isAsExpected)
+        {
+            std::cout << "  FAILED: " << C.description << " has the convexity " << (int)convexity << ", expected "
+                      << (int)C.expected << ".\n";
+            passed = false;
+        }
+        else
+        {
+            std::cout << "  " << C.description << " classified as expected.\n";
         }
     }
 
