@@ -237,6 +237,9 @@ public:
     };
 };
 
+// The degree of the product of the factors, as for getConcavePowerProductDegree() of a product expression
+std::optional<double> getConcavePowerProductDegree(const NonlinearExpressions& factors);
+
 // Destroys the descendants that are destroyed with an expression one at a time instead of recursively. A sum built by
 // adding one term at a time is as deep as its number of terms, and destroying it recursively would overflow the stack
 void releaseChildren(NonlinearExpressionPtr& child);
@@ -736,6 +739,11 @@ public:
         auto childBounds = child->getBounds();
 
         if(childBounds.l() >= 0 && childConvexity == E_Convexity::Concave)
+            return E_Convexity::Concave;
+
+        // The square root of a product of powers of nonnegative concave functions with degree at most two, e.g.,
+        // sqrt((c - x)*y), is a geometric mean, which is concave
+        if(auto degree = getConcavePowerProductDegree(child); degree && 0.5 * *degree <= 1.0 + 1e-12)
             return E_Convexity::Concave;
 
         return E_Convexity::Unknown;
@@ -2683,7 +2691,52 @@ public:
 
             double exponentValue = secondChild->getBounds().l();
 
-            return getConvexityConstantExponent(exponentValue, baseConvexity, baseBounds);
+            auto convexity = getConvexityConstantExponent(exponentValue, baseConvexity, baseBounds);
+
+            // A power of a product of powers of nonnegative concave functions, e.g., (x*y)^p, is concave if the
+            // degree of the result is at most one, and log-convex for a negative exponent
+            if(convexity != E_Convexity::Convex && convexity != E_Convexity::Concave && convexity != E_Convexity::Linear
+                && exponentValue != 0.0)
+            {
+                if(auto degree = getConcavePowerProductDegree(firstChild))
+                {
+                    if(exponentValue < 0)
+                        return E_Convexity::Convex;
+
+                    if(exponentValue * *degree <= 1.0 + 1e-12)
+                        return E_Convexity::Concave;
+                }
+
+                // A power of the inverse of such a product, (c/h)^p = c^p * h^-p for c > 0
+                NonlinearExpressionPtr denominator;
+
+                if(firstChild->getType() == E_NonlinearExpressionTypes::Invert)
+                {
+                    denominator = std::dynamic_pointer_cast<ExpressionUnary>(firstChild)->child;
+                }
+                else if(firstChild->getType() == E_NonlinearExpressionTypes::Divide)
+                {
+                    auto quotient = std::dynamic_pointer_cast<ExpressionBinary>(firstChild);
+
+                    if(quotient->firstChild->getType() == E_NonlinearExpressionTypes::Constant
+                        && std::dynamic_pointer_cast<ExpressionConstant>(quotient->firstChild)->constant > 0)
+                        denominator = quotient->secondChild;
+                }
+
+                if(denominator)
+                {
+                    if(auto degree = getConcavePowerProductDegree(denominator))
+                    {
+                        if(exponentValue > 0)
+                            return E_Convexity::Convex;
+
+                        if(-exponentValue * *degree <= 1.0 + 1e-12)
+                            return E_Convexity::Concave;
+                    }
+                }
+            }
+
+            return convexity;
         }
         else if(baseMonotonicity == E_Monotonicity::Constant)
         {
@@ -3544,6 +3597,13 @@ public:
 
             if(isConvex)
                 return (E_Convexity::Convex);
+        }
+
+        // A product of powers of nonnegative concave functions with degree at most one, e.g., x^0.3*y^0.7, is concave
+        if(numberOfChildren - numberOfConstantFactors >= 2)
+        {
+            if(auto degree = getConcavePowerProductDegree(children); degree && *degree <= 1.0 + 1e-12)
+                return E_Convexity::Concave;
         }
 
         return E_Convexity::Unknown;
