@@ -10610,6 +10610,25 @@ bool ModelTestDivideConvexity()
         { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
             SHOT::E_Convexity::Unknown },
         { "y/(10 - x)", divide(variable(y), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Unknown },
+        // The square of an affine expression over a positive affine expression is convex, also when the denominator
+        // reaches zero
+        { "(x - y)^2/(20 - x - y) + y^2/(1 + x)",
+            sum(divide(std::make_shared<SHOT::ExpressionSquare>(sum(variable(x), times(-1.0, y))),
+                    sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))),
+                divide(std::make_shared<SHOT::ExpressionSquare>(variable(y)), sum(number(1.0), variable(x)))),
+            SHOT::E_Convexity::Convex },
+        { "x^2/y as a power", divide(std::make_shared<SHOT::ExpressionPower>(variable(x), number(2.0)), variable(y)),
+            SHOT::E_Convexity::Convex },
+        { "x^2/(y - 10)",
+            divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "x^2/(y - 5)", divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        // sqrt(x)^2/y = x/y is neither convex nor concave
+        { "sqrt(x)^2/y",
+            divide(std::make_shared<SHOT::ExpressionSquare>(std::make_shared<SHOT::ExpressionSquareRoot>(variable(x))),
+                variable(y)),
+            SHOT::E_Convexity::Unknown },
     };
 
     for(auto& C : cases)

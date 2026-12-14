@@ -2140,6 +2140,29 @@ public:
             }
         }
 
+        // The quadratic over linear function f(x)^2/g(x), with f and g affine, is convex where g > 0 and concave
+        // where g < 0
+        if(secondChild->getConvexity() == E_Convexity::Linear)
+        {
+            NonlinearExpressionPtr base;
+
+            if(firstChild->getType() == E_NonlinearExpressionTypes::Square)
+            {
+                base = std::dynamic_pointer_cast<ExpressionSquare>(firstChild)->child;
+            }
+            else if(firstChild->getType() == E_NonlinearExpressionTypes::Power)
+            {
+                auto power = std::dynamic_pointer_cast<ExpressionBinary>(firstChild);
+
+                if(power->secondChild->getType() == E_NonlinearExpressionTypes::Constant
+                    && std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant == 2.0)
+                    base = power->firstChild;
+            }
+
+            if(base && base->getConvexity() == E_Convexity::Linear)
+                return (isDenominatorNonnegative ? E_Convexity::Convex : E_Convexity::Concave);
+        }
+
         // Handle x/(c+dx), assuming c+dx > 0
         if((isDenominatorPositive || isDenominatorNegative)
             && firstChild->getType() == E_NonlinearExpressionTypes::Variable
