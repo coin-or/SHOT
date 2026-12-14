@@ -103,6 +103,7 @@ bool ModelTestInverseOfUnboundedDenominator();
 bool ModelTestUndefinedConstraintValue();
 bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
+bool ModelTestSecondOrderConeReformulation();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -602,6 +603,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 87:
         passed = ModelTestQuadraticObjectiveDecomposition();
+        break;
+    case 88:
+        passed = ModelTestSecondOrderConeReformulation();
         break;
     default:
         passed = false;
@@ -14766,4 +14770,238 @@ bool ModelTestQuadraticObjectiveDecomposition()
     }
 
     return passed;
+}
+
+bool ModelTestSecondOrderConeReformulation()
+{
+    // Two cones that share x1 and x2: the rotated cone 2*x1^2 + 2*x2^2 <= 4*t*y with a binary y, and the cone
+    // x1^2 + x2^2 <= 4*s^2, in min t + s s.t. x1 + x2 >= 2. Their quadratic functions are nonconvex, but they are
+    // rewritten as convex Euclidean norm constraints, so the problem is solved as a convex one. The optimum is
+    // 1 + sqrt(2)/2 at x1 = x2 = y = 1, t = 1 and s = sqrt(2)/2.
+
+    bool passed = true;
+
+    auto createProblem = [](SHOT::EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<SHOT::Problem>(env);
+        auto x1 = std::make_shared<SHOT::Variable>("x1", SHOT::E_VariableType::Real, -5.0, 5.0);
+        auto x2 = std::make_shared<SHOT::Variable>("x2", SHOT::E_VariableType::Real, -5.0, 5.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Binary, 0.0, 1.0);
+        auto t = std::make_shared<SHOT::Variable>("t", SHOT::E_VariableType::Real, 0.0, 100.0);
+        auto s = std::make_shared<SHOT::Variable>("s", SHOT::E_VariableType::Real, 0.0, 10.0);
+        problem->add(SHOT::Variables { x1, x2, y, t, s });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, t));
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, s));
+        problem->add(objective);
+
+        auto sum = std::make_shared<SHOT::LinearConstraint>("sum", 2.0, SHOT_DBL_MAX);
+        sum->add(std::make_shared<SHOT::LinearTerm>(1.0, x1));
+        sum->add(std::make_shared<SHOT::LinearTerm>(1.0, x2));
+        problem->add(sum);
+
+        auto rotated = std::make_shared<SHOT::QuadraticConstraint>("rotated", SHOT_DBL_MIN, 0.0);
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(2.0, x1, x1));
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(2.0, x2, x2));
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(-4.0, t, y));
+        problem->add(rotated);
+
+        // Given as 4*s^2 - x1^2 - x2^2 >= 0, which is rewritten with an upper bound when the problem is finalized
+        auto standard = std::make_shared<SHOT::QuadraticConstraint>("standard", 0.0, SHOT_DBL_MAX);
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x1, x1));
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x2, x2));
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(4.0, s, s));
+        problem->add(standard);
+
+        problem->finalize();
+        return (problem);
+    };
+
+    // The detection of the cones, and of some constraints that are not cones
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto problem = createProblem(solver->getEnvironment());
+
+        for(auto& C : problem->quadraticConstraints)
+        {
+            auto cone = C->getSecondOrderCone();
+
+            // The rotated cone is ||(2*sqrt(2)*x1, 2*sqrt(2)*x2, 2*t - 2*y)|| <= 2*t + 2*y and the other one
+            // ||(x1, x2)|| <= 2*s
+            bool isRotated = C->name == "rotated";
+            bool isExpected = cone && cone->normArguments.size() == (isRotated ? 3 : 2)
+                && cone->upperBound.terms.size() == (isRotated ? 2 : 1) && cone->upperBound.constant == 0.0;
+
+            for(size_t i = 0; isExpected && i < cone->normArguments.size(); i++)
+            {
+                auto& argument = cone->normArguments[i];
+                double expected = (i < 2) ? (isRotated ? 2.0 * std::sqrt(2.0) : 1.0) : 2.0;
+
+                isExpected = argument.terms.size() == (i < 2 ? 1 : 2) && argument.constant == 0.0
+                    && std::abs(argument.terms[0].first - expected) < 1e-12;
+            }
+
+            for(size_t i = 0; isExpected && i < cone->upperBound.terms.size(); i++)
+                isExpected = cone->upperBound.terms[i].first == 2.0;
+
+            if(!isExpected)
+            {
+                std::cout << "  FAILED: the constraint " << C->name << " is not detected as the expected cone.\n";
+                passed = false;
+            }
+        }
+
+        auto x1 = problem->getVariable(0);
+        auto x2 = problem->getVariable(1);
+        auto y = problem->getVariable(2);
+        auto t = problem->getVariable(3);
+
+        // x2 may be negative, a term has a linear term, and the right-hand side is not zero
+        auto negativeFactor = std::make_shared<SHOT::QuadraticConstraint>("negativeFactor", SHOT_DBL_MIN, 0.0);
+        negativeFactor->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        negativeFactor->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x2, t));
+
+        auto withLinearTerm = std::make_shared<SHOT::QuadraticConstraint>("withLinearTerm", SHOT_DBL_MIN, 0.0);
+        withLinearTerm->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        withLinearTerm->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, y, t));
+        withLinearTerm->add(std::make_shared<SHOT::LinearTerm>(1.0, x2));
+
+        auto nonzeroBound = std::make_shared<SHOT::QuadraticConstraint>("nonzeroBound", SHOT_DBL_MIN, 1.0);
+        nonzeroBound->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        nonzeroBound->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, y, t));
+
+        for(auto& C : { negativeFactor, withLinearTerm, nonzeroBound })
+        {
+            if(C->getSecondOrderCone())
+            {
+                std::cout << "  FAILED: the constraint " << C->name << " is detected as a cone.\n";
+                passed = false;
+            }
+        }
+    }
+
+    std::vector<SHOT::ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(SHOT::ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        for(bool useConeReformulation : { true, false })
+        {
+            auto solver = std::make_unique<SHOT::Solver>();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Termination.TimeLimit", 30.0);
+            solver->updateSetting("Model.Reformulation.Quadratics.SecondOrderCones", useConeReformulation);
+
+            // The quadratic constraints would otherwise be given to MIP solvers that support nonconvex ones
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
+                static_cast<int>(SHOT::ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
+
+            std::string description = std::string(useConeReformulation ? "with" : "without")
+                + " the cone reformulation and MIP solver " + std::to_string((int)mipSolver);
+
+            if(!solver->setProblem(createProblem(solver->getEnvironment())))
+            {
+                std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto reformulatedProblem = solver->getReformulatedProblem();
+            bool isConvex = reformulatedProblem->properties.convexity == SHOT::E_ProblemConvexity::Convex;
+
+            std::cout << description << ": the reformulated problem is " << (isConvex ? "" : "not ") << "convex\n";
+
+            if(isConvex != useConeReformulation)
+            {
+                std::cout << "  FAILED: the reformulated problem should " << (useConeReformulation ? "" : "not ")
+                          << "be convex.\n";
+                passed = false;
+                continue;
+            }
+
+            if(!useConeReformulation)
+                continue;
+
+            // The reformulated constraints have the same feasible set as the cones. The bound tightening can fix y to
+            // 1, since the problem is infeasible for y = 0, so the points are within these bounds.
+            auto originalProblem = solver->getEnvironment()->problem;
+            std::vector<SHOT::VectorDouble> points
+                = { { 1.0, 1.0, 1.0, 1.0, 0.75 }, { 1.0, 1.0, 1.0, 0.9, 0.75 }, { 1.0, 1.0, 1.0, 0.95, 0.7 },
+                      { 0.0, 0.0, 1.0, 0.0, 0.0 }, { -2.0, 1.0, 1.0, 2.5, 1.2 }, { -2.0, 1.0, 1.0, 2.6, 1.1 } };
+
+            for(auto& C : originalProblem->quadraticConstraints)
+            {
+                SHOT::NumericConstraintPtr reformulated;
+
+                for(auto& RC : reformulatedProblem->numericConstraints)
+                {
+                    if(RC->name == C->name)
+                        reformulated = RC;
+                }
+
+                if(!reformulated || reformulated->properties.convexity != SHOT::E_Convexity::Convex)
+                {
+                    std::cout << "  FAILED: the constraint " << C->name << " is not reformulated as convex.\n";
+                    passed = false;
+                    continue;
+                }
+
+                for(auto& P : points)
+                {
+                    auto reformulatedPoint = P;
+                    reformulatedPoint.resize(reformulatedProblem->properties.numberOfVariables, 0.0);
+
+                    bool isFeasible = C->calculateFunctionValue(P) <= C->valueRHS + 1e-10;
+                    bool isReformulatedFeasible
+                        = reformulated->calculateFunctionValue(reformulatedPoint) <= reformulated->valueRHS + 1e-10;
+
+                    if(isFeasible != isReformulatedFeasible)
+                    {
+                        std::cout << "  FAILED: the constraint " << C->name
+                                  << " and its reformulation differ in feasibility at a point.\n";
+                        passed = false;
+                    }
+                }
+            }
+
+            if(!solver->solveProblem())
+            {
+                std::cout << "  FAILED: the problem could not be solved.\n";
+                passed = false;
+                continue;
+            }
+
+            auto primalSolutions = solver->getPrimalSolutions();
+            double dualBound = solver->getEnvironment()->results->getCurrentDualBound();
+            double optimum = 1.0 + std::sqrt(2.0) / 2.0;
+
+            if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+                || std::abs(dualBound - optimum) > 2e-3)
+            {
+                std::cout << "  FAILED: expected the objective and dual bound " << optimum << ", got "
+                          << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << " and "
+                          << dualBound << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
 }

@@ -722,6 +722,10 @@ void Solver::initializeSettings()
         "a million (0 = no limit)",
         0.0, SHOT_DBL_MAX);
 
+    env->settings->createSetting("Model.Reformulation.Quadratics.SecondOrderCones", true,
+        "Rewrite a quadratic constraint that is a second-order cone, e.g., sum a_i*x_i^2 <= c*y*z with y,z >= 0, as "
+        "a convex Euclidean norm constraint if it is not given to the MIP solver");
+
     // Modeling system settings
 
     env->settings->createSettingGroup("ModelingSystem", "", "Modeling system",

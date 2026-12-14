@@ -413,6 +413,22 @@ in this codebase — add to this list as you find more.
   `-(mu^T x)^2 <= z` next to `(mu^T x)^2 <= z`). Remove the constraint from a
   copy of the model and rerun before blaming it.
 
+### Convex sets with nonconvex functions
+
+- A constraint can describe a convex set although its function is not
+  convex, e.g. the rotated second-order cone `x^2 - y*z <= 0` with
+  `y, z >= 0`, whose function has the Hessian eigenvalues 2, 1 and -1. Do not
+  mark such a constraint as convex in `properties.convexity`. ESH, ECP, the
+  polyhedral outer approximation of the bound tightening, the interior-point
+  LP and `DualSolver` take gradient cuts of the function of every constraint
+  marked convex, and these cuts are only valid at points on the boundary:
+  at `x = 1, y = z = 0` the cut is `2x <= 1`, which cuts off the feasible
+  point `x = y = z = 1`. Rewrite the constraint in the reformulated problem
+  instead, with a function that is convex, as
+  `TaskReformulateProblem::reformulateSecondOrderCone` does with a Euclidean
+  norm, so that the original problem stays nonconvex and the cuts come from
+  the convex function.
+
 ### Equality constraints and ranges
 
 - A constraint with both bounds, `L <= f(x) <= U`, is one constraint in the
