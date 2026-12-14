@@ -10592,6 +10592,24 @@ bool ModelTestDivideConvexity()
         { "x/(2*x + 1)", divide(variable(x), sum(times(2.0, x), number(1.0))), SHOT::E_Convexity::Concave },
         { "x/(20 - x)", divide(variable(x), sum(number(20.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
         { "x/(-20 + x)", divide(variable(x), sum(number(-20.0), variable(x))), SHOT::E_Convexity::Concave },
+        // A linear or concave denominator whose bounds reach zero, as 10 - x with x <= 10, gives a function that tends
+        // to infinity at the boundary of its domain, which is still convex or concave
+        { "1/(10 - x)", divide(number(1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
+        { "1/(10 - x) + 2/(20 - x - y)",
+            sum(divide(number(1.0), sum(number(10.0), times(-1.0, x))),
+                divide(number(2.0), sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/(y - 10)", divide(number(1.0), sum(variable(y), number(-10.0))), SHOT::E_Convexity::Concave },
+        { "-1/(10 - x)", divide(number(-1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Concave },
+        { "1/y as an inverse", std::make_shared<SHOT::ExpressionInvert>(variable(y)), SHOT::E_Convexity::Convex },
+        { "1/(y - 10) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "1/(y - 5)", divide(number(1.0), sum(variable(y), number(-5.0))), SHOT::E_Convexity::Unknown },
+        { "1/(y - 5) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
+            SHOT::E_Convexity::Unknown },
+        { "y/(10 - x)", divide(variable(y), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Unknown },
     };
 
     for(auto& C : cases)

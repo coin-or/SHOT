@@ -558,16 +558,21 @@ public:
         auto childConvexity = child->getConvexity();
         auto bounds = child->getBounds();
 
-        if((bounds.l() <= 0.0 && bounds.u() >= 0))
+        // The bounds of the child may reach zero, e.g., 1/(c-x) with x <= c, since the function then tends to
+        // infinity at the boundary of its domain, but they may not contain zero in their interior
+        if(!(bounds.l() >= 0.0 && bounds.u() > 0.0) && !(bounds.u() <= 0.0 && bounds.l() < 0.0))
             return E_Convexity::Unknown;
 
-        if(bounds.l() > 0 && childConvexity == E_Convexity::Concave)
+        if(bounds.l() >= 0 && childConvexity == E_Convexity::Concave)
             return E_Convexity::Convex;
 
-        if(bounds.l() > 0 && childConvexity == E_Convexity::Linear)
+        if(bounds.l() >= 0 && childConvexity == E_Convexity::Linear)
             return E_Convexity::Convex;
 
-        if(bounds.l() < 0 && childConvexity == E_Convexity::Convex)
+        if(bounds.u() <= 0 && childConvexity == E_Convexity::Convex)
+            return E_Convexity::Concave;
+
+        if(bounds.u() <= 0 && childConvexity == E_Convexity::Linear)
             return E_Convexity::Concave;
 
         return E_Convexity::Unknown;
@@ -2073,23 +2078,31 @@ public:
         auto bounds1 = firstChild->getBounds();
         auto bounds2 = secondChild->getBounds();
 
-        if(bounds2.l() * bounds2.u() <= 0)
+        bool isDenominatorPositive = (bounds2.l() > 0);
+        bool isDenominatorNegative = (bounds2.u() < 0);
+
+        // A nonconstant denominator may reach zero, e.g., in 1/(c-x) with x <= c, since the function then tends to
+        // infinity at the boundary of its domain, but its bounds may not contain zero in their interior
+        bool isDenominatorNonnegative = (bounds2.l() >= 0 && bounds2.u() > 0);
+        bool isDenominatorNonpositive = (bounds2.u() <= 0 && bounds2.l() < 0);
+
+        if(!isDenominatorNonnegative && !isDenominatorNonpositive)
             return E_Convexity::Unknown;
 
         if(child2Monotonicity == E_Monotonicity::Constant)
         {
             auto child1Convexity = firstChild->getConvexity();
 
-            if(child1Convexity == E_Convexity::Convex && bounds2.l() > 0)
+            if(child1Convexity == E_Convexity::Convex && isDenominatorPositive)
                 return E_Convexity::Convex;
 
-            if(child1Convexity == E_Convexity::Concave && bounds2.u() < 0)
+            if(child1Convexity == E_Convexity::Concave && isDenominatorNegative)
                 return E_Convexity::Convex;
 
-            if(child1Convexity == E_Convexity::Concave && bounds2.l() > 0)
+            if(child1Convexity == E_Convexity::Concave && isDenominatorPositive)
                 return E_Convexity::Concave;
 
-            if(child1Convexity == E_Convexity::Convex && bounds2.u() < 0)
+            if(child1Convexity == E_Convexity::Convex && isDenominatorNegative)
                 return E_Convexity::Concave;
         }
 
@@ -2099,36 +2112,37 @@ public:
 
             if(bounds1.l() >= 0)
             {
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Concave)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
                     return E_Convexity::Convex;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Convex;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Convex)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
                     return E_Convexity::Concave;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Concave;
             }
             else
             {
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Convex)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
                     return E_Convexity::Convex;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Convex;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Concave)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
                     return E_Convexity::Concave;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Concave;
             }
         }
 
         // Handle x/(c+dx), assuming c+dx > 0
-        if(firstChild->getType() == E_NonlinearExpressionTypes::Variable
+        if((isDenominatorPositive || isDenominatorNegative)
+            && firstChild->getType() == E_NonlinearExpressionTypes::Variable
             && secondChild->getType() == E_NonlinearExpressionTypes::Sum && secondChild->getNumberOfChildren() == 2)
         {
             auto sum = std::dynamic_pointer_cast<ExpressionGeneral>(secondChild);
@@ -2239,7 +2253,7 @@ public:
             // its bounds do not contain zero
             if(isValid)
             {
-                double denominatorSign = (bounds2.l() > 0) ? 1.0 : -1.0;
+                double denominatorSign = isDenominatorPositive ? 1.0 : -1.0;
                 double sign = constant * coefficient * denominatorSign;
 
                 if(sign < 0)
