@@ -6784,9 +6784,11 @@ bool ModelTestPerspectiveConvexity()
     // The perspective is convex, but the expression must be recognised as such for the problem to be treated as convex.
     // The terms may appear in any order, e.g. log(x/s + 1), and the scaled function may contain constants and squared
     // affine expressions. The linear factor can also be a variable, e.g., an auxiliary variable w = s from the
-    // extraction of arguments, and the product can have a constant factor, e.g., -1.2 * w * log(y/w + 1). Concave
-    // scaled functions, a linear factor that can be zero and a linear factor with a nonlinear term must not be
-    // classified as convex.
+    // extraction of arguments, and the product can have a constant factor, e.g., -1.2 * w * log(y/w + 1). The
+    // perspective s * exp(x/s) of the exponential function, i.e., the exponential cone s * exp(x/s) <= t, is convex as
+    // well. Concave scaled functions, a linear factor that can be zero and a linear factor with a nonlinear term must
+    // not be classified as convex. A problem with two exponential perspectives that share the linear factor is convex
+    // and solved to its optimum with every MIP solver.
 
     bool passed = true;
 
@@ -6902,6 +6904,40 @@ bool ModelTestPerspectiveConvexity()
             false },
         { "w * exp(x) (not a perspective)",
             std::make_shared<ExpressionProduct>(variable(w), std::make_shared<ExpressionExp>(variable(x))), false },
+        { "s * (exp(x/s) + exp(-0.5*y/s + 1)) (exponential)",
+            std::make_shared<ExpressionProduct>(s(),
+                std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(scaled(x)),
+                    std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
+                        std::make_shared<ExpressionProduct>(number(-0.5), scaled(y)), number(1.0))))),
+            true },
+        { "(exp(x/s) + (y/s)^2 - log(x/s + 1)) * s (mixed)",
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionSum>(NonlinearExpressions({ std::make_shared<ExpressionExp>(scaled(x)),
+                    std::make_shared<ExpressionSquare>(scaled(y)),
+                    std::make_shared<ExpressionNegate>(
+                        std::make_shared<ExpressionLog>(std::make_shared<ExpressionSum>(scaled(x), number(1.0)))) })),
+                s()),
+            true },
+        { "2 * w * exp(x/w) (variable factor)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(2.0), variable(w),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(w))) })),
+            true },
+        { "-s * exp(x/s) (concave exponential)",
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionNegate>(std::make_shared<ExpressionExp>(scaled(x))), s()),
+            false },
+        { "z * exp(x/z) (variable factor can be zero)",
+            std::make_shared<ExpressionProduct>(variable(z),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(z)))),
+            false },
+        { "w * exp(x/c) (different denominator)",
+            std::make_shared<ExpressionProduct>(variable(w),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(c)))),
+            false },
+        { "s * exp((x/s)^2) (nonlinear argument)",
+            std::make_shared<ExpressionProduct>(
+                s(), std::make_shared<ExpressionExp>(std::make_shared<ExpressionSquare>(scaled(x)))),
+            false },
     };
 
     for(auto& C : cases)
@@ -6914,6 +6950,123 @@ bool ModelTestPerspectiveConvexity()
         if(isConvex != C.expectConvex)
         {
             std::cout << "  FAILED: " << C.description << " was not classified as expected.\n";
+            passed = false;
+        }
+    }
+
+    // min t - 4b s.t. s * exp(x/s) + s * exp(y/s) <= t, x + y >= b and x + y <= 2b with s = 0.001 + 0.999b, a hull
+    // reformulation of exp(x) + exp(y) <= t for b = 1. The perspectives are not multiplied out when the problem is
+    // simplified. The optimum is 2 * exp(0.5) - 4 at b = 1 and x = y = 0.5, and b = 0 gives 0.002.
+    auto createProblem = [&](EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<Problem>(env);
+
+        auto pb = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto px = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+        auto py = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 2.0);
+        auto pt = std::make_shared<Variable>("t", E_VariableType::Real, 0.0, 100.0);
+        problem->add({ pb, px, py, pt });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, pt));
+        objective->add(std::make_shared<LinearTerm>(-4.0, pb));
+        problem->add(objective);
+
+        auto factor = [&]()
+        {
+            return std::make_shared<ExpressionSum>(
+                number(0.001), std::make_shared<ExpressionProduct>(number(0.999), variable(pb)));
+        };
+
+        auto perspective = [&](VariablePtr v)
+        {
+            return std::make_shared<ExpressionProduct>(
+                factor(), std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(v), factor())));
+        };
+
+        LinearTerms epigraphTerms;
+        epigraphTerms.add(std::make_shared<LinearTerm>(-1.0, pt));
+        problem->add(std::make_shared<NonlinearConstraint>("exponential", epigraphTerms,
+            std::make_shared<ExpressionSum>(perspective(px), perspective(py)), SHOT_DBL_MIN, 0.0));
+
+        auto lower = std::make_shared<LinearConstraint>("lower", 0.0, SHOT_DBL_MAX);
+        lower->add(std::make_shared<LinearTerm>(1.0, px));
+        lower->add(std::make_shared<LinearTerm>(1.0, py));
+        lower->add(std::make_shared<LinearTerm>(-1.0, pb));
+        problem->add(lower);
+
+        auto onOff = std::make_shared<LinearConstraint>("onOff", SHOT_DBL_MIN, 0.0);
+        onOff->add(std::make_shared<LinearTerm>(1.0, px));
+        onOff->add(std::make_shared<LinearTerm>(1.0, py));
+        onOff->add(std::make_shared<LinearTerm>(-2.0, pb));
+        problem->add(onOff);
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Termination.TimeLimit", 30.0);
+
+        std::string description = "exponential perspectives with MIP solver " + std::to_string((int)mipSolver);
+
+        if(!solver->setProblem(createProblem(solver->getEnvironment())))
+        {
+            std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        auto env = solver->getEnvironment();
+
+        if(env->problem->properties.convexity != E_ProblemConvexity::Convex
+            || env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex)
+        {
+            std::cout << "  FAILED: " << description << ": the problem is not classified as convex.\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  FAILED: " << description << ": the problem could not be solved.\n";
+            passed = false;
+            continue;
+        }
+
+        auto primalSolutions = solver->getPrimalSolutions();
+        double dualBound = env->results->getCurrentDualBound();
+        double optimum = 2.0 * std::exp(0.5) - 4.0;
+
+        std::cout << "  " << description << ": "
+                  << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << ", dual bound "
+                  << dualBound << " (expected " << optimum << ")\n";
+
+        if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+            || std::abs(dualBound - optimum) > 5e-3)
+        {
+            std::cout << "  FAILED: " << description << ": the objective or dual bound is not the optimum.\n";
             passed = false;
         }
     }
