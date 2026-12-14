@@ -426,6 +426,8 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     useNonconvexQuadraticObjective = retainObjective && capabilities->nonconvexQuadraticObjective;
     useConvexQuadraticConstraints = retainConstraints && capabilities->convexQuadraticConstraints;
     useNonconvexQuadraticConstraints = retainNonconvex && capabilities->nonconvexQuadraticConstraints;
+    useSecondOrderConeReformulation
+        = env->settings->getSetting<bool>("Model.Reformulation.Quadratics.SecondOrderCones");
 
     // Gurobi's PSDTol is configured from SHOT's eigenvalue tolerance. This numerical acceptance rule is separate
     // from support for genuinely nonconvex quadratic constraints.
@@ -1791,6 +1793,12 @@ NumericConstraints TaskReformulateProblem::reformulateConstraint(NumericConstrai
     if(isFunctionConvexityUserSpecified)
         return (NumericConstraints({ copyConstraintWithUserSpecifiedConvexity(C) }));
 
+    if(isQuadraticConstraint && useSecondOrderConeReformulation)
+    {
+        if(auto cone = std::dynamic_pointer_cast<QuadraticConstraint>(C)->getSecondOrderCone())
+            return (NumericConstraints({ reformulateSecondOrderCone(C, *cone) }));
+    }
+
     // Constraint is to be regarded as nonlinear
 
     // The auxiliary variables introduced below are only bounded from one direction by their constraints, which is
@@ -2356,6 +2364,62 @@ void TaskReformulateProblem::copyObjectiveFunctionWithUserSpecifiedConvexity()
     objective->setFunctionConvexity(isSignReversed ? Utilities::negateConvexity(userConvexity) : userConvexity);
 
     reformulatedProblem->add(std::move(objective));
+}
+
+NumericConstraintPtr TaskReformulateProblem::reformulateSecondOrderCone(
+    const NumericConstraintPtr& C, const SecondOrderCone& cone)
+{
+    // The cone ||(f_1(x), ..., f_k(x))|| <= g(x) is written as sqrt(f_1(x)^2 + ... + f_k(x)^2) - g(x) <= 0. The squares
+    // under the square root are always in a sum, also when there is only one, since the norm is detected as convex
+    // from the squares in a sum.
+    auto getVariable = [&](const VariablePtr& variable)
+    { return (std::make_shared<ExpressionVariable>(reformulatedProblem->getVariable(variable->getIndex()))); };
+
+    NonlinearExpressions squares;
+
+    for(auto& argument : cone.normArguments)
+    {
+        // a*x is squared as a^2*x^2, and other functions as (sum_j a_j*x_j + b)^2
+        if(argument.terms.size() == 1 && argument.constant == 0.0)
+        {
+            auto& [coefficient, variable] = argument.terms.front();
+
+            squares.add(
+                std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient * coefficient),
+                    std::make_shared<ExpressionSquare>(getVariable(variable))));
+
+            continue;
+        }
+
+        NonlinearExpressions affineTerms;
+
+        for(auto& [coefficient, variable] : argument.terms)
+        {
+            if(coefficient == 1.0)
+                affineTerms.add(getVariable(variable));
+            else
+                affineTerms.add(std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(coefficient), getVariable(variable)));
+        }
+
+        if(argument.constant != 0.0)
+            affineTerms.add(std::make_shared<ExpressionConstant>(argument.constant));
+
+        squares.add(std::make_shared<ExpressionSquare>(std::make_shared<ExpressionSum>(affineTerms)));
+    }
+
+    auto constraint = std::make_shared<NonlinearConstraint>(C->name, SHOT_DBL_MIN, 0.0);
+    constraint->properties.classification = E_ConstraintClassification::Nonlinear;
+    constraint->ownerProblem = reformulatedProblem;
+
+    for(auto& [coefficient, variable] : cone.upperBound.terms)
+        constraint->add(
+            std::make_shared<LinearTerm>(-coefficient, reformulatedProblem->getVariable(variable->getIndex())));
+
+    constraint->constant = -cone.upperBound.constant;
+    constraint->add(std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSum>(squares)));
+
+    return (constraint);
 }
 
 NumericConstraintPtr TaskReformulateProblem::copyConstraintWithUserSpecifiedConvexity(const NumericConstraintPtr& C)
