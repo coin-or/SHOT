@@ -344,6 +344,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   recurses. Collecting the variables of an expression is no longer quadratic
   in their number, so that `finalize()` of a sum of 100000 terms takes about
   1 s instead of minutes ([#405]).
+- The perspective `s*exp(x/s)` of the exponential function with a positive
+  linear factor `s`, i.e., the exponential cone `s*exp(x/s) <= t`, is
+  classified as convex, like the perspectives of squares and logarithms.
+  A perspective written as one product with the linear factor, e.g.,
+  `(0.001 + 0.999*b)*exp(x/(0.001 + 0.999*b))` from a hull reformulation, is
+  no longer multiplied out when simplified. Before, its terms were not
+  recognized as convex, also for squares and logarithms ([#409]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -794,6 +801,7 @@ Changes since SHOT 1.1.
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [#405]: https://github.com/coin-or/SHOT/pull/405
 [#406]: https://github.com/coin-or/SHOT/pull/406
+[#409]: https://github.com/coin-or/SHOT/pull/409
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
