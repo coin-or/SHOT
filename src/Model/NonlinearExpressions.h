@@ -189,6 +189,12 @@ bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearC
 // inverse is convex, and with degree at most one it is concave itself.
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
 
+// The degree a_1 + ... + a_n if the expression is c / (g_1^a_1 * ... * g_n^a_n) with c > 0, a_i > 0 and nonnegative
+// concave (or affine) functions g_i, e.g., 2 * x^-0.5 * y^-1, or zero for a positive constant. A sum of such terms
+// t_i to a power p < 0 is concave if -p times the degree of each term is at most one, since it is the power mean
+// (u_1^-r + ... + u_n^-r)^(-1/r) with r = -1/p > 0, which is concave and nondecreasing, of the concave u_i = t_i^p.
+std::optional<double> getInversePowerProductDegree(const NonlinearExpressionPtr& expression);
+
 // The convexity of u * log(g) for an affine function u, which is known if g = a + b*u with a >= 0: u * log(a + b*u)
 // has the second derivative b(2a + bu)/(a + bu)^2 in u, which has the sign of b where a + bu > 0. It is also known for
 // the relative entropy, g = u/h or g = h/u with h affine.
@@ -2733,6 +2739,34 @@ public:
                         if(-exponentValue * *degree <= 1.0 + 1e-12)
                             return E_Convexity::Concave;
                     }
+                }
+
+                // A negative power of a sum of terms c_i / h_i, e.g., the constant elasticity of substitution function
+                // (a*x^-r + b*y^-r)^(-1/r) for r > 0
+                if(exponentValue < 0)
+                {
+                    NonlinearExpressions terms;
+
+                    if(firstChild->getType() == E_NonlinearExpressionTypes::Sum)
+                        terms = std::dynamic_pointer_cast<ExpressionGeneral>(firstChild)->children;
+                    else
+                        terms.add(firstChild);
+
+                    bool isConcave = terms.size() > 0;
+
+                    for(auto& T : terms)
+                    {
+                        auto degree = getInversePowerProductDegree(T);
+
+                        if(!degree || -exponentValue * *degree > 1.0 + 1e-12)
+                        {
+                            isConcave = false;
+                            break;
+                        }
+                    }
+
+                    if(isConcave)
+                        return E_Convexity::Concave;
                 }
             }
 

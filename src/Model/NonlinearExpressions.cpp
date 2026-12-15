@@ -395,6 +395,75 @@ std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr&
     return (std::nullopt);
 }
 
+std::optional<double> getInversePowerProductDegree(const NonlinearExpressionPtr& expression)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+    {
+        if(std::dynamic_pointer_cast<ExpressionConstant>(expression)->constant > 0)
+            return (0.0);
+
+        return (std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::Product:
+    {
+        double totalDegree = 0.0;
+
+        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+        {
+            auto childDegree = getInversePowerProductDegree(C);
+
+            if(!childDegree)
+                return (std::nullopt);
+
+            totalDegree += *childDegree;
+        }
+
+        return (totalDegree);
+    }
+
+    case E_NonlinearExpressionTypes::Invert:
+        return (getConcavePowerProductDegree(std::dynamic_pointer_cast<ExpressionInvert>(expression)->child));
+
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto quotient = std::dynamic_pointer_cast<ExpressionDivide>(expression);
+        auto numeratorDegree = getInversePowerProductDegree(quotient->firstChild);
+
+        if(!numeratorDegree)
+            return (std::nullopt);
+
+        if(auto denominatorDegree = getConcavePowerProductDegree(quotient->secondChild))
+            return (*numeratorDegree + *denominatorDegree);
+
+        return (std::nullopt);
+    }
+
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = std::dynamic_pointer_cast<ExpressionPower>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double exponent = std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant;
+
+        if(exponent >= 0)
+            return (std::nullopt);
+
+        if(auto childDegree = getConcavePowerProductDegree(power->firstChild))
+            return (-exponent * *childDegree);
+
+        return (std::nullopt);
+    }
+
+    default:
+        return (std::nullopt);
+    }
+}
+
 std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
     const NonlinearExpressionPtr& expression)
 {

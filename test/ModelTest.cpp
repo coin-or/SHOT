@@ -10845,6 +10845,14 @@ bool ModelTestLogAndPowerProductConvexity()
             sum(power(divide(number(2.0), product({ variable(x), variable(y) })), -0.5),
                 power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -0.25)),
             SHOT::E_Convexity::Concave },
+        // A negative power p of a sum of terms c / h with concave products of powers h is concave if -p times the
+        // degree of each h is at most one, as the constant elasticity of substitution function
+        { "(0.8*x^-0.5 + 0.3*x^-0.25*y^-0.25)^-2 + (0.6 + 2/(x*y))^-0.5",
+            sum(power(sum(product({ number(0.8), power(variable(x), -0.5) }),
+                          product({ number(0.3), power(variable(x), -0.25), power(variable(y), -0.25) })),
+                    -2.0),
+                power(sum(number(0.6), divide(number(2.0), product({ variable(x), variable(y) }))), -0.5)),
+            SHOT::E_Convexity::Concave },
         // A negative power of a positive concave or a negative convex function is convex, but a negative power of a
         // positive convex function, e.g., 1/(1 + z^2), which has inflection points, is neither convex nor concave
         { "(20 - x)^-1 + (20 - x - y)^-2 + (z - 3)^-2",
@@ -10863,6 +10871,11 @@ bool ModelTestLogAndPowerProductConvexity()
         { "(1 + z^2)^-0.5", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -0.5),
             SHOT::E_Convexity::Unknown },
         { "(1/(x*y))^-1", power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -1.0),
+            SHOT::E_Convexity::Unknown },
+        // (1/x + 1/y)^-2 is the square of half the harmonic mean, and z may be negative in (1/x + 1/z)^-0.5
+        { "(x^-1 + y^-1)^-2", power(sum(power(variable(x), -1.0), power(variable(y), -1.0)), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(x^-1 + z^-1)^-0.5", power(sum(power(variable(x), -1.0), power(variable(z), -1.0)), -0.5),
             SHOT::E_Convexity::Unknown },
         { "x^0.6*y^0.6", product({ power(variable(x), 0.6), power(variable(y), 0.6) }), SHOT::E_Convexity::Unknown },
         { "(x*y)^2", power(product({ variable(x), variable(y) }), 2.0), SHOT::E_Convexity::Unknown },
