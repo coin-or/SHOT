@@ -313,6 +313,7 @@ bool ModelTestHyperbolicFunctions();
 bool ModelTestAbsoluteValueUpperBound();
 bool ModelTestMinimumAndMaximum();
 bool ModelTestDivideConvexity();
+bool ModelTestLogAndPowerProductConvexity();
 bool ModelTestLargeQuadraticConvexity();
 bool ModelTestStartingPointAndInfiniteObjective();
 bool ModelTestPolishFromSeveralPoints();
@@ -606,6 +607,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 88:
         passed = ModelTestSecondOrderConeReformulation();
+        break;
+    case 89:
+        passed = ModelTestLogAndPowerProductConvexity();
         break;
     default:
         passed = false;
@@ -10749,6 +10753,71 @@ bool ModelTestDivideConvexity()
         { "x/(2*x + 1)", divide(variable(x), sum(times(2.0, x), number(1.0))), SHOT::E_Convexity::Concave },
         { "x/(20 - x)", divide(variable(x), sum(number(20.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
         { "x/(-20 + x)", divide(variable(x), sum(number(-20.0), variable(x))), SHOT::E_Convexity::Concave },
+        // A linear or concave denominator whose bounds reach zero, as 10 - x with x <= 10, gives a function that tends
+        // to infinity at the boundary of its domain, which is still convex or concave
+        { "1/(10 - x)", divide(number(1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
+        { "1/(10 - x) + 2/(20 - x - y)",
+            sum(divide(number(1.0), sum(number(10.0), times(-1.0, x))),
+                divide(number(2.0), sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/(y - 10)", divide(number(1.0), sum(variable(y), number(-10.0))), SHOT::E_Convexity::Concave },
+        { "-1/(10 - x)", divide(number(-1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Concave },
+        { "1/y as an inverse", std::make_shared<SHOT::ExpressionInvert>(variable(y)), SHOT::E_Convexity::Convex },
+        { "1/(y - 10) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "1/(y - 5)", divide(number(1.0), sum(variable(y), number(-5.0))), SHOT::E_Convexity::Unknown },
+        { "1/(y - 5) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        { "y/(10 - x)", divide(variable(y), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Unknown },
+        // The square of an affine expression over a positive affine expression is convex, also when the denominator
+        // reaches zero
+        { "(x - y)^2/(20 - x - y) + y^2/(1 + x)",
+            sum(divide(std::make_shared<SHOT::ExpressionSquare>(sum(variable(x), times(-1.0, y))),
+                    sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))),
+                divide(std::make_shared<SHOT::ExpressionSquare>(variable(y)), sum(number(1.0), variable(x)))),
+            SHOT::E_Convexity::Convex },
+        { "x^2/y as a power", divide(std::make_shared<SHOT::ExpressionPower>(variable(x), number(2.0)), variable(y)),
+            SHOT::E_Convexity::Convex },
+        { "x^2/(y - 10)",
+            divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "x^2/(y - 5)", divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        // A constant over a product of powers of nonnegative concave functions is log-convex
+        { "504/(y*x^2) + 3/(x*sqrt(y))",
+            sum(divide(number(504.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(y), std::make_shared<SHOT::ExpressionSquare>(variable(x)))),
+                divide(number(3.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(x), std::make_shared<SHOT::ExpressionSquareRoot>(variable(y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "-2/(x*y)", divide(number(-2.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Concave },
+        { "1/(x*y) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "1/((10 - x)*y)^0.6",
+            divide(number(1.0),
+                std::make_shared<SHOT::ExpressionPower>(
+                    std::make_shared<SHOT::ExpressionProduct>(sum(number(10.0), times(-1.0, x)), variable(y)),
+                    number(0.6))),
+            SHOT::E_Convexity::Convex },
+        { "1/(x*(y - 5))",
+            divide(number(1.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
+            SHOT::E_Convexity::Unknown },
+        { "1/(x*(y - 5)) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
+            SHOT::E_Convexity::Unknown },
+        // sqrt(x)^2/y = x/y is neither convex nor concave
+        { "sqrt(x)^2/y",
+            divide(std::make_shared<SHOT::ExpressionSquare>(std::make_shared<SHOT::ExpressionSquareRoot>(variable(x))),
+                variable(y)),
+            SHOT::E_Convexity::Unknown },
     };
 
     for(auto& C : cases)
@@ -10804,6 +10873,228 @@ bool ModelTestDivideConvexity()
         {
             std::cout << "  The monotonicity of " << C.description << " is as expected.\n";
         }
+    }
+
+    return passed;
+}
+
+bool ModelTestLogAndPowerProductConvexity()
+{
+    // Products of an affine function and a logarithm, logarithms of products and powers of products, which are convex
+    // or concave, but whose factors are not both convex or concave
+
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<SHOT::Problem>(env);
+
+    // The variables are numbered by the problem, which affine functions need
+    auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
+    auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 1.0, 5.0);
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, -2.0, 2.0);
+    problem->add(SHOT::Variables({ x, y, z }));
+
+    auto number = [](double value) { return std::make_shared<SHOT::ExpressionConstant>(value); };
+    auto variable = [](SHOT::VariablePtr V) { return std::make_shared<SHOT::ExpressionVariable>(V); };
+    auto times = [&](double coefficient, SHOT::VariablePtr V)
+    { return std::make_shared<SHOT::ExpressionProduct>(number(coefficient), variable(V)); };
+    auto sum = [](SHOT::NonlinearExpressionPtr first, SHOT::NonlinearExpressionPtr second)
+    { return std::make_shared<SHOT::ExpressionSum>(first, second); };
+    auto log = [](SHOT::NonlinearExpressionPtr argument) { return std::make_shared<SHOT::ExpressionLog>(argument); };
+    auto divide = [](SHOT::NonlinearExpressionPtr nominator, SHOT::NonlinearExpressionPtr denominator)
+    { return std::make_shared<SHOT::ExpressionDivide>(nominator, denominator); };
+    auto power = [&](SHOT::NonlinearExpressionPtr base, double exponent)
+    { return std::make_shared<SHOT::ExpressionPower>(base, number(exponent)); };
+    auto product
+        = [](SHOT::NonlinearExpressions factors) { return std::make_shared<SHOT::ExpressionProduct>(factors); };
+
+    struct Case
+    {
+        std::string description;
+        SHOT::NonlinearExpressionPtr expression;
+        SHOT::E_Convexity expected;
+    };
+
+    std::vector<Case> cases = {
+        // x * log(a + b*x) with a >= 0 is convex for b > 0 and concave for b < 0
+        { "x*log(0.13 + 13217.5*x) + 2*x*log(1 + x)",
+            sum(product({ variable(x), log(sum(number(0.13), times(13217.5, x))) }),
+                product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log(x)", product({ variable(x), log(variable(x)) }), SHOT::E_Convexity::Convex },
+        { "x*log((1e-20 + x)/0.05)",
+            product({ variable(x), log(divide(sum(number(1e-20), variable(x)), number(0.05))) }),
+            SHOT::E_Convexity::Convex },
+        { "-3*x*log(1 + 2*x)", product({ number(-3.0), variable(x), log(sum(number(1.0), times(2.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        { "x*log(20 - x)", product({ variable(x), log(sum(number(20.0), times(-1.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        // The second derivative (x - 2)/(x - 1)^2 changes sign
+        { "x*log(-1 + x)", product({ variable(x), log(sum(number(-1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        { "y*log(1 + x)", product({ variable(y), log(sum(number(1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        // The relative entropy x * log(x/h) is convex and x * log(h/x) concave for affine h > 0
+        { "x*log(x/y) + 2*x*log(x/(3*x + y + 1))",
+            sum(product({ variable(x), log(divide(variable(x), variable(y))) }),
+                product({ number(2.0), variable(x),
+                    log(divide(variable(x), sum(times(3.0, x), sum(variable(y), number(1.0))))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log((40 - x)/x) + x*log(y/x)",
+            sum(product({ variable(x), log(divide(sum(number(40.0), times(-1.0, x)), variable(x))) }),
+                product({ variable(x), log(divide(variable(y), variable(x))) })),
+            SHOT::E_Convexity::Concave },
+        { "-0.5*x*log(y/x)", product({ number(-0.5), variable(x), log(divide(variable(y), variable(x))) }),
+            SHOT::E_Convexity::Convex },
+        // u * log(a + b*u) and the relative entropy u * log(u/h) for an affine function u
+        { "(x + 2*y)*log(3*x + 6*y) + 2*(x + y)*log((x + y)/y)",
+            sum(product({ sum(variable(x), times(2.0, y)), log(sum(times(3.0, x), times(6.0, y))) }),
+                product({ number(2.0), sum(variable(x), variable(y)),
+                    log(divide(sum(variable(x), variable(y)), variable(y))) })),
+            SHOT::E_Convexity::Convex },
+        { "(x + 2*y)*log((40 - x - 2*y)/(x + 2*y))",
+            product({ sum(variable(x), times(2.0, y)),
+                log(divide(sum(number(40.0), sum(times(-1.0, x), times(-2.0, y))), sum(variable(x), times(2.0, y)))) }),
+            SHOT::E_Convexity::Concave },
+        // The Hessian of (x + 2*y) * log(1 + x) has the determinant -4/(1 + x)^2
+        { "(x + 2*y)*log(1 + x)", product({ sum(variable(x), times(2.0, y)), log(sum(number(1.0), variable(x))) }),
+            SHOT::E_Convexity::Unknown },
+        // The logarithm of a product of powers of nonnegative concave functions is concave
+        { "log(x*y) + 2*log(x^2*sqrt(20 - x - y))",
+            sum(log(product({ variable(x), variable(y) })),
+                product({ number(2.0),
+                    log(product({ std::make_shared<SHOT::ExpressionSquare>(variable(x)),
+                        std::make_shared<SHOT::ExpressionSquareRoot>(
+                            sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))) })) })),
+            SHOT::E_Convexity::Concave },
+        { "-log(x*y)", product({ number(-1.0), log(product({ variable(x), variable(y) })) }),
+            SHOT::E_Convexity::Convex },
+        { "log(x*(y - 3))", log(product({ variable(x), sum(variable(y), number(-3.0)) })), SHOT::E_Convexity::Unknown },
+        // Products of powers of nonnegative concave functions with degree at most one, e.g., geometric means, are
+        // concave, and their powers with negative exponents are convex
+        { "sqrt((20 - x)*y) + (x*y)^0.5",
+            sum(std::make_shared<SHOT::ExpressionSquareRoot>(
+                    product({ sum(number(20.0), times(-1.0, x)), variable(y) })),
+                power(product({ variable(x), variable(y) }), 0.5)),
+            SHOT::E_Convexity::Concave },
+        { "x^0.3*y^0.7", product({ power(variable(x), 0.3), power(variable(y), 0.7) }), SHOT::E_Convexity::Concave },
+        { "1200/(1.67*sqrt((20 - x)*(10 - y)) - 0.4*x + 258)^0.6 + (x*y)^-0.5",
+            sum(divide(number(1200.0),
+                    power(sum(product({ number(1.67),
+                                  std::make_shared<SHOT::ExpressionSquareRoot>(product(
+                                      { sum(number(20.0), times(-1.0, x)), sum(number(10.0), times(-1.0, y)) })) }),
+                              sum(times(-0.4, x), number(258.0))),
+                        0.6)),
+                power(product({ variable(x), variable(y) }), -0.5)),
+            SHOT::E_Convexity::Convex },
+        { "(800/(1.67*sqrt((20 - x)*(10 - y)) - 0.4*x + 258))^0.6",
+            power(divide(number(800.0),
+                      sum(product({ number(1.67),
+                              std::make_shared<SHOT::ExpressionSquareRoot>(
+                                  product({ sum(number(20.0), times(-1.0, x)), sum(number(10.0), times(-1.0, y)) })) }),
+                          sum(times(-0.4, x), number(258.0)))),
+                0.6),
+            SHOT::E_Convexity::Convex },
+        { "(800/(x*y))^0.6 + (1/(x*y))^2",
+            sum(power(divide(number(800.0), product({ variable(x), variable(y) })), 0.6),
+                power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), 2.0)),
+            SHOT::E_Convexity::Convex },
+        { "(2/(x*y))^-0.5 + (1/(x*y))^-0.25",
+            sum(power(divide(number(2.0), product({ variable(x), variable(y) })), -0.5),
+                power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -0.25)),
+            SHOT::E_Convexity::Concave },
+        // A negative power p of a sum of terms c / h with concave products of powers h is concave if -p times the
+        // degree of each h is at most one, as the constant elasticity of substitution function
+        { "(0.8*x^-0.5 + 0.3*x^-0.25*y^-0.25)^-2 + (0.6 + 2/(x*y))^-0.5",
+            sum(power(sum(product({ number(0.8), power(variable(x), -0.5) }),
+                          product({ number(0.3), power(variable(x), -0.25), power(variable(y), -0.25) })),
+                    -2.0),
+                power(sum(number(0.6), divide(number(2.0), product({ variable(x), variable(y) }))), -0.5)),
+            SHOT::E_Convexity::Concave },
+        // A negative power of a positive concave or a negative convex function is convex, but a negative power of a
+        // positive convex function, e.g., 1/(1 + z^2), which has inflection points, is neither convex nor concave
+        { "(20 - x)^-1 + (20 - x - y)^-2 + (z - 3)^-2",
+            sum(power(sum(number(20.0), times(-1.0, x)), -1.0),
+                sum(power(sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))), -2.0),
+                    power(sum(variable(z), number(-3.0)), -2.0))),
+            SHOT::E_Convexity::Convex },
+        { "(1 + z^2)^-1", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -1.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-2", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(-1 - z^2)^-2",
+            power(sum(number(-1.0), product({ number(-1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z)) })),
+                -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-0.5", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -0.5),
+            SHOT::E_Convexity::Unknown },
+        { "(1/(x*y))^-1", power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -1.0),
+            SHOT::E_Convexity::Unknown },
+        // (1/x + 1/y)^-2 is the square of half the harmonic mean, and z may be negative in (1/x + 1/z)^-0.5
+        { "(x^-1 + y^-1)^-2", power(sum(power(variable(x), -1.0), power(variable(y), -1.0)), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(x^-1 + z^-1)^-0.5", power(sum(power(variable(x), -1.0), power(variable(z), -1.0)), -0.5),
+            SHOT::E_Convexity::Unknown },
+        { "x^0.6*y^0.6", product({ power(variable(x), 0.6), power(variable(y), 0.6) }), SHOT::E_Convexity::Unknown },
+        { "(x*y)^2", power(product({ variable(x), variable(y) }), 2.0), SHOT::E_Convexity::Unknown },
+        { "sqrt(x*y*(20 - x))",
+            std::make_shared<SHOT::ExpressionSquareRoot>(
+                product({ variable(x), variable(y), sum(number(20.0), times(-1.0, x)) })),
+            SHOT::E_Convexity::Unknown },
+        // x * log(x/y^2) has an indefinite Hessian, and x * log(x/(y - 3)) a denominator whose bounds contain zero
+        { "x*log(x/y^2)",
+            product({ variable(x), log(divide(variable(x), std::make_shared<SHOT::ExpressionSquare>(variable(y)))) }),
+            SHOT::E_Convexity::Unknown },
+        { "x*log(x/(y - 3))", product({ variable(x), log(divide(variable(x), sum(variable(y), number(-3.0)))) }),
+            SHOT::E_Convexity::Unknown },
+    };
+
+    for(auto& C : cases)
+    {
+        auto convexity = C.expression->getConvexity();
+
+        // Unknown and nonconvex both mean that the expression is neither convex nor concave
+        bool isAsExpected = (C.expected == SHOT::E_Convexity::Unknown)
+            ? (convexity != SHOT::E_Convexity::Convex && convexity != SHOT::E_Convexity::Concave
+                  && convexity != SHOT::E_Convexity::Linear)
+            : (convexity == C.expected);
+
+        if(!isAsExpected)
+        {
+            std::cout << "  FAILED: " << C.description << " has the convexity " << (int)convexity << ", expected "
+                      << (int)C.expected << ".\n";
+            passed = false;
+        }
+        else
+        {
+            std::cout << "  " << C.description << " classified as expected.\n";
+        }
+    }
+
+    // A product of an affine sum and a logarithm, u * log(u) with two copies of u as from a modeling system, is not
+    // multiplied out by the simplification in finalize(), since the terms 3*x*log(u) and 6*y*log(u) are not convex
+    auto objective = std::make_shared<SHOT::NonlinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+    objective->add(sum(product({ log(sum(times(3.0, x), times(6.0, y))), sum(times(3.0, x), times(6.0, y)) }),
+        product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<SHOT::NonlinearConstraint>("relative_entropy",
+        product({ sum(variable(x), variable(y)), log(divide(sum(variable(x), variable(y)), variable(y))) }),
+        SHOT_DBL_MIN, 5.0);
+    problem->add(constraint);
+    problem->finalize();
+
+    if(problem->objectiveFunction->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the objective " << problem->objectiveFunction << " has the convexity "
+                  << (int)problem->objectiveFunction->properties.convexity << " after finalize().\n";
+        passed = false;
+    }
+
+    if(constraint->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the constraint " << constraint << " has the convexity "
+                  << (int)constraint->properties.convexity << " after finalize().\n";
+        passed = false;
     }
 
     return passed;

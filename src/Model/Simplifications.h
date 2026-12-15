@@ -908,100 +908,6 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionSum> 
     return (sum);
 }
 
-// An affine expression, with the coefficients of its variables by their indexes, so that their order does not depend
-// on memory addresses
-struct AffineParts
-{
-    double constant = 0.0;
-    std::map<int, std::pair<VariablePtr, double>> linear;
-
-    inline bool operator==(const AffineParts& other) const
-    {
-        if(constant != other.constant || linear.size() != other.linear.size())
-            return (false);
-
-        for(auto it = linear.begin(), otherIt = other.linear.begin(); it != linear.end(); ++it, ++otherIt)
-        {
-            if(it->first != otherIt->first || it->second.second != otherIt->second.second)
-                return (false);
-        }
-
-        return (true);
-    }
-};
-
-// Adds the expression times the factor to the affine parts, if the expression is affine
-inline bool addAffineParts(const NonlinearExpressionPtr& expression, double factor, AffineParts& parts)
-{
-    switch(expression->getType())
-    {
-    case E_NonlinearExpressionTypes::Constant:
-        parts.constant += factor * std::dynamic_pointer_cast<ExpressionConstant>(expression)->constant;
-        return (true);
-    case E_NonlinearExpressionTypes::Variable:
-    {
-        auto variable = std::dynamic_pointer_cast<ExpressionVariable>(expression)->variable;
-
-        if(variable->getIndex() < 0)
-            return (false);
-
-        auto it = parts.linear.try_emplace(variable->getIndex(), variable, 0.0).first;
-        it->second.second += factor;
-        return (true);
-    }
-    case E_NonlinearExpressionTypes::Negate:
-        return (addAffineParts(std::dynamic_pointer_cast<ExpressionNegate>(expression)->child, -factor, parts));
-    case E_NonlinearExpressionTypes::Sum:
-    {
-        for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(expression)->children)
-        {
-            if(!addAffineParts(C, factor, parts))
-                return (false);
-        }
-
-        return (true);
-    }
-    case E_NonlinearExpressionTypes::Product:
-    {
-        double coefficient = factor;
-        NonlinearExpressionPtr affineFactor;
-
-        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
-        {
-            if(C->getType() == E_NonlinearExpressionTypes::Constant)
-                coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
-            else if(affineFactor)
-                return (false);
-            else
-                affineFactor = C;
-        }
-
-        if(!affineFactor)
-        {
-            parts.constant += coefficient;
-            return (true);
-        }
-
-        return (addAffineParts(affineFactor, coefficient, parts));
-    }
-    default:
-        return (false);
-    }
-}
-
-inline std::optional<AffineParts> getAffineParts(const NonlinearExpressionPtr& expression)
-{
-    AffineParts parts;
-
-    if(!addAffineParts(expression, 1.0, parts))
-        return (std::nullopt);
-
-    for(auto it = parts.linear.begin(); it != parts.linear.end();)
-        it = (it->second.second == 0.0) ? parts.linear.erase(it) : std::next(it);
-
-    return (parts);
-}
-
 inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProduct> expression)
 {
     if(expression->getNumberOfChildren() == 1)
@@ -1088,6 +994,26 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProdu
         }
 
         unaddedChildren = remainingChildren;
+    }
+
+    // The product of an affine sum and a logarithm, e.g., u * log(u), is not multiplied out if it is convex or concave,
+    // since the terms are not
+    if(unaddedChildren.size() == 1 && children.size() == 1 && children[0]->getType() == E_NonlinearExpressionTypes::Log)
+    {
+        auto convexity = getAffineTimesLogConvexity(
+            unaddedChildren[0], std::dynamic_pointer_cast<ExpressionLog>(children[0])->child);
+
+        if(convexity == E_Convexity::Convex || convexity == E_Convexity::Concave)
+        {
+            auto product = std::make_shared<ExpressionProduct>();
+
+            if(constant != 1.0)
+                product->children.add(std::make_shared<ExpressionConstant>(constant));
+
+            product->children.add(children[0]);
+            product->children.add(unaddedChildren[0]);
+            return (product);
+        }
     }
 
     // A convex perspective s * f(x/s) with a positive linear factor s = a*y + c, e.g., from a hull reformulation, is

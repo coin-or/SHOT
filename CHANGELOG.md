@@ -359,6 +359,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   stopped far from the optimum, e.g., for perspective formulations of on/off
   constraints. The setting `Model.Reformulation.Quadratics.SecondOrderCones`
   turns this off ([#408]).
+- More convex and concave functions are detected, so that more constraints, and
+  sometimes whole problems, are classified as convex. These are divisions by
+  a denominator whose bounds reach zero, `(affine)^2/affine`, constants over
+  products of powers of nonnegative concave functions, e.g., `c/(x^a*y^b)`,
+  `x*log(a + b*x)`, the relative entropy `x*log(x/y)` and `x*log(y/x)`,
+  logarithms, geometric means and powers of products of concave functions,
+  e.g., `log(x*y)` and `sqrt(x*y)`, and constant elasticity of substitution
+  functions `(a*x^-r + b*y^-r)^(-1/r)`. A negative power of a positive convex
+  function, e.g., `(1 + z^2)^-1`, is no longer classified as concave, which
+  it is not ([#410]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -811,6 +821,7 @@ Changes since SHOT 1.1.
 [#406]: https://github.com/coin-or/SHOT/pull/406
 [#408]: https://github.com/coin-or/SHOT/pull/408
 [#409]: https://github.com/coin-or/SHOT/pull/409
+[#410]: https://github.com/coin-or/SHOT/pull/410
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
