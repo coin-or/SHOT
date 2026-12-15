@@ -1016,6 +1016,24 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProdu
         }
     }
 
+    // A convex perspective s * f(x/s) with a positive linear factor s = a*y + c, e.g., from a hull reformulation, is
+    // not multiplied out, since the terms of a*y*f(x/s) + c*f(x/s) are not recognized as convex
+    if(unaddedChildren.size() == 1 && children.size() > 0 && getAsLinearTermPlusConstant(unaddedChildren[0]))
+    {
+        auto perspective = std::make_shared<ExpressionProduct>();
+
+        if(constant != 1.0)
+            perspective->children.add(std::make_shared<ExpressionConstant>(constant));
+
+        perspective->children.add(unaddedChildren[0]);
+
+        for(auto& C : children)
+            perspective->children.add(C);
+
+        if(perspective->getConvexity() == E_Convexity::Convex)
+            return (perspective);
+    }
+
     if(unaddedChildren.size() == 1)
     {
         auto sum = std::make_shared<ExpressionSum>();

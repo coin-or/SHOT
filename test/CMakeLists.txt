@@ -115,6 +115,7 @@ set(Model_parts
     85
     86
     87
+    88
     89
 ) # The different parts of each test (if any)
 

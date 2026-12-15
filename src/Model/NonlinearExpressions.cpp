@@ -210,6 +210,12 @@ namespace
                 && isAffineInPerspectiveVariables(std::dynamic_pointer_cast<ExpressionLog>(expression)->child,
                     linearCoefficient, linearVariable, constant));
 
+        // s * exp(x/s) <= w is the exponential cone
+        case E_NonlinearExpressionTypes::Exp:
+            return (sign > 0
+                && isAffineInPerspectiveVariables(std::dynamic_pointer_cast<ExpressionExp>(expression)->child,
+                    linearCoefficient, linearVariable, constant));
+
         default:
             return (false);
         }

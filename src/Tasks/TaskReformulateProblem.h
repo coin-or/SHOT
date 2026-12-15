@@ -58,6 +58,9 @@ private:
     bool useConvexQuadraticObjective = false;
     bool useNonconvexQuadraticObjective = false;
 
+    // Whether a second-order cone constraint is rewritten as a convex Euclidean norm constraint
+    bool useSecondOrderConeReformulation = true;
+
     bool extractQuadraticTermsFromNonconvexExpressions = false;
     bool extractQuadraticTermsFromConvexExpressions = false;
 
@@ -141,6 +144,11 @@ private:
 
     // Reformulates the lower side -f(x) <= -L of a constraint of the original problem, and adds it to the problem
     void reformulateLowerSide(const NumericConstraintPtr& constraint, std::set<std::string>& usedNames);
+
+    // Rewrites a constraint identified as a second-order cone, which has a convex feasible set but possibly a nonconvex
+    // function, as a constraint with a convex Euclidean norm, so that its cuts are valid
+    NumericConstraintPtr reformulateSecondOrderCone(
+        const NumericConstraintPtr& constraint, const SecondOrderCone& cone);
 
     // Copies a nonlinear constraint whose function convexity is specified by the user without reformulating it, since
     // the convexity of the parts of the function, e.g., of the auxiliary constraints from partitioning it, is not known
