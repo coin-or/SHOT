@@ -22,6 +22,9 @@
 #include "../Utilities.h"
 
 #include "../Model/Problem.h"
+#ifdef HAS_GAMS
+#include "../ModelingSystem/ModelingSystemGAMS.h"
+#endif
 
 #include <fstream>
 #include <iomanip>
@@ -40,6 +43,10 @@ MIPSolverGurobiSingleTree::MIPSolverGurobiSingleTree(EnvironmentPtr envPtr)
         // Start an empty environment with console output off, so that the licence messages are not printed
         GRBEnv env = GRBEnv(true);
         env.set(GRB_IntParam_LogToConsole, 0);
+#ifdef HAS_GAMS
+        if(auto modelingSystemGAMS = std::dynamic_pointer_cast<ModelingSystemGAMS>(this->env->modelingSystem))
+            modelingSystemGAMS->setGurobiLicense(env);
+#endif
         env.start();
 
         gurobiModel = std::make_shared<GRBModel>(env);
@@ -82,7 +89,7 @@ void MIPSolverGurobiSingleTree::setSolutionLimit(long limit)
     if(limit > GRB_MAXINT)
         gurobiModel->set(GRB_IntParam_SolutionLimit, GRB_MAXINT);
     else
-        gurobiModel->set(GRB_IntParam_SolutionLimit, limit);
+        gurobiModel->set(GRB_IntParam_SolutionLimit, static_cast<int>(limit));
 }
 
 int MIPSolverGurobiSingleTree::getSolutionLimit() { return (gurobiModel->get(GRB_IntParam_SolutionLimit)); }
@@ -294,7 +301,7 @@ void GurobiCallbackSingleTree::callback()
             if(env->results->getCurrentIteration()->relaxedLazyHyperplanesAdded
                 < env->settings->getSetting<int>("Dual.Relaxation.MaxLazyConstraints"))
             {
-                int waitingListSize = env->dualSolver->hyperplaneWaitingList.size();
+                int waitingListSize = static_cast<int>(env->dualSolver->hyperplaneWaitingList.size());
 
                 int numModelVars = static_cast<MIPSolverGurobiSingleTree*>(env->dualSolver->MIPSolver.get())
                                        ->gurobiModel->get(GRB_IntAttr_NumVars);

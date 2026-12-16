@@ -232,6 +232,7 @@ void Solver::initializeSettings()
     enumMIPSolver.push_back("Gurobi");
     enumMIPSolver.push_back("Cbc");
     enumMIPSolver.push_back("Highs");
+    enumMIPSolver.push_back("SCIP");
 
     // Without any MIP solver, this value is never used, since no problem can be solved
     ES_MIPSolver usedMIPSolver = ES_MIPSolver::Cbc;
@@ -243,6 +244,8 @@ void Solver::initializeSettings()
 #elif HAS_HIGHS
     // HiGHS before Cbc, as when the MIP solver chosen is not available
     usedMIPSolver = ES_MIPSolver::Highs;
+#elif HAS_SCIP
+    usedMIPSolver = ES_MIPSolver::SCIP;
 #elif HAS_CBC
     usedMIPSolver = ES_MIPSolver::Cbc;
 #else
@@ -250,7 +253,8 @@ void Solver::initializeSettings()
 #endif
 
     env->settings->createSetting("Dual.MIP.Solver", static_cast<int>(usedMIPSolver),
-        "Which MIP solver to use. Default: the first available of Gurobi, Cplex, Highs and Cbc", enumMIPSolver, 0);
+        "Which MIP solver to use. Default: the first available of Gurobi, Cplex, Highs, SCIP and Cbc", enumMIPSolver,
+        0);
     enumMIPSolver.clear();
 
     env->settings->createSetting(
@@ -371,6 +375,70 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Model.BoundTightening.FeasibilityBased.UseNonlinear", true,
         "Perform feasibility-based bound tightening on nonlinear expressions");
+
+    env->settings->createSetting("Model.BoundTightening.TerminateIfInfeasible", true,
+        "Terminate with an infeasible problem when bound tightening, or a BoundTightening callback, gives a bound that "
+        "would empty the domain of a variable");
+
+    // Bound tightening: optimality based
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Filtering", true,
+        "Skip the LP problem of a bound when the solution of an earlier LP problem is within the minimal improvement "
+        "of the bound, since the LP problem cannot tighten it then");
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns", 5,
+        "Maximal number of times optimality-based bound tightening is performed with the primal bound as cutoff", 1,
+        SHOT_INT_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement", 0.01,
+        "Minimal improvement of the primal bound since the last optimality-based bound tightening, relative to the "
+        "primal bound, for it to be performed again",
+        0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Incumbent.Use", false,
+        "Perform optimality-based bound tightening of the original problem again during the solution process with "
+        "the primal bound as cutoff, when it has improved enough, and tighten the bounds of the dual problem (only the "
+        "multi-tree strategy)");
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxRounds", 1,
+        "Maximal number of rounds, each with a relaxation over the bounds tightened by the previous round, which "
+        "follows a round that tightened a bound and was not stopped",
+        1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.ReformulatedProblem", false,
+        "Also tighten the bounds of the auxiliary variables of the reformulated problem");
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MaxVariables", 0,
+        "Maximal number of variables whose bounds are tightened (0: no limit)", 0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Absolute", 1e-6,
+        "Minimal improvement of a bound for it to be tightened", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.MinImprovement.Relative", 1e-3,
+        "Minimal improvement of a bound for it to be tightened, relative to the width of the domain", 0.0, 1.0);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.SolveTimeLimit", 1.0,
+        "Time limit for minimizing or maximizing one variable", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.TimeLimit", 10.0,
+        "Time limit for optimality-based bound tightening", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.UseObjectiveCutoff", true,
+        "Keep only the points whose objective value is at least as good as a cutoff in the relaxation: the objective "
+        "value of a feasible starting point of the model or Dual.MIP.CutOff.InitialValue, whichever is better");
+
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.Use", false,
+        "Perform optimality-based bound tightening of the original problem, by minimizing and maximizing variables "
+        "over an LP relaxation solved with the MIP solver");
+    env->settings->addConditionalValue("Model.BoundTightening.OptimalityBased.Use", nonconvex, true);
+
+    VectorString enumOBBTVariableSelection;
+    enumOBBTVariableSelection.push_back("Variables in nonlinear terms");
+    enumOBBTVariableSelection.push_back("All variables");
+    env->settings->createSetting("Model.BoundTightening.OptimalityBased.VariableSelection",
+        static_cast<int>(ES_OBBTVariableSelection::Nonlinear), "The variables whose bounds are tightened",
+        enumOBBTVariableSelection, 0);
+    enumOBBTVariableSelection.clear();
 
     // Bound tightening: initial POA
 
@@ -498,6 +566,23 @@ void Solver::initializeSettings()
         "When to partition quadratic sums in constraints, also in nonlinear constraints", enumNonlinearTermPartitioning,
         0);
 
+    // Reformulations for complementarity constraints
+    VectorString enumComplementarityFormulation;
+    enumComplementarityFormulation.push_back("None");
+    enumComplementarityFormulation.push_back("Binary variable");
+    enumComplementarityFormulation.push_back("Special ordered set");
+    enumComplementarityFormulation.push_back("Binary variable if bounded, else special ordered set");
+    env->settings->createSetting("Model.Reformulation.Complementarity.Formulation",
+        static_cast<int>(ES_ComplementarityFormulation::Automatic),
+        "How to reformulate complementarity constraints x * y = 0. A binary variable needs bounded variables, a "
+        "special ordered set a MIP solver that supports them",
+        enumComplementarityFormulation, 0);
+    enumComplementarityFormulation.clear();
+
+    env->settings->createSetting("Model.Reformulation.Complementarity.MaximumBigM", 1e6,
+        "Largest variable bound used as big-M for a binary variable in a complementarity constraint", 0.0,
+        SHOT_DBL_MAX);
+
     // Reformulations for monomials
 
     env->settings->createSetting("Model.Reformulation.AbsoluteValue.MaximumBigM", 1e8,
@@ -560,6 +645,25 @@ void Solver::initializeSettings()
         "How to extract quadratic terms from nonlinear expressions", enumQuadExtractStrategy, 0);
     enumQuadExtractStrategy.clear();
 
+    // Reformulations for the arguments of nonlinear expressions
+
+    VectorString enumArgumentExtraction;
+    enumArgumentExtraction.push_back("Do not extract");
+    enumArgumentExtraction.push_back("Arguments with at least two variables");
+    enumArgumentExtraction.push_back("Also product factors and numerators");
+    enumArgumentExtraction.push_back("Also arguments with one variable");
+
+    env->settings->createSetting("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments",
+        static_cast<int>(ES_NonlinearArgumentExtraction::Arguments),
+        "Which linear arguments of nonlinear expressions to extract to an auxiliary variable and a linear equality "
+        "constraint",
+        enumArgumentExtraction, 0);
+    enumArgumentExtraction.clear();
+
+    env->settings->createSetting("Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments", true,
+        "Extract quadratic arguments of nonlinear expressions to an auxiliary variable and a quadratic equality "
+        "constraint if the MIP solver supports nonconvex quadratic constraints");
+
     VectorString enumQPStrategy;
     enumQPStrategy.push_back("All nonlinear");
     enumQPStrategy.push_back("Use quadratic objective");
@@ -571,9 +675,12 @@ void Solver::initializeSettings()
         "How to treat quadratic functions", enumQPStrategy, 0);
     enumQPStrategy.clear();
 
-    // Gurobi solves problems with nonconvex quadratic terms
+    // Gurobi and SCIP solve problems with nonconvex quadratic terms
     env->settings->addConditionalValue("Model.Reformulation.Quadratics.Strategy",
         { E_SettingCondition::Nonconvex, E_SettingCondition::MIPSolverGurobi },
+        static_cast<int>(ES_QuadraticProblemStrategy::NonconvexQuadraticallyConstrained));
+    env->settings->addConditionalValue("Model.Reformulation.Quadratics.Strategy",
+        { E_SettingCondition::Nonconvex, E_SettingCondition::MIPSolverSCIP },
         static_cast<int>(ES_QuadraticProblemStrategy::NonconvexQuadraticallyConstrained));
 
     VectorString enumQPDecomposition;
@@ -600,11 +707,24 @@ void Solver::initializeSettings()
         "Terms with corresponding eigenvalues or diagonal elements in D-matrix smaller than this value will be ignored",
         0.0, SHOT_DBL_MAX);
 
+    env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.Objective", true,
+        "Decompose a convex quadratic objective function that is given to the MIP solver into a weighted sum of "
+        "squares");
+
+    env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio", 1e-6,
+        "Decompose the objective function only if the smallest pivot of its LDL factorization is below this times "
+        "the largest, or the factorization fails (1 = always)",
+        0.0, SHOT_DBL_MAX);
+
     env->settings->createSetting("Model.Reformulation.Quadratics.Decomposition.LDLMaximumFill", 100.0,
         "Skip the LDL decomposition if L would have more than this times the nonzeros of the quadratic matrix, and "
         "over "
         "a million (0 = no limit)",
         0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Model.Reformulation.Quadratics.SecondOrderCones", true,
+        "Rewrite a quadratic constraint that is a second-order cone, e.g., sum a_i*x_i^2 <= c*y*z with y,z >= 0, as "
+        "a convex Euclidean norm constraint if it is not given to the MIP solver");
 
     // Modeling system settings
 
@@ -644,7 +764,8 @@ void Solver::initializeSettings()
     env->settings->createSetting("Output.Console.Iteration.Detail",
         static_cast<int>(ES_IterationOutputDetail::ObjectiveGapUpdates),
         "Which iterations are shown on the console: all, or only those that update the objective gap (and those with "
-        "a primal NLP call). Some iterations are shown regardless after 100 hidden ones or 2 s",
+        "a primal NLP call). Some iterations are shown regardless after 100 hidden ones or 2 s. The hidden ones are "
+        "written as debug messages, i.e., shown with the console or file log level Debug or Trace",
         enumIterationDetail, 0);
     enumIterationDetail.clear();
 
@@ -819,8 +940,9 @@ void Solver::initializeSettings()
     // Independent of Dual.MIP.NumberOfThreads, so that NLP problems can be solved at the same time as the MIP problem.
     // The BLAS library, e.g., OpenBLAS used by MUMPS in Ipopt, otherwise uses all cores.
     env->settings->createSetting("Primal.FixedInteger.NumberOfThreads", 1,
-        "Number of threads for each NLP problem, in the NLP solver and its BLAS and OpenMP libraries: 0: Automatic", 0,
-        SHOT_INT_MAX);
+        "Number of threads for each NLP problem, in the NLP solver and its BLAS, OpenMP and Accelerate libraries: "
+        "0: Automatic",
+        0, SHOT_INT_MAX);
 
     env->settings->createSetting("Primal.FixedInteger.UseStartingPoint", true,
         "Solve an NLP problem from a given starting point that is not feasible, e.g. the levels of the variables in "
@@ -851,6 +973,10 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Primal.Tolerance.TrustLinearConstraintValues", true,
         "Trust that fixed-integer NLP and LP solvers respect linear constraints; MIP candidates are always checked");
+
+    // For stability, since Cbc's solutions can violate linear constraints
+    env->settings->addConditionalValue(
+        "Primal.Tolerance.TrustLinearConstraintValues", { E_SettingCondition::MIPSolverCbc }, false);
 
     // The integer and linear constraint tolerances are also used as MIP solver tolerances, and the MIP solver
     // interfaces move them into the range each solver accepts. With an integer tolerance of 0.5, any value is integral.
@@ -1109,6 +1235,43 @@ void Solver::initializeSettings()
     enumHighsPresolve.push_back("on");
     env->settings->createSetting("Subsolver.Highs.Presolve", 1, "Use presolve", enumHighsPresolve, 0);
     enumHighsPresolve.clear();
+
+    // Subsolver settings: SCIP
+
+    env->settings->createSettingGroup("Subsolver", "SCIP", "SCIP", "Requires SHOT compiled with SCIP.");
+
+    VectorString enumSCIPHeuristics;
+    enumSCIPHeuristics.push_back("off");
+    enumSCIPHeuristics.push_back("fast");
+    enumSCIPHeuristics.push_back("default");
+    enumSCIPHeuristics.push_back("aggressive");
+    env->settings->createSetting(
+        "Subsolver.SCIP.Heuristics", 2, "Effort spent in MIP heuristics", enumSCIPHeuristics, 0);
+    enumSCIPHeuristics.clear();
+
+    env->settings->createSetting("Subsolver.SCIP.MIPAllowRestart", true, "Whether MIP restart is permitted");
+
+    env->settings->createSetting("Subsolver.SCIP.MIPDetectSymmetry", true, "Whether MIP symmetry should be detected");
+
+    VectorString enumSCIPMIPEmphasis;
+    enumSCIPMIPEmphasis.push_back("Default");
+    enumSCIPMIPEmphasis.push_back("Feasibility");
+    enumSCIPMIPEmphasis.push_back("Optimality");
+    enumSCIPMIPEmphasis.push_back("Hard LP");
+    env->settings->createSetting("Subsolver.SCIP.MIPEmphasis", 0, "MIP emphasis", enumSCIPMIPEmphasis, 0);
+    enumSCIPMIPEmphasis.clear();
+
+    env->settings->createSetting("Subsolver.SCIP.NumericFocus", false,
+        "Use SCIP's numerics emphasis, which is otherwise only used when solving a problem again after numerical "
+        "trouble");
+
+    VectorString enumSCIPPresolve;
+    enumSCIPPresolve.push_back("off");
+    enumSCIPPresolve.push_back("fast");
+    enumSCIPPresolve.push_back("default");
+    enumSCIPPresolve.push_back("aggressive");
+    env->settings->createSetting("Subsolver.SCIP.Presolve", 2, "Presolve emphasis", enumSCIPPresolve, 0);
+    enumSCIPPresolve.clear();
 
     // Subsolver settings: CONOPT
 

@@ -246,6 +246,13 @@ public:
     // itself, e.g. when they have been tightened
     void updateVariableBoundVectors(const Variable& variable);
 
+    // Intersects the bounds of the original problem's variables with those of the same variables in this reformulated
+    // problem, which come first in it. Returns the number of variables whose bounds changed in the original problem.
+    int copyTightenedBoundsToOriginalProblem();
+
+    // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
+    int numberOfBoundContradictions = 0;
+
     std::shared_ptr<std::vector<std::pair<NumericConstraintPtr, Variables>>> getConstraintsJacobianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getConstraintsHessianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getLagrangianHessianSparsityPattern();
@@ -308,11 +315,26 @@ public:
 
     virtual bool areSpecialOrderedSetsFulfilled(const VectorDouble& point, double tolerance);
 
+    // The choice in each special ordered set of a point: the position of the variable with the largest absolute value
+    // in a set of type 1, and of the first variable of the adjacent pair with the largest sum of absolute values in a
+    // set of type 2. The other variables of a set are zero in a solution with the same choices.
+    VectorInteger getSpecialOrderedSetChoices(const VectorDouble& point);
+
+    // The indexes of the variables that are zero in a solution with the same choices in the special ordered sets as
+    // the point. Discrete variables are left out, since they get their values from the point anyway.
+    VectorInteger getSpecialOrderedSetZeroVariables(const VectorDouble& point);
+
+    // Whether a special ordered set contains a variable that is not discrete, so that the discrete variables do not
+    // determine the choices in the sets
+    bool hasNondiscreteSpecialOrderedSetVariables();
+
     bool areVariableBoundsFulfilled(const VectorDouble& point, double tolerance);
 
     void saveProblemToFile(std::string filename);
 
-    void doFBBT();
+    // The description names the tightening in the output, e.g., when it propagates bounds from another method
+    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
+    BoundTighteningResult doFBBT(const std::string& description = "Feasibility-based", bool isSummaryShown = true);
     // The bounds are tightened until the BoundTightening timer reaches timeEnd
     bool doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd);
 

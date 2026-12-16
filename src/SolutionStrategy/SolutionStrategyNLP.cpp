@@ -19,6 +19,7 @@
 #include "../Tasks/TaskConditional.h"
 
 #include "../Tasks/TaskInitializeIteration.h"
+#include "../Tasks/TaskPerformIncumbentOBBT.h"
 #include "../Tasks/TaskTerminate.h"
 
 #include "../Tasks/TaskInitializeDualSolver.h"
@@ -300,6 +301,12 @@ SolutionStrategyNLP::SolutionStrategyNLP(EnvironmentPtr envPtr)
     env->tasks->addTask(tCheckDualStag, "CheckDualStag");
 
     env->tasks->addTask(tInitializeIteration, "InitIter2");
+
+    if(TaskPerformIncumbentOBBT::isUsed(env))
+    {
+        auto tPerformIncumbentOBBT = std::make_shared<TaskPerformIncumbentOBBT>(env);
+        env->tasks->addTask(tPerformIncumbentOBBT, "PerformIncumbentOBBT");
+    }
 
     if(env->reformulatedProblem->properties.numberOfNonlinearConstraints > 0)
     {

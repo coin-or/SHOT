@@ -35,6 +35,6 @@ the columns and row labels. See [solver results](concepts.md) for the distinctio
 between a feasible solution and a proven optimum, and
 [configuration](Configuration.md) for limits, tolerances, and output controls.
 
-To start from a known point, call `solver.setStartingPoint([1.0, 2.0])` between `setProblem()` and `solveProblem()`, with a value for each variable in the order they were added. A feasible point is the first primal solution and the MIP start of the dual problems.
+To start from a known point, call `solver.setStartingPoint([1.0, 2.0])` before `solveProblem()`, with a value for each variable in the order they were added. A feasible point is the first primal solution and the MIP start of the dual problems. Called before `setProblem()`, its objective value is also the cutoff of optimality-based bound tightening.
 
 Continue with the [Python tutorial](SHOTpy_Tutorial.md) for nonlinear expressions, settings, file input, and callbacks. For file-based workflows, see [command-line usage](CommandLineUsage.md). The command-line program is also available without Python as a download for Linux, macOS and Windows from the [GitHub releases](https://github.com/coin-or/SHOT/releases).

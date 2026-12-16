@@ -14,6 +14,9 @@
 
 #include "spdlog/fmt/fmt.h"
 
+#include <cmath>
+#include <set>
+
 namespace SHOT
 {
 
@@ -443,6 +446,76 @@ void QuadraticConstraint::updateConvexityFromBounds()
         properties.convexity = E_Convexity::Nonconvex;
 }
 
+std::optional<SecondOrderCone> QuadraticConstraint::getSecondOrderCone() const
+{
+    if(valueLHS != SHOT_DBL_MIN || valueRHS - constant != 0.0)
+        return (std::nullopt);
+
+    for(auto& T : linearTerms)
+    {
+        if(T->coefficient != 0.0)
+            return (std::nullopt);
+    }
+
+    std::vector<std::pair<double, VariablePtr>> squares;
+    std::set<VariablePtr> squaredVariables;
+    QuadraticTermPtr negativeTerm;
+
+    for(auto& T : quadraticTerms)
+    {
+        if(T->coefficient == 0.0)
+            continue;
+
+        if(T->coefficient > 0.0)
+        {
+            if(T->firstVariable != T->secondVariable || !squaredVariables.insert(T->firstVariable).second)
+                return (std::nullopt);
+
+            squares.emplace_back(T->coefficient, T->firstVariable);
+            continue;
+        }
+
+        // Only one term may have a negative coefficient, and its variables must be nonnegative
+        if(negativeTerm || T->firstVariable->lowerBound < 0.0 || T->secondVariable->lowerBound < 0.0)
+            return (std::nullopt);
+
+        negativeTerm = T;
+    }
+
+    if(squares.empty() || !negativeTerm || squaredVariables.count(negativeTerm->firstVariable) > 0
+        || squaredVariables.count(negativeTerm->secondVariable) > 0)
+        return (std::nullopt);
+
+    // sum a_i*x_i^2 <= c*y*z with y, z >= 0 is ||(2*sqrt(a_i)*x_i, sqrt(c)*(y - z))|| <= sqrt(c)*(y + z), and
+    // sum a_i*x_i^2 <= c*y^2 with y >= 0 is ||(sqrt(a_i)*x_i)|| <= sqrt(c)*y
+    bool isRotated = negativeTerm->firstVariable != negativeTerm->secondVariable;
+    double squareFactor = isRotated ? 2.0 : 1.0;
+    double rootCoefficient = std::sqrt(-negativeTerm->coefficient);
+
+    SecondOrderCone cone;
+
+    for(auto& [coefficient, variable] : squares)
+    {
+        SecondOrderCone::AffineFunction argument;
+        argument.terms.emplace_back(squareFactor * std::sqrt(coefficient), variable);
+        cone.normArguments.push_back(argument);
+    }
+
+    cone.upperBound.terms.emplace_back(rootCoefficient, negativeTerm->firstVariable);
+
+    if(isRotated)
+    {
+        SecondOrderCone::AffineFunction difference;
+        difference.terms.emplace_back(rootCoefficient, negativeTerm->firstVariable);
+        difference.terms.emplace_back(-rootCoefficient, negativeTerm->secondVariable);
+        cone.normArguments.push_back(difference);
+
+        cone.upperBound.terms.emplace_back(rootCoefficient, negativeTerm->secondVariable);
+    }
+
+    return (cone);
+}
+
 void QuadraticConstraint::setFunctionConvexity(E_Convexity convexity)
 {
     if(convexity != E_Convexity::Convex && convexity != E_Convexity::Concave && convexity != E_Convexity::Nonconvex
@@ -529,6 +602,9 @@ void NonlinearConstraint::add(SignomialTermPtr term)
 
 void NonlinearConstraint::add(NonlinearExpressionPtr expression)
 {
+    // A deep sum, e.g., built by adding one term at a time, would overflow the stack in the recursive passes over it
+    expression = flattenNestedSumsAndProducts(expression);
+
     if(nonlinearExpression)
     {
         NonlinearExpressions terms;

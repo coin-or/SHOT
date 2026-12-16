@@ -82,7 +82,7 @@ For minimization, the main header is:
 
 | Column | Interpretation |
 | --- | --- |
-| `#: type` | Outer SHOT iteration for dual solves, followed by the row label. NLP rows show the cumulative number of fixed-integer NLP problems solved instead. Repairs, reduction-cut updates and callbacks use their operation-specific counters. |
+| `#: type` | Outer SHOT iteration for dual solves, followed by the row label. NLP rows show the cumulative number of fixed-integer NLP problems solved instead. Repairs, reduction-cut updates, bound tightening and callbacks use their operation-specific counters. |
 | `Time: tot.` | Cumulative elapsed seconds, including preparation, rather than the duration of this row. |
 | `Dual cuts: + / tot.` | Number of hyperplanes added and accumulated total for the associated dual iteration. Blank when the added count is zero. NLP rows can repeat the dual iteration's counts; do not add the counts across printed rows. |
 | `Objective value: dual` | Bound from the current dual problem. It is distinct from the objective of that problem's returned solution. See the global-bound caveat below. |
@@ -244,6 +244,25 @@ action. Their counters are separate from dual iterations.
 A repair row also shows `Total primal improvements after repair / reduction
 cut`, the number of primal improvements associated with those strategies.
 
+### Bound tightening rows
+
+With `Model.BoundTightening.OptimalityBased.Incumbent.Use=true`, an `OBBT` row
+reports optimality-based bound tightening of the original problem performed
+again during the main iterations, after the primal bound has improved. The
+number is the count of these runs. The bound and gap columns are as in an NLP
+row, and the last column gives the number of variables of the original problem
+that it tightened and the number of variables whose bounds were then tightened
+in the dual problem, e.g., `33 vars | 127 in dual`. The second
+number includes auxiliary variables of the reformulated problem. With
+`Output.Console.LogLevel=1` (Debug), the details of the tightening are shown
+before the row.
+
+```text
+     6: NLPFEASP-R   2.51                           0 | 19.4567      1.9e+01 | 1.0e+00      19.4567 | 204: 1.00e-08
+     1: OBBT         2.54                           0 | 19.4567      1.9e+01 | 1.0e+00      33 vars | 127 in dual
+     2: MIQCQP-O     2.56     80 | 80         3.45787 | 19.4567      1.6e+01 | 8.2e-01      3.45788 | 216: 6.39e-01
+```
+
 ## Bounds, gaps, and the asterisk
 
 With primal bound `p` and dual bound `d`, SHOT calculates:
@@ -311,9 +330,11 @@ the model status and solution availability before using variable values. See
 | `1` (default) | Bound updates, plus the first iteration, selected exceptional events, and periodic progress after more than 100 suppressed calls or more than two seconds. |
 | `2` | The default selection plus all primal NLP calls. |
 
-Both console and file logging receive the rows that survive this selection.
-Lowering the file log level cannot recover suppressed rows; use detail `0` for
-a complete iteration history.
+The selected rows are Info messages. The other rows are written as Debug
+messages, so a console or file log level of `1` (Debug) or `0` (Trace) shows
+all rows. For example, `--log shot.log Output.File.LogLevel=1` gives the
+complete iteration history in the log file and the usual selection on the
+console.
 
 Logging severity is independent: `Output.Console.LogLevel` and
 `Output.File.LogLevel` accept integers `0` (Trace), `1` (Debug), `2` (Info,

@@ -20,6 +20,9 @@
 
 #include "../Model/Problem.h"
 
+#include <algorithm>
+#include <limits>
+
 namespace SHOT
 {
 
@@ -262,6 +265,44 @@ bool MIPSolverCplex::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverCplex::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        IloExpr expression(cplexEnv, constant);
+
+        for(auto& T : terms)
+            expression += T.value * cplexVars[T.index];
+
+        // The objective is replaced in the model, and CPLEX is notified of the change without extracting the model
+        // again, so that it keeps the basis
+        auto previousObjective = cplexInstance.getObjective();
+        cplexModel.remove(previousObjective);
+        previousObjective.end();
+
+        if(isMinimize)
+            cplexModel.add(IloMinimize(cplexEnv, expression));
+        else
+            cplexModel.add(IloMaximize(cplexEnv, expression));
+
+        // Kept, as by finalizeObjective(), for the cutoff and for restoring the objective function after it has been
+        // replaced with zero
+        cplexObjectiveExpression = expression;
+        objectiveFunctionReplacedWithZero = false;
+        isMinimizationProblem = isMinimize;
+    }
+    catch(IloException& e)
+    {
+        env->output->outputError("        Cplex exception caught when replacing objective function: ", e.getMessage());
+        return (false);
+    }
+
+    return (true);
+}
+
 bool MIPSolverCplex::initializeConstraint()
 {
     try
@@ -361,7 +402,7 @@ bool MIPSolverCplex::finalizeProblem()
             int setSolLimit;
             bool discreteVariablesActivated = getDiscreteVariableStatus();
 
-            if(env->results->getNumberOfIterations() > 0)
+            if(isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
             {
                 setSolLimit = env->results->getCurrentIteration()->usedMIPSolutionLimit;
                 discreteVariablesActivated = env->results->getCurrentIteration()->isMIP();
@@ -445,7 +486,7 @@ void MIPSolverCplex::initializeSolverSettings()
 
         if(env->settings->getSetting<bool>("Dual.TreeStrategy.Multi.Reinitialize"))
         {
-            if(env->results->getNumberOfIterations() == 0)
+            if(!isMainDualMIPSolver() || env->results->getNumberOfIterations() == 0)
                 cplexInstance.setParam(IloCplex::Param::MIP::Limits::Solutions,
                     env->settings->getSetting<int>("Dual.MIP.SolutionLimit.Initial"));
         }
@@ -504,7 +545,7 @@ int MIPSolverCplex::addLinearConstraint(
 {
     try
     {
-        int numConstraintsBefore = cplexInstance.getNrows();
+        int numConstraintsBefore = static_cast<int>(cplexInstance.getNrows());
 
         IloExpr expr(cplexEnv);
 
@@ -564,11 +605,14 @@ int MIPSolverCplex::addLinearConstraint(
 
     // The index is used for cplexConstrs, which also contains the quadratic constraints, while CPLEX only counts the
     // linear rows
-    return (cplexConstrs.getSize() - 1);
+    return (static_cast<int>(cplexConstrs.getSize()) - 1);
 }
 
 bool MIPSolverCplex::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         IloNumVarArray variables(cplexEnv, variableIndexes.size());
@@ -621,8 +665,7 @@ bool MIPSolverCplex::addSpecialOrderedSet(E_SOSType type, VectorInteger variable
 
 void MIPSolverCplex::activateDiscreteVariables(bool activate)
 {
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     try
@@ -801,6 +844,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
         else
         {
             infoCallback.reset(new(cplexEnv) UserTerminationCallbackI(env, cplexEnv));
+            infoCallback->isForMainDualMIPSolver = isMainDualMIPSolver();
             cplexInstance.use(infoCallback.get());
             callbackAttached = true;
 
@@ -813,9 +857,11 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
 
         MIPSolutionStatus = resolveWithNumericalEmphasis(MIPSolutionStatus, solveStarted);
 
-        // An unbounded exact dual problem means that the problem is unbounded, so no point is needed
+        // An unbounded exact dual problem means that the problem is unbounded, so no point is needed. A problem of an
+        // auxiliary instance is not a dual problem, so it is solved as is.
         bool isUnboundedExactDualProblem = MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact();
+            && (!isMainDualMIPSolver()
+                || (env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact()));
 
         if(isUnboundedExactDualProblem)
             MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
@@ -823,7 +869,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
         // Try to solve a feasibility problem to get a valid solution point if unbounded and not when solving the
         // minimax-problem
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0)
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
         {
             cplexModel.remove(cplexInstance.getObjective());
 
@@ -855,7 +901,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
 
         // If the previous repair failed, we can try this
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-            && env->results->getNumberOfIterations() > 0)
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
         {
             repairInfeasibility();
             MIPSolutionStatus = E_ProblemSolutionStatus::Unbounded;
@@ -888,15 +934,57 @@ E_ProblemSolutionStatus MIPSolverCplex::resolveInfeasibleOrUnbounded(E_ProblemSo
 {
     try
     {
-        if(cplexInstance.getCplexStatus() != IloCplex::CplexStatus::InfOrUnbd)
+        auto cplexStatus = cplexInstance.getCplexStatus();
+
+        if(cplexStatus != IloCplex::CplexStatus::InfOrUnbd && cplexStatus != IloCplex::CplexStatus::Unbounded)
             return (status);
 
         auto reduce = cplexInstance.getParam(IloCplex::Param::Preprocessing::Reduce);
 
-        cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
-        cplexInstance.solve();
-        status = MIPSolverCplex::getSolutionStatus();
-        cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+        if(cplexStatus == IloCplex::CplexStatus::InfOrUnbd)
+        {
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
+            cplexInstance.solve();
+            status = MIPSolverCplex::getSolutionStatus();
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+        }
+
+        // CPLEX reports a problem as unbounded when it finds an improving ray, which says nothing about whether the
+        // problem has a feasible point, e.g., for contradicting rows y >= x and y <= x - 1 when minimizing y. Without
+        // a solution, the problem is therefore solved without an objective, and thus without the cutoff that refers
+        // to it, to find out whether it is infeasible.
+        if(cplexInstance.getCplexStatus() == IloCplex::CplexStatus::Unbounded && !cplexInstance.isPrimalFeasible())
+        {
+            auto cutOffParameter = isMinimizationProblem ? IloCplex::Param::MIP::Tolerances::UpperCutoff
+                                                         : IloCplex::Param::MIP::Tolerances::LowerCutoff;
+            double cutOff = cplexInstance.getParam(cutOffParameter);
+
+            cplexModel.remove(cplexInstance.getObjective());
+            cplexModel.add(isMinimizationProblem ? IloMinimize(cplexEnv, 0.0) : IloMaximize(cplexEnv, 0.0));
+            extractModel();
+
+            cplexInstance.setParam(cutOffParameter, isMinimizationProblem ? 1e75 : -1e75);
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, 0);
+            cplexInstance.solve();
+
+            if(cplexInstance.getCplexStatus() == IloCplex::CplexStatus::Infeasible)
+            {
+                env->output->outputDebug("        CPLEX reports an unbounded ray, but the problem is infeasible.");
+                status = E_ProblemSolutionStatus::Infeasible;
+            }
+
+            cplexInstance.setParam(cutOffParameter, cutOff);
+            cplexInstance.setParam(IloCplex::Param::Preprocessing::Reduce, reduce);
+
+            cplexModel.remove(cplexInstance.getObjective());
+
+            if(isMinimizationProblem)
+                cplexModel.add(IloMinimize(cplexEnv, cplexObjectiveExpression));
+            else
+                cplexModel.add(IloMaximize(cplexEnv, cplexObjectiveExpression));
+
+            extractModel();
+        }
     }
     catch(IloException& e)
     {
@@ -1021,7 +1109,7 @@ bool MIPSolverCplex::repairInfeasibility()
 
         IloNumArray relax(cplexEnv);
 
-        int numCurrConstraints = cplexConstrs.getSize();
+        int numCurrConstraints = static_cast<int>(cplexConstrs.getSize());
         int numOrigConstraints = env->reformulatedProblem->properties.numberOfLinearConstraints
             + env->reformulatedProblem->properties.numberOfConvexQuadraticConstraints;
 
@@ -1135,7 +1223,8 @@ int MIPSolverCplex::increaseSolutionLimit(int increment)
     {
         cplexInstance.setParam(IloCplex::Param::MIP::Limits::Solutions,
             cplexInstance.getParam(IloCplex::Param::MIP::Limits::Solutions) + increment);
-        sollim = cplexInstance.getParam(IloCplex::Param::MIP::Limits::Solutions);
+        sollim = static_cast<int>(std::min<CPXLONG>(
+            cplexInstance.getParam(IloCplex::Param::MIP::Limits::Solutions), std::numeric_limits<int>::max()));
     }
     catch(IloException& e)
     {
@@ -1166,7 +1255,8 @@ int MIPSolverCplex::getSolutionLimit()
 
     try
     {
-        solLim = cplexInstance.getParam(IloCplex::Param::MIP::Limits::Solutions);
+        solLim = static_cast<int>(std::min<CPXLONG>(
+            cplexInstance.getParam(IloCplex::Param::MIP::Limits::Solutions), std::numeric_limits<int>::max()));
     }
     catch(IloException& e)
     {
@@ -1179,7 +1269,7 @@ int MIPSolverCplex::getSolutionLimit()
 VectorDouble MIPSolverCplex::getVariableSolution(int solIdx)
 {
     bool isMIP = getDiscreteVariableStatus() && isProblemDiscrete;
-    int numVar = cplexVars.getSize();
+    int numVar = static_cast<int>(cplexVars.getSize());
     VectorDouble solution(numVar);
 
     IloNumArray tmpSolsCplex(cplexEnv);
@@ -1222,7 +1312,7 @@ int MIPSolverCplex::getNumberOfSolutions()
     {
         if(isProblemDiscrete && isMIP)
         {
-            numSols = cplexInstance.getSolnPoolNsolns();
+            numSols = static_cast<int>(cplexInstance.getSolnPoolNsolns());
         }
         else
         {
@@ -1352,7 +1442,7 @@ void MIPSolverCplex::setCutOffAsConstraint(double cutOff)
                     "        Setting cutoff constraint to " + Utilities::toString(cutOff) + " for minimization.");
             }
 
-            cutOffConstraintIndex = cplexConstrs.getSize() - 1;
+            cutOffConstraintIndex = static_cast<int>(cplexConstrs.getSize()) - 1;
 
             modelUpdated = true;
 
@@ -1701,6 +1791,33 @@ PairDouble MIPSolverCplex::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverCplex::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverCplex::getConstraintDualSolution()
+{
+    VectorDouble duals;
+
+    try
+    {
+        // A problem with discrete variables has no dual values
+        if(cplexInstance.isMIP())
+            return (duals);
+
+        IloNumArray values(cplexEnv);
+        cplexInstance.getDuals(values, cplexConstrs);
+
+        for(IloInt i = 0; i < values.getSize(); i++)
+            duals.push_back(values[i]);
+
+        values.end();
+    }
+    catch(IloException& e)
+    {
+        env->output->outputDebug(fmt::format("        Dual values not available from Cplex: {}", e.getMessage()));
+        duals.clear();
+    }
+
+    return (duals);
+}
+
 double MIPSolverCplex::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();
@@ -1765,7 +1882,7 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
 
     try
     {
-        int numConstraintsBefore = cplexInstance.getNrows();
+        int numConstraintsBefore = static_cast<int>(cplexInstance.getNrows());
         IloExpr expr(cplexEnv);
         size_t index = 0;
 
@@ -1818,7 +1935,7 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
                 double M1 = 2 * (variableValue - VAR->lowerBound);
                 double M2 = 2 * (VAR->upperBound - variableValue);
 
-                int tmpNumConstraints = cplexInstance.getNrows();
+                int tmpNumConstraints = static_cast<int>(cplexInstance.getNrows());
                 IloRange cut1(cplexEnv, -IloInfinity, -w - variable, -variableValue,
                     fmt::format("IC{}_{}_1a", env->solutionStatistics.numberOfIntegerCuts, index).c_str());
                 cplexModel.add(cut1);
@@ -1826,12 +1943,12 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
                 if(cplexInstance.getNrows() > tmpNumConstraints)
                 {
                     extractModel();
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     cplexConstrs.add(cut1);
                     allowRepairOfConstraint.push_back(false);
                 }
 
-                tmpNumConstraints = cplexInstance.getNrows();
+                tmpNumConstraints = static_cast<int>(cplexInstance.getNrows());
                 IloRange cut2(cplexEnv, -variableValue, w - variable, IloInfinity,
                     fmt::format("IC{}_{}_1b", env->solutionStatistics.numberOfIntegerCuts, index).c_str());
                 cplexModel.add(cut2);
@@ -1839,12 +1956,12 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
                 if(cplexInstance.getNrows() > tmpNumConstraints)
                 {
                     extractModel();
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     cplexConstrs.add(cut2);
                     allowRepairOfConstraint.push_back(false);
                 }
 
-                tmpNumConstraints = cplexInstance.getNrows();
+                tmpNumConstraints = static_cast<int>(cplexInstance.getNrows());
                 IloRange cut3(cplexEnv, -IloInfinity, w - variable + M1 * v, -variableValue + M1,
                     fmt::format("IC{}_{}_2", env->solutionStatistics.numberOfIntegerCuts, index).c_str());
                 cplexModel.add(cut3);
@@ -1852,12 +1969,12 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
                 if(cplexInstance.getNrows() > tmpNumConstraints)
                 {
                     extractModel();
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     cplexConstrs.add(cut3);
                     allowRepairOfConstraint.push_back(false);
                 }
 
-                tmpNumConstraints = cplexInstance.getNrows();
+                tmpNumConstraints = static_cast<int>(cplexInstance.getNrows());
                 IloRange cut4(cplexEnv, -IloInfinity, w + variable - M2 * v, variableValue,
                     fmt::format("IC{}_{}_3", env->solutionStatistics.numberOfIntegerCuts, index).c_str());
                 cplexModel.add(cut4);
@@ -1865,7 +1982,7 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
                 if(cplexInstance.getNrows() > tmpNumConstraints)
                 {
                     extractModel();
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     cplexConstrs.add(cut4);
                     allowRepairOfConstraint.push_back(false);
                 }
@@ -1874,7 +1991,7 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
             index++;
         }
 
-        int tmpNumConstraints = cplexInstance.getNrows();
+        int tmpNumConstraints = static_cast<int>(cplexInstance.getNrows());
         IloRange cut5(
             cplexEnv, 1, expr, IloInfinity, fmt::format("IC{}_4", env->solutionStatistics.numberOfIntegerCuts).c_str());
         cplexModel.add(cut5);
@@ -1882,7 +1999,7 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
         if(cplexInstance.getNrows() > tmpNumConstraints)
         {
             extractModel();
-            integerCuts.push_back(numConstraintsBefore + index);
+            integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
             cplexConstrs.add(cut5);
             allowRepairOfConstraint.push_back(allowIntegerCutRepair);
         }
@@ -1908,7 +2025,7 @@ int MIPSolverCplex::getNumberOfExploredNodes()
 {
     try
     {
-        return (cplexInstance.getNnodes());
+        return (static_cast<int>(cplexInstance.getNnodes()));
     }
     catch(IloException& e)
     {
@@ -1921,11 +2038,11 @@ int MIPSolverCplex::getNumberOfOpenNodes()
 {
     try
     {
-        int nodesLeft = cplexInstance.getNnodesLeft();
+        int nodesLeft = static_cast<int>(cplexInstance.getNnodesLeft());
 
         env->solutionStatistics.numberOfOpenNodes = nodesLeft;
 
-        return (cplexInstance.getNnodesLeft());
+        return (static_cast<int>(cplexInstance.getNnodesLeft()));
     }
     catch(IloException& e)
     {

@@ -27,15 +27,24 @@ class NonlinearConstraint;
 class TaskPerformBoundTightening : public TaskBase
 {
 public:
-    TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source);
+    // The starting point, if any, can give the cutoff of optimality-based bound tightening
+    TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
     ~TaskPerformBoundTightening() override;
     void run() override;
     std::string getType() override;
 
     std::shared_ptr<NLPSolverSHOT> POASolver;
 
+    // The combined result of the bound tightening passes in run()
+    BoundTighteningResult result;
+
 private:
+    VectorDouble startingPoint;
+
     virtual void createPOA();
+
+    // Marks the problem as infeasible when bound tightening has emptied the domain of a variable
+    void terminateIfInfeasible();
 
     // Calls the callbacks at the BoundTightening location and applies the bounds they propose; returns whether a
     // bound was tightened

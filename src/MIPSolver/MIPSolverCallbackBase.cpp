@@ -45,7 +45,8 @@ bool MIPSolverCallbackBase::checkIterationLimit()
 bool MIPSolverCallbackBase::checkUserTermination()
 {
     // A termination requested by a callback is passed on to the task handler when the callbacks are invoked
-    if(!env->tasks->isTerminated() && env->callbacks->isActive(E_CallbackLocation::TerminationCheck))
+    if(isForMainDualMIPSolver && !env->tasks->isTerminated()
+        && env->callbacks->isActive(E_CallbackLocation::TerminationCheck))
     {
         auto context = std::make_shared<TerminationCheckContext>(env);
         env->callbacks->invoke(*context);
@@ -76,8 +77,8 @@ bool MIPSolverCallbackBase::checkFixedNLPStrategy(SolutionPoint point)
         return (false);
     }
 
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     bool callNLPSolver = false;
 
@@ -126,9 +127,6 @@ bool MIPSolverCallbackBase::checkFixedNLPStrategy(SolutionPoint point)
     {
         env->solutionStatistics.numberOfIterationsWithoutNLPCallMIP++;
     }
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 
     return (callNLPSolver);
 }

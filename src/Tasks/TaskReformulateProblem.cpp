@@ -20,6 +20,7 @@
 #include "../Utilities.h"
 #include "../Timing.h"
 
+#include "../Model/QuadraticTermsMatrixData.h"
 #include "../Model/Simplifications.h"
 #include "TaskPerformBoundTightening.h"
 
@@ -75,6 +76,322 @@ static std::string getStructuralKey(const NonlinearExpression* expression)
     return (key + ")");
 }
 
+// A polynomial of at most degree two, by the indexes of its variables, with the quadratic terms keyed by the ordered
+// pair of indexes
+struct PolynomialParts
+{
+    double constant = 0.0;
+    std::map<int, double> linear;
+    std::map<std::pair<int, int>, double> quadratic;
+
+    int degree() const { return (!quadratic.empty() ? 2 : (!linear.empty() ? 1 : 0)); }
+
+    void scale(double factor)
+    {
+        constant *= factor;
+
+        for(auto& [index, coefficient] : linear)
+            coefficient *= factor;
+
+        for(auto& [indexes, coefficient] : quadratic)
+            coefficient *= factor;
+    }
+
+    void add(const PolynomialParts& other)
+    {
+        constant += other.constant;
+
+        for(auto& [index, coefficient] : other.linear)
+            linear[index] += coefficient;
+
+        for(auto& [indexes, coefficient] : other.quadratic)
+            quadratic[indexes] += coefficient;
+    }
+
+    void removeZeros()
+    {
+        for(auto it = linear.begin(); it != linear.end();)
+            it = (it->second == 0.0) ? linear.erase(it) : std::next(it);
+
+        for(auto it = quadratic.begin(); it != quadratic.end();)
+            it = (it->second == 0.0) ? quadratic.erase(it) : std::next(it);
+    }
+};
+
+static std::optional<PolynomialParts> multiplyPolynomials(const PolynomialParts& first, const PolynomialParts& second)
+{
+    if(first.degree() + second.degree() > 2)
+        return (std::nullopt);
+
+    PolynomialParts result;
+    result.constant = first.constant * second.constant;
+
+    for(auto& [index, coefficient] : first.linear)
+        result.linear[index] += coefficient * second.constant;
+
+    for(auto& [index, coefficient] : second.linear)
+        result.linear[index] += coefficient * first.constant;
+
+    for(auto& [indexes, coefficient] : first.quadratic)
+        result.quadratic[indexes] += coefficient * second.constant;
+
+    for(auto& [indexes, coefficient] : second.quadratic)
+        result.quadratic[indexes] += coefficient * first.constant;
+
+    for(auto& [firstIndex, firstCoefficient] : first.linear)
+    {
+        for(auto& [secondIndex, secondCoefficient] : second.linear)
+        {
+            auto indexes = std::minmax(firstIndex, secondIndex);
+            result.quadratic[{ indexes.first, indexes.second }] += firstCoefficient * secondCoefficient;
+        }
+    }
+
+    return (result);
+}
+
+// The expression as a polynomial of at most degree two, if it is one
+static std::optional<PolynomialParts> getPolynomialParts(const NonlinearExpression* expression)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+    {
+        PolynomialParts parts;
+        parts.constant = static_cast<const ExpressionConstant*>(expression)->constant;
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        PolynomialParts parts;
+        parts.linear[static_cast<const ExpressionVariable*>(expression)->variable->getIndex()] = 1.0;
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Negate:
+    {
+        auto parts = getPolynomialParts(static_cast<const ExpressionNegate*>(expression)->child.get());
+
+        if(parts)
+            parts->scale(-1.0);
+
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Square:
+    {
+        auto parts = getPolynomialParts(static_cast<const ExpressionSquare*>(expression)->child.get());
+
+        if(!parts)
+            return (std::nullopt);
+
+        return (multiplyPolynomials(parts.value(), parts.value()));
+    }
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = static_cast<const ExpressionPower*>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double exponent = static_cast<const ExpressionConstant*>(power->secondChild.get())->constant;
+        auto parts = getPolynomialParts(power->firstChild.get());
+
+        if(!parts)
+            return (std::nullopt);
+
+        if(exponent == 0.0)
+        {
+            PolynomialParts one;
+            one.constant = 1.0;
+            return (one);
+        }
+        else if(exponent == 1.0)
+        {
+            return (parts);
+        }
+        else if(exponent == 2.0)
+        {
+            return (multiplyPolynomials(parts.value(), parts.value()));
+        }
+
+        return (std::nullopt);
+    }
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto division = static_cast<const ExpressionDivide*>(expression);
+
+        if(division->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double divisor = static_cast<const ExpressionConstant*>(division->secondChild.get())->constant;
+
+        if(divisor == 0.0)
+            return (std::nullopt);
+
+        auto parts = getPolynomialParts(division->firstChild.get());
+
+        if(parts)
+            parts->scale(1.0 / divisor);
+
+        return (parts);
+    }
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        PolynomialParts result;
+
+        for(auto& C : static_cast<const ExpressionSum*>(expression)->children)
+        {
+            auto parts = getPolynomialParts(C.get());
+
+            if(!parts)
+                return (std::nullopt);
+
+            result.add(parts.value());
+        }
+
+        return (result);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        PolynomialParts result;
+        result.constant = 1.0;
+
+        for(auto& C : static_cast<const ExpressionProduct*>(expression)->children)
+        {
+            auto parts = getPolynomialParts(C.get());
+
+            if(!parts)
+                return (std::nullopt);
+
+            auto product = multiplyPolynomials(result, parts.value());
+
+            if(!product)
+                return (std::nullopt);
+
+            result = std::move(product.value());
+        }
+
+        return (result);
+    }
+    default:
+        return (std::nullopt);
+    }
+}
+
+// The degree of the expression as a polynomial of at most degree two, from its structure and without expanding it, if
+// it is one. Terms that cancel each other are not detected, so the degree can be higher than that of its expansion.
+static std::optional<int> getPolynomialDegree(const NonlinearExpression* expression)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+        return (0);
+    case E_NonlinearExpressionTypes::Variable:
+        return (1);
+    case E_NonlinearExpressionTypes::Negate:
+        return (getPolynomialDegree(static_cast<const ExpressionNegate*>(expression)->child.get()));
+    case E_NonlinearExpressionTypes::Square:
+    {
+        auto degree = getPolynomialDegree(static_cast<const ExpressionSquare*>(expression)->child.get());
+
+        if(!degree || 2 * degree.value() > 2)
+            return (std::nullopt);
+
+        return (2 * degree.value());
+    }
+    case E_NonlinearExpressionTypes::Power:
+    {
+        auto power = static_cast<const ExpressionPower*>(expression);
+
+        if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant)
+            return (std::nullopt);
+
+        double exponent = static_cast<const ExpressionConstant*>(power->secondChild.get())->constant;
+        auto degree = getPolynomialDegree(power->firstChild.get());
+
+        if(!degree)
+            return (std::nullopt);
+
+        if(exponent == 0.0)
+            return (0);
+        else if(exponent == 1.0)
+            return (degree);
+        else if(exponent == 2.0 && 2 * degree.value() <= 2)
+            return (2 * degree.value());
+
+        return (std::nullopt);
+    }
+    case E_NonlinearExpressionTypes::Divide:
+    {
+        auto division = static_cast<const ExpressionDivide*>(expression);
+
+        if(division->secondChild->getType() != E_NonlinearExpressionTypes::Constant
+            || static_cast<const ExpressionConstant*>(division->secondChild.get())->constant == 0.0)
+            return (std::nullopt);
+
+        return (getPolynomialDegree(division->firstChild.get()));
+    }
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        int result = 0;
+
+        for(auto& C : static_cast<const ExpressionSum*>(expression)->children)
+        {
+            auto degree = getPolynomialDegree(C.get());
+
+            if(!degree)
+                return (std::nullopt);
+
+            result = std::max(result, degree.value());
+        }
+
+        return (result);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        int result = 0;
+
+        for(auto& C : static_cast<const ExpressionProduct*>(expression)->children)
+        {
+            auto degree = getPolynomialDegree(C.get());
+
+            if(!degree)
+                return (std::nullopt);
+
+            result += degree.value();
+
+            if(result > 2)
+                return (std::nullopt);
+        }
+
+        return (result);
+    }
+    default:
+        return (std::nullopt);
+    }
+}
+
+// A key identifying a polynomial by the exact values of its coefficients and the indexes of its variables
+static std::string getPolynomialKey(const PolynomialParts& parts)
+{
+    // The hexadecimal format is exact, unlike the default output format with six significant digits
+    auto format = [](double value)
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%a", value);
+        return (std::string(text));
+    };
+
+    std::string key = format(parts.constant);
+
+    for(auto& [index, coefficient] : parts.linear)
+        key += ";" + std::to_string(index) + ":" + format(coefficient);
+
+    for(auto& [indexes, coefficient] : parts.quadratic)
+        key += ";" + std::to_string(indexes.first) + "*" + std::to_string(indexes.second) + ":" + format(coefficient);
+
+    return (key);
+}
+
 // The objective function is minimized in the reformulated problem, so a maximized one has its terms negated
 static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool reversedSign, ProblemPtr destination)
 {
@@ -86,7 +403,7 @@ static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool rev
     return (copiedTerm);
 }
 
-TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase(envPtr)
+TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint) : TaskBase(envPtr)
 {
     env->timing->startTimer("ProblemReformulation");
 
@@ -109,6 +426,8 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
     useNonconvexQuadraticObjective = retainObjective && capabilities->nonconvexQuadraticObjective;
     useConvexQuadraticConstraints = retainConstraints && capabilities->convexQuadraticConstraints;
     useNonconvexQuadraticConstraints = retainNonconvex && capabilities->nonconvexQuadraticConstraints;
+    useSecondOrderConeReformulation
+        = env->settings->getSetting<bool>("Model.Reformulation.Quadratics.SecondOrderCones");
 
     // Gurobi's PSDTol is configured from SHOT's eigenvalue tolerance. This numerical acceptance rule is separate
     // from support for genuinely nonconvex quadratic constraints.
@@ -145,6 +464,21 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
 
     maxBilinearIntegerReformulationDomain
         = env->settings->getSetting<int>("Model.Reformulation.Bilinear.IntegerFormulation.MaxDomain");
+
+    complementarityFormulation = static_cast<ES_ComplementarityFormulation>(
+        env->settings->getSetting<int>("Model.Reformulation.Complementarity.Formulation"));
+    maximumComplementarityBigM = env->settings->getSetting<double>("Model.Reformulation.Complementarity.MaximumBigM");
+    useComplementaritySOS1 = capabilities->SOS1
+        && (complementarityFormulation == ES_ComplementarityFormulation::SOS1
+            || complementarityFormulation == ES_ComplementarityFormulation::Automatic);
+
+    argumentExtraction = static_cast<ES_NonlinearArgumentExtraction>(
+        env->settings->getSetting<int>("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments"));
+
+    // The equality constraint of a quadratic argument is nonconvex
+    extractQuadraticArguments
+        = env->settings->getSetting<bool>("Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments")
+        && useNonconvexQuadraticConstraints;
 
     auxVariableCounter = env->problem->properties.numberOfVariables;
     auxConstraintCounter = env->problem->properties.numberOfNumericConstraints;
@@ -194,6 +528,14 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
 
     reportBilinearReformulations();
 
+    if(numberOfNonReformulatedComplementarityConstraints > 0)
+    {
+        env->output->outputInfo(fmt::format(" {} complementarity constraints not reformulated: a variable bound is "
+                                            "missing or over Complementarity.MaximumBigM = {}, and SOS1 constraints "
+                                            "are not used.",
+            numberOfNonReformulatedComplementarityConstraints, maximumComplementarityBigM));
+    }
+
     reformulatedProblem->properties.isReformulated = true;
     reformulatedProblem->properties.numberOfAddedLinearizations = env->problem->properties.numberOfAddedLinearizations;
 
@@ -222,12 +564,12 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
     if(env->settings->getSetting<int>("Dual.MIP.Solver") == (int)ES_MIPSolver::Cplex
         && reformulatedProblem->quadraticConstraints.size() > 0)
     {
-        if(auto objective
+        if(auto quadraticObjective
             = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(reformulatedProblem->objectiveFunction);
-            objective
-            && objective->quadraticTerms.getConvexity()
-                != (objective->properties.isMinimize ? E_Convexity::Convex : E_Convexity::Concave)
-            && objective->quadraticTerms.getConvexity() != E_Convexity::Linear)
+            quadraticObjective
+            && quadraticObjective->quadraticTerms.getConvexity()
+                != (quadraticObjective->properties.isMinimize ? E_Convexity::Convex : E_Convexity::Concave)
+            && quadraticObjective->quadraticTerms.getConvexity() != E_Convexity::Linear)
             isQuadraticObjectiveUnsupported = true;
     }
 
@@ -257,7 +599,9 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr) : TaskBase
         Utilities::writeStringToFile(filename.str(), problem.str());
     }
 
-    auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, reformulatedProblem);
+    // The starting point of the original problem gives the objective cutoff of optimality-based bound tightening
+    auto taskPerformBoundTightening
+        = std::make_unique<TaskPerformBoundTightening>(env, reformulatedProblem, std::move(startingPoint));
     taskPerformBoundTightening->run();
 
     env->timing->stopTimer("ProblemReformulation");
@@ -648,7 +992,67 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction);
 
         copyLinearTermsToObjectiveFunction(sourceObjective->linearTerms, destinationObjective);
-        copyQuadraticTermsToObjectiveFunction(sourceObjective->quadraticTerms, destinationObjective);
+
+        // A convex quadratic objective function is given to the MIP solver as a weighted sum of squares of linear
+        // functions from its decomposition. Its matrix may otherwise be rank-deficient with a wide range of
+        // coefficients, e.g., for a sum of squares of linear functions that a modeling system has expanded, and
+        // round-off then makes it slightly indefinite, so that the MIP solver fails with numerical issues.
+        auto quadraticDecompositionMethod = static_cast<ES_QuadraticDecomposition>(
+            env->settings->getSetting<int>("Model.Reformulation.Quadratics.Decomposition.Method"));
+
+        std::optional<LinearTerms> decomposedTerms;
+        auto squareTerms = std::make_shared<QuadraticTerms>();
+
+        if(env->settings->getSetting<bool>("Model.Reformulation.Quadratics.Decomposition.Objective")
+            && quadraticDecompositionMethod != ES_QuadraticDecomposition::None && objectiveProperties.isMinimize
+            && objectiveProperties.convexity == E_Convexity::Convex && !isFunctionConvexityUserSpecified
+            && !sourceObjective->quadraticTerms.allSquares)
+        {
+            // A well-conditioned matrix gives the MIP solver no numerical issues, and its decomposition has as many
+            // components as variables, often with dense linear functions, which makes the MIP problem larger and
+            // slower to solve. The condition is estimated by the ratio of the smallest and the largest pivot of the
+            // LDL factorization, which fails for many singular matrices.
+            auto& quadraticTerms = sourceObjective->quadraticTerms;
+
+            quadraticTerms.performLDLFactorization(
+                env->settings->getSetting<double>("Model.Reformulation.Quadratics.Decomposition.LDLMaximumFill"));
+
+            bool isIllConditioned = !quadraticTerms.LDLFactorizationSuccessful;
+
+            if(quadraticTerms.LDLFactorizationSuccessful && quadraticTerms.LDLDiag.size() > 0)
+            {
+                auto pivotRatio = env->settings->getSetting<double>(
+                    "Model.Reformulation.Quadratics.Decomposition.ObjectivePivotRatio");
+                double smallestPivot = SHOT_DBL_MAX;
+                double largestPivot = 0.0;
+
+                for(auto pivot : quadraticTerms.LDLDiag)
+                {
+                    smallestPivot = std::min(smallestPivot, std::abs(pivot));
+                    largestPivot = std::max(largestPivot, std::abs(pivot));
+                }
+
+                isIllConditioned = smallestPivot < pivotRatio * largestPivot;
+            }
+
+            if(isIllConditioned)
+            {
+                if(quadraticDecompositionMethod == ES_QuadraticDecomposition::EigenValueDecomposition)
+                    decomposedTerms = doEigenvalueDecomposition(quadraticTerms, squareTerms);
+                else
+                    decomposedTerms = doLDLDecomposition(quadraticTerms, squareTerms);
+            }
+        }
+
+        if(decomposedTerms)
+        {
+            destinationObjective->add(*decomposedTerms);
+            destinationObjective->add(*squareTerms);
+        }
+        else
+        {
+            copyQuadraticTermsToObjectiveFunction(sourceObjective->quadraticTerms, destinationObjective);
+        }
 
         destinationObjective->direction = env->problem->objectiveFunction->direction;
 
@@ -671,7 +1075,6 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     // Objective is to be regarded as nonlinear
 
     bool copyOriginalLinearTerms = false;
-    bool copyOriginalNonlinearExpression = false;
 
     // These will be added to the new constraint, and their signs have been altered
     LinearTerms destinationLinearTerms;
@@ -789,6 +1192,10 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         }
     }
 
+    // The nonlinear expression is reformulated, and the linear and quadratic terms it simplifies to, e.g., from
+    // extracted arguments, are moved out of it, before the rest is partitioned or kept in the objective function
+    NonlinearExpressionPtr destinationNonlinearExpression;
+
     if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
     {
         auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
@@ -796,49 +1203,57 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto objectivePartitionQuadraticTermsStrategy = static_cast<ES_PartitionNonlinearSums>(
             env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms"));
 
-        if(static_cast<ES_PartitionNonlinearSums>(
-               env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"))
-                == ES_PartitionNonlinearSums::Always
-            && sourceObjective->nonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum)
+        // The bounds of the reformulated problem are final here, so functions of arguments with known signs can be
+        // rewritten, e.g., an absolute value of a nonnegative argument
+        auto expression = simplify(simplifyKnownSigns(
+            copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)));
+
+        // The signs are reversed before reformulating, so that the reformulations are made for minimization
+        if(isSignReversed)
+            expression = simplify(std::make_shared<ExpressionNegate>(expression));
+
+        expression = simplify(reformulateNonlinearExpression(expression));
+
+        auto [tmpLinearTerms, tmpQuadraticTerms, tmpMonomialTerms, tmpSignomialTerms, tmpNonlinearExpression,
+            tmpConstant] = extractTermsAndConstant(expression, false, false, true, true, true);
+
+        destinationLinearTerms.add(tmpLinearTerms);
+        quadraticConstant += tmpConstant;
+
+        if(tmpQuadraticTerms.size() > 0)
         {
-            auto tmpLinearTerms
-                = partitionNonlinearSum(std::dynamic_pointer_cast<ExpressionSum>(sourceObjective->nonlinearExpression),
-                    isSignReversed, objectivePartitionQuadraticTermsStrategy, true);
-            destinationLinearTerms.add(tmpLinearTerms);
+            auto [tmpLinearTerms2, tmpQuadraticTerms2, tmpConstant2] = reformulateAndPartitionQuadraticSum(
+                tmpQuadraticTerms, false, objectivePartitionQuadraticTermsStrategy, true);
+
+            destinationLinearTerms.add(tmpLinearTerms2);
+            destinationQuadraticTerms.add(tmpQuadraticTerms2);
+            quadraticConstant += tmpConstant2;
         }
-        else if(static_cast<ES_PartitionNonlinearSums>(
-                    env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"))
-                == ES_PartitionNonlinearSums::IfConvex
-            && sourceObjective->nonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum)
+
+        auto partitionStrategy = static_cast<ES_PartitionNonlinearSums>(
+            env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"));
+
+        // The remaining nonlinear expression is nullptr if it has been fully extracted
+        if(tmpNonlinearExpression && tmpNonlinearExpression->getType() == E_NonlinearExpressionTypes::Sum
+            && (partitionStrategy == ES_PartitionNonlinearSums::Always
+                || (partitionStrategy == ES_PartitionNonlinearSums::IfConvex
+                    && std::dynamic_pointer_cast<ExpressionSum>(tmpNonlinearExpression)
+                        ->checkAllForConvexityType(E_Convexity::Convex))))
         {
-            auto sum = std::dynamic_pointer_cast<ExpressionSum>(sourceObjective->nonlinearExpression);
-            bool areAllConvex = false;
-
-            if(!isSignReversed && sum->checkAllForConvexityType(E_Convexity::Convex))
-                areAllConvex = true;
-            else if(isSignReversed && sum->checkAllForConvexityType(E_Convexity::Concave))
-                areAllConvex = true;
-
-            if(areAllConvex)
-            {
-                auto tmpLinearTerms
-                    = partitionNonlinearSum(sum, isSignReversed, objectivePartitionQuadraticTermsStrategy, true);
-                destinationLinearTerms.add(tmpLinearTerms);
-            }
-            else
-            {
-                copyOriginalNonlinearExpression = true;
-            }
+            // The signs have already been reversed
+            destinationLinearTerms.add(
+                partitionNonlinearSum(std::dynamic_pointer_cast<ExpressionSum>(tmpNonlinearExpression), false,
+                    objectivePartitionQuadraticTermsStrategy, true));
         }
         else
         {
-            copyOriginalNonlinearExpression = true;
+            destinationNonlinearExpression = tmpNonlinearExpression;
         }
     }
 
     ObjectiveFunctionPtr objective;
 
-    if(copyOriginalNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
+    if(destinationNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
     {
         objective = std::make_shared<NonlinearObjectiveFunction>();
     }
@@ -876,23 +1291,10 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     if(destinationSignomialTerms.size() > 0)
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(destinationSignomialTerms);
 
-    if(copyOriginalNonlinearExpression || destinationMonomialTerms.size() > 0 || destinationSignomialTerms.size() > 0)
-    {
-        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+    if(destinationNonlinearExpression)
+        std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(destinationNonlinearExpression);
 
-        if(sourceObjective->properties.hasNonlinearExpression)
-        {
-            if(isSignReversed)
-                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(
-                    reformulateNonlinearExpression(simplify(std::make_shared<ExpressionNegate>(
-                        copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)))));
-            else
-                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective)->add(reformulateNonlinearExpression(
-                    copyNonlinearExpression(sourceObjective->nonlinearExpression.get(), reformulatedProblem)));
-        }
-    }
-
-    if(copyOriginalNonlinearExpression)
+    if(destinationNonlinearExpression)
     {
         reformulatedProblem->add(std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective));
     }
@@ -1038,10 +1440,10 @@ void TaskReformulateProblem::createEpigraphConstraint()
 
     if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
     {
-        auto expression = copyNonlinearExpression(
+        auto expression = simplify(simplifyKnownSigns(copyNonlinearExpression(
             std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)
                 ->nonlinearExpression.get(),
-            reformulatedProblem);
+            reformulatedProblem)));
 
         if(isSignReversed)
             expression = simplify(std::make_shared<ExpressionNegate>(expression));
@@ -1115,6 +1517,13 @@ void TaskReformulateProblem::reformulateConstraints()
         if(C->getIndex() == firstLinearizationIndex)
             addLowerSides();
 
+        // A complementarity constraint is replaced by linear constraints with binary variables or SOS1 constraints
+        if(complementarityFormulation != ES_ComplementarityFormulation::None)
+        {
+            if(auto pairs = getComplementarityPairs(C); pairs && reformulateComplementarityConstraint(*pairs))
+                continue;
+        }
+
         NumericConstraints reformulatedConstraints;
 
         bool isQuadraticConstraint = C->properties.classification == E_ConstraintClassification::Quadratic
@@ -1157,6 +1566,156 @@ void TaskReformulateProblem::reformulateConstraints()
     }
 
     addLowerSides();
+}
+
+std::optional<std::vector<std::pair<VariablePtr, VariablePtr>>> TaskReformulateProblem::getComplementarityPairs(
+    const NumericConstraintPtr& C)
+{
+    if(C->properties.hasNonlinearExpression || C->properties.hasMonomialTerms || C->properties.hasSignomialTerms
+        || !C->properties.hasQuadraticTerms)
+        return (std::nullopt);
+
+    auto constraint = std::dynamic_pointer_cast<QuadraticConstraint>(C);
+
+    if(!constraint || constraint->linearTerms.size() > 0 || constraint->quadraticTerms.size() == 0)
+        return (std::nullopt);
+
+    double lower = C->valueLHS - C->constant;
+    double upper = C->valueRHS - C->constant;
+
+    // The sign of each term c * x * y over the bounds: 1 if nonnegative, -1 if nonpositive and 0 if not known
+    std::vector<std::pair<VariablePtr, VariablePtr>> pairs;
+    std::vector<int> signs;
+
+    for(auto& T : constraint->quadraticTerms)
+    {
+        if(!T->isBilinear || T->coefficient == 0.0 || T->firstVariable->properties.type != E_VariableType::Real
+            || T->secondVariable->properties.type != E_VariableType::Real)
+            return (std::nullopt);
+
+        auto first = reformulatedProblem->getVariable(T->firstVariable->getIndex());
+        auto second = reformulatedProblem->getVariable(T->secondVariable->getIndex());
+
+        int productSign = 0;
+
+        if((first->lowerBound >= 0.0 && second->lowerBound >= 0.0)
+            || (first->upperBound <= 0.0 && second->upperBound <= 0.0))
+            productSign = 1;
+        else if((first->lowerBound >= 0.0 && second->upperBound <= 0.0)
+            || (first->upperBound <= 0.0 && second->lowerBound >= 0.0))
+            productSign = -1;
+
+        pairs.emplace_back(first, second);
+        signs.push_back(T->coefficient > 0.0 ? productSign : -productSign);
+    }
+
+    // A single product equal to zero, whatever the signs of the variables, or terms of the same sign that the side of
+    // the constraint at zero forces to zero
+    bool isComplementarity = (pairs.size() == 1 && lower == 0.0 && upper == 0.0)
+        || (upper == 0.0 && lower <= 0.0 && std::all_of(signs.begin(), signs.end(), [](int s) { return (s == 1); }))
+        || (lower == 0.0 && upper >= 0.0 && std::all_of(signs.begin(), signs.end(), [](int s) { return (s == -1); }));
+
+    if(!isComplementarity)
+        return (std::nullopt);
+
+    return (pairs);
+}
+
+bool TaskReformulateProblem::reformulateComplementarityConstraint(
+    const std::vector<std::pair<VariablePtr, VariablePtr>>& pairs)
+{
+    bool useBinary = complementarityFormulation == ES_ComplementarityFormulation::Binary
+        || complementarityFormulation == ES_ComplementarityFormulation::Automatic;
+
+    auto isBinaryPossible = [&](const std::pair<VariablePtr, VariablePtr>& pair)
+    { return (useBinary && hasComplementarityBounds(pair.first) && hasComplementarityBounds(pair.second)); };
+
+    if(!useComplementaritySOS1 && !std::all_of(pairs.begin(), pairs.end(), isBinaryPossible))
+    {
+        numberOfNonReformulatedComplementarityConstraints++;
+        return (false);
+    }
+
+    for(auto& P : pairs)
+    {
+        if(!complementarityPairs.insert(std::minmax(P.first->getIndex(), P.second->getIndex())).second)
+            continue;
+
+        if(isBinaryPossible(P))
+            addComplementarityBinary(P.first, P.second);
+        else
+            addComplementaritySOS1(P.first, P.second);
+    }
+
+    return (true);
+}
+
+bool TaskReformulateProblem::hasComplementarityBounds(const VariablePtr& variable)
+{
+    auto isUsable = [&](double bound)
+    { return (bound == 0.0 || (std::isfinite(bound) && std::abs(bound) <= maximumComplementarityBigM)); };
+
+    if(!isUsable(variable->lowerBound) || !isUsable(variable->upperBound))
+        return (false);
+
+    // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the original
+    // problem have the same indexes
+    if(variable->getIndex() < env->problem->properties.numberOfVariables)
+    {
+        auto originalVariable = env->problem->getVariable(variable->getIndex());
+
+        if((originalVariable->properties.hasArtificialLowerBound && variable->lowerBound != 0.0)
+            || (originalVariable->properties.hasArtificialUpperBound && variable->upperBound != 0.0))
+            return (false);
+    }
+
+    return (true);
+}
+
+void TaskReformulateProblem::addComplementarityBinary(const VariablePtr& first, const VariablePtr& second)
+{
+    // The binary b is one if x may be nonzero and zero if y may be. Its value in a point is one if |x| >= |y|.
+    auto binary = std::make_shared<AuxiliaryVariable>(
+        "s_complb_" + std::to_string(auxVariableCounter + 1), E_VariableType::Binary, 0.0, 1.0);
+    binary->properties.auxiliaryType = E_AuxiliaryVariableType::Complementarity;
+    binary->nonlinearExpression = std::make_shared<ExpressionSum>(
+        NonlinearExpressions { std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(first)),
+            std::make_shared<ExpressionNegate>(
+                std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(second))) });
+    auxVariableCounter++;
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity);
+    reformulatedProblem->add(binary);
+
+    // lower <= variable + coefficient * b <= upper, for a nonzero coefficient
+    auto addRow = [&](const VariablePtr& variable, double coefficient, double lower, double upper)
+    {
+        if(coefficient == 0.0)
+            return;
+
+        auto constraint
+            = std::make_shared<LinearConstraint>("s_compl_" + std::to_string(auxConstraintCounter), lower, upper);
+        auxConstraintCounter++;
+
+        constraint->add(std::make_shared<LinearTerm>(1.0, variable));
+        constraint->add(std::make_shared<LinearTerm>(coefficient, binary));
+        reformulatedProblem->add(std::move(constraint));
+    };
+
+    // x - xU * b <= 0 and x - xL * b >= 0
+    addRow(first, -first->upperBound, SHOT_DBL_MIN, 0.0);
+    addRow(first, -first->lowerBound, 0.0, SHOT_DBL_MAX);
+
+    // y + yU * b <= yU and y + yL * b >= yL
+    addRow(second, second->upperBound, SHOT_DBL_MIN, second->upperBound);
+    addRow(second, second->lowerBound, second->lowerBound, SHOT_DBL_MAX);
+}
+
+void TaskReformulateProblem::addComplementaritySOS1(const VariablePtr& first, const VariablePtr& second)
+{
+    // Some MIP solvers require distinct weights
+    reformulatedProblem->add(
+        std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { first, second }, VectorDouble { 1.0, 2.0 }));
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
 }
 
 void TaskReformulateProblem::reformulateLowerSide(const NumericConstraintPtr& C, std::set<std::string>& usedNames)
@@ -1233,6 +1792,12 @@ NumericConstraints TaskReformulateProblem::reformulateConstraint(NumericConstrai
 
     if(isFunctionConvexityUserSpecified)
         return (NumericConstraints({ copyConstraintWithUserSpecifiedConvexity(C) }));
+
+    if(isQuadraticConstraint && useSecondOrderConeReformulation)
+    {
+        if(auto cone = std::dynamic_pointer_cast<QuadraticConstraint>(C)->getSecondOrderCone())
+            return (NumericConstraints({ reformulateSecondOrderCone(C, *cone) }));
+    }
 
     // Constraint is to be regarded as nonlinear
 
@@ -1373,8 +1938,9 @@ NumericConstraints TaskReformulateProblem::reformulateConstraint(NumericConstrai
         auto sourceConstraint = std::dynamic_pointer_cast<NonlinearConstraint>(C);
 
         // Now trying to reformulate the nonlinear expression
-        auto reformulatedExpression = simplify(reformulateNonlinearExpression(
-            copyNonlinearExpression(sourceConstraint->nonlinearExpression.get(), reformulatedProblem)));
+        // As for the objective function, functions of arguments with known signs are rewritten first
+        auto reformulatedExpression = simplify(reformulateNonlinearExpression(simplify(simplifyKnownSigns(
+            copyNonlinearExpression(sourceConstraint->nonlinearExpression.get(), reformulatedProblem)))));
 
         auto [tmpLinearTerms, tmpQuadraticTerms, tmpMonomialTerms, tmpSignomialTerms, tmpNonlinearExpression,
             tmpConstant] = extractTermsAndConstant(reformulatedExpression, true, true, true, true, true);
@@ -1798,6 +2364,62 @@ void TaskReformulateProblem::copyObjectiveFunctionWithUserSpecifiedConvexity()
     objective->setFunctionConvexity(isSignReversed ? Utilities::negateConvexity(userConvexity) : userConvexity);
 
     reformulatedProblem->add(std::move(objective));
+}
+
+NumericConstraintPtr TaskReformulateProblem::reformulateSecondOrderCone(
+    const NumericConstraintPtr& C, const SecondOrderCone& cone)
+{
+    // The cone ||(f_1(x), ..., f_k(x))|| <= g(x) is written as sqrt(f_1(x)^2 + ... + f_k(x)^2) - g(x) <= 0. The squares
+    // under the square root are always in a sum, also when there is only one, since the norm is detected as convex
+    // from the squares in a sum.
+    auto getVariable = [&](const VariablePtr& variable)
+    { return (std::make_shared<ExpressionVariable>(reformulatedProblem->getVariable(variable->getIndex()))); };
+
+    NonlinearExpressions squares;
+
+    for(auto& argument : cone.normArguments)
+    {
+        // a*x is squared as a^2*x^2, and other functions as (sum_j a_j*x_j + b)^2
+        if(argument.terms.size() == 1 && argument.constant == 0.0)
+        {
+            auto& [coefficient, variable] = argument.terms.front();
+
+            squares.add(
+                std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient * coefficient),
+                    std::make_shared<ExpressionSquare>(getVariable(variable))));
+
+            continue;
+        }
+
+        NonlinearExpressions affineTerms;
+
+        for(auto& [coefficient, variable] : argument.terms)
+        {
+            if(coefficient == 1.0)
+                affineTerms.add(getVariable(variable));
+            else
+                affineTerms.add(std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(coefficient), getVariable(variable)));
+        }
+
+        if(argument.constant != 0.0)
+            affineTerms.add(std::make_shared<ExpressionConstant>(argument.constant));
+
+        squares.add(std::make_shared<ExpressionSquare>(std::make_shared<ExpressionSum>(affineTerms)));
+    }
+
+    auto constraint = std::make_shared<NonlinearConstraint>(C->name, SHOT_DBL_MIN, 0.0);
+    constraint->properties.classification = E_ConstraintClassification::Nonlinear;
+    constraint->ownerProblem = reformulatedProblem;
+
+    for(auto& [coefficient, variable] : cone.upperBound.terms)
+        constraint->add(
+            std::make_shared<LinearTerm>(-coefficient, reformulatedProblem->getVariable(variable->getIndex())));
+
+    constraint->constant = -cone.upperBound.constant;
+    constraint->add(std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSum>(squares)));
+
+    return (constraint);
 }
 
 NumericConstraintPtr TaskReformulateProblem::copyConstraintWithUserSpecifiedConvexity(const NumericConstraintPtr& C)
@@ -2569,7 +3191,7 @@ std::tuple<LinearTerms, MonomialTerms> TaskReformulateProblem::reformulateMonomi
 
             auxConstraint1->linearTerms.reserve(N + 1);
             auxConstraint2->linearTerms.reserve(N + 1);
-            auxConstraint1->add(std::make_shared<LinearTerm>(N, auxbVar));
+            auxConstraint1->add(std::make_shared<LinearTerm>(static_cast<double>(N), auxbVar));
             auxConstraint2->add(std::make_shared<LinearTerm>(-1.0, auxbVar));
 
             // The variables of the term belong to the original problem
@@ -2600,7 +3222,7 @@ std::tuple<LinearTerms, MonomialTerms> TaskReformulateProblem::reformulateMonomi
         }
         else if(T->isBinary && monomialFormulation == static_cast<int>(ES_ReformulationBinaryMonomials::CostaLiberti))
         {
-            int k = T->variables.size();
+            int k = static_cast<int>(T->variables.size());
 
             AuxiliaryVariables lambdas;
 
@@ -2924,7 +3546,8 @@ void TaskReformulateProblem::copyQuadraticTermsToObjectiveFunction(
 }
 
 void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& componentTerms, double value,
-    E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms)
+    E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms,
+    std::shared_ptr<QuadraticTerms> squareTerms)
 {
     auto quadraticDecompositionFormulation = (ES_QuadraticDecompositionFormulation)env->settings->getSetting<int>(
         "Model.Reformulation.Quadratics.Decomposition.Formulation");
@@ -2939,6 +3562,10 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
         if(variable->properties.type == E_VariableType::Binary) // b^2 = b
         {
             resultTerms.push_back(std::make_shared<LinearTerm>(0.5 * coefficient, variable));
+        }
+        else if(squareTerms)
+        {
+            squareTerms->push_back(std::make_shared<QuadraticTerm>(0.5 * coefficient, variable, variable));
         }
         else if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
         {
@@ -2978,7 +3605,11 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
 
     reformulatedProblem->add(auxQuadVariable);
 
-    if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
+    if(squareTerms)
+    {
+        squareTerms->push_back(std::make_shared<QuadraticTerm>(0.5 * value, auxQuadVariable, auxQuadVariable));
+    }
+    else if(quadraticDecompositionFormulation == ES_QuadraticDecompositionFormulation::CoefficientReformulated)
     {
         auto [auxVariable, newVariable] = getSquareAuxiliaryVariable(auxQuadVariable, value, auxVariableType);
         resultTerms.push_back(std::make_shared<LinearTerm>(0.5, auxVariable));
@@ -2993,7 +3624,8 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
     reformulatedProblem->add(std::move(auxConstraint));
 }
 
-std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(QuadraticTerms& quadraticTerms)
+std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
+    QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
     env->timing->startTimer("ProblemReformulationEigenDecomp");
 
@@ -3031,7 +3663,7 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(Qua
 
     for(size_t i = 0; i < quadraticTerms.variableMap.size(); i++)
     {
-        double eigenvalue = quadraticTerms.eigenvalues[i];
+        double eigenvalue = quadraticTerms.matrixData->eigenvalues[i];
 
         if(std::abs(eigenvalue) < eigenValueTolerance)
             continue;
@@ -3039,19 +3671,19 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(Qua
         LinearTerms componentTerms;
 
         double coefficientTolerance
-            = decompositionCoefficientTolerance * quadraticTerms.eigenvectors.col(i).cwiseAbs().maxCoeff();
+            = decompositionCoefficientTolerance * quadraticTerms.matrixData->eigenvectors.col(i).cwiseAbs().maxCoeff();
 
         // The variables of the terms belong to the original problem, so the ones of the reformulated problem
         // are looked up by their index
         for(auto [VAR, j] : quadraticTerms.variableMap)
         {
-            if(std::abs(quadraticTerms.eigenvectors(j, i)) > coefficientTolerance)
+            if(std::abs(quadraticTerms.matrixData->eigenvectors(j, i)) > coefficientTolerance)
                 componentTerms.push_back(std::make_shared<LinearTerm>(
-                    quadraticTerms.eigenvectors(j, i), reformulatedProblem->getVariable(VAR->getIndex())));
+                    quadraticTerms.matrixData->eigenvectors(j, i), reformulatedProblem->getVariable(VAR->getIndex())));
         }
 
-        addDecompositionComponent(
-            componentTerms, eigenvalue, E_AuxiliaryVariableType::EigenvalueDecomposition, "q_evd", resultTerms);
+        addDecompositionComponent(componentTerms, eigenvalue, E_AuxiliaryVariableType::EigenvalueDecomposition, "q_evd",
+            resultTerms, squareTerms);
     }
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
@@ -3060,7 +3692,8 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(Qua
     return (resultLinearTerms);
 }
 
-std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticTerms& quadraticTerms)
+std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(
+    QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
     env->timing->startTimer("ProblemReformulationLDLDecomp");
 
@@ -3082,7 +3715,7 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticT
         }
 
         env->timing->stopTimer("ProblemReformulationLDLDecomp");
-        return (doEigenvalueDecomposition(quadraticTerms));
+        return (doEigenvalueDecomposition(quadraticTerms, squareTerms));
     }
 
     auto eigenValueTolerance
@@ -3115,13 +3748,13 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticT
         std::vector<std::pair<int, double>> column;
         double largestElement = 0.0;
 
-        for(Eigen::SparseMatrix<double>::InnerIterator it(quadraticTerms.LDLMatrixL, i); it; ++it)
+        for(Eigen::SparseMatrix<double>::InnerIterator it(quadraticTerms.matrixData->LDLMatrixL, i); it; ++it)
             largestElement = std::max(largestElement, std::abs(it.value()));
 
-        for(Eigen::SparseMatrix<double>::InnerIterator it(quadraticTerms.LDLMatrixL, i); it; ++it)
+        for(Eigen::SparseMatrix<double>::InnerIterator it(quadraticTerms.matrixData->LDLMatrixL, i); it; ++it)
         {
             if(std::abs(it.value()) > decompositionCoefficientTolerance * largestElement)
-                column.emplace_back(it.row(), it.value());
+                column.emplace_back(static_cast<int>(it.row()), it.value());
         }
 
         std::sort(column.begin(), column.end(), [&rowOrder](const auto& first, const auto& second)
@@ -3133,7 +3766,7 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(QuadraticT
             componentTerms.push_back(std::make_shared<LinearTerm>(value, rowVariables[j]));
 
         addDecompositionComponent(
-            componentTerms, diagValue, E_AuxiliaryVariableType::LDLDecomposition, "q_ldl", resultTerms);
+            componentTerms, diagValue, E_AuxiliaryVariableType::LDLDecomposition, "q_ldl", resultTerms, squareTerms);
     }
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
@@ -3188,6 +3821,10 @@ NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(No
             return (reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionArcTan>(source)));
             break;*/
     case E_NonlinearExpressionTypes::Negate:
+        // The negation of a linear expression is linear, so its argument is not extracted
+        std::dynamic_pointer_cast<ExpressionNegate>(source)->child
+            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionNegate>(source)->child);
+        break;
     case E_NonlinearExpressionTypes::Invert:
     case E_NonlinearExpressionTypes::SquareRoot:
     case E_NonlinearExpressionTypes::Log:
@@ -3203,39 +3840,294 @@ NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(No
     case E_NonlinearExpressionTypes::Cosh:
     case E_NonlinearExpressionTypes::Tanh:
     case E_NonlinearExpressionTypes::SignPower:
-        std::dynamic_pointer_cast<ExpressionUnary>(source)->child
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionUnary>(source)->child);
+    {
+        auto unary = std::dynamic_pointer_cast<ExpressionUnary>(source);
+        bool allowExtraction = allowsArgumentExtraction(source, unary->child);
+        unary->child = extractArgument(reformulateNonlinearExpression(unary->child), false, allowExtraction);
         break;
+    }
     case E_NonlinearExpressionTypes::Square:
+    {
+        // The square (a^T x + b)^2 becomes w^2, which is a quadratic term, and is better approximated by the cuts
+        auto square = std::dynamic_pointer_cast<ExpressionSquare>(source);
+        bool allowExtraction = allowsArgumentExtraction(source, square->child);
+        square->child = extractArgument(reformulateNonlinearExpression(square->child), false, allowExtraction);
+
         // Extract quadratics
-        source = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionSquare>(source));
+        source = reformulateNonlinearExpression(square);
         break;
+    }
     case E_NonlinearExpressionTypes::Abs:
         return (reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionAbs>(source)));
         break;
     case E_NonlinearExpressionTypes::Divide:
-        std::dynamic_pointer_cast<ExpressionDivide>(source)->firstChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionDivide>(source)->firstChild);
-        std::dynamic_pointer_cast<ExpressionDivide>(source)->secondChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionDivide>(source)->secondChild);
+    {
+        auto division = std::dynamic_pointer_cast<ExpressionDivide>(source);
+        bool allowNumerator = allowsArgumentExtraction(source, division->firstChild);
+        bool allowDivisor = allowsArgumentExtraction(source, division->secondChild);
+        division->firstChild
+            = extractArgument(reformulateNonlinearExpression(division->firstChild), true, allowNumerator);
+        division->secondChild
+            = extractArgument(reformulateNonlinearExpression(division->secondChild), false, allowDivisor);
         break;
+    }
     case E_NonlinearExpressionTypes::Power:
-        std::dynamic_pointer_cast<ExpressionPower>(source)->firstChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionPower>(source)->firstChild);
-        std::dynamic_pointer_cast<ExpressionPower>(source)->secondChild
-            = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionPower>(source)->secondChild);
+    {
+        auto power = std::dynamic_pointer_cast<ExpressionPower>(source);
+        bool allowBase = allowsArgumentExtraction(source, power->firstChild);
+        bool allowExponent = allowsArgumentExtraction(source, power->secondChild);
+        power->firstChild = extractArgument(reformulateNonlinearExpression(power->firstChild), false, allowBase);
+        power->secondChild = extractArgument(reformulateNonlinearExpression(power->secondChild), false, allowExponent);
         break;
+    }
     case E_NonlinearExpressionTypes::Sum:
         for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(source)->children)
             C = reformulateNonlinearExpression(C);
         break;
     case E_NonlinearExpressionTypes::Product:
         // Extract quadratics
-        source = reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionProduct>(source));
+        source = extractProductFactors(
+            reformulateNonlinearExpression(std::dynamic_pointer_cast<ExpressionProduct>(source)));
         break;
     }
 
     return (source);
+}
+
+NonlinearExpressionPtr TaskReformulateProblem::extractProductFactors(NonlinearExpressionPtr source)
+{
+    if(argumentExtraction < ES_NonlinearArgumentExtraction::ArgumentsAndProductFactors
+        || source->getType() != E_NonlinearExpressionTypes::Product)
+        return (source);
+
+    // A linear product, e.g., a constant times a sum, gives nothing to approximate
+    if(auto degree = getPolynomialDegree(source.get()); degree && degree.value() <= 1)
+        return (source);
+
+    auto product = std::dynamic_pointer_cast<ExpressionProduct>(source);
+
+    for(auto& C : product->children)
+        C = extractArgument(C, true, allowsArgumentExtraction(source, C));
+
+    return (simplify(product));
+}
+
+bool TaskReformulateProblem::allowsArgumentExtraction(
+    const NonlinearExpressionPtr& expression, const NonlinearExpressionPtr& argument)
+{
+    if(argumentExtraction == ES_NonlinearArgumentExtraction::None)
+        return (false);
+
+    auto degree = getPolynomialDegree(argument.get());
+
+    // Other arguments are not extracted, or replaced by a constant
+    if(!degree || degree.value() == 0)
+        return (true);
+
+    if(degree.value() == 2 && !extractQuadraticArguments)
+        return (false);
+
+    // A linear argument keeps the convexity of a function of only this argument, e.g., exp(w) with w = x1 + x2, but
+    // not if its variables are also in another operand, e.g., the concave x/(1 + x) would become x/w
+    if(degree.value() == 1)
+    {
+        NonlinearExpressions otherOperands;
+
+        switch(expression->getType())
+        {
+        case E_NonlinearExpressionTypes::Divide:
+        {
+            auto division = std::dynamic_pointer_cast<ExpressionDivide>(expression);
+            otherOperands.add(division->firstChild == argument ? division->secondChild : division->firstChild);
+            break;
+        }
+        case E_NonlinearExpressionTypes::Power:
+        {
+            auto power = std::dynamic_pointer_cast<ExpressionPower>(expression);
+            otherOperands.add(power->firstChild == argument ? power->secondChild : power->firstChild);
+            break;
+        }
+        case E_NonlinearExpressionTypes::Product:
+            for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+            {
+                if(C != argument)
+                    otherOperands.add(C);
+            }
+
+            break;
+        default:
+            break;
+        }
+
+        Variables argumentVariables;
+        argument->appendNonlinearVariables(argumentVariables);
+
+        Variables otherVariables;
+
+        for(auto& C : otherOperands)
+            C->appendNonlinearVariables(otherVariables);
+
+        bool sharesVariables = std::any_of(argumentVariables.begin(), argumentVariables.end(), [&](const VariablePtr& V)
+            { return (std::find(otherVariables.begin(), otherVariables.end(), V) != otherVariables.end()); });
+
+        if(!sharesVariables)
+            return (true);
+    }
+
+    // The equality constraint of a quadratic argument is nonconvex, e.g., the convex sqrt((x1 + x2)^2 + x3^2) would
+    // become the concave sqrt(w)
+    auto convexity = expression->getConvexity();
+
+    return (convexity != E_Convexity::Linear && convexity != E_Convexity::Convex && convexity != E_Convexity::Concave);
+}
+
+NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
+    NonlinearExpressionPtr argument, bool isProductFactor, bool allowExtraction)
+{
+    if(!allowExtraction || argumentExtraction == ES_NonlinearArgumentExtraction::None
+        || argument->getType() == E_NonlinearExpressionTypes::Constant
+        || argument->getType() == E_NonlinearExpressionTypes::Variable)
+        return (argument);
+
+    if(isProductFactor && argumentExtraction < ES_NonlinearArgumentExtraction::ArgumentsAndProductFactors)
+        return (argument);
+
+    // The degree is found from the structure first, so that an argument that is not extracted is not expanded
+    auto degree = getPolynomialDegree(argument.get());
+
+    if(!degree || (degree.value() == 2 && !extractQuadraticArguments))
+        return (argument);
+
+    auto parts = getPolynomialParts(argument.get());
+
+    if(!parts)
+        return (argument);
+
+    parts->removeZeros();
+
+    bool isQuadratic = (parts->degree() == 2);
+
+    if(parts->degree() == 0)
+        return (std::make_shared<ExpressionConstant>(parts->constant));
+
+    if(!isQuadratic && parts->linear.size() == 1)
+    {
+        auto& [index, coefficient] = *parts->linear.begin();
+
+        if(parts->constant == 0.0 && coefficient == 1.0)
+            return (std::make_shared<ExpressionVariable>(reformulatedProblem->getVariable(index)));
+
+        if(argumentExtraction < ES_NonlinearArgumentExtraction::AllAffineArguments)
+            return (argument);
+    }
+
+    // A variable with an artificial bound is unbounded in the problem. The bounds of w, also from bound tightening,
+    // would come from its artificial bound, so that w would keep the variable there after its artificial bound is
+    // removed when a solution is found at it.
+    auto hasArtificialBound = [&](int index)
+    {
+        // An auxiliary variable of the reformulated problem, e.g., of the epigraph, has no artificial bounds
+        if(index >= static_cast<int>(env->problem->allVariables.size()))
+            return (false);
+
+        auto& properties = env->problem->getVariable(index)->properties;
+        return (properties.hasArtificialLowerBound || properties.hasArtificialUpperBound);
+    };
+
+    for(auto& [index, coefficient] : parts->linear)
+    {
+        if(hasArtificialBound(index))
+            return (argument);
+    }
+
+    for(auto& [indexes, coefficient] : parts->quadratic)
+    {
+        if(hasArtificialBound(indexes.first) || hasArtificialBound(indexes.second))
+            return (argument);
+    }
+
+    // Equal arguments share the auxiliary variable
+    auto key = getPolynomialKey(parts.value());
+
+    if(auto iterator = argumentAuxVariables.find(key); iterator != argumentAuxVariables.end())
+        return (std::make_shared<ExpressionVariable>(iterator->second));
+
+    Interval bounds;
+
+    try
+    {
+        bounds = argument->getBounds();
+    }
+    catch(IntervalError&)
+    {
+        bounds = Interval(env->settings->getSetting<double>("Model.Variables.Continuous.MinimumLowerBound"),
+            env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound"));
+    }
+
+    auto auxVariableType
+        = isQuadratic ? E_AuxiliaryVariableType::QuadraticArgument : E_AuxiliaryVariableType::LinearArgument;
+
+    auto auxVariable = std::make_shared<AuxiliaryVariable>("s_arg_" + std::to_string(auxVariableCounter + 1),
+        E_VariableType::Real, std::max(bounds.l(), SHOT_DBL_MIN), std::min(bounds.u(), SHOT_DBL_MAX));
+    auxVariable->properties.auxiliaryType = auxVariableType;
+    auxVariableCounter++;
+    env->results->increaseAuxiliaryVariableCounter(auxVariableType);
+
+    // The value of the auxiliary variable is the value of the argument. The terms are unique, since they come from
+    // maps, so they are appended without searching for existing terms.
+    auxVariable->constant = parts->constant;
+    auxVariable->linearTerms.reserve(parts->linear.size());
+    auxVariable->quadraticTerms.reserve(parts->quadratic.size());
+
+    for(auto& [index, coefficient] : parts->linear)
+        auxVariable->linearTerms.push_back(
+            std::make_shared<LinearTerm>(coefficient, reformulatedProblem->getVariable(index)));
+
+    for(auto& [indexes, coefficient] : parts->quadratic)
+        auxVariable->quadraticTerms.push_back(std::make_shared<QuadraticTerm>(coefficient,
+            reformulatedProblem->getVariable(indexes.first), reformulatedProblem->getVariable(indexes.second)));
+
+    argumentAuxVariables.emplace(key, auxVariable);
+    reformulatedProblem->add(auxVariable);
+
+    // The equality constraint a^T x - w = -b, or q(x) - w = -b. Like the constraint of a bilinear term with nonconvex
+    // quadratic constraints, it is added as it is and not reformulated further.
+    std::string name = "s_arg_" + std::to_string(auxConstraintCounter);
+    auxConstraintCounter++;
+
+    double valueRHS = (parts->constant == 0.0) ? 0.0 : -parts->constant;
+
+    // The constraint gets copies of the terms, which are added all at once
+    LinearTerms constraintLinearTerms;
+    constraintLinearTerms.reserve(auxVariable->linearTerms.size() + 1);
+
+    for(auto& T : auxVariable->linearTerms)
+        constraintLinearTerms.push_back(std::make_shared<LinearTerm>(T->coefficient, T->variable));
+
+    constraintLinearTerms.push_back(std::make_shared<LinearTerm>(-1.0, auxVariable));
+
+    if(isQuadratic)
+    {
+        QuadraticTerms constraintQuadraticTerms;
+        constraintQuadraticTerms.reserve(auxVariable->quadraticTerms.size());
+
+        for(auto& T : auxVariable->quadraticTerms)
+            constraintQuadraticTerms.push_back(
+                std::make_shared<QuadraticTerm>(T->coefficient, T->firstVariable, T->secondVariable));
+
+        auto auxConstraint = std::make_shared<QuadraticConstraint>(name, valueRHS, valueRHS);
+        auxConstraint->add(constraintLinearTerms);
+        auxConstraint->add(constraintQuadraticTerms);
+        reformulatedProblem->add(std::move(auxConstraint));
+    }
+    else
+    {
+        auto auxConstraint = std::make_shared<LinearConstraint>(name, valueRHS, valueRHS);
+        auxConstraint->add(constraintLinearTerms);
+        reformulatedProblem->add(std::move(auxConstraint));
+    }
+
+    return (std::make_shared<ExpressionVariable>(auxVariable));
 }
 
 NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(std::shared_ptr<ExpressionAbs> source)
@@ -3655,14 +4547,14 @@ bool TaskReformulateProblem::isAbsoluteValueBoundedFromAbove(const AbsoluteValue
 
         int outerIndex = outer->variable->getIndex();
 
-        auto isMonotone = [alpha = alpha](std::optional<double> beta, std::optional<double> gamma)
+        auto isMonotone = [outerAlpha = alpha](std::optional<double> beta, std::optional<double> gamma)
         {
             if(!beta || *beta == 0.0)
                 return (true);
 
             double gammaValue = gamma.value_or(0.0);
 
-            return (gammaValue * *beta > 0.0 && std::abs(gammaValue) >= (1.0 - 1e-9) * std::abs(*beta) * alpha);
+            return (gammaValue * *beta > 0.0 && std::abs(gammaValue) >= (1.0 - 1e-9) * std::abs(*beta) * outerAlpha);
         };
 
         for(auto& C : reformulatedProblem->numericConstraints)
@@ -4415,6 +5307,9 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
 
     for(auto i = discretizationVariable->lowerBound; i <= discretizationVariable->upperBound; i++)
     {
+        // The bounds of the discrete variable are integers, so the difference is exact
+        auto binaryIndex = static_cast<std::size_t>(i - discretizationVariable->lowerBound);
+
         auto auxConstraint1
             = std::make_shared<LinearConstraint>("s_blw1_" + std::to_string(auxConstraintCounter), SHOT_DBL_MIN, M);
 
@@ -4429,11 +5324,9 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
         auxConstraint1->add(std::make_shared<LinearTerm>(i, nonDiscretizationVariable));
         auxConstraint2->add(std::make_shared<LinearTerm>(-i, nonDiscretizationVariable));
 
-        auxConstraint1->add(
-            std::make_shared<LinearTerm>(M, discretizationBinaries[i - discretizationVariable->lowerBound]));
+        auxConstraint1->add(std::make_shared<LinearTerm>(M, discretizationBinaries[binaryIndex]));
 
-        auxConstraint2->add(
-            std::make_shared<LinearTerm>(M, discretizationBinaries[i - discretizationVariable->lowerBound]));
+        auxConstraint2->add(std::make_shared<LinearTerm>(M, discretizationBinaries[binaryIndex]));
 
         reformulatedProblem->add(std::move(auxConstraint1));
         reformulatedProblem->add(std::move(auxConstraint2));
@@ -4556,7 +5449,7 @@ void TaskReformulateProblem::addBilinearMcCormickEnvelope(
     auxConstraintCounter++;
 
     auto auxConstraintU4 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, firstVariable->lowerBound * secondVariable->upperBound);
+        SHOT_DBL_MIN, -firstVariable->lowerBound * secondVariable->upperBound);
     auxConstraintU4->add(std::make_shared<LinearTerm>(1.0, usedAuxVariable));
     auxConstraintU4->add(std::make_shared<LinearTerm>(-firstVariable->lowerBound, secondVariable));
     auxConstraintU4->add(std::make_shared<LinearTerm>(-secondVariable->upperBound, firstVariable));

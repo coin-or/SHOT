@@ -112,6 +112,8 @@ void TaskFindInteriorPoint::run()
                 env->output->outputWarning(" Maximum deviation in interior point is not usable: "
                     + Utilities::toString(maxDev.normalizedValue));
 
+                env->output->outputWarning("");
+
                 if(env->settings->getSetting<bool>("Output.Debug.Enable"))
                 {
                     std::string filename = env->settings->getSetting<std::string>("Output.Debug.Path")
@@ -123,6 +125,8 @@ void TaskFindInteriorPoint::run()
             {
                 env->output->outputInfo(" Valid interior point with constraint deviation "
                     + Utilities::toString(maxDev.normalizedValue) + " found.");
+
+                env->output->outputInfo("");
 
                 env->dualSolver->interiorPts.push_back(tmpIP);
 
@@ -287,7 +291,7 @@ void TaskFindInteriorPoint::finalizeInteriorPoints()
         }
     }
 
-    env->solutionStatistics.numberOfOriginalInteriorPoints = env->dualSolver->interiorPts.size();
+    env->solutionStatistics.numberOfOriginalInteriorPoints = static_cast<int>(env->dualSolver->interiorPts.size());
 
     if(env->dualSolver->interiorPts.empty())
         env->output->outputError(" No interior point found!");
@@ -347,7 +351,7 @@ void TaskFindInteriorPoint::setCallbackInteriorPoints(const std::vector<VectorDo
         i++;
     }
 
-    env->solutionStatistics.numberOfOriginalInteriorPoints = env->dualSolver->interiorPts.size();
+    env->solutionStatistics.numberOfOriginalInteriorPoints = static_cast<int>(env->dualSolver->interiorPts.size());
 }
 
 std::string TaskFindInteriorPoint::getType()

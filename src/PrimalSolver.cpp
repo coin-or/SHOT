@@ -91,7 +91,7 @@ void PrimalSolver::addPrimalSolutionCandidates(std::vector<SolutionPoint> pts, E
 
 bool PrimalSolver::checkPrimalSolutionCandidates()
 {
-    env->timing->startTimer("PrimalStrategy");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
 
     bool isAccepted = false;
 
@@ -124,8 +124,6 @@ bool PrimalSolver::checkPrimalSolutionCandidates()
     }
 
     env->primalSolver->primalSolutionCandidates.clear();
-
-    env->timing->stopTimer("PrimalStrategy");
 
     return isAccepted;
 }
@@ -187,6 +185,12 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
     // A continuous variable may exceed its bounds by as much as Ipopt relaxes them (bound_relax_factor), since
     // projecting it to the bound can violate a linear constraint with a large coefficient, e.g., 1000 * 1e-8 > 1e-6
     auto boundTolerance = [](double bound) { return (1e-8 * std::max(1.0, std::abs(bound))); };
+
+    auto integerTol = env->settings->getSetting<double>("Primal.Tolerance.Integer");
+
+    // An integer variable outside its bounds is projected to the nearest integer within them
+    auto integerUpperBound = [integerTol](double bound) { return (std::floor(bound + integerTol)); };
+    auto integerLowerBound = [integerTol](double bound) { return (std::ceil(bound - integerTol)); };
 
     for(auto& V : env->problem->realVariables)
     {
@@ -291,7 +295,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                 if(diffToZero < diffToLowerBound)
                     tmpPoint.at(V->getIndex()) = 0.0;
                 else
-                    tmpPoint.at(V->getIndex()) = round(ub - 0.5);
+                    tmpPoint.at(V->getIndex()) = integerUpperBound(ub);
             }
             else if(value < lb)
             {
@@ -302,7 +306,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                 if(diffToZero < diffToLowerBound)
                     tmpPoint.at(V->getIndex()) = 0.0;
                 else
-                    tmpPoint.at(V->getIndex()) = round(lb + 0.5);
+                    tmpPoint.at(V->getIndex()) = integerLowerBound(lb);
             }
         }
     }
@@ -314,15 +318,17 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         if(value > V->upperBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = round(V->upperBound - 0.5);
+            tmpPoint.at(V->getIndex()) = integerUpperBound(V->upperBound);
         }
         else if(value < V->lowerBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = round(V->lowerBound + 0.5);
+            tmpPoint.at(V->getIndex()) = integerLowerBound(V->lowerBound);
         }
     }
 
+    // A binary variable is projected to its bound, which is 0 or 1. A binary variable fixed to 1 can be slightly below
+    // 1 in an NLP solution, since the NLP solver relaxes the bounds, and would otherwise be set to 0.
     for(auto& V : env->problem->binaryVariables)
     {
         auto value = V->calculate(tmpPoint);
@@ -330,12 +336,12 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         if(value > V->upperBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = 1.0;
+            tmpPoint.at(V->getIndex()) = integerUpperBound(V->upperBound);
         }
         else if(value < V->lowerBound)
         {
             isVariableBoundsFulfilled = false;
-            tmpPoint.at(V->getIndex()) = 0.0;
+            tmpPoint.at(V->getIndex()) = integerLowerBound(V->lowerBound);
         }
     }
 
@@ -350,8 +356,6 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         env->output->outputDebug("         All variable bounds fulfilled.");
         primalSol.boundProjectionPerformed = false;
     }
-
-    auto integerTol = env->settings->getSetting<double>("Primal.Tolerance.Integer");
 
     // Check that it fulfills integer constraints, round otherwise
     if(env->problem->properties.numberOfDiscreteVariables > 0)
@@ -430,6 +434,51 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
 
         primalSol.integerRoundingPerformed = isRounded;
         primalSol.maxIntegerToleranceError = maxIntegerError;
+
+        // A discrete variable within the integer tolerance of an integer is set to that integer if the constraints are
+        // still fulfilled. Otherwise, a point with, e.g., a binary variable at 1e-6 that the objective function
+        // penalizes can have an objective value better than the optimal one. If the constraints are not fulfilled,
+        // e.g., when a continuous variable is bounded by a multiple of the binary variable, a point from a line search
+        // is not used, since it is only an interpolation and the fixed NLP problem is solved for its integer
+        // combination. Other points are kept as they are, since a solution of the MIP problem can be the only primal
+        // solution found.
+        VectorDouble ptIntegral(tmpPoint);
+        bool isIntegralPointDifferent = false;
+
+        for(auto& V : env->problem->allVariables)
+        {
+            if(V->properties.type != E_VariableType::Binary && V->properties.type != E_VariableType::Integer
+                && V->properties.type != E_VariableType::Semiinteger)
+                continue;
+
+            int index = V->getIndex();
+            double rounded = std::round(ptIntegral.at(index));
+
+            if(rounded != ptIntegral.at(index))
+            {
+                ptIntegral.at(index) = rounded;
+                isIntegralPointDifferent = true;
+            }
+        }
+
+        if(isIntegralPointDifferent)
+        {
+            if(areConstraintsFulfilled(ptIntegral))
+            {
+                reCalculateObjective = true;
+                tmpPoint = ptIntegral;
+
+                env->output->outputDebug("         Discrete variables set to the integers within the tolerance.");
+            }
+            else if(primalSol.sourceType == E_PrimalSolutionSource::Rootsearch
+                || primalSol.sourceType == E_PrimalSolutionSource::RootsearchFixedIntegers)
+            {
+                env->output->outputDebug("         The constraints are not fulfilled with the discrete variables set "
+                                         "to the integers within the tolerance.");
+
+                return (false);
+            }
+        }
     }
 
     // Check that solution fulfills special ordered sets
@@ -581,6 +630,34 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
     return (true);
 }
 
+bool PrimalSolver::areConstraintsFulfilled(const VectorDouble& point)
+{
+    if(env->problem->properties.numberOfLinearConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->linearConstraints).error
+            > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"))
+    {
+        return (false);
+    }
+
+    auto nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+    if(env->problem->properties.numberOfQuadraticConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->quadraticConstraints).normalizedValue
+            > nonlinearTolerance)
+    {
+        return (false);
+    }
+
+    if(env->problem->properties.numberOfNonlinearConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->nonlinearConstraints).normalizedValue
+            > nonlinearTolerance)
+    {
+        return (false);
+    }
+
+    return (true);
+}
+
 void PrimalSolver::addFixedNLPCandidate(
     VectorDouble pt, E_PrimalNLPSource source, double objVal, int iter, PairIndexValue maxConstrDev)
 {
@@ -616,6 +693,13 @@ PrimalFixedNLPCandidate PrimalSolver::createFixedNLPCandidate(
         if(VAR->properties.type == E_VariableType::Binary || VAR->properties.type == E_VariableType::Integer
             || VAR->properties.type == E_VariableType::Semiinteger)
             discreteVariableValues.push_back(std::round(candidate[VAR->getIndex()]));
+    }
+
+    // The fixed NLP problem also has the choices in the special ordered sets fixed, so they are part of the combination
+    if(env->reformulatedProblem->hasNondiscreteSpecialOrderedSetVariables())
+    {
+        for(auto C : env->reformulatedProblem->getSpecialOrderedSetChoices(candidate))
+            discreteVariableValues.push_back(C);
     }
 
     PairDouble pointHashes;

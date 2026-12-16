@@ -23,6 +23,7 @@
 #include "../Model/Problem.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 
 namespace SHOT
@@ -173,14 +174,14 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionInver
 
         if(expression->child->getType() == E_NonlinearExpressionTypes::Power)
         {
-            auto child = std::dynamic_pointer_cast<ExpressionPower>(expression->child);
+            auto powerChild = std::dynamic_pointer_cast<ExpressionPower>(expression->child);
 
-            if(child->secondChild->getType() == E_NonlinearExpressionTypes::Constant)
+            if(powerChild->secondChild->getType() == E_NonlinearExpressionTypes::Constant)
             {
-                auto power = std::dynamic_pointer_cast<ExpressionConstant>(child->secondChild);
+                auto power = std::dynamic_pointer_cast<ExpressionConstant>(powerChild->secondChild);
                 power->constant *= -1.0;
 
-                return child;
+                return powerChild;
             }
         }
         else if(child->getType() == E_NonlinearExpressionTypes::Constant)
@@ -199,11 +200,9 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionSquar
 {
     auto child = simplify(expression->child);
 
+    // The square root of a square is the absolute value, since the argument of the square can be negative
     if(child->getType() == E_NonlinearExpressionTypes::Square)
-    {
-        // Cancellation
-        return (std::dynamic_pointer_cast<ExpressionSquare>(child)->child);
-    }
+        return (std::make_shared<ExpressionAbs>(std::dynamic_pointer_cast<ExpressionSquare>(child)->child));
 
     if(child->getType() == E_NonlinearExpressionTypes::Product && child->getNumberOfChildren() == 2)
     {
@@ -471,10 +470,29 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionAbs> 
 {
     auto child = simplify(expression->child);
 
+    // |-e| = |e|
     if(child->getType() == E_NonlinearExpressionTypes::Negate)
+        child = std::dynamic_pointer_cast<ExpressionNegate>(child)->child;
+
+    // |c*e| = |c|*|e|, e.g., for a negation simplified to a product with -1
+    if(child->getType() == E_NonlinearExpressionTypes::Product && child->getNumberOfChildren() == 2)
     {
-        // Cancellation
-        expression->child = std::dynamic_pointer_cast<ExpressionNegate>(child)->child;
+        auto product = std::dynamic_pointer_cast<ExpressionProduct>(child);
+
+        for(int i = 0; i < 2; i++)
+        {
+            if(product->children[i]->getType() != E_NonlinearExpressionTypes::Constant)
+                continue;
+
+            double coefficient
+                = std::abs(std::dynamic_pointer_cast<ExpressionConstant>(product->children[i])->constant);
+            auto other = std::make_shared<ExpressionAbs>(product->children[1 - i]);
+
+            if(coefficient == 1.0)
+                return (other);
+
+            return (std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient), other));
+        }
     }
 
     if(child->getType() == E_NonlinearExpressionTypes::Constant)
@@ -661,6 +679,14 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionPower
 
     if(firstChildIsConstant && firstChildConstant == 0.0)
         return (std::make_shared<ExpressionConstant>(0.0));
+
+    if(firstChildIsConstant && firstChildConstant > 0.0)
+    {
+        // A positive constant to a variable power is the exponential function c^y = exp(log(c)*y), which bound
+        // tightening and the relaxations handle
+        return (simplify(std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionConstant>(std::log(firstChildConstant)), secondChild))));
+    }
 
     if(secondChildIsConstant)
     {
@@ -932,6 +958,80 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionProdu
         {
             children.add(C);
         }
+    }
+
+    // Two equal affine factors, e.g., (x - 10) * (x - 10) from a modeling system that does not write it as a square,
+    // become the square of the factor, so that its convexity is known
+    if(unaddedChildren.size() > 1)
+    {
+        std::vector<std::optional<AffineParts>> affineParts;
+        affineParts.reserve(unaddedChildren.size());
+
+        for(auto& C : unaddedChildren)
+            affineParts.push_back(getAffineParts(C));
+
+        std::vector<bool> isSquared(unaddedChildren.size(), false);
+        NonlinearExpressions remainingChildren;
+
+        for(size_t i = 0; i < unaddedChildren.size(); i++)
+        {
+            if(isSquared[i])
+                continue;
+
+            for(size_t j = i + 1; j < unaddedChildren.size() && affineParts[i]; j++)
+            {
+                if(!isSquared[j] && affineParts[j] && affineParts[i].value() == affineParts[j].value())
+                {
+                    isSquared[i] = true;
+                    isSquared[j] = true;
+                    children.add(simplify(std::make_shared<ExpressionSquare>(unaddedChildren[i])));
+                    break;
+                }
+            }
+
+            if(!isSquared[i])
+                remainingChildren.add(unaddedChildren[i]);
+        }
+
+        unaddedChildren = remainingChildren;
+    }
+
+    // The product of an affine sum and a logarithm, e.g., u * log(u), is not multiplied out if it is convex or concave,
+    // since the terms are not
+    if(unaddedChildren.size() == 1 && children.size() == 1 && children[0]->getType() == E_NonlinearExpressionTypes::Log)
+    {
+        auto convexity = getAffineTimesLogConvexity(
+            unaddedChildren[0], std::dynamic_pointer_cast<ExpressionLog>(children[0])->child);
+
+        if(convexity == E_Convexity::Convex || convexity == E_Convexity::Concave)
+        {
+            auto product = std::make_shared<ExpressionProduct>();
+
+            if(constant != 1.0)
+                product->children.add(std::make_shared<ExpressionConstant>(constant));
+
+            product->children.add(children[0]);
+            product->children.add(unaddedChildren[0]);
+            return (product);
+        }
+    }
+
+    // A convex perspective s * f(x/s) with a positive linear factor s = a*y + c, e.g., from a hull reformulation, is
+    // not multiplied out, since the terms of a*y*f(x/s) + c*f(x/s) are not recognized as convex
+    if(unaddedChildren.size() == 1 && children.size() > 0 && getAsLinearTermPlusConstant(unaddedChildren[0]))
+    {
+        auto perspective = std::make_shared<ExpressionProduct>();
+
+        if(constant != 1.0)
+            perspective->children.add(std::make_shared<ExpressionConstant>(constant));
+
+        perspective->children.add(unaddedChildren[0]);
+
+        for(auto& C : children)
+            perspective->children.add(C);
+
+        if(perspective->getConvexity() == E_Convexity::Convex)
+            return (perspective);
     }
 
     if(unaddedChildren.size() == 1)
@@ -1223,6 +1323,62 @@ inline NonlinearExpressionPtr simplify(NonlinearExpressionPtr expression)
     return (expression);
 }
 
+// Rewrites the functions whose argument has a known sign over the variable bounds: |e| becomes e or -e, and the signed
+// power sign(e)|e|^p becomes e^p or -(-e)^p, e.g., a square that the reformulation can extract as a quadratic term.
+// The rewritten function equals the original one within the bounds, so it is only used in a problem whose bounds do
+// not change afterwards, such as the reformulated problem, while the original problem keeps its functions. The
+// expression is changed in place, and the result should be simplified.
+inline NonlinearExpressionPtr simplifyKnownSigns(NonlinearExpressionPtr expression)
+{
+    if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+    {
+        unary->child = simplifyKnownSigns(unary->child);
+    }
+    else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+    {
+        binary->firstChild = simplifyKnownSigns(binary->firstChild);
+        binary->secondChild = simplifyKnownSigns(binary->secondChild);
+    }
+    else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+    {
+        for(auto& C : general->children)
+            C = simplifyKnownSigns(C);
+    }
+
+    auto type = expression->getType();
+
+    if(type != E_NonlinearExpressionTypes::Abs && type != E_NonlinearExpressionTypes::SignPower)
+        return (expression);
+
+    auto child = std::dynamic_pointer_cast<ExpressionUnary>(expression)->child;
+    auto childBounds = child->getBounds();
+
+    // A bound that is not a number gives no sign
+    bool isNonnegative = childBounds.l() >= 0.0;
+    bool isNonpositive = childBounds.u() <= 0.0;
+
+    if(!isNonnegative && !isNonpositive)
+        return (expression);
+
+    if(type == E_NonlinearExpressionTypes::Abs)
+        return (isNonnegative ? child : std::make_shared<ExpressionNegate>(child));
+
+    double exponent = std::dynamic_pointer_cast<ExpressionSignPower>(expression)->exponent;
+
+    auto power = [exponent](NonlinearExpressionPtr base) -> NonlinearExpressionPtr
+    {
+        if(exponent == 2.0)
+            return (std::make_shared<ExpressionSquare>(base));
+
+        return (std::make_shared<ExpressionPower>(base, std::make_shared<ExpressionConstant>(exponent)));
+    };
+
+    if(isNonnegative)
+        return (power(child));
+
+    return (std::make_shared<ExpressionNegate>(power(std::make_shared<ExpressionNegate>(child))));
+}
+
 inline std::optional<double> convertProductToConstant(std::shared_ptr<ExpressionProduct> product)
 {
     std::optional<double> resultingConstant;
@@ -1442,6 +1598,72 @@ inline std::optional<std::tuple<QuadraticTermPtr, LinearTermPtr, double>> conver
         std::make_shared<LinearTerm>(2.0 * constant * variableCoefficient, variable), constant * constant);
 
     return resultingExpression;
+}
+
+// The terms of a product of two affine factors of which at least one is a sum, e.g., (x + y) * (z - 1), as given by a
+// modeling system that does not expand it. A product of more factors is not quadratic, and a square is not expanded
+// here, so that a square of a sum is treated in the same way, whether it is written as a product or as a square.
+inline std::optional<std::tuple<LinearTerms, QuadraticTerms, double>> convertProductToQuadraticExpression(
+    std::shared_ptr<ExpressionProduct> product)
+{
+    double coefficient = 1.0;
+    std::vector<AffineParts> factors;
+    bool hasSum = false;
+
+    for(auto& C : product->children)
+    {
+        if(C->getType() == E_NonlinearExpressionTypes::Constant)
+        {
+            coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+            continue;
+        }
+
+        auto parts = getAffineParts(C);
+
+        if(!parts)
+            return (std::nullopt);
+
+        if(parts->linear.empty())
+        {
+            coefficient *= parts->constant;
+            continue;
+        }
+
+        hasSum = hasSum || C->getType() == E_NonlinearExpressionTypes::Sum;
+        factors.push_back(std::move(parts.value()));
+    }
+
+    if(!hasSum || factors.size() != 2)
+        return (std::nullopt);
+
+    auto& first = factors[0];
+    auto& second = factors[1];
+
+    LinearTerms linearTerms;
+    QuadraticTerms quadraticTerms;
+
+    auto addLinearTerms = [&](const AffineParts& parts, double factor)
+    {
+        for(auto& [index, term] : parts.linear)
+        {
+            if(double value = coefficient * factor * term.second; value != 0.0)
+                linearTerms.add(std::make_shared<LinearTerm>(value, term.first));
+        }
+    };
+
+    addLinearTerms(first, second.constant);
+    addLinearTerms(second, first.constant);
+
+    for(auto& [firstIndex, firstTerm] : first.linear)
+    {
+        for(auto& [secondIndex, secondTerm] : second.linear)
+        {
+            quadraticTerms.add(std::make_shared<QuadraticTerm>(
+                coefficient * firstTerm.second * secondTerm.second, firstTerm.first, secondTerm.first));
+        }
+    }
+
+    return (std::make_tuple(linearTerms, quadraticTerms, coefficient * first.constant * second.constant));
 }
 
 inline std::optional<QuadraticTermPtr> convertPowerToQuadraticTerm(std::shared_ptr<ExpressionPower> power)
@@ -1795,20 +2017,20 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
     {
         auto square = std::dynamic_pointer_cast<ExpressionSquare>(expression);
 
-        if(auto optional = convertSquareToQuadraticTerm(square); optional && extractQuadratics)
+        if(auto quadraticTerm = convertSquareToQuadraticTerm(square); quadraticTerm && extractQuadratics)
         {
-            quadraticTerms.add(optional.value());
+            quadraticTerms.add(quadraticTerm.value());
         }
-        else if(auto optional = convertSquareToUnivariateQuadraticExpression(square);
-            optional && extractQuadratics && extractLinears)
+        else if(auto univariateQuadratic = convertSquareToUnivariateQuadraticExpression(square);
+            univariateQuadratic && extractQuadratics && extractLinears)
         {
-            quadraticTerms.add(std::get<0>(optional.value()));
-            linearTerms.add(std::get<1>(optional.value()));
-            constant += std::get<2>(optional.value());
+            quadraticTerms.add(std::get<0>(univariateQuadratic.value()));
+            linearTerms.add(std::get<1>(univariateQuadratic.value()));
+            constant += std::get<2>(univariateQuadratic.value());
         }
-        else if(auto optional = convertExpressionToSignomialTerm(square); optional && extractSignomials)
+        else if(auto signomialTerm = convertExpressionToSignomialTerm(square); signomialTerm && extractSignomials)
         {
-            signomialTerms.add(optional.value());
+            signomialTerms.add(signomialTerm.value());
         }
         else
         {
@@ -1909,17 +2131,17 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
     {
         auto power = std::dynamic_pointer_cast<ExpressionPower>(expression);
 
-        if(auto optional = convertPowerToLinearTerm(power); optional && extractLinears)
+        if(auto linearTerm = convertPowerToLinearTerm(power); linearTerm && extractLinears)
         {
-            linearTerms.add(optional.value());
+            linearTerms.add(linearTerm.value());
         }
-        else if(auto optional = convertPowerToQuadraticTerm(power); optional && extractQuadratics)
+        else if(auto quadraticTerm = convertPowerToQuadraticTerm(power); quadraticTerm && extractQuadratics)
         {
-            quadraticTerms.add(optional.value());
+            quadraticTerms.add(quadraticTerm.value());
         }
-        else if(auto optional = convertExpressionToSignomialTerm(power); optional && extractSignomials)
+        else if(auto signomialTerm = convertExpressionToSignomialTerm(power); signomialTerm && extractSignomials)
         {
-            signomialTerms.add(optional.value());
+            signomialTerms.add(signomialTerm.value());
         }
         else
         {
@@ -1930,25 +2152,38 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
     {
         auto product = std::dynamic_pointer_cast<ExpressionProduct>(expression);
 
-        if(auto optional = convertProductToLinearTerm(product); optional && extractLinears)
+        if(auto linearTerm = convertProductToLinearTerm(product); linearTerm && extractLinears)
         {
-            linearTerms.add(optional.value());
+            linearTerms.add(linearTerm.value());
         }
-        else if(auto optional = convertProductToConstant(product); optional)
+        else if(auto productConstant = convertProductToConstant(product); productConstant)
         {
-            constant += optional.value();
+            constant += productConstant.value();
         }
-        else if(auto optional = convertProductToQuadraticTerm(product); optional && extractQuadratics)
+        else if(auto quadraticTerm = convertProductToQuadraticTerm(product); quadraticTerm && extractQuadratics)
         {
-            quadraticTerms.add(optional.value());
+            quadraticTerms.add(quadraticTerm.value());
         }
-        else if(auto optional = convertProductToMonomialTerm(product); optional && extractMonomials)
+        else if(auto quadraticExpression = convertProductToQuadraticExpression(product);
+            quadraticExpression && extractQuadratics && extractLinears)
         {
-            monomialTerms.add(optional.value());
+            auto& [expandedLinearTerms, expandedQuadraticTerms, expandedConstant] = quadraticExpression.value();
+
+            for(auto& T : expandedLinearTerms)
+                linearTerms.push_back(T);
+
+            for(auto& T : expandedQuadraticTerms)
+                quadraticTerms.push_back(T);
+
+            constant += expandedConstant;
         }
-        else if(auto optional = convertExpressionToSignomialTerm(product); optional && extractSignomials)
+        else if(auto monomialTerm = convertProductToMonomialTerm(product); monomialTerm && extractMonomials)
         {
-            signomialTerms.add(optional.value());
+            monomialTerms.add(monomialTerm.value());
+        }
+        else if(auto signomialTerm = convertExpressionToSignomialTerm(product); signomialTerm && extractSignomials)
+        {
+            signomialTerms.add(signomialTerm.value());
         }
         else
         {
@@ -2209,6 +2444,15 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
         else
             addSignomialTerm(std::make_shared<SignomialTerm>(coefficient, elements));
     }
+
+    // Terms that cancel, e.g., x*w - x*w from expanded products of sums, are removed as well
+    newLinearTerms.erase(std::remove_if(newLinearTerms.begin(), newLinearTerms.end(),
+                             [](const LinearTermPtr& term) { return term->coefficient == 0.0; }),
+        newLinearTerms.end());
+
+    newQuadraticTerms.erase(std::remove_if(newQuadraticTerms.begin(), newQuadraticTerms.end(),
+                                [](const QuadraticTermPtr& term) { return term->coefficient == 0.0; }),
+        newQuadraticTerms.end());
 
     newMonomialTerms.erase(std::remove_if(newMonomialTerms.begin(), newMonomialTerms.end(),
                                [](const MonomialTermPtr& term) { return term->coefficient == 0.0; }),

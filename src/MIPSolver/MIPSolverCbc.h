@@ -12,7 +12,10 @@
 #include "MIPSolverBase.h"
 #include "MIPSolverCapabilities.h"
 
+#include <array>
 #include <optional>
+#include <tuple>
+#include <unordered_set>
 
 #include "CoinPackedVector.hpp"
 #include "CoinMessageHandler.hpp"
@@ -71,6 +74,11 @@ public:
     MIPSolverCbc(EnvironmentPtr envPtr);
     ~MIPSolverCbc() override;
 
+    // Whether an LP problem is solved with Clp directly instead of with Cbc, which starts each solve from a copy of the
+    // problem without the previous basis. Clp continues from the previous basis, e.g., when only the objective
+    // function has changed, as in optimality-based bound tightening.
+    bool solveLPsWithLPSolver = false;
+
     bool initializeProblem() override;
 
     void checkParameters() override;
@@ -82,6 +90,9 @@ public:
     bool addLinearTermToObjective(double coefficient, int variableIndex) override;
     bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) override;
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
+    bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
+    E_ProblemSolutionStatus solveLPProblemWithDualSimplex() override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -167,6 +178,7 @@ public:
     VectorDouble getVariableSolution(int solIdx) override;
     std::vector<SolutionPoint> getAllVariableSolutions() override { return (MIPSolverBase::getAllVariableSolutions()); }
     double getDualObjectiveValue() override;
+    VectorDouble getConstraintDualSolution() override;
     double getObjectiveValue(int solIdx) override;
     double getObjectiveValue() override { return (MIPSolverBase::getObjectiveValue()); }
 
@@ -217,6 +229,19 @@ private:
     std::unique_ptr<CoinModel> coinModel;
     std::unique_ptr<CbcMessageHandler> messageHandler;
 
+    // The names given to CoinModel, which must be unique and nonempty
+    std::unordered_set<std::string> columnNames;
+    std::unordered_set<std::string> rowNames;
+
+    // The result of the latest solve with Clp, when solveLPsWithLPSolver is set
+    bool isSolvedWithLPSolver = false;
+    E_ProblemSolutionStatus lpSolutionStatus = E_ProblemSolutionStatus::None;
+    VectorDouble lpPrimalSolution;
+    VectorDouble lpDualSolution;
+
+    bool isLinearProgram() const;
+    E_ProblemSolutionStatus solveWithLPSolver(bool isDualSimplex);
+
     CoinPackedVector objectiveLinearExpression;
 
     long int solLimit;
@@ -241,7 +266,6 @@ private:
     // Cbc only keeps one start, so a partial start replaces the start from addMIPStart in the next solve
     bool partialMIPStartAdded = false;
 
-    std::vector<E_VariableType> variableTypes;
     std::vector<std::pair<int, std::array<double, 4>>> lotsizes;
 
     // The type (1 or 2), the variable indexes and the weights of the special ordered sets

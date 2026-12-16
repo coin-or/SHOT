@@ -333,7 +333,7 @@ public:
         this->signomialTerms = SignomialTerms();
 
         direction = objectiveDirection;
-        nonlinearExpression = nonlinExpr;
+        nonlinearExpression = flattenNestedSumsAndProducts(nonlinExpr);
         constant = constValue;
         updateProperties();
     }
@@ -347,7 +347,7 @@ public:
 
         direction = objectiveDirection;
         linearTerms = linTerms;
-        nonlinearExpression = nonlinExpr;
+        nonlinearExpression = flattenNestedSumsAndProducts(nonlinExpr);
         constant = constValue;
         updateProperties();
     }
@@ -361,7 +361,7 @@ public:
         direction = objectiveDirection;
         linearTerms = linTerms;
         quadraticTerms = quadTerms;
-        nonlinearExpression = nonlinExpr;
+        nonlinearExpression = flattenNestedSumsAndProducts(nonlinExpr);
         constant = constValue;
         updateProperties();
     }

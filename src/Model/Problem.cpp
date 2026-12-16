@@ -566,17 +566,17 @@ void Problem::updateProperties()
     env->output->outputTrace("Updating convexity");
     updateConvexity();
 
-    properties.numberOfVariables = allVariables.size();
-    properties.numberOfRealVariables = realVariables.size();
-    properties.numberOfBinaryVariables = binaryVariables.size();
-    properties.numberOfIntegerVariables = integerVariables.size();
-    properties.numberOfSemicontinuousVariables = semicontinuousVariables.size();
-    properties.numberOfSemiintegerVariables = semiintegerVariables.size();
+    properties.numberOfVariables = static_cast<int>(allVariables.size());
+    properties.numberOfRealVariables = static_cast<int>(realVariables.size());
+    properties.numberOfBinaryVariables = static_cast<int>(binaryVariables.size());
+    properties.numberOfIntegerVariables = static_cast<int>(integerVariables.size());
+    properties.numberOfSemicontinuousVariables = static_cast<int>(semicontinuousVariables.size());
+    properties.numberOfSemiintegerVariables = static_cast<int>(semiintegerVariables.size());
     properties.numberOfDiscreteVariables = properties.numberOfBinaryVariables + properties.numberOfIntegerVariables
         + properties.numberOfSemiintegerVariables;
-    properties.numberOfNonlinearVariables = nonlinearVariables.size();
-    properties.numberOfVariablesInNonlinearExpressions = nonlinearExpressionVariables.size();
-    properties.numberOfAuxiliaryVariables = auxiliaryVariables.size();
+    properties.numberOfNonlinearVariables = static_cast<int>(nonlinearVariables.size());
+    properties.numberOfVariablesInNonlinearExpressions = static_cast<int>(nonlinearExpressionVariables.size());
+    properties.numberOfAuxiliaryVariables = static_cast<int>(auxiliaryVariables.size());
 
     if(auxiliaryObjectiveVariable)
         properties.numberOfAuxiliaryVariables++;
@@ -585,8 +585,8 @@ void Problem::updateProperties()
         == properties.numberOfRealVariables + properties.numberOfDiscreteVariables
             + properties.numberOfSemicontinuousVariables);
 
-    properties.numberOfNumericConstraints = numericConstraints.size();
-    properties.numberOfLinearConstraints = linearConstraints.size();
+    properties.numberOfNumericConstraints = static_cast<int>(numericConstraints.size());
+    properties.numberOfLinearConstraints = static_cast<int>(linearConstraints.size());
 
     bool isObjNonlinear = (objectiveFunction->properties.classification > E_ObjectiveFunctionClassification::Quadratic
         && (objectiveFunction->properties.hasQuadraticTerms || objectiveFunction->properties.hasMonomialTerms
@@ -648,7 +648,7 @@ void Problem::updateProperties()
     bool areConstrsNonlinear = (properties.numberOfNonlinearConstraints > 0);
     bool areConstrsQuadratic = (properties.numberOfQuadraticConstraints > 0);
 
-    properties.numberOfSpecialOrderedSets = specialOrderedSets.size();
+    properties.numberOfSpecialOrderedSets = static_cast<int>(specialOrderedSets.size());
 
     properties.isDiscrete = (properties.numberOfDiscreteVariables > 0 || properties.numberOfSemicontinuousVariables > 0
         || properties.numberOfSpecialOrderedSets > 0 || properties.numberOfSemiintegerVariables > 0);
@@ -946,7 +946,7 @@ void Problem::add(const Variables& variables)
 
 void Problem::add(VariablePtr variable)
 {
-    variable->index = allVariables.size();
+    variable->index = static_cast<int>(allVariables.size());
     allVariables.push_back(variable);
 
     switch(variable->properties.type)
@@ -989,7 +989,7 @@ void Problem::add(const AuxiliaryVariables& variables)
 
 void Problem::add(AuxiliaryVariablePtr variable)
 {
-    variable->index = allVariables.size();
+    variable->index = static_cast<int>(allVariables.size());
     allVariables.push_back(std::dynamic_pointer_cast<Variable>(variable));
 
     if(variable->properties.auxiliaryType == E_AuxiliaryVariableType::NonlinearObjectiveFunction)
@@ -1027,7 +1027,7 @@ void Problem::add(AuxiliaryVariablePtr variable)
 
 void Problem::add(NumericConstraintPtr constraint)
 {
-    constraint->index = numericConstraints.size();
+    constraint->index = static_cast<int>(numericConstraints.size());
     numericConstraints.push_back(constraint);
 
     if(constraint->properties.hasNonlinearExpression || constraint->properties.hasMonomialTerms
@@ -1057,7 +1057,7 @@ void Problem::add(NumericConstraintPtr constraint)
 
 void Problem::add(LinearConstraintPtr constraint)
 {
-    constraint->index = numericConstraints.size();
+    constraint->index = static_cast<int>(numericConstraints.size());
     numericConstraints.push_back(std::dynamic_pointer_cast<NumericConstraint>(constraint));
     linearConstraints.push_back(constraint);
 
@@ -1069,7 +1069,7 @@ void Problem::add(LinearConstraintPtr constraint)
 
 void Problem::add(QuadraticConstraintPtr constraint)
 {
-    constraint->index = numericConstraints.size();
+    constraint->index = static_cast<int>(numericConstraints.size());
     numericConstraints.push_back(std::dynamic_pointer_cast<NumericConstraint>(constraint));
     quadraticConstraints.push_back(constraint);
 
@@ -1081,7 +1081,7 @@ void Problem::add(QuadraticConstraintPtr constraint)
 
 void Problem::add(NonlinearConstraintPtr constraint)
 {
-    constraint->index = numericConstraints.size();
+    constraint->index = static_cast<int>(numericConstraints.size());
     numericConstraints.push_back(std::dynamic_pointer_cast<NumericConstraint>(constraint));
     nonlinearConstraints.push_back(constraint);
 
@@ -1450,6 +1450,23 @@ std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> Problem::getLa
 // The values of the constraints below are calculated without the pointer to the constraint, which is only set for the
 // value that is returned, since getPointer() locks the weak pointer to the constraint in every evaluation
 
+// The value of a constraint for the largest value. A constraint that is not defined at the point, e.g., at a quotient
+// 0/0, has a value that is not a number, which no comparison with the other values or a tolerance would see, so that
+// the point would be regarded as feasible. It is regarded as the largest violation instead.
+template <typename T>
+static NumericConstraintValue calculateValueForMaximum(const VectorDouble& point, const T& constraint)
+{
+    auto value = constraint->calculateNumericValueWithoutConstraint(point);
+
+    if(std::isnan(value.normalizedValue))
+    {
+        value.normalizedValue = SHOT_DBL_MAX;
+        value.error = SHOT_DBL_MAX;
+    }
+
+    return (value);
+}
+
 // The largest value of the constraints, the first one if several are equal. If activeConstraints is given, the
 // constraints with positive values are added to it.
 template <typename T>
@@ -1458,7 +1475,7 @@ static NumericConstraintValue getMaxValueOfConstraints(const VectorDouble& point
 {
     assert(constraintSelection.size() > 0);
 
-    auto value = constraintSelection[0]->calculateNumericValueWithoutConstraint(point);
+    auto value = calculateValueForMaximum(point, constraintSelection[0]);
     size_t index = 0;
 
     if(activeConstraints && value.normalizedValue > 0)
@@ -1466,7 +1483,7 @@ static NumericConstraintValue getMaxValueOfConstraints(const VectorDouble& point
 
     for(size_t i = 1; i < constraintSelection.size(); i++)
     {
-        auto tmpValue = constraintSelection[i]->calculateNumericValueWithoutConstraint(point);
+        auto tmpValue = calculateValueForMaximum(point, constraintSelection[i]);
 
         if(tmpValue.normalizedValue > value.normalizedValue)
         {
@@ -1810,6 +1827,87 @@ bool Problem::areSpecialOrderedSetsFulfilled(const VectorDouble& point, double t
     return true;
 }
 
+VectorInteger Problem::getSpecialOrderedSetChoices(const VectorDouble& point)
+{
+    VectorInteger choices;
+    choices.reserve(specialOrderedSets.size());
+
+    for(auto& S : specialOrderedSets)
+    {
+        // A set of type 2 with one variable has the same choice as one of type 1
+        size_t numberOfChoices
+            = (S->type == E_SOSType::Two && S->variables.size() > 1) ? S->variables.size() - 1 : S->variables.size();
+
+        size_t choice = 0;
+        double largestValue = -1.0;
+
+        for(size_t i = 0; i < numberOfChoices; i++)
+        {
+            double value = std::abs(point.at(S->variables[i]->getIndex()));
+
+            if(S->type == E_SOSType::Two && S->variables.size() > 1)
+                value += std::abs(point.at(S->variables[i + 1]->getIndex()));
+
+            if(value > largestValue)
+            {
+                largestValue = value;
+                choice = i;
+            }
+        }
+
+        choices.push_back(static_cast<int>(choice));
+    }
+
+    return (choices);
+}
+
+VectorInteger Problem::getSpecialOrderedSetZeroVariables(const VectorDouble& point)
+{
+    VectorInteger zeroVariables;
+    auto choices = getSpecialOrderedSetChoices(point);
+
+    for(size_t k = 0; k < specialOrderedSets.size(); k++)
+    {
+        auto& S = specialOrderedSets[k];
+        size_t choice = static_cast<size_t>(choices[k]);
+
+        for(size_t i = 0; i < S->variables.size(); i++)
+        {
+            if(i == choice || (S->type == E_SOSType::Two && i == choice + 1))
+                continue;
+
+            auto type = S->variables[i]->properties.type;
+
+            if(type == E_VariableType::Binary || type == E_VariableType::Integer || type == E_VariableType::Semiinteger)
+                continue;
+
+            zeroVariables.push_back(S->variables[i]->getIndex());
+        }
+    }
+
+    // A variable can be in more than one set
+    std::sort(zeroVariables.begin(), zeroVariables.end());
+    zeroVariables.erase(std::unique(zeroVariables.begin(), zeroVariables.end()), zeroVariables.end());
+
+    return (zeroVariables);
+}
+
+bool Problem::hasNondiscreteSpecialOrderedSetVariables()
+{
+    for(auto& S : specialOrderedSets)
+    {
+        for(auto& V : S->variables)
+        {
+            auto type = V->properties.type;
+
+            if(type != E_VariableType::Binary && type != E_VariableType::Integer && type != E_VariableType::Semiinteger)
+                return (true);
+        }
+    }
+
+    return (false);
+}
+
 void Problem::saveProblemToFile(std::string filename)
 {
     std::stringstream stream;
@@ -1821,24 +1919,14 @@ void Problem::saveProblemToFile(std::string filename)
     }
 }
 
-void Problem::doFBBT()
+BoundTighteningResult Problem::doFBBT(const std::string& description, bool isSummaryShown)
 {
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     double startTime = env->timing->getElapsedTime("BoundTightening");
 
-    if(properties.isReformulated)
-    {
-        env->timing->startTimer("BoundTighteningFBBTReformulated");
-        env->output->outputInfo("");
-        env->output->outputInfo(" Performing bound tightening on reformulated problem.");
-    }
-    else
-    {
-        env->timing->startTimer("BoundTighteningFBBTOriginal");
-        env->output->outputInfo("");
-        env->output->outputInfo(" Performing bound tightening on original problem.");
-    }
+    std::string timer = properties.isReformulated ? "BoundTighteningFBBTReformulated" : "BoundTighteningFBBTOriginal";
+    env->timing->startTimer(timer);
 
     int numberOfIterations = env->settings->getSetting<int>("Model.BoundTightening.FeasibilityBased.MaxIterations");
     double timeLimit = env->settings->getSetting<double>("Model.BoundTightening.FeasibilityBased.TimeLimit");
@@ -1852,9 +1940,10 @@ void Problem::doFBBT()
     double timeLeft = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
     double timeEnd = startTime + std::min(timeLimit, std::max(timeLeft, 0.0));
 
-    int numberOfTightenedVariablesBefore = std::count_if(allVariables.begin(), allVariables.end(),
-        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); });
+    int numberOfTightenedVariablesBefore = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
+        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
 
+    int numberOfContradictionsBefore = numberOfBoundContradictions;
     int numberOfPasses = 0;
     bool anyBoundsUpdated = false;
 
@@ -1919,39 +2008,66 @@ void Problem::doFBBT()
 
     // The bounds of the original variables tightened in the reformulated problem are also bounds in the original
     // problem
-    if(anyBoundsUpdated && properties.isReformulated && env->problem)
+    if(anyBoundsUpdated)
+        copyTightenedBoundsToOriginalProblem();
+
+    int numberOfTightenedVariablesAfter = static_cast<int>(std::count_if(allVariables.begin(), allVariables.end(),
+        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
+
+    BoundTighteningResult result;
+    result.numberOfTightenedVariables = numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore;
+    result.numberOfContradictions = numberOfBoundContradictions - numberOfContradictionsBefore;
+    result.isInterrupted = stopTightening;
+
+    env->timing->stopTimer(timer);
+
+    auto outputSummary = [&](const std::string& message)
     {
-        for(size_t k = 0; k < env->problem->allVariables.size(); k++)
+        if(isSummaryShown)
+            env->output->outputInfo(message);
+        else
+            env->output->outputDebug(message);
+    };
+
+    outputSummary(fmt::format("  - {}: {} variables tightened in {} {}.", description,
+        result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes"));
+    env->output->outputDebug(
+        fmt::format("  - {} bound tightening took {:.2f} s.", description, env->timing->getElapsedTime(timer)));
+
+    if(result.numberOfContradictions > 0)
+    {
+        outputSummary(
+            fmt::format("  - {} bounds would have emptied the domains of variables.", result.numberOfContradictions));
+    }
+
+    if(result.isInterrupted)
+        outputSummary("  - Bound tightening was stopped by its time limit.");
+
+    return (result);
+}
+
+int Problem::copyTightenedBoundsToOriginalProblem()
+{
+    if(!properties.isReformulated || !env->problem || env->problem.get() == this)
+        return (0);
+
+    int numberOfChangedVariables = 0;
+
+    for(size_t k = 0; k < env->problem->allVariables.size(); k++)
+    {
+        auto& original = env->problem->allVariables[k];
+
+        double lowerBound = std::max(original->lowerBound, allVariables[k]->lowerBound);
+        double upperBound = std::min(original->upperBound, allVariables[k]->upperBound);
+
+        if(lowerBound != original->lowerBound || upperBound != original->upperBound)
         {
-            auto& original = env->problem->allVariables[k];
-
-            double lowerBound = std::max(original->lowerBound, allVariables[k]->lowerBound);
-            double upperBound = std::min(original->upperBound, allVariables[k]->upperBound);
-
-            if(lowerBound != original->lowerBound || upperBound != original->upperBound)
-                env->problem->setVariableBounds(k, lowerBound, upperBound);
+            env->problem->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
+            numberOfChangedVariables++;
         }
     }
 
-    int numberOfTightenedVariablesAfter = std::count_if(allVariables.begin(), allVariables.end(),
-        [](auto V) { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); });
-
-    if(properties.isReformulated)
-    {
-        env->timing->stopTimer("BoundTighteningFBBTReformulated");
-        env->output->outputInfo(fmt::format("  - Bounds for {} variables tightened in {:.2f} s and {} passes.",
-            numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore,
-            env->timing->getElapsedTime("BoundTighteningFBBTReformulated"), numberOfPasses));
-    }
-    else
-    {
-        env->timing->stopTimer("BoundTighteningFBBTOriginal");
-        env->output->outputInfo(fmt::format("  - Bounds for {} variables tightened in {:.2f} s and {} passes.",
-            numberOfTightenedVariablesAfter - numberOfTightenedVariablesBefore,
-            env->timing->getElapsedTime("BoundTighteningFBBTOriginal"), numberOfPasses));
-    }
-
-    env->timing->stopTimer("BoundTightening");
+    return (numberOfChangedVariables);
 }
 
 // These are only used by the bound tightening below, and are in an anonymous namespace so that they are not exported
@@ -2813,7 +2929,18 @@ ProblemPtr Problem::createCopy(
         }
     }
 
-    if(keepMonomialTerms || keptSignomialTerms.size() > 0 || keptNonlinearExpressions.size() > 0)
+    // An objective function with only quadratic terms is kept nonlinear if the source problem treats it as such, e.g.
+    // in a reformulated problem for a MIP solver without quadratic objective functions, so that it is not passed to
+    // the MIP solver
+    bool isQuadraticConsideredAsNonlinear = keepQuadraticTerms
+        && this->objectiveFunction->properties.classification
+            >= E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear
+        && !this->objectiveFunction->properties.hasMonomialTerms
+        && !this->objectiveFunction->properties.hasSignomialTerms
+        && !this->objectiveFunction->properties.hasNonlinearExpression;
+
+    if(keepMonomialTerms || keptSignomialTerms.size() > 0 || keptNonlinearExpressions.size() > 0
+        || isQuadraticConsideredAsNonlinear)
         destinationObjective = std::make_shared<NonlinearObjectiveFunction>();
     else if(keepQuadraticTerms)
         destinationObjective = std::make_shared<QuadraticObjectiveFunction>();
@@ -3051,6 +3178,9 @@ ProblemPtr Problem::createCopy(
     // We only need to update properties and factorable functions for the copy.
     destinationProblem->updateProperties();
     destinationProblem->updateFactorableFunctions();
+
+    // The copy of a finalized problem is ready to be solved, and finalizing it again would rebuild what has been set up
+    destinationProblem->isFinalized = this->isFinalized;
 
     return (destinationProblem);
 }

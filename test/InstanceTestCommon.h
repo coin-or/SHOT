@@ -167,6 +167,7 @@ static E_InstanceResult solveInstance(const InstanceEntry& entry, const std::str
 
     std::unique_ptr<Solver> solver = std::make_unique<Solver>();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(verbose ? E_LogLevel::Info : E_LogLevel::Off));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateLogLevels();
     if(verbose)
         solver->updateSetting("Output.Console.DualSolver.Show", true);
@@ -464,6 +465,14 @@ static int runInstanceTestMain(int argc, char* argv[], InstanceTestScope scope, 
         passed = runInstanceTests(ES_MIPSolver::Gurobi, ES_PrimalNLPSolver::Uno, verbose, "Gurobi + Uno", scope);
         break;
 #endif
+    case 12:
+        std::cout << label << " tests: SCIP + Ipopt\n";
+        passed = runInstanceTests(ES_MIPSolver::SCIP, ES_PrimalNLPSolver::Ipopt, verbose, "SCIP + Ipopt", scope);
+        break;
+    case 13:
+        std::cout << label << " tests: SCIP + SHOT (NLP)\n";
+        passed = runInstanceTests(ES_MIPSolver::SCIP, ES_PrimalNLPSolver::SHOT, verbose, "SCIP + SHOT", scope);
+        break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
         return -1;

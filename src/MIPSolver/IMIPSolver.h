@@ -38,6 +38,14 @@ public:
     virtual bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) = 0;
     virtual bool finalizeObjective(bool isMinimize, double constant = 0.0) = 0;
 
+    // Replaces the objective function of the finalized problem with a linear one, e.g., to solve the problem again
+    // with another objective function. The coefficients of the variables not in the terms become zero, terms of the
+    // same variable are summed, and the constant and the direction are replaced as well. The model is not rebuilt, so
+    // a solver that keeps the basis of an LP problem can start from it. A quadratic objective function is not
+    // replaced, and false is then returned.
+    virtual bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) = 0;
+
     virtual bool initializeConstraint() = 0;
     virtual bool addLinearTermToConstraint(double coefficient, int variableIndex) = 0;
     virtual bool addQuadraticTermToConstraint(double coefficient, int firstVariableIndex, int secondVariableIndex) = 0;
@@ -58,6 +66,11 @@ public:
     virtual void executeRelaxationStrategy() = 0;
 
     virtual E_ProblemSolutionStatus solveProblem() = 0;
+
+    // Solves the LP problem again from scratch with the dual simplex, e.g., when the dual values of a primal simplex
+    // solve are not accurate enough. The dual simplex keeps the dual values feasible within its tolerance during the
+    // solve, while the primal simplex only reaches dual feasibility at the end. A solver without this returns an error.
+    virtual E_ProblemSolutionStatus solveLPProblemWithDualSimplex() { return (E_ProblemSolutionStatus::Error); }
     virtual bool repairInfeasibility() = 0;
 
     virtual E_ProblemSolutionStatus getSolutionStatus() = 0;
@@ -72,6 +85,10 @@ public:
     virtual int getSolutionLimit() = 0;
 
     virtual void writeProblemToFile(std::string filename) = 0;
+
+    // The dual values of the linear constraints, in the order they were added, after an LP problem has been solved, or
+    // an empty vector if they are not available, e.g., for a problem with discrete variables
+    virtual VectorDouble getConstraintDualSolution() = 0;
 
     // All current MIP backends support LP and MPS. The caller supplies a path without an extension.
     void writeProblemToDebugFiles(const std::string& filename)

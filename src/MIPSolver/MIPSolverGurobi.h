@@ -66,6 +66,9 @@ public:
     bool addLinearTermToObjective(double coefficient, int variableIndex) override;
     bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) override;
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
+    bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
+    E_ProblemSolutionStatus solveLPProblemWithDualSimplex() override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -151,6 +154,7 @@ public:
     VectorDouble getVariableSolution(int solIdx) override;
     std::vector<SolutionPoint> getAllVariableSolutions() override { return (MIPSolverBase::getAllVariableSolutions()); }
     double getDualObjectiveValue() override;
+    VectorDouble getConstraintDualSolution() override;
     double getObjectiveValue(int solIdx) override;
     double getObjectiveValue() override { return (MIPSolverBase::getObjectiveValue()); }
 
@@ -210,7 +214,8 @@ public:
     std::vector<GRBVar> constraintTermVariables;
 
     // Gurobi can only tell whether a problem is infeasible or unbounded if dual reductions are not used in presolve,
-    // so such a problem is solved again without them
+    // so such a problem is solved again without them. An unbounded ray without a solution does not prove that the
+    // problem is feasible, so such a problem is solved again without objective.
     E_ProblemSolutionStatus resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status);
 
     // Numerical trouble and apparent infeasibility can be caused by badly scaled cuts. Retry with careful numerical

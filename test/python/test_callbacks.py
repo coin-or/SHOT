@@ -721,6 +721,7 @@ class TestPrimalCandidateCheckCallback:
         call_log = []
 
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.setProblem(build_ex1223b(env))
         solver.registerCallback(
             SHOTpy.CallbackLocation.PrimalCandidateCheck, lambda ctx: call_log.append(ctx.objectiveValue)
@@ -734,6 +735,7 @@ class TestPrimalCandidateCheckCallback:
         import SHOTpy
 
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.setProblem(build_ex1223b(env))
         solver.registerCallback(SHOTpy.CallbackLocation.PrimalCandidateCheck, lambda ctx: False)
         solver.solveProblem()
@@ -752,6 +754,7 @@ class TestPrimalCandidateCheckCallback:
             assert ctx.isCandidateRejected
 
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         # Cap iterations so the test does not run forever with no primal bound
         solver.updateSetting("Termination.IterationLimit", 10)
         solver.setProblem(build_ex1223b(env))
@@ -771,6 +774,7 @@ class TestPrimalCandidateCheckCallback:
         # ── Run 1: accept everything ──────────────────────────────────────────
         solver1 = SHOTpy.Solver()
         solver1.updateSetting("Output.Console.LogLevel", 2)
+        solver1.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         env1 = solver1.getEnvironment()
         solver1.setProblem(build_ex1223b(env1))
 
@@ -781,6 +785,7 @@ class TestPrimalCandidateCheckCallback:
         # ── Run 2: reject candidates with obj > 5 (sub-optimal ones) ─────────
         solver2 = SHOTpy.Solver()
         solver2.updateSetting("Output.Console.LogLevel", 2)
+        solver2.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         env2 = solver2.getEnvironment()
         solver2.setProblem(build_ex1223b(env2))
 
@@ -1077,6 +1082,7 @@ class TestHyperplaneGradientCuts:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.updateSetting("Model.Convexity.AssumeConvex", True)
         solver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms", 2)  # Never
         solver.updateSetting("Dual.Relaxation.Use", True)
@@ -1412,6 +1418,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.updateSetting("Dual.TreeStrategy", 0)  # MultiTree
         env = solver.getEnvironment()
         solver.setProblem(build_shot_ex_jogo(env))
@@ -1440,6 +1447,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.updateSetting("Dual.TreeStrategy", 0)  # MultiTree
         env = solver.getEnvironment()
         solver.setProblem(build_shot_ex_jogo(env))
@@ -1458,6 +1466,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.updateSetting("Dual.TreeStrategy", 0)  # MultiTree
         env = solver.getEnvironment()
         solver.setProblem(build_shot_ex_jogo(env))
@@ -1524,6 +1533,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
         # ── Phase 2: inject in the first iteration ────────────────────────────
         solver2 = SHOTpy.Solver()
         solver2.updateSetting("Output.Console.LogLevel", 2)
+        solver2.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver2.updateSetting("Model.Convexity.AssumeConvex", True)
         solver2.updateSetting("Dual.Relaxation.Use", False)
         solver2.updateSetting("Dual.TreeStrategy", 0)  # MultiTree
@@ -1610,6 +1620,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         env = solver.getEnvironment()
         solver.setProblem(build_shot_ex_jogo(env))
 
@@ -1633,6 +1644,7 @@ class TestDualBoundAndPrimalSearchCallbacks:
 
         solver = SHOTpy.Solver()
         solver.updateSetting("Output.Console.LogLevel", 2)
+        solver.updateSetting("Output.Console.Iteration.Detail", int(SHOTpy.IterationOutputDetail.Full))
         solver.updateSetting("Model.Convexity.AssumeConvex", True)
         solver.updateSetting("Dual.Relaxation.Use", False)
         solver.updateSetting("Dual.TreeStrategy", 0)  # MultiTree

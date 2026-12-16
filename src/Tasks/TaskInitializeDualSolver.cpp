@@ -35,6 +35,10 @@
 #include "../MIPSolver/MIPSolverHighs.h"
 #endif
 
+#ifdef HAS_SCIP
+#include "../MIPSolver/MIPSolverSCIP.h"
+#endif
+
 namespace SHOT
 {
 
@@ -42,7 +46,7 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
 {
     auto solver = static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver"));
 
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     bool solverSelected = false;
 
@@ -84,6 +88,16 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
             env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverHighs>(env));
             env->results->usedMIPSolver = ES_MIPSolver::Highs;
             env->output->outputDebug(" Highs selected as MIP solver.");
+            solverSelected = true;
+        }
+#endif
+
+#ifdef HAS_SCIP
+        if(solver == ES_MIPSolver::SCIP)
+        {
+            env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverSCIP>(env));
+            env->results->usedMIPSolver = ES_MIPSolver::SCIP;
+            env->output->outputDebug(" SCIP selected as MIP solver.");
             solverSelected = true;
         }
 #endif
@@ -130,6 +144,16 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
             solverSelected = true;
         }
 #endif
+
+#ifdef HAS_SCIP
+        if(solver == ES_MIPSolver::SCIP)
+        {
+            env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverSCIP>(env));
+            env->results->usedMIPSolver = ES_MIPSolver::SCIP;
+            env->output->outputDebug(" SCIP selected as MIP solver.");
+            solverSelected = true;
+        }
+#endif
     }
 
     if(!solverSelected)
@@ -143,6 +167,10 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
 #elif HAS_HIGHS
         env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverHighs>(env));
         env->results->usedMIPSolver = ES_MIPSolver::Highs;
+        solverSelected = true;
+#elif HAS_SCIP
+        env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverSCIP>(env));
+        env->results->usedMIPSolver = ES_MIPSolver::SCIP;
         solverSelected = true;
 #elif HAS_GUROBI
         env->dualSolver->MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverGurobi>(env));
@@ -162,8 +190,6 @@ TaskInitializeDualSolver::TaskInitializeDualSolver(EnvironmentPtr envPtr, bool u
 
     if(!env->dualSolver->MIPSolver->initializeProblem())
         throw Exception(" Cannot initialize selected MIP solver.");
-
-    env->timing->stopTimer("DualStrategy");
 }
 
 TaskInitializeDualSolver::~TaskInitializeDualSolver() = default;

@@ -97,6 +97,8 @@ void Solver::createTimers()
     env->timing->createTimer("ProblemReformulationLDLDecomp", "  - LDL decomposition");
     env->timing->createTimer("BoundTightening", "- bound tightening");
     env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
+    env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
+    env->timing->createTimer("BoundTighteningOBBTReformulated", "  - optimality based (reformulated problem)");
     env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
     env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
 }
@@ -409,7 +411,13 @@ bool Solver::setProblem(std::string fileName)
             env->dualSolver->cutOffToUse = env->results->getPrimalBound();
         }
 
-        auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, env->problem);
+        if(!initializeStartingPoint())
+            return (false);
+
+        setConvexityBasedSettingsPreBoundTightening();
+
+        auto taskPerformBoundTightening
+            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -418,7 +426,7 @@ bool Solver::setProblem(std::string fileName)
         setConvexityBasedSettingsPreReformulation();
         verifySettings();
 
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
@@ -459,10 +467,6 @@ bool Solver::setProblem(std::string fileName)
         return (false);
     }
 
-    // The starting point in the model, e.g., the initial values in an AMPL .nl file
-    if(env->modelingSystem)
-        setStartingPoint(env->modelingSystem->getStartingPoint());
-
     setConvexityBasedSettings();
     verifySettings();
 
@@ -500,6 +504,11 @@ bool Solver::setProblem(
         env->output->outputError(" Problem has no variables. The solver cannot proceed correctly.");
         return false;
     }
+
+    // A problem built through the API may not have been finalized, and its properties, e.g., the number of variables,
+    // are only set when it is
+    if(!problem->hasBeenFinalized())
+        problem->finalize();
 
     env->settings->updateSetting("Input.ProblemName", problem->name);
 
@@ -539,9 +548,15 @@ bool Solver::setProblem(
     // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
     // creates when Model.BoundTightening.InitialPOA.Use is active -- passes its problem that way, so it would
     // otherwise recurse indefinitely.
+    if(!initializeStartingPoint())
+        return (false);
+
     if(!reformulatedProblem)
     {
-        auto taskPerformBoundTightening = std::make_unique<TaskPerformBoundTightening>(env, env->problem);
+        setConvexityBasedSettingsPreBoundTightening();
+
+        auto taskPerformBoundTightening
+            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
         taskPerformBoundTightening->run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
@@ -557,7 +572,7 @@ bool Solver::setProblem(
     }
     else
     {
-        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env);
+        auto taskReformulateProblem = std::make_unique<TaskReformulateProblem>(env, startingPoint);
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
@@ -591,10 +606,6 @@ bool Solver::setProblem(
         Utilities::writeStringToFile(filename.string(), problemText.str());
     }
 
-    // The starting point in the model, e.g., the levels of the variables when SHOT is called from GAMS
-    if(modelingSystem)
-        setStartingPoint(modelingSystem->getStartingPoint());
-
     setConvexityBasedSettings();
     verifySettings();
 
@@ -626,10 +637,21 @@ void Solver::setReformulationSettings()
 
 bool Solver::setStartingPoint(const VectorDouble& point)
 {
+    for(size_t i = 0; i < point.size(); i++)
+    {
+        if(!std::isfinite(point[i]))
+        {
+            env->output->outputError(fmt::format(" The starting point has the value {} for variable {}.", point[i],
+                env->problem ? env->problem->allVariables.at(i)->name : std::to_string(i)));
+            return (false);
+        }
+    }
+
+    // Kept for the next problem, whose size is not known yet
     if(!env->problem)
     {
-        env->output->outputError(" Cannot set a starting point before a problem has been set.");
-        return (false);
+        pendingStartingPoint = point;
+        return (true);
     }
 
     if(point.size() > 0 && point.size() != static_cast<size_t>(env->problem->properties.numberOfVariables))
@@ -639,17 +661,26 @@ bool Solver::setStartingPoint(const VectorDouble& point)
         return (false);
     }
 
-    for(size_t i = 0; i < point.size(); i++)
+    startingPoint = point;
+    return (true);
+}
+
+bool Solver::initializeStartingPoint()
+{
+    startingPoint.clear();
+
+    if(!pendingStartingPoint.empty())
     {
-        if(!std::isfinite(point[i]))
-        {
-            env->output->outputError(fmt::format(" The starting point has the value {} for variable {}.", point[i],
-                env->problem->allVariables[i]->name));
-            return (false);
-        }
+        auto point = std::move(pendingStartingPoint);
+        pendingStartingPoint.clear();
+        return (setStartingPoint(point));
     }
 
-    startingPoint = point;
+    // The starting point in the model, e.g., the initial values in an AMPL .nl file or the levels of the variables
+    // when SHOT is called from GAMS
+    if(env->modelingSystem)
+        setStartingPoint(env->modelingSystem->getStartingPoint());
+
     return (true);
 }
 
@@ -667,6 +698,8 @@ void Solver::setMIPSolverCompatibilitySettings()
         solver = ES_MIPSolver::Cplex;
 #elif defined(HAS_HIGHS)
         solver = ES_MIPSolver::Highs;
+#elif defined(HAS_SCIP)
+        solver = ES_MIPSolver::SCIP;
 #elif defined(HAS_CBC)
         solver = ES_MIPSolver::Cbc;
 #else
@@ -884,13 +917,25 @@ bool Solver::solveProblem()
         ~SolvingGuard() { isSolving = false; }
     } solvingGuard(isSolving);
 
-    // Added here rather than in setStartingPoint(), so that the point can be replaced until the problem is solved.
-    // A feasible point is the first primal solution and the MIP start of the dual problems
-    if(!startingPoint.empty())
-        env->primalSolver->addPrimalSolutionCandidate(startingPoint, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
+    // Bound tightening in setProblem() can show that the problem is infeasible
+    if(env->results->isInfeasibilityProven)
+    {
+        env->output->outputInfo(" The problem is not solved, since it has been shown to be infeasible.");
+        isProblemSolved = true;
+    }
+    else
+    {
+        // Added here rather than in setStartingPoint(), so that the point can be replaced until the problem is
+        // solved. A feasible point is the first primal solution and the MIP start of the dual problems
+        if(!startingPoint.empty())
+        {
+            env->primalSolver->addPrimalSolutionCandidate(
+                startingPoint, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
+        }
 
-    isProblemSolved = solutionStrategy->solveProblem();
-    env->results->useAccuratePrimalSolution();
+        isProblemSolved = solutionStrategy->solveProblem();
+        env->results->useAccuratePrimalSolution();
+    }
 
     // A failed callback overrides the reason SHOT terminated for, and its exception is passed on to the caller
     if(env->callbacks->hasFailed())
@@ -1033,6 +1078,9 @@ void Solver::verifySettings()
 #endif
 #ifndef HAS_HIGHS
     unavailableSettingGroups.emplace_back("Subsolver.Highs", "HiGHS");
+#endif
+#ifndef HAS_SCIP
+    unavailableSettingGroups.emplace_back("Subsolver.SCIP", "SCIP");
 #endif
 #ifndef HAS_CONOPT
     unavailableSettingGroups.emplace_back("Subsolver.Conopt", "CONOPT");
@@ -1242,11 +1290,23 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
     case ES_MIPSolver::Highs:
         conditions.insert(E_SettingCondition::MIPSolverHighs);
         break;
+    case ES_MIPSolver::SCIP:
+        conditions.insert(E_SettingCondition::MIPSolverSCIP);
+        break;
     default:
         break;
     }
 
     return (conditions);
+}
+
+void Solver::setConvexityBasedSettingsPreBoundTightening()
+{
+    // The bound tightening settings use the original problem, since bound tightening is performed before the
+    // reformulation
+    if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
+        env->settings->applyConditionalValues(
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()
@@ -1336,6 +1396,11 @@ std::string Solver::getUserSpecifiedConvexityDescription()
     return (env->results->getUserSpecifiedConvexityDescription());
 }
 
+std::string Solver::getVersion()
+{
+    return (fmt::format("{}.{}.{}{}", SHOT_VERSION_MAJOR, SHOT_VERSION_MINOR, SHOT_VERSION_PATCH, SHOT_VERSION_SUFFIX));
+}
+
 std::vector<ES_ModelingSystem> Solver::getSupportedModelingSystems()
 {
     std::vector<ES_ModelingSystem> systems;
@@ -1363,6 +1428,9 @@ std::vector<ES_MIPSolver> Solver::getSupportedMIPSolvers()
 #endif
 #ifdef HAS_HIGHS
     solvers.push_back(ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    solvers.push_back(ES_MIPSolver::SCIP);
 #endif
     return solvers;
 }

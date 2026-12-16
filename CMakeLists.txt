@@ -1,11 +1,18 @@
 cmake_minimum_required(VERSION 3.20)
 include(ExternalProject)
 
-# For ccache
+# Use ccache when it is installed and no other compiler launcher is given. The
+# sloppiness lets ccache cache files compiled with a precompiled header.
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)
-    set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${CCACHE_PROGRAM}")
-    set_property(GLOBAL PROPERTY RULE_LAUNCH_LINK "${CCACHE_PROGRAM}")
+    foreach(_lang C CXX)
+        if(NOT DEFINED CMAKE_${_lang}_COMPILER_LAUNCHER)
+            set(CMAKE_${_lang}_COMPILER_LAUNCHER
+                "${CMAKE_COMMAND}" -E env
+                "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" "${CCACHE_PROGRAM}"
+            )
+        endif()
+    endforeach()
 endif()
 
 # Keep the project/version prefix on one line for the package version readers.
@@ -17,7 +24,7 @@ project(SHOT VERSION 2.0.0
 
 # Pre-release suffix of the version (a<n>, b<n> or rc<n>), empty for a final release.
 # A release tag v<version>[-<suffix>] must match the version and suffix here.
-set(SHOT_VERSION_SUFFIX "rc1")
+set(SHOT_VERSION_SUFFIX "")
 
 include(GNUInstallDirs)
 
@@ -118,6 +125,19 @@ set(HIGHS_EXTERNAL_DIR
     CACHE STRING "The external directory where HiGHS is located)."
 )
 
+# SCIP
+option(HAS_SCIP "Is SCIP available" OFF)
+set(SCIP_DIR
+    "/opt/scip"
+    CACHE STRING "The base directory where SCIP is located (if available), or the directory of its scip-config.cmake"
+)
+
+# Precompile the third-party and standard headers that most SHOT files include
+option(
+    SHOT_PRECOMPILE_HEADERS "Precompile the third-party and standard headers to speed up compilation (not with MSVC)"
+    ON
+)
+
 # Create also the executable
 option(
     GENERATE_EXE "Should the SHOT executable be generated (requires at least that either OS or GAMS is available)" ON
@@ -214,6 +234,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Model/Variables.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Terms.h"
     "${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Constraints.h"
@@ -257,6 +278,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFindInteriorPoint.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskAddPrimalReductionCut.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSolveIteration.h"
@@ -397,15 +419,92 @@ if(HAS_HIGHS AND USE_EXTERNAL_HIGHS)
     endif()
 endif()
 
+# SCIP, found in SCIP_DIR by the CMake package configuration it installs, or by its header and library, and otherwise
+# in the default locations
+if(HAS_SCIP)
+    set(_scip_root "${SCIP_DIR}")
+
+    if(EXISTS "${_scip_root}")
+        find_package(
+            SCIP
+            CONFIG
+            QUIET
+            PATHS
+            "${_scip_root}"
+            "${_scip_root}/lib/cmake/scip"
+            NO_DEFAULT_PATH
+        )
+
+        # SCIP's package configuration also requires GMP and MPFR with their headers, which SHOT does not use and the
+        # Windows packages of SCIP do not include
+        if(NOT SCIP_FOUND)
+            find_path(
+                SCIP_HEADER_DIR scip/scip.h
+                PATHS "${_scip_root}/include"
+                NO_DEFAULT_PATH
+            )
+            find_library(
+                SCIP_LIBRARY
+                NAMES scip libscip
+                PATHS "${_scip_root}/lib"
+                NO_DEFAULT_PATH
+            )
+
+            if(SCIP_HEADER_DIR AND SCIP_LIBRARY)
+                file(
+                    STRINGS "${SCIP_HEADER_DIR}/scip/config.h" _scip_version_lines
+                    REGEX "#define SCIP_VERSION_(MAJOR|MINOR|PATCH) "
+                )
+                string(
+                    REGEX REPLACE ".*MAJOR ([0-9]+).*MINOR ([0-9]+).*PATCH ([0-9]+).*" "\\1.\\2.\\3" SCIP_VERSION
+                                  "${_scip_version_lines}"
+                )
+                set(SCIP_INCLUDE_DIRS "${SCIP_HEADER_DIR}")
+                set(SCIP_LIBRARIES "${SCIP_LIBRARY}")
+                set(SCIP_FOUND TRUE)
+
+                # A failed search for the package configuration replaces SCIP_DIR, which is kept for the next run
+                set(SCIP_DIR
+                    "${_scip_root}"
+                    CACHE
+                        STRING
+                        "The base directory where SCIP is located (if available), or the directory of its scip-config.cmake"
+                        FORCE
+                )
+            endif()
+        endif()
+    endif()
+
+    if(NOT SCIP_FOUND)
+        find_package(SCIP CONFIG QUIET)
+    endif()
+
+    if(SCIP_FOUND AND SCIP_VERSION VERSION_LESS 10)
+        message(WARNING "SCIP ${SCIP_VERSION} found, but SHOT requires SCIP 10 or newer, setting HAS_SCIP to OFF.")
+        set(HAS_SCIP OFF)
+    elseif(NOT SCIP_FOUND)
+        message(WARNING "SCIP not found, setting HAS_SCIP to OFF. Set SCIP_DIR to its installation directory.")
+        set(HAS_SCIP OFF)
+    endif()
+endif()
+
+if(HAS_SCIP)
+    set(DUAL_SOURCES ${DUAL_SOURCES} "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverSCIP.cpp")
+    set(DUAL_SOURCES ${DUAL_SOURCES} "${PROJECT_SOURCE_DIR}/src/MIPSolver/SCIPLPSolver.cpp")
+    set(DUAL_HEADERS ${DUAL_HEADERS} "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverSCIP.h")
+    set(DUAL_HEADERS ${DUAL_HEADERS} "${PROJECT_SOURCE_DIR}/src/MIPSolver/SCIPLPSolver.h")
+endif()
+
 # Check the backends that were actually found, after optional solvers may
 # have been disabled by their discovery steps.
 if(NOT
    (HAS_CPLEX
     OR HAS_GUROBI
     OR HAS_CBC
-    OR HAS_HIGHS)
+    OR HAS_HIGHS
+    OR HAS_SCIP)
 )
-    message(FATAL_ERROR "No MIP solver available. Enable HiGHS or install Cbc, CPLEX, or Gurobi.")
+    message(FATAL_ERROR "No MIP solver available. Enable HiGHS or install Cbc, CPLEX, Gurobi, or SCIP.")
 endif()
 
 # Ipopt
@@ -451,6 +550,13 @@ endif(HAS_UNO)
 
 if(HAS_AMPL)
     list(APPEND MODELING_SOURCES "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp")
+    if(MSVC)
+        # The templates of the AMPL .nl reader contain unreachable code (C4702), which MSVC reports where they are
+        # instantiated, also when the header is included as a system header
+        set_source_files_properties(
+            "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp" PROPERTIES COMPILE_OPTIONS "/wd4702"
+        )
+    endif()
     set(AMPL_SOURCES
         "${AMPL_DIR}/src/expr-info.cc"
         "${AMPL_DIR}/src/format.cc"
@@ -520,6 +626,11 @@ if(MSVC)
     target_compile_options(
         SHOTBuildSettings INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/permissive-;/Zc:__cplusplus;/utf-8>"
     )
+    # The classes of SHOTSolver.dll have standard library members and bases (C4251,
+    # C4275), so its users need the same compiler and runtime, as for every C++ DLL.
+    # The NLP solvers inherit solveProblem() through virtual inheritance on purpose
+    # (C4250), and CppAD declares a member of ADFun that it does not define (C4661).
+    target_compile_options(SHOTBuildSettings INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/wd4251;/wd4275;/wd4250;/wd4661>")
     if(SHOT_WARNINGS_AS_ERRORS)
         target_compile_options(SHOTBuildSettings INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/WX>")
     endif()
@@ -563,6 +674,7 @@ foreach(
     CPLEX
     GUROBI
     HIGHS
+    SCIP
     IPOPT
     UNO
     CONOPT
@@ -599,6 +711,9 @@ endif()
 if(HAS_UNO)
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE "${UNO_INCLUDE_DIR}")
 endif()
+if(HAS_SCIP)
+    target_include_directories(SHOTBuildSettings SYSTEM INTERFACE ${SCIP_INCLUDE_DIRS})
+endif()
 if(HAS_GAMS)
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE "${GAMS_DIR}/apifiles/C/api")
     target_compile_definitions(SHOTBuildSettings INTERFACE "GAMSDIR=\"${GAMS_DIR}\"")
@@ -612,6 +727,45 @@ if(SIMPLE_OUTPUT_CHARS
    OR MINGW
 )
     target_compile_definitions(SHOTBuildSettings INTERFACE SIMPLE_OUTPUT_CHARS)
+endif()
+
+# Every SHOT target builds its own precompiled header with its own flags. It
+# contains only third-party and standard headers, so changing a SHOT header
+# does not rebuild it. Not with MSVC: SHOTSolver.dll exports all symbols of
+# the object libraries, and the generated export list then also contains the
+# internal symbol of the precompiled header, which cannot be linked.
+if(SHOT_PRECOMPILE_HEADERS AND NOT MSVC)
+    # Only for C++, since some targets also compile C files
+    set(_pch_headers
+        algorithm
+        cmath
+        functional
+        limits
+        map
+        memory
+        optional
+        sstream
+        string
+        unordered_map
+        vector
+        Eigen/Eigenvalues
+        Eigen/Sparse
+        CppAD.h
+        spdlog/spdlog.h
+        spdlog/sinks/stdout_sinks.h
+        spdlog/sinks/basic_file_sink.h
+    )
+    list(TRANSFORM _pch_headers REPLACE "(.+)" "$<$<COMPILE_LANGUAGE:CXX>:<\\1$<ANGLE-R>>")
+    target_precompile_headers(SHOTBuildSettings INTERFACE ${_pch_headers})
+
+    # ccache needs these to cache files compiled with a precompiled header.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(
+            SHOTBuildSettings INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>"
+        )
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(SHOTBuildSettings INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>")
+    endif()
 endif()
 
 # Make sure the source file lists are in the correct format
@@ -664,6 +818,10 @@ set(CPPAD_CMAKE_ARGS
 
 set(CPPAD_SOURCE_DIR "${PROJECT_SOURCE_DIR}/${CPPAD_DIR}")
 if(MSVC)
+    # CppAD otherwise uses the first C compiler on PATH, and CMake does not
+    # accept another C compiler than MSVC beside it. Only with MSVC, since a
+    # changed compiler resets the cache of existing CppAD builds.
+    list(APPEND CPPAD_CMAKE_ARGS "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
     list(APPEND CPPAD_CMAKE_ARGS "-Dcppad_cxx_flags=/std:c++17 /Zc:__cplusplus")
     # Upstream unconditionally requires pkg-config to discover optional Eigen.
     # SHOT uses Eigen independently of CppAD. Adapt a build-local source copy
@@ -745,6 +903,7 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Terms.h
     ${PROJECT_SOURCE_DIR}/src/Model/Terms.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/QuadraticTermsMatrixData.h
     ${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h
     ${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Interval.h
@@ -754,6 +913,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/Variables.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.cpp
 )
@@ -776,9 +937,19 @@ if(HAS_PYTHON)
         CACHE BOOL "Force pybind11 to use FindPython3" FORCE
     )
     add_subdirectory(${PYBIND11_DIR})
-    pybind11_add_module(SHOTpy src/SHOTpy.cpp)
+    # pybind11 links the module with LTO unless CMAKE_INTERPROCEDURAL_OPTIMIZATION is defined. The bindings only call
+    # libSHOTSolver, which is linked without it, and without LTO SHOTpy is relinked in seconds after each change in SHOT.
+    if(DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+        pybind11_add_module(SHOTpy src/SHOTpy.cpp)
+    else()
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+        pybind11_add_module(SHOTpy src/SHOTpy.cpp)
+        unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    endif()
     add_dependencies(SHOTpy cppad)
     target_link_libraries(SHOTpy PRIVATE SHOTSolver SHOTBuildSettings ${CPPAD_LIBRARY})
+    # pybind11 requires Python.h before the standard headers in the precompiled header.
+    set_target_properties(SHOTpy PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
     # Set rpath for finding dynamic libraries. In the build directory they are found where they were built, which the
     # type stubs generated after the build rely on, and when installed, e.g., in a wheel, next to the module, where
@@ -817,13 +988,12 @@ if(HAS_PYTHON)
         target_link_options(SHOTpy PRIVATE "LINKER:--export-dynamic")
     endif()
 
-    # Copy the SHOTpy tutorial notebook to the same directory as the SHOTpy module
+    # Copy the SHOTpy tutorial notebooks and their data files to the directory of the SHOTpy module
     add_custom_command(
         TARGET SHOTpy
         POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/docs/SHOTpy_Tutorial.ipynb
-                $<TARGET_FILE_DIR:SHOTpy>/SHOTpy_Tutorial.ipynb
-        COMMENT "Copying SHOTpy tutorial notebook to module directory"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/docs/tutorial $<TARGET_FILE_DIR:SHOTpy>/tutorial
+        COMMENT "Copying the SHOTpy tutorial to the module directory"
     )
 
     # Type stubs (SHOTpy.pyi) next to the module, so that editors and type checkers know the classes and signatures
@@ -974,8 +1144,12 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskReformulateProblem.cpp
@@ -1112,6 +1286,13 @@ if(HAS_HIGHS)
     add_dependencies(SHOTPrimalStrategy highs::highs)
     target_link_libraries(SHOTPrimalStrategy highs::highs)
 endif(HAS_HIGHS)
+
+# SCIP linking
+if(HAS_SCIP)
+    message("-- SCIP ${SCIP_VERSION} will be used: ${SCIP_LIBRARIES} (headers in ${SCIP_INCLUDE_DIRS})")
+    target_link_libraries(SHOTDualStrategy ${SCIP_LIBRARIES})
+    target_link_libraries(SHOTPrimalStrategy ${SCIP_LIBRARIES})
+endif(HAS_SCIP)
 
 # Ipopt linking
 if(HAS_IPOPT)

@@ -18,6 +18,7 @@
 #include "../src/Settings.h"
 #include "../src/Structs.h"
 #include "../src/TaskHandler.h"
+#include "../src/Timing.h"
 #include "../src/Utilities.h"
 #include "../src/Callback.h"
 #include "../src/Model/Simplifications.h"
@@ -41,10 +42,20 @@
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
+#include "spdlog/sinks/ostream_sink.h"
+
+#include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <functional>
+#include <iomanip>
+#include <iostream>
 #include <optional>
+#include <regex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 using namespace SHOT;
 
@@ -130,7 +141,7 @@ bool TestRootsearch(const std::string& problemFile)
     if(!solver->setProblem(problemFile))
     {
         std::cout << "Error while reading problem";
-        passed = false;
+        return false;
     }
 
     std::cout << env->problem << "\n\n";
@@ -207,7 +218,7 @@ bool TestGradient(const std::string& problemFile)
     if(!solver->setProblem(problemFile))
     {
         std::cout << "Error while reading problem";
-        passed = false;
+        return false;
     }
 
     VectorDouble point;
@@ -763,6 +774,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     if(forceNonlinear)
         solver->updateSetting(
             "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
@@ -1027,6 +1039,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     // Treat quadratic constraints as nonlinear so the interior point is valid for ESH
     solver->updateSetting(
         "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
@@ -1660,10 +1673,10 @@ bool TestCallbackBoundTightening()
         bool problemsMatch = true;
 
         auto [solver, env] = MakeEx1223bSolver(false,
-            [&](SHOT::Solver& solver)
+            [&](SHOT::Solver& setupSolver)
             {
-                silence(solver);
-                solver.registerCallback<BoundTighteningContext>(
+                silence(setupSolver);
+                setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
                         isReformulated.push_back(context.isReformulatedProblem());
@@ -1700,11 +1713,11 @@ bool TestCallbackBoundTightening()
         VectorDouble proposedLowerBounds;
 
         auto [solver, env] = MakeEx1223bSolver(false,
-            [&](SHOT::Solver& solver)
+            [&](SHOT::Solver& setupSolver)
             {
-                silence(solver);
-                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver.registerCallback<BoundTighteningContext>(
+                silence(setupSolver);
+                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
                         if(context.isReformulatedProblem())
@@ -1776,11 +1789,11 @@ bool TestCallbackBoundTightening()
     // objective is 20 with all variables fixed to zero
     {
         auto [solver, env] = MakeEx1223bSolver(false,
-            [&](SHOT::Solver& solver)
+            [&](SHOT::Solver& setupSolver)
             {
-                silence(solver);
-                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver.registerCallback<BoundTighteningContext>(
+                silence(setupSolver);
+                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
                         if(!context.isReformulatedProblem())
@@ -1895,10 +1908,10 @@ bool TestPrimalSolutionPool()
         return (solution);
     };
 
-    auto check = [&passed, &env = env](const std::string& step, std::vector<double> expectedObjectives,
+    auto check = [&passed, &checkEnv = env](const std::string& step, std::vector<double> expectedObjectives,
                      double expectedIncumbentFirstValue)
     {
-        auto& pool = env->results->primalSolutions;
+        auto& pool = checkEnv->results->primalSolutions;
 
         std::vector<double> objectives;
         for(auto& S : pool)
@@ -1911,8 +1924,8 @@ bool TestPrimalSolutionPool()
             return;
         }
 
-        if(env->results->getPrimalBound() != expectedObjectives.front()
-            || env->results->primalSolution.at(0) != expectedIncumbentFirstValue
+        if(checkEnv->results->getPrimalBound() != expectedObjectives.front()
+            || checkEnv->results->primalSolution.at(0) != expectedIncumbentFirstValue
             || pool.front().point.at(0) != expectedIncumbentFirstValue)
         {
             std::cout << step << ": the incumbent or the primal bound is not the expected one\n";
@@ -2578,6 +2591,145 @@ bool TestPrimalSolutionSlightlyOutsideBounds()
     if(env->primalSolver->checkPrimalSolutionPoint(makeSolution(1e-3)))
     {
         std::cout << "A point exceeding a bound by 1e-3 was accepted, although its projection violates e1\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// An NLP solver can return the value of a fixed integer variable slightly outside its bounds, e.g., 1e-17 above the
+// upper bound 0. The projection must move such a variable to the nearest integer within its bounds, and not to an
+// integer one step further, which violates the linear constraints with these variables
+bool TestPrimalSolutionIntegerProjectionToBounds()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "integerprojection";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto y1 = std::make_shared<Variable>("y1", E_VariableType::Integer, 0.0, 0.0);
+    auto y2 = std::make_shared<Variable>("y2", E_VariableType::Integer, 0.0, 3.0);
+    auto y3 = std::make_shared<Variable>("y3", E_VariableType::Integer, 2.0, 4.0);
+    // s is zero or in [2, 4]
+    auto s = std::make_shared<Variable>("s", E_VariableType::Semiinteger, 0.0, 4.0, 2.0);
+    problem->add({ x, y1, y2, y3, s });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    // y1 projected to -1 violates e1, y2 projected to 1 and y3 and s projected to 3 violate e2 and e3
+    auto e1 = std::make_shared<LinearConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x));
+    e1->add(std::make_shared<LinearTerm>(-1.0, y1));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 2.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, y2));
+    e2->add(std::make_shared<LinearTerm>(1.0, y3));
+    e2->add(std::make_shared<LinearTerm>(-1.0, x));
+    problem->add(e2);
+
+    auto e3 = std::make_shared<LinearConstraint>("e3", SHOT_DBL_MIN, 2.0);
+    e3->add(std::make_shared<LinearTerm>(1.0, y2));
+    e3->add(std::make_shared<LinearTerm>(1.0, s));
+    problem->add(e3);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    PrimalSolution solution;
+    solution.point = { 0.0, 1e-17, -1e-10, 2.0 - 1e-10, 2.0 - 1e-10 };
+    solution.sourceType = E_PrimalSolutionSource::NLPFixedIntegers;
+    solution.objValue = 0.0;
+    solution.iterFound = 1;
+
+    if(!env->primalSolver->checkPrimalSolutionPoint(solution))
+    {
+        std::cout << "A point with integer variables slightly outside their bounds was not accepted\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// An NLP solver can return the value of a fixed binary variable slightly outside its bounds, since it relaxes them,
+// e.g., 1 - 1e-8 for the bounds [1, 1]. The projection must move such a variable to its bound, and not to the other
+// value, which violates the linear constraints with these variables or reports a wrong value of a variable that only
+// appears in constraints that have become constant
+bool TestPrimalSolutionBinaryProjectionToBounds()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "binaryprojection";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 1.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 0.0);
+    auto b3 = std::make_shared<Variable>("b3", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, b1, b2, b3 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    // b1 projected to 0 and b2 projected to 1 violate e2
+    auto e1 = std::make_shared<LinearConstraint>("e1", 1.0, 1.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, b1));
+    e1->add(std::make_shared<LinearTerm>(1.0, b2));
+    e1->add(std::make_shared<LinearTerm>(1.0, b3));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 0.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, x));
+    e2->add(std::make_shared<LinearTerm>(-1.0, b1));
+    e2->add(std::make_shared<LinearTerm>(1.0, b2));
+    problem->add(e2);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    PrimalSolution solution;
+    solution.point = { 0.0, 1.0 - 1e-8, 1e-9, 0.0 };
+    solution.sourceType = E_PrimalSolutionSource::NLPFixedIntegers;
+    solution.objValue = 0.0;
+    solution.iterFound = 1;
+
+    if(!env->primalSolver->checkPrimalSolutionPoint(solution))
+    {
+        std::cout << "A point with binary variables slightly outside their bounds was not accepted\n";
+        return (false);
+    }
+
+    auto point = env->results->primalSolution;
+
+    if(point.size() != 4 || point[1] != 1.0 || point[2] != 0.0)
+    {
+        std::cout << "The binary variables were not projected to their bounds\n";
         passed = false;
     }
 
@@ -3467,17 +3619,33 @@ bool TestTaskDeactivation()
 }
 
 // A starting point given with Solver::setStartingPoint() is checked when it is set and is the first primal
-// solution when the problem is solved. The point given last is used, and setProblem() removes it.
+// solution when the problem is solved. The point given last is used. A point given before setProblem() is kept for
+// the problem, whose size setProblem() checks, and a point given after it is removed by a later setProblem().
 bool TestStartingPoint()
 {
     bool passed = true;
 
-    SHOT::Solver solverWithoutProblem;
-    solverWithoutProblem.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    bool isAcceptedBeforeProblem = false;
+    auto [solverWithPoint, envWithPoint] = MakeEx1223bSolver(false,
+        [&isAcceptedBeforeProblem](SHOT::Solver& S)
+        {
+            S.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            isAcceptedBeforeProblem = S.setStartingPoint(VectorDouble(7, 0.0));
+        });
 
-    if(solverWithoutProblem.setStartingPoint(VectorDouble(7, 0.0)))
+    if(!isAcceptedBeforeProblem || solverWithPoint->getStartingPoint() != VectorDouble(7, 0.0))
     {
-        std::cout << "  A starting point was accepted before a problem was set\n";
+        std::cout << "  A starting point given before the problem was set is not its starting point\n";
+        passed = false;
+    }
+
+    SHOT::Solver solverWithWrongSize;
+    solverWithWrongSize.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    if(!solverWithWrongSize.setStartingPoint(VectorDouble(6, 0.0))
+        || solverWithWrongSize.setProblem(MakeEx1223bProblem(solverWithWrongSize.getEnvironment())))
+    {
+        std::cout << "  A starting point with the wrong number of values given before the problem was not rejected\n";
         passed = false;
     }
 
@@ -4954,8 +5122,21 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 15.0);
 
-        if(!solver->setProblem("data/instances/MINLP-convex/ravempb.osil") || !solver->solveProblem()
-            || !solver->hasPrimalSolution())
+        // On Windows in CI, the test sometimes takes 12 s or runs into the time limit instead of taking 2 s. The debug
+        // log is written to the folder that CI uploads, so that a slow or failed run shows where the time is spent.
+        std::string logFile = "../Testing/Temporary/ScaledDualInfeasibilityRecovery_"
+            + std::to_string(static_cast<int>(backend)) + ".log";
+        solver->setLogFile(logFile);
+        solver->updateSetting("Output.File.LogLevel", static_cast<int>(E_LogLevel::Debug));
+
+        auto start = std::chrono::steady_clock::now();
+        bool isSolved = solver->setProblem("data/instances/MINLP-convex/ravempb.osil") && solver->solveProblem();
+        double wallTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+
+        std::cout << "Backend " << static_cast<int>(backend) << ": solved in " << wallTime << " s, log in " << logFile
+                  << std::endl;
+
+        if(!isSolved || !solver->hasPrimalSolution())
             return false;
 
         constexpr double reference = 269590.2;
@@ -5108,6 +5289,379 @@ bool SolveConstrainedNonlinearSystem(const std::string& filename)
     }
 
     return true;
+}
+
+// A nested scope or an early return with the same timer does not stop the timer of the enclosing scope, and a timer
+// that is started is stopped when its scope is left
+bool TestNestedScopedTimers()
+{
+    bool passed = true;
+    auto timing = std::make_shared<Timing>();
+    timing->createTimer("Outer", "outer");
+    auto isRunning = [&]()
+    {
+        double elapsed = timing->getElapsedTime("Outer");
+        auto start = std::chrono::steady_clock::now();
+
+        while(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(2))
+        {
+        }
+
+        return (timing->getElapsedTime("Outer") > elapsed);
+    };
+
+    auto nestedReturn = [&]()
+    {
+        ScopedTimer timer(timing, "Outer");
+        return;
+    };
+
+    {
+        ScopedTimer outer(timing, "Outer");
+
+        {
+            ScopedTimer inner(timing, "Outer");
+        }
+
+        nestedReturn();
+
+        if(!isRunning())
+        {
+            std::cout << "  FAIL: The timer was stopped by a nested scope." << std::endl;
+            passed = false;
+        }
+
+        try
+        {
+            ScopedTimer inner(timing, "Outer");
+            throw std::runtime_error("test");
+        }
+        catch(std::exception&)
+        {
+        }
+
+        if(!isRunning())
+        {
+            std::cout << "  FAIL: The timer was stopped by a nested scope left by an exception." << std::endl;
+            passed = false;
+        }
+    }
+
+    if(isRunning())
+    {
+        std::cout << "  FAIL: The timer is still running after its scope." << std::endl;
+        passed = false;
+    }
+
+    {
+        ScopedTimer outer(timing, "Outer");
+        outer.stop();
+
+        if(isRunning())
+        {
+            std::cout << "  FAIL: The timer is still running after it was stopped." << std::endl;
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// A problem built through the API is finalized by setProblem() if it has not been. The variables have empty names and
+// the constraints the same name, which Cbc does not accept in its model, so Cbc is given unique names instead.
+bool TestSetProblemFinalizesProblemWithUnnamedVariables()
+{
+    bool passed = true;
+
+    std::vector<ES_MIPSolver> backends;
+#ifdef HAS_CBC
+    backends.push_back(ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    backends.push_back(ES_MIPSolver::Highs);
+#endif
+
+    for(auto backend : backends)
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = std::make_shared<Problem>(env);
+
+        auto x = std::make_shared<Variable>("", E_VariableType::Real, 0.0, 4.0);
+        auto y = std::make_shared<Variable>("", E_VariableType::Integer, 0.0, 4.0);
+        auto z = std::make_shared<Variable>("", E_VariableType::Integer, 0.0, 4.0);
+        problem->add({ x, y, z });
+
+        auto nl_x = std::make_shared<ExpressionVariable>(x);
+        auto nl_y = std::make_shared<ExpressionVariable>(y);
+
+        // minimize (x - 1.5)^2 + exp(0.5 y) - y + z
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        problem->add(objective);
+        objective->add(std::make_shared<ExpressionSquare>(
+            std::make_shared<ExpressionSum>(nl_x, std::make_shared<ExpressionConstant>(-1.5))));
+        objective->add(std::make_shared<ExpressionExp>(
+            std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(0.5), nl_y)));
+        objective->add(std::make_shared<LinearTerm>(-1.0, y));
+        objective->add(std::make_shared<LinearTerm>(1.0, z));
+
+        auto c1 = std::make_shared<LinearConstraint>("c", 2.0, SHOT_DBL_MAX);
+        c1->add(std::make_shared<LinearTerm>(1.0, x));
+        c1->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(c1);
+
+        auto c2 = std::make_shared<LinearConstraint>("c", SHOT_DBL_MIN, 6.0);
+        c2->add(std::make_shared<LinearTerm>(1.0, x));
+        c2->add(std::make_shared<LinearTerm>(1.0, y));
+        c2->add(std::make_shared<LinearTerm>(1.0, z));
+        problem->add(c2);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAIL: setProblem() failed with MIP solver " << static_cast<int>(backend) << std::endl;
+            passed = false;
+            continue;
+        }
+
+        if(!problem->hasBeenFinalized() || problem->properties.numberOfVariables != 3)
+        {
+            std::cout << "  FAIL: The problem was not finalized by setProblem()." << std::endl;
+            passed = false;
+            continue;
+        }
+
+        solver->solveProblem();
+
+        // The optimum is x = 1.5, y = 1 and z = 0
+        double optimum = std::exp(0.5) - 1.0;
+
+        if(solver->getModelReturnStatus() != E_ModelReturnStatus::OptimalGlobal
+            || std::abs(solver->getPrimalBound() - optimum) > 1e-4)
+        {
+            std::cout << "  FAIL: MIP solver " << static_cast<int>(backend) << " gave the primal bound "
+                      << solver->getPrimalBound() << " instead of " << optimum << std::endl;
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// A MIP solver accepts a binary variable within its integer tolerance of 0 or 1, e.g., 1e-6, and a continuous variable
+// bounded by a multiple of it can then be positive. A primal solution must not have an objective value better than the
+// optimal one because of this: the discrete variables are set to the integers if the constraints are still fulfilled,
+// and a point from a line search is not used otherwise. A point from the MIP solver is kept as it is.
+bool TestPrimalSolutionDiscreteVariablesWithinTolerance()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "integertolerance";
+
+    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 2.0);
+    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 2.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x1, x2, b1, b2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, x2));
+    objective->add(std::make_shared<LinearTerm>(5.0, b1));
+    objective->add(std::make_shared<LinearTerm>(6.0, b2));
+    problem->add(objective);
+
+    auto e1 = std::make_shared<LinearConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x1));
+    e1->add(std::make_shared<LinearTerm>(-2.0, b1));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 0.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, x2));
+    e2->add(std::make_shared<LinearTerm>(-2.0, b2));
+    problem->add(e2);
+
+    auto e3 = std::make_shared<LinearConstraint>("e3", SHOT_DBL_MIN, 1.0);
+    e3->add(std::make_shared<LinearTerm>(1.0, b1));
+    e3->add(std::make_shared<LinearTerm>(1.0, b2));
+    problem->add(e3);
+
+    // x1^2 + x2^2 <= 4
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 4.0);
+    c1->add(
+        std::make_shared<ExpressionSum>(std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x1)),
+            std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x2))));
+    problem->add(c1);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    auto makeSolution = [](VectorDouble point, E_PrimalSolutionSource source)
+    {
+        PrimalSolution solution;
+        solution.point = point;
+        solution.sourceType = source;
+        solution.objValue = -point[0] - point[1] + 5.0 * point[2] + 6.0 * point[3];
+        solution.iterFound = 1;
+        return (solution);
+    };
+
+    // The binary variables can be set to 0 and 1, and the objective value is then that of the integer point
+    if(!env->primalSolver->checkPrimalSolutionPoint(
+           makeSolution({ 0.0, 1.9, 1e-6, 1.0 - 1e-6 }, E_PrimalSolutionSource::MIPCallback)))
+    {
+        std::cout << "A point whose binary variables can be set to 0 and 1 was not accepted\n";
+        return (false);
+    }
+
+    auto point = env->results->primalSolution;
+
+    if(point.size() != 4 || point[2] != 0.0 || point[3] != 1.0)
+    {
+        std::cout << "The binary variables were not set to 0 and 1\n";
+        passed = false;
+    }
+
+    if(std::abs(env->results->getPrimalBound() - 4.1) > 1e-12)
+    {
+        std::cout << "The primal bound is " << std::setprecision(17) << env->results->getPrimalBound()
+                  << " instead of 4.1\n";
+        passed = false;
+    }
+
+    // With b1 = 0, e1 is violated by x1 = 2e-6, and the objective value would be 4.1 - 3e-6 without b1 = 0
+    VectorDouble fractionalPoint = { 2e-6, 1.9, 1e-6, 1.0 - 1e-6 };
+
+    if(env->primalSolver->checkPrimalSolutionPoint(makeSolution(fractionalPoint, E_PrimalSolutionSource::Rootsearch)))
+    {
+        std::cout << "A point from a line search whose binary variables cannot be set to 0 and 1 was accepted\n";
+        passed = false;
+    }
+
+    if(!env->primalSolver->checkPrimalSolutionPoint(makeSolution(fractionalPoint, E_PrimalSolutionSource::MIPCallback)))
+    {
+        std::cout << "A point from the MIP solver whose binary variables cannot be set to 0 and 1 was not accepted\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug.
+// The console and the file of the same solve are compared, since the shown iterations depend on the solution time.
+bool TestIterationOutputWithDebugLogLevel()
+{
+    bool passed = true;
+    std::string logFile = "iteration_output_debug.log";
+
+    // Returns the iteration rows written to the console and to the log file
+    auto solve = [&](E_LogLevel consoleLogLevel, E_LogLevel fileLogLevel)
+    {
+        std::ostringstream console;
+        auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(console));
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(consoleLogLevel));
+        solver->updateSetting("Output.File.LogLevel", static_cast<int>(fileLogLevel));
+        solver->updateSetting("Termination.IterationLimit", 15);
+        solver->updateSetting("Termination.TimeLimit", 10.0);
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+        std::remove(logFile.c_str());
+        solver->setLogFile(logFile);
+
+        if(!solver->setProblem("data/fo7.osil"))
+        {
+            std::cout << "  FAIL: Could not load fo7.osil." << std::endl;
+            passed = false;
+            return std::make_pair(VectorString(), VectorString());
+        }
+
+        solver->solveProblem();
+        solver.reset();
+
+        std::regex row(R"(^ +[0-9]+: )");
+
+        auto getRows = [&](std::istream& stream)
+        {
+            VectorString rows;
+            std::string line;
+
+            while(std::getline(stream, line))
+            {
+                // On Windows, the lines written to the console stream end with a carriage return
+                if(!line.empty() && line.back() == '\r')
+                    line.pop_back();
+
+                if(std::regex_search(line, row))
+                    rows.push_back(line);
+            }
+
+            return rows;
+        };
+
+        std::istringstream consoleStream(console.str());
+        std::ifstream fileStream(logFile);
+
+        return std::make_pair(getRows(consoleStream), getRows(fileStream));
+    };
+
+    // Whether the rows of the output with the log level Info are all of the other output and the other has more rows
+    auto showsHiddenRows = [](const VectorString& infoRows, const VectorString& debugRows)
+    {
+        if(infoRows.empty() || infoRows.size() >= debugRows.size())
+            return false;
+
+        size_t index = 0;
+
+        for(const auto& debugRow : debugRows)
+        {
+            if(index < infoRows.size() && debugRow == infoRows[index])
+                index++;
+        }
+
+        return index == infoRows.size();
+    };
+
+    auto [consoleRows, fileRows] = solve(E_LogLevel::Info, E_LogLevel::Debug);
+    std::cout << "  Console Info and file Debug: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
+
+    if(!showsHiddenRows(consoleRows, fileRows))
+    {
+        std::cout << "  FAIL: The log file with the log level Debug should contain the iterations shown on the console "
+                     "and those that are hidden."
+                  << std::endl;
+        passed = false;
+    }
+
+    std::tie(consoleRows, fileRows) = solve(E_LogLevel::Debug, E_LogLevel::Info);
+    std::cout << "  Console Debug and file Info: " << consoleRows.size() << " and " << fileRows.size()
+              << " iteration rows." << std::endl;
+
+    if(!showsHiddenRows(fileRows, consoleRows))
+    {
+        std::cout << "  FAIL: The console with the log level Debug should contain the iterations in the log file and "
+                     "those that are hidden."
+                  << std::endl;
+        passed = false;
+    }
+
+    std::remove(logFile.c_str());
+    return passed;
 }
 
 int SolverTest(int argc, char* argv[])
@@ -5391,6 +5945,38 @@ int SolverTest(int argc, char* argv[])
     case 53:
         std::cout << "Testing a system of equations without an objective in OSiL." << std::endl;
         passed = SolveConstrainedNonlinearSystem("data/cns.osil");
+        break;
+    case 54:
+        std::cout << "Starting test for the projection of integer variables to their bounds" << std::endl;
+        passed = TestPrimalSolutionIntegerProjectionToBounds();
+        std::cout << "Finished test for the projection of integer variables to their bounds." << std::endl;
+        break;
+    case 55:
+        std::cout << "Starting test for the projection of binary variables to their bounds" << std::endl;
+        passed = TestPrimalSolutionBinaryProjectionToBounds();
+        std::cout << "Finished test for the projection of binary variables to their bounds." << std::endl;
+        break;
+    case 56:
+        std::cout << "Starting test for the iterations written with the log level Debug" << std::endl;
+        passed = TestIterationOutputWithDebugLogLevel();
+        std::cout << "Finished test for the iterations written with the log level Debug." << std::endl;
+        break;
+    case 57:
+        std::cout << "Starting test for nested scoped timers" << std::endl;
+        passed = TestNestedScopedTimers();
+        std::cout << "Finished test for nested scoped timers." << std::endl;
+        break;
+    case 58:
+        std::cout << "Starting test for setProblem() with a problem that has not been finalized" << std::endl;
+        passed = TestSetProblemFinalizesProblemWithUnnamedVariables();
+        std::cout << "Finished test for setProblem() with a problem that has not been finalized." << std::endl;
+        break;
+    case 59:
+        std::cout << "Starting test for discrete variables within the integer tolerance in primal solutions"
+                  << std::endl;
+        passed = TestPrimalSolutionDiscreteVariablesWithinTolerance();
+        std::cout << "Finished test for discrete variables within the integer tolerance in primal solutions."
+                  << std::endl;
         break;
     default:
         passed = false;

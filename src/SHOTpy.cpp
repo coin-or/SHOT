@@ -704,12 +704,15 @@ void addConstraintExpression(Problem& problem, const ConstraintExpression& const
     if(name.empty())
         name = "constraint_" + std::to_string(problem.numericConstraints.size());
 
-    checkVariablesInProblem(problem, constraint.expression, "the constraint '" + name + "'");
+    // The expression is flattened first, since a sum built with + is as deep as its number of terms, and the recursive
+    // passes over it would overflow the stack
+    auto expression = flattenNestedSumsAndProducts(constraint.expression);
+    checkVariablesInProblem(problem, expression, "the constraint '" + name + "'");
 
     // A linear constraint is created as such, as it would be from its class. finalize() splits a nonlinear
     // constraint with two bounds before it extracts its terms, so a linear range given as a nonlinear
     // constraint would become two constraints
-    if(LinearParts parts; collectLinearParts(constraint.expression, 1.0, parts))
+    if(LinearParts parts; collectLinearParts(expression, 1.0, parts))
     {
         std::vector<LinearTermPtr> terms;
 
@@ -728,8 +731,8 @@ void addConstraintExpression(Problem& problem, const ConstraintExpression& const
 
     // finalize() extracts the terms of the expression and changes the class of the constraint if nothing
     // nonlinear is left
-    auto nonlinearConstraint = std::make_shared<NonlinearConstraint>(
-        name, constraint.expression, constraint.lowerBound, constraint.upperBound);
+    auto nonlinearConstraint
+        = std::make_shared<NonlinearConstraint>(name, expression, constraint.lowerBound, constraint.upperBound);
     nonlinearConstraint->setFunctionConvexity(functionConvexity);
     problem.add(nonlinearConstraint);
 }
@@ -1020,6 +1023,17 @@ PYBIND11_MODULE(SHOTpy, m)
     m.attr("HAS_HIGHS") = false;
 #endif
 
+#ifdef HAS_SCIP
+    m.attr("HAS_SCIP") = true;
+#else
+    m.attr("HAS_SCIP") = false;
+#endif
+
+    // The same version as that of the installed package, e.g., 2.0.0, or 2.0.0rc1 for a prerelease
+    m.attr("__version__") = Solver::getVersion();
+    m.def("getVersion", &Solver::getVersion,
+        "The version of SHOT, e.g., 2.0.0, or 2.0.0rc1 for a prerelease. It is also SHOTpy.__version__");
+
     // Function to get list of supported MIP solvers - uses C++ API directly
     m.def("getSupportedMIPSolvers", &Solver::getSupportedMIPSolvers,
         "Returns a list of MIP solvers supported in this build");
@@ -1136,6 +1150,7 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("Gurobi", ES_MIPSolver::Gurobi)
         .value("Cbc", ES_MIPSolver::Cbc)
         .value("Highs", ES_MIPSolver::Highs)
+        .value("SCIP", ES_MIPSolver::SCIP)
         .value("NotUsed", ES_MIPSolver::NotUsed);
 
     // Source of fixed MIP solution point for NLP
@@ -1331,6 +1346,11 @@ PYBIND11_MODULE(SHOTpy, m)
         .def(
             "__pow__", [](VariablePtr self, NonlinearExpressionPtr other) -> NonlinearExpressionPtr
             { return std::make_shared<ExpressionPower>(wrapInExpression(self), other); }, py::is_operator())
+        // A number raised to a variable, e.g., 2 ** x
+        .def(
+            "__rpow__", [](VariablePtr self, double base) -> NonlinearExpressionPtr
+            { return std::make_shared<ExpressionPower>(wrapInExpression(base), wrapInExpression(self)); },
+            py::is_operator())
         .def(
             "__neg__", [](VariablePtr self) -> NonlinearExpressionPtr
             { return std::make_shared<ExpressionNegate>(wrapInExpression(self)); }, py::is_operator());
@@ -1354,50 +1374,58 @@ PYBIND11_MODULE(SHOTpy, m)
             "Whether the variable is in a nonlinear constraint");
 
     // ===== NonlinearExpression Base Class =====
+    // The expression is flattened before the recursive passes over it, since a sum built with + is as deep as its
+    // number of terms and would overflow the stack
     expressionClass
         .def("getType", &NonlinearExpression::getType, "The type of the expression node, e.g., ExpressionType.Sum")
-        .def("getConvexity", &NonlinearExpression::getConvexity,
+        .def(
+            "getConvexity",
+            [](const NonlinearExpressionPtr& self) { return (flattenNestedSumsAndProducts(self)->getConvexity()); },
             "The convexity of the expression as far as SHOT can determine it from its structure")
         .def(
             "calculate",
-            [](NonlinearExpression& self, const std::vector<double>& point)
+            [](const NonlinearExpressionPtr& self, const std::vector<double>& point)
             {
-                checkPointSize(self, point);
-                return (self.calculate(point));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, point);
+                return (expression->calculate(point));
             },
             py::arg("point"), "Calculate the value of the expression at the point, which has a value for each variable")
         .def(
             "calculate",
-            [](NonlinearExpression& self, const std::vector<Interval>& box)
+            [](const NonlinearExpressionPtr& self, const std::vector<Interval>& box)
             {
-                checkPointSize(self, box);
-                return (checkExpressionBounds(self.calculate(box)));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, box);
+                return (checkExpressionBounds(expression->calculate(box)));
             },
             py::arg("box"),
             "Calculate the bounds of the expression over the box, which has an Interval for each variable. The\n"
             "arguments of functions such as log and sqrt are restricted to their domains, and IntervalError is\n"
             "raised if the expression is not defined anywhere in the box")
         .def(
-            "getBounds", [](NonlinearExpression& self) { return (checkExpressionBounds(self.getBounds())); },
+            "getBounds", [](const NonlinearExpressionPtr& self)
+            { return (checkExpressionBounds(flattenNestedSumsAndProducts(self)->getBounds())); },
             "The bounds of the expression over the bounds of its variables, as calculate(box). Raises IntervalError\n"
             "if the expression is not defined anywhere in the bounds")
         .def(
             "calculateIntervalDerivatives",
-            [](NonlinearExpressionPtr self, const std::vector<Interval>& box, int order)
+            [](const NonlinearExpressionPtr& self, const std::vector<Interval>& box, int order)
             {
                 checkIntervalDerivativeOrder(order);
-                checkPointSize(*self, box);
-                return (PythonIntervalDerivatives(calculateIntervalDerivatives(self, box, order)));
+                auto expression = flattenNestedSumsAndProducts(self);
+                checkPointSize(*expression, box);
+                return (PythonIntervalDerivatives(calculateIntervalDerivatives(expression, box, order)));
             },
             py::arg("box"), py::arg("order") = 2,
             "Calculate bounds over the box, which has an Interval for each variable, of the value and the\n"
             "derivatives up to the order (0, 1 or 2) with interval arithmetic. See IntervalDerivatives for when they\n"
             "enclose them")
         .def("__repr__",
-            [](NonlinearExpressionPtr self)
+            [](const NonlinearExpressionPtr& self)
             {
                 std::ostringstream oss;
-                oss << *self;
+                oss << *flattenNestedSumsAndProducts(self);
                 return "<Expression: " + oss.str() + ">";
             })
         // Operator overloads for expressions
@@ -1475,6 +1503,10 @@ PYBIND11_MODULE(SHOTpy, m)
         .def(
             "__pow__", [](NonlinearExpressionPtr self, VariablePtr other) -> NonlinearExpressionPtr
             { return std::make_shared<ExpressionPower>(self, wrapInExpression(other)); }, py::is_operator())
+        // A number raised to an expression, e.g., 2 ** (x + y)
+        .def(
+            "__rpow__", [](NonlinearExpressionPtr self, double base) -> NonlinearExpressionPtr
+            { return std::make_shared<ExpressionPower>(wrapInExpression(base), self); }, py::is_operator())
         .def(
             "__neg__", [](NonlinearExpressionPtr self) -> NonlinearExpressionPtr
             { return std::make_shared<ExpressionNegate>(self); }, py::is_operator());
@@ -1500,7 +1532,7 @@ PYBIND11_MODULE(SHOTpy, m)
                 };
 
                 std::ostringstream oss;
-                oss << *self.expression;
+                oss << *flattenNestedSumsAndProducts(self.expression);
                 return "<ConstraintExpression: " + bound(self.lowerBound) + " <= " + oss.str()
                     + " <= " + bound(self.upperBound) + ">";
             })
@@ -1661,6 +1693,31 @@ PYBIND11_MODULE(SHOTpy, m)
         "tanh", [](NonlinearExpressionPtr expr) -> NonlinearExpressionPtr
         { return std::make_shared<ExpressionTanh>(expr); }, "Hyperbolic tangent", py::arg("x"));
 
+    // The inverse hyperbolic functions are given by logarithms and square roots, as in the AMPL and OSiL readers
+    m.def(
+        "asinh", [](VariablePtr var) -> NonlinearExpressionPtr { return createArcSinh(wrapInExpression(var)); },
+        "Inverse hyperbolic sine, ln(x + sqrt(x^2 + 1))", py::arg("x"));
+
+    m.def(
+        "asinh", [](NonlinearExpressionPtr expr) -> NonlinearExpressionPtr { return createArcSinh(expr); },
+        "Inverse hyperbolic sine, ln(x + sqrt(x^2 + 1))", py::arg("x"));
+
+    m.def(
+        "acosh", [](VariablePtr var) -> NonlinearExpressionPtr { return createArcCosh(wrapInExpression(var)); },
+        "Inverse hyperbolic cosine, ln(x + sqrt(x^2 - 1)), defined for x >= 1", py::arg("x"));
+
+    m.def(
+        "acosh", [](NonlinearExpressionPtr expr) -> NonlinearExpressionPtr { return createArcCosh(expr); },
+        "Inverse hyperbolic cosine, ln(x + sqrt(x^2 - 1)), defined for x >= 1", py::arg("x"));
+
+    m.def(
+        "atanh", [](VariablePtr var) -> NonlinearExpressionPtr { return createArcTanh(wrapInExpression(var)); },
+        "Inverse hyperbolic tangent, ln((1 + x)/(1 - x))/2, defined for -1 < x < 1", py::arg("x"));
+
+    m.def(
+        "atanh", [](NonlinearExpressionPtr expr) -> NonlinearExpressionPtr { return createArcTanh(expr); },
+        "Inverse hyperbolic tangent, ln((1 + x)/(1 - x))/2, defined for -1 < x < 1", py::arg("x"));
+
     m.def(
         "errorf", [](VariablePtr var) -> NonlinearExpressionPtr
         { return std::make_shared<ExpressionErrorFunction>(wrapInExpression(var)); },
@@ -1723,6 +1780,46 @@ PYBIND11_MODULE(SHOTpy, m)
 
         return (arguments);
     };
+
+    // One sum node with all the terms. Adding the terms with + one at a time gives a sum as deep as its number of terms
+    m.def(
+        "sum",
+        [](const py::iterable& items) -> NonlinearExpressionPtr
+        {
+            NonlinearExpressions terms;
+            double constant = 0.0;
+            bool hasConstant = false;
+
+            for(auto item : items)
+            {
+                if(py::isinstance<Variable>(item))
+                {
+                    terms.push_back(wrapInExpression(item.cast<VariablePtr>()));
+                }
+                else if(py::isinstance<NonlinearExpression>(item))
+                {
+                    terms.push_back(item.cast<NonlinearExpressionPtr>());
+                }
+                else if(py::isinstance<py::float_>(item) || py::isinstance<py::int_>(item))
+                {
+                    constant += item.cast<double>();
+                    hasConstant = true;
+                }
+                else
+                {
+                    throw py::type_error("The terms of sum must be variables, expressions or numbers, not "
+                        + std::string(py::str(py::type::of(item).attr("__name__"))));
+                }
+            }
+
+            if(hasConstant || terms.size() == 0)
+                terms.push_back(wrapInExpression(constant));
+
+            return std::make_shared<ExpressionSum>(terms);
+        },
+        "The sum of an iterable of variables, expressions and numbers, e.g., SHOTpy.sum(SHOTpy.exp(x) for x in\n"
+        "variables), as one sum. It is faster than adding the terms with +, which nests a sum for every term",
+        py::arg("terms"));
 
     m.def(
         "min", [minimumOrMaximumArguments](const py::args& args) -> NonlinearExpressionPtr
@@ -2865,6 +2962,7 @@ PYBIND11_MODULE(SHOTpy, m)
                 E_Convexity functionConvexity)
             {
                 checkCanAdd(self);
+                expression = flattenNestedSumsAndProducts(expression);
                 checkVariablesInProblem(self, expression, "the objective function");
 
                 // The expression is added after the convexity is set, since the constructor taking it calculates the
@@ -3188,20 +3286,37 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("setProblem", py::overload_cast<std::string>(&Solver::setProblem), "Load problem from file",
             py::arg("filename"))
         .def(
-            "setProblem", [](Solver& self, ProblemPtr problem) { return self.setProblem(problem, nullptr, nullptr); },
-            "Set problem from Problem object", py::arg("problem"))
+            "setProblem",
+            [](Solver& self, ProblemPtr problem)
+            {
+                // Solver::setProblem() finalizes a problem that has not been finalized; its variables are checked
+                // first, as by finalize()
+                if(!problem->hasBeenFinalized())
+                    checkVariablesInProblem(*problem);
+
+                return self.setProblem(problem, nullptr, nullptr);
+            },
+            "Set problem from Problem object, which is finalized if it has not been", py::arg("problem").none(false))
         .def(
-            "setProblem", [](Solver& self, ProblemPtr problem, ProblemPtr reformulatedProblem)
-            { return self.setProblem(problem, reformulatedProblem, nullptr); }, "Set problem with reformulated problem",
-            py::arg("problem"), py::arg("reformulatedProblem"))
+            "setProblem",
+            [](Solver& self, ProblemPtr problem, ProblemPtr reformulatedProblem)
+            {
+                if(!problem->hasBeenFinalized())
+                    checkVariablesInProblem(*problem);
+
+                return self.setProblem(problem, reformulatedProblem, nullptr);
+            },
+            "Set problem with reformulated problem", py::arg("problem").none(false), py::arg("reformulatedProblem"))
         .def("setStartingPoint", &Solver::setStartingPoint, py::arg("point"),
-            "Set a starting point, with a value for each variable of the original problem in its order, after\n"
-            "setProblem(), which replaces it with the starting point in the problem file, e.g., the initial values\n"
-            "in an AMPL .nl file. A feasible point is the first primal solution and the MIP start of the dual\n"
-            "problems. A point that is not feasible is the starting point of an NLP problem with the discrete\n"
-            "variables fixed to their rounded values if Primal.FixedInteger.UseStartingPoint is True. An empty list\n"
-            "removes the starting point. Returns False if no problem has been set, or if the point has the wrong\n"
-            "size or a value that is not finite")
+            "Set a starting point, with a value for each variable of the original problem in its order. Set before\n"
+            "setProblem(), it is used for that problem instead of the starting point in the problem file, e.g., the\n"
+            "initial values in an AMPL .nl file, and if it is feasible, its objective value is also the cutoff of\n"
+            "optimality-based bound tightening; setProblem() returns False if it has the wrong size. Set after\n"
+            "setProblem(), it replaces the starting point of the problem. A feasible point is the first primal\n"
+            "solution and the MIP start of the dual problems. A point that is not feasible is the starting point of\n"
+            "an NLP problem with the discrete variables fixed to their rounded values if\n"
+            "Primal.FixedInteger.UseStartingPoint is True. An empty list removes the starting point. Returns False\n"
+            "if the point has the wrong size for the problem that has been set or a value that is not finite")
         .def("getStartingPoint", &Solver::getStartingPoint,
             "The starting point given to setStartingPoint() or in the problem file, or an empty list if there is none")
         // The GIL is released while the problem is solved, so that the MIP solver can call Python callbacks from its

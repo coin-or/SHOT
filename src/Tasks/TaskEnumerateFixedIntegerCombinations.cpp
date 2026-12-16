@@ -60,13 +60,10 @@ void TaskEnumerateFixedIntegerCombinations::run()
     if(NLPTasks.size() == 0)
         return;
 
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     enumerateCombinations();
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 }
 
 std::string TaskEnumerateFixedIntegerCombinations::getType()

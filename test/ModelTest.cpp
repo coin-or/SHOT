@@ -18,6 +18,7 @@
 
 #include "../src/Model/Variables.h"
 #include "../src/Model/Terms.h"
+#include "../src/Model/QuadraticTermsMatrixData.h"
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/Problem.h"
@@ -30,9 +31,11 @@
 #include "../src/NLPSolver/NLPSolverSHOT.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <iomanip>
+#include <iostream>
 #include <random>
 #include <set>
 #include <sstream>
@@ -90,6 +93,17 @@ bool ModelTestObjectiveEpigraphStrategy();
 bool ModelTestAntiEpigraphReformulation();
 bool ModelTestAntiEpigraphEligibility();
 bool ModelTestAntiEpigraphReconstruction();
+bool ModelTestArgumentExtraction();
+bool ModelTestBoundTighteningOutcome();
+bool ModelTestKnownSignSimplification();
+bool ModelTestConstantPowerSimplification();
+bool ModelTestComplementarityReformulation();
+bool ModelTestProductOfSums();
+bool ModelTestInverseOfUnboundedDenominator();
+bool ModelTestUndefinedConstraintValue();
+bool ModelTestIntervalProductWithInfiniteBounds();
+bool ModelTestQuadraticObjectiveDecomposition();
+bool ModelTestSecondOrderConeReformulation();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -180,6 +194,7 @@ bool ModelTestSHOTFixedNLPResolve();
 bool ModelTestReformulatedLinearTermVariables();
 bool ModelTestEpigraphObjectiveExpressionCopied();
 bool ModelTestBilinearInverseReformulation();
+bool ModelTestBilinearConvexEnvelope();
 bool ModelTestBoundTighteningMatchesReference();
 bool ModelTestBoundTighteningMatchesReferenceOnInstances();
 bool ModelTestBoundTighteningPropagation();
@@ -298,6 +313,7 @@ bool ModelTestHyperbolicFunctions();
 bool ModelTestAbsoluteValueUpperBound();
 bool ModelTestMinimumAndMaximum();
 bool ModelTestDivideConvexity();
+bool ModelTestLogAndPowerProductConvexity();
 bool ModelTestLargeQuadraticConvexity();
 bool ModelTestStartingPointAndInfiniteObjective();
 bool ModelTestPolishFromSeveralPoints();
@@ -555,6 +571,45 @@ int ModelTest(int argc, char* argv[])
         break;
     case 76:
         passed = ModelTestAntiEpigraphReconstruction();
+        break;
+    case 77:
+        passed = ModelTestBilinearConvexEnvelope();
+        break;
+    case 78:
+        passed = ModelTestArgumentExtraction();
+        break;
+    case 79:
+        passed = ModelTestBoundTighteningOutcome();
+        break;
+    case 80:
+        passed = ModelTestKnownSignSimplification();
+        break;
+    case 81:
+        passed = ModelTestConstantPowerSimplification();
+        break;
+    case 82:
+        passed = ModelTestComplementarityReformulation();
+        break;
+    case 83:
+        passed = ModelTestProductOfSums();
+        break;
+    case 84:
+        passed = ModelTestInverseOfUnboundedDenominator();
+        break;
+    case 85:
+        passed = ModelTestUndefinedConstraintValue();
+        break;
+    case 86:
+        passed = ModelTestIntervalProductWithInfiniteBounds();
+        break;
+    case 87:
+        passed = ModelTestQuadraticObjectiveDecomposition();
+        break;
+    case 88:
+        passed = ModelTestSecondOrderConeReformulation();
+        break;
+    case 89:
+        passed = ModelTestLogAndPowerProductConvexity();
         break;
     default:
         passed = false;
@@ -1769,6 +1824,7 @@ bool ModelTestEx1223b()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Output.Debug.Enable", true);
 
     // Initializing a SHOT problem class
@@ -1974,6 +2030,7 @@ bool ModelTestMeanvarxscWithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2237,6 +2294,7 @@ bool ModelTestSOS1WithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2380,6 +2438,7 @@ bool ModelTestSOS2WithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -2516,6 +2575,7 @@ bool ModelTestGradientsAndHessians()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
 
     // ========== Test 1: Exponential exp(x) ==========
     {
@@ -3926,9 +3986,9 @@ bool ModelTestObjectiveEpigraphStrategy()
         {
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::EpigraphConstraint,
-                [](const std::shared_ptr<SHOT::Environment>& env)
+                [](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
                     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 7.0);
                     problem->add(SHOT::Variables({ var_x }));
 
@@ -3981,9 +4041,9 @@ bool ModelTestObjectiveEpigraphStrategy()
 
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::EpigraphConstraint,
-                [isMaximize, ub](const std::shared_ptr<SHOT::Environment>& env)
+                [isMaximize, ub](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
                     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, ub);
                     problem->add(SHOT::Variables({ var_x }));
 
@@ -4043,9 +4103,9 @@ bool ModelTestObjectiveEpigraphStrategy()
 
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::EpigraphConstraint,
-                [isMaximize, lb, ub](const std::shared_ptr<SHOT::Environment>& env)
+                [isMaximize, lb, ub](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
                     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, lb, ub);
                     problem->add(SHOT::Variables({ var_x }));
 
@@ -4095,9 +4155,9 @@ bool ModelTestObjectiveEpigraphStrategy()
         {
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::ObjectiveFunction,
-                [](const std::shared_ptr<SHOT::Environment>& env)
+                [](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
                     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 2.0);
                     problem->add(SHOT::Variables({ var_x }));
 
@@ -4150,9 +4210,9 @@ bool ModelTestObjectiveEpigraphStrategy()
         {
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::ObjectiveFunction,
-                [](const std::shared_ptr<SHOT::Environment>& env)
+                [](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
                     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.1, 5.0);
                     problem->add(SHOT::Variables({ var_x }));
 
@@ -4314,9 +4374,9 @@ bool ModelTestObjectiveEpigraphStrategy()
 
             auto [solver, env] = SolveWithEpigraphStrategy(
                 ES_ObjectiveEpigraphStrategy::Unchanged,
-                [isQuadratic](const std::shared_ptr<SHOT::Environment>& env)
+                [isQuadratic](const std::shared_ptr<SHOT::Environment>& environment)
                 {
-                    auto problem = std::make_shared<SHOT::Problem>(env);
+                    auto problem = std::make_shared<SHOT::Problem>(environment);
 
                     if(isQuadratic)
                     {
@@ -5799,6 +5859,7 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
 
     auto problem = std::make_shared<Problem>(env);
@@ -6730,8 +6791,12 @@ bool ModelTestPerspectiveConvexity()
     // Convex hull reformulations write a convex function f as s * f(x/s), where s = 0.001 + 0.999 * b is positive.
     // The perspective is convex, but the expression must be recognised as such for the problem to be treated as convex.
     // The terms may appear in any order, e.g. log(x/s + 1), and the scaled function may contain constants and squared
-    // affine expressions. Concave scaled functions, a linear factor that can be zero and a linear factor with a
-    // nonlinear term must not be classified as convex.
+    // affine expressions. The linear factor can also be a variable, e.g., an auxiliary variable w = s from the
+    // extraction of arguments, and the product can have a constant factor, e.g., -1.2 * w * log(y/w + 1). The
+    // perspective s * exp(x/s) of the exponential function, i.e., the exponential cone s * exp(x/s) <= t, is convex as
+    // well. Concave scaled functions, a linear factor that can be zero and a linear factor with a nonlinear term must
+    // not be classified as convex. A problem with two exponential perspectives that share the linear factor is convex
+    // and solved to its optimum with every MIP solver.
 
     bool passed = true;
 
@@ -6739,6 +6804,8 @@ bool ModelTestPerspectiveConvexity()
     auto c = std::make_shared<SHOT::Variable>("c", SHOT::E_VariableType::Real, 1.0, 2.0);
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
     auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 10.0);
+    auto w = std::make_shared<SHOT::Variable>("w", SHOT::E_VariableType::Real, 0.001, 1.0);
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, 0.0, 1.0);
 
     auto number = [](double value) { return std::make_shared<ExpressionConstant>(value); };
     auto variable = [](VariablePtr v) { return std::make_shared<ExpressionVariable>(v); };
@@ -6752,6 +6819,13 @@ bool ModelTestPerspectiveConvexity()
 
     auto s = [&]() { return linearFactor(0.001, 0.999); };
     auto scaled = [&](VariablePtr v) { return std::make_shared<ExpressionDivide>(variable(v), s()); };
+
+    // log(v/denominator + 1)
+    auto logOfScaled = [&](VariablePtr v, VariablePtr denominator)
+    {
+        return std::make_shared<ExpressionLog>(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionDivide>(variable(v), variable(denominator)), number(1.0)));
+    };
 
     struct Case
     {
@@ -6819,6 +6893,59 @@ bool ModelTestPerspectiveConvexity()
                             std::make_shared<ExpressionSum>(
                                 variable(c), std::make_shared<ExpressionSquare>(variable(x)))))))),
             false },
+        { "w * (x/w - log(y/w + 1)) (variable factor)",
+            std::make_shared<ExpressionProduct>(variable(w),
+                std::make_shared<ExpressionSum>(std::make_shared<ExpressionDivide>(variable(x), variable(w)),
+                    std::make_shared<ExpressionNegate>(logOfScaled(y, w)))),
+            true },
+        { "-1.2 * w * log(y/w + 1) (constant factor)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.2), variable(w), logOfScaled(y, w) })),
+            true },
+        { "1.2 * w * log(y/w + 1) (concave logarithm)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(1.2), variable(w), logOfScaled(y, w) })),
+            false },
+        { "-z * log(y/z + 1) (variable factor can be zero)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.0), variable(z), logOfScaled(y, z) })),
+            false },
+        { "-w * log(y/c + 1) (different denominator)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(-1.0), variable(w), logOfScaled(y, c) })),
+            false },
+        { "w * exp(x) (not a perspective)",
+            std::make_shared<ExpressionProduct>(variable(w), std::make_shared<ExpressionExp>(variable(x))), false },
+        { "s * (exp(x/s) + exp(-0.5*y/s + 1)) (exponential)",
+            std::make_shared<ExpressionProduct>(s(),
+                std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(scaled(x)),
+                    std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
+                        std::make_shared<ExpressionProduct>(number(-0.5), scaled(y)), number(1.0))))),
+            true },
+        { "(exp(x/s) + (y/s)^2 - log(x/s + 1)) * s (mixed)",
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionSum>(NonlinearExpressions({ std::make_shared<ExpressionExp>(scaled(x)),
+                    std::make_shared<ExpressionSquare>(scaled(y)),
+                    std::make_shared<ExpressionNegate>(
+                        std::make_shared<ExpressionLog>(std::make_shared<ExpressionSum>(scaled(x), number(1.0)))) })),
+                s()),
+            true },
+        { "2 * w * exp(x/w) (variable factor)",
+            std::make_shared<ExpressionProduct>(NonlinearExpressions({ number(2.0), variable(w),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(w))) })),
+            true },
+        { "-s * exp(x/s) (concave exponential)",
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionNegate>(std::make_shared<ExpressionExp>(scaled(x))), s()),
+            false },
+        { "z * exp(x/z) (variable factor can be zero)",
+            std::make_shared<ExpressionProduct>(variable(z),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(z)))),
+            false },
+        { "w * exp(x/c) (different denominator)",
+            std::make_shared<ExpressionProduct>(variable(w),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(x), variable(c)))),
+            false },
+        { "s * exp((x/s)^2) (nonlinear argument)",
+            std::make_shared<ExpressionProduct>(
+                s(), std::make_shared<ExpressionExp>(std::make_shared<ExpressionSquare>(scaled(x)))),
+            false },
     };
 
     for(auto& C : cases)
@@ -6831,6 +6958,123 @@ bool ModelTestPerspectiveConvexity()
         if(isConvex != C.expectConvex)
         {
             std::cout << "  FAILED: " << C.description << " was not classified as expected.\n";
+            passed = false;
+        }
+    }
+
+    // min t - 4b s.t. s * exp(x/s) + s * exp(y/s) <= t, x + y >= b and x + y <= 2b with s = 0.001 + 0.999b, a hull
+    // reformulation of exp(x) + exp(y) <= t for b = 1. The perspectives are not multiplied out when the problem is
+    // simplified. The optimum is 2 * exp(0.5) - 4 at b = 1 and x = y = 0.5, and b = 0 gives 0.002.
+    auto createProblem = [&](EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<Problem>(env);
+
+        auto pb = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto px = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+        auto py = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 2.0);
+        auto pt = std::make_shared<Variable>("t", E_VariableType::Real, 0.0, 100.0);
+        problem->add({ pb, px, py, pt });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, pt));
+        objective->add(std::make_shared<LinearTerm>(-4.0, pb));
+        problem->add(objective);
+
+        auto factor = [&]()
+        {
+            return std::make_shared<ExpressionSum>(
+                number(0.001), std::make_shared<ExpressionProduct>(number(0.999), variable(pb)));
+        };
+
+        auto perspective = [&](VariablePtr v)
+        {
+            return std::make_shared<ExpressionProduct>(
+                factor(), std::make_shared<ExpressionExp>(std::make_shared<ExpressionDivide>(variable(v), factor())));
+        };
+
+        LinearTerms epigraphTerms;
+        epigraphTerms.add(std::make_shared<LinearTerm>(-1.0, pt));
+        problem->add(std::make_shared<NonlinearConstraint>("exponential", epigraphTerms,
+            std::make_shared<ExpressionSum>(perspective(px), perspective(py)), SHOT_DBL_MIN, 0.0));
+
+        auto lower = std::make_shared<LinearConstraint>("lower", 0.0, SHOT_DBL_MAX);
+        lower->add(std::make_shared<LinearTerm>(1.0, px));
+        lower->add(std::make_shared<LinearTerm>(1.0, py));
+        lower->add(std::make_shared<LinearTerm>(-1.0, pb));
+        problem->add(lower);
+
+        auto onOff = std::make_shared<LinearConstraint>("onOff", SHOT_DBL_MIN, 0.0);
+        onOff->add(std::make_shared<LinearTerm>(1.0, px));
+        onOff->add(std::make_shared<LinearTerm>(1.0, py));
+        onOff->add(std::make_shared<LinearTerm>(-2.0, pb));
+        problem->add(onOff);
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Termination.TimeLimit", 30.0);
+
+        std::string description = "exponential perspectives with MIP solver " + std::to_string((int)mipSolver);
+
+        if(!solver->setProblem(createProblem(solver->getEnvironment())))
+        {
+            std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        auto env = solver->getEnvironment();
+
+        if(env->problem->properties.convexity != E_ProblemConvexity::Convex
+            || env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex)
+        {
+            std::cout << "  FAILED: " << description << ": the problem is not classified as convex.\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  FAILED: " << description << ": the problem could not be solved.\n";
+            passed = false;
+            continue;
+        }
+
+        auto primalSolutions = solver->getPrimalSolutions();
+        double dualBound = env->results->getCurrentDualBound();
+        double optimum = 2.0 * std::exp(0.5) - 4.0;
+
+        std::cout << "  " << description << ": "
+                  << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << ", dual bound "
+                  << dualBound << " (expected " << optimum << ")\n";
+
+        if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+            || std::abs(dualBound - optimum) > 5e-3)
+        {
+            std::cout << "  FAILED: " << description << ": the objective or dual bound is not the optimum.\n";
             passed = false;
         }
     }
@@ -6935,6 +7179,7 @@ bool ModelTestInitialPOAConvexRelaxation()
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
 
     // Feasibility-based bound tightening shrinks the bounds of x and y until exp(x) + y = 5 at the corners of the
@@ -7662,7 +7907,7 @@ bool ModelTestLDLFactorizationScaling()
             double sum = 0.0;
 
             for(auto [variable, j] : terms.variableMap)
-                sum += terms.LDLMatrixL.coeff(j, i) * point[variable->getIndex()];
+                sum += terms.matrixData->LDLMatrixL.coeff(j, i) * point[variable->getIndex()];
 
             decomposedValue += 0.5 * terms.LDLDiag[i] * sum * sum;
         }
@@ -8058,8 +8303,8 @@ bool AreVariableBoundsEqual(const Variables& variables, const Variables& referen
 
 int CountTightenedVariables(const Variables& variables)
 {
-    return (std::count_if(variables.begin(), variables.end(), [](const VariablePtr& V)
-        { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); }));
+    return (static_cast<int>(std::count_if(variables.begin(), variables.end(), [](const VariablePtr& V)
+        { return (V->properties.hasLowerBoundBeenTightened || V->properties.hasUpperBoundBeenTightened); })));
 }
 
 // A problem with all the kinds of terms bound tightening handles, generated from a seed so that the same problem can be
@@ -8994,6 +9239,78 @@ bool ModelTestPowerBounds()
                 std::cout << "  FAILED: " << C.description << " was not tightened as expected.\n";
                 passed = false;
             }
+        }
+    }
+
+    // A positive constant to a variable power, c^y = exp(log(c)*y), gives bounds of the exponent: 2^x and 0.5^y in
+    // [0.25, 8] with x and y in [-10, 10] give x in [-2, 3] and y in [-3, 2], since 0.5^y is decreasing, and then
+    // 3^(x - y) <= 1 gives x - y <= 0, so x <= 2 and y >= -2
+    {
+        auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -10.0, 10.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, -10.0, 10.0);
+
+        auto power = [](double base, SHOT::NonlinearExpressionPtr exponent)
+        {
+            return (
+                std::make_shared<SHOT::ExpressionPower>(std::make_shared<SHOT::ExpressionConstant>(base), exponent));
+        };
+
+        auto variableX = std::make_shared<SHOT::ExpressionVariable>(x);
+        auto variableY = std::make_shared<SHOT::ExpressionVariable>(y);
+
+        try
+        {
+            power(2.0, variableX)->tightenBounds(SHOT::Interval(0.25, 8.0));
+            power(0.5, variableY)->tightenBounds(SHOT::Interval(0.25, 8.0));
+            power(3.0,
+                std::make_shared<SHOT::ExpressionSum>(variableX, std::make_shared<SHOT::ExpressionNegate>(variableY)))
+                ->tightenBounds(SHOT::Interval(SHOT_DBL_MIN, 1.0));
+        }
+        catch(...)
+        {
+            std::cout << "  FAILED: a constant to a variable power threw an exception.\n";
+            passed = false;
+        }
+
+        std::cout << "  2^x and 0.5^y in [0.25,8], 3^(x-y) <= 1: x in [" << x->lowerBound << ", " << x->upperBound
+                  << "], y in [" << y->lowerBound << ", " << y->upperBound << "] (expected [-2, 2] and [-2, 2])\n";
+
+        if(std::abs(x->lowerBound + 2.0) > 1e-9 || std::abs(x->upperBound - 2.0) > 1e-9
+            || std::abs(y->lowerBound + 2.0) > 1e-9 || std::abs(y->upperBound - 2.0) > 1e-9)
+        {
+            std::cout << "  FAILED: the powers with constant bases were not tightened as expected.\n";
+            passed = false;
+        }
+
+        // A missing upper bound of the power stays missing for the exponent, and a base of 1, a nonpositive base or a
+        // nonpositive upper bound gives nothing
+        auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, -10.0, 10.0);
+        auto variableZ = std::make_shared<SHOT::ExpressionVariable>(z);
+
+        bool isChanged = false;
+
+        try
+        {
+            isChanged = power(1.0, variableZ)->tightenBounds(SHOT::Interval(2.0, 3.0))
+                || power(-2.0, variableZ)->tightenBounds(SHOT::Interval(2.0, 3.0))
+                || power(2.0, variableZ)->tightenBounds(SHOT::Interval(-3.0, -1.0));
+
+            power(2.0, variableZ)->tightenBounds(SHOT::Interval(1.0, SHOT_DBL_MAX));
+            power(0.5, variableZ)->tightenBounds(SHOT::Interval(SHOT_DBL_MIN, 4.0));
+        }
+        catch(...)
+        {
+            std::cout << "  FAILED: a constant to a variable power threw an exception.\n";
+            passed = false;
+        }
+
+        std::cout << "  2^z >= 1 and 0.5^z <= 4: z in [" << z->lowerBound << ", " << z->upperBound
+                  << "] (expected [0, 10])\n";
+
+        if(isChanged || std::abs(z->lowerBound) > 1e-9 || z->upperBound != 10.0)
+        {
+            std::cout << "  FAILED: expected only the lower bound 0 of z.\n";
+            passed = false;
         }
     }
 
@@ -10436,6 +10753,71 @@ bool ModelTestDivideConvexity()
         { "x/(2*x + 1)", divide(variable(x), sum(times(2.0, x), number(1.0))), SHOT::E_Convexity::Concave },
         { "x/(20 - x)", divide(variable(x), sum(number(20.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
         { "x/(-20 + x)", divide(variable(x), sum(number(-20.0), variable(x))), SHOT::E_Convexity::Concave },
+        // A linear or concave denominator whose bounds reach zero, as 10 - x with x <= 10, gives a function that tends
+        // to infinity at the boundary of its domain, which is still convex or concave
+        { "1/(10 - x)", divide(number(1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Convex },
+        { "1/(10 - x) + 2/(20 - x - y)",
+            sum(divide(number(1.0), sum(number(10.0), times(-1.0, x))),
+                divide(number(2.0), sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/(y - 10)", divide(number(1.0), sum(variable(y), number(-10.0))), SHOT::E_Convexity::Concave },
+        { "-1/(10 - x)", divide(number(-1.0), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Concave },
+        { "1/y as an inverse", std::make_shared<SHOT::ExpressionInvert>(variable(y)), SHOT::E_Convexity::Convex },
+        { "1/(y - 10) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "1/(y - 5)", divide(number(1.0), sum(variable(y), number(-5.0))), SHOT::E_Convexity::Unknown },
+        { "1/(y - 5) as an inverse", std::make_shared<SHOT::ExpressionInvert>(sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        { "y/(10 - x)", divide(variable(y), sum(number(10.0), times(-1.0, x))), SHOT::E_Convexity::Unknown },
+        // The square of an affine expression over a positive affine expression is convex, also when the denominator
+        // reaches zero
+        { "(x - y)^2/(20 - x - y) + y^2/(1 + x)",
+            sum(divide(std::make_shared<SHOT::ExpressionSquare>(sum(variable(x), times(-1.0, y))),
+                    sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))),
+                divide(std::make_shared<SHOT::ExpressionSquare>(variable(y)), sum(number(1.0), variable(x)))),
+            SHOT::E_Convexity::Convex },
+        { "x^2/y as a power", divide(std::make_shared<SHOT::ExpressionPower>(variable(x), number(2.0)), variable(y)),
+            SHOT::E_Convexity::Convex },
+        { "x^2/(y - 10)",
+            divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-10.0))),
+            SHOT::E_Convexity::Concave },
+        { "x^2/(y - 5)", divide(std::make_shared<SHOT::ExpressionSquare>(variable(x)), sum(variable(y), number(-5.0))),
+            SHOT::E_Convexity::Unknown },
+        // A constant over a product of powers of nonnegative concave functions is log-convex
+        { "504/(y*x^2) + 3/(x*sqrt(y))",
+            sum(divide(number(504.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(y), std::make_shared<SHOT::ExpressionSquare>(variable(x)))),
+                divide(number(3.0),
+                    std::make_shared<SHOT::ExpressionProduct>(
+                        variable(x), std::make_shared<SHOT::ExpressionSquareRoot>(variable(y))))),
+            SHOT::E_Convexity::Convex },
+        { "1/y^2", divide(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "-2/(x*y)", divide(number(-2.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Concave },
+        { "1/(x*y) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), variable(y))),
+            SHOT::E_Convexity::Convex },
+        { "1/((10 - x)*y)^0.6",
+            divide(number(1.0),
+                std::make_shared<SHOT::ExpressionPower>(
+                    std::make_shared<SHOT::ExpressionProduct>(sum(number(10.0), times(-1.0, x)), variable(y)),
+                    number(0.6))),
+            SHOT::E_Convexity::Convex },
+        { "1/(x*(y - 5))",
+            divide(number(1.0), std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
+            SHOT::E_Convexity::Unknown },
+        { "1/(x*(y - 5)) as an inverse",
+            std::make_shared<SHOT::ExpressionInvert>(
+                std::make_shared<SHOT::ExpressionProduct>(variable(x), sum(variable(y), number(-5.0)))),
+            SHOT::E_Convexity::Unknown },
+        // sqrt(x)^2/y = x/y is neither convex nor concave
+        { "sqrt(x)^2/y",
+            divide(std::make_shared<SHOT::ExpressionSquare>(std::make_shared<SHOT::ExpressionSquareRoot>(variable(x))),
+                variable(y)),
+            SHOT::E_Convexity::Unknown },
     };
 
     for(auto& C : cases)
@@ -10491,6 +10873,228 @@ bool ModelTestDivideConvexity()
         {
             std::cout << "  The monotonicity of " << C.description << " is as expected.\n";
         }
+    }
+
+    return passed;
+}
+
+bool ModelTestLogAndPowerProductConvexity()
+{
+    // Products of an affine function and a logarithm, logarithms of products and powers of products, which are convex
+    // or concave, but whose factors are not both convex or concave
+
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<SHOT::Problem>(env);
+
+    // The variables are numbered by the problem, which affine functions need
+    auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
+    auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 1.0, 5.0);
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, -2.0, 2.0);
+    problem->add(SHOT::Variables({ x, y, z }));
+
+    auto number = [](double value) { return std::make_shared<SHOT::ExpressionConstant>(value); };
+    auto variable = [](SHOT::VariablePtr V) { return std::make_shared<SHOT::ExpressionVariable>(V); };
+    auto times = [&](double coefficient, SHOT::VariablePtr V)
+    { return std::make_shared<SHOT::ExpressionProduct>(number(coefficient), variable(V)); };
+    auto sum = [](SHOT::NonlinearExpressionPtr first, SHOT::NonlinearExpressionPtr second)
+    { return std::make_shared<SHOT::ExpressionSum>(first, second); };
+    auto log = [](SHOT::NonlinearExpressionPtr argument) { return std::make_shared<SHOT::ExpressionLog>(argument); };
+    auto divide = [](SHOT::NonlinearExpressionPtr nominator, SHOT::NonlinearExpressionPtr denominator)
+    { return std::make_shared<SHOT::ExpressionDivide>(nominator, denominator); };
+    auto power = [&](SHOT::NonlinearExpressionPtr base, double exponent)
+    { return std::make_shared<SHOT::ExpressionPower>(base, number(exponent)); };
+    auto product
+        = [](SHOT::NonlinearExpressions factors) { return std::make_shared<SHOT::ExpressionProduct>(factors); };
+
+    struct Case
+    {
+        std::string description;
+        SHOT::NonlinearExpressionPtr expression;
+        SHOT::E_Convexity expected;
+    };
+
+    std::vector<Case> cases = {
+        // x * log(a + b*x) with a >= 0 is convex for b > 0 and concave for b < 0
+        { "x*log(0.13 + 13217.5*x) + 2*x*log(1 + x)",
+            sum(product({ variable(x), log(sum(number(0.13), times(13217.5, x))) }),
+                product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log(x)", product({ variable(x), log(variable(x)) }), SHOT::E_Convexity::Convex },
+        { "x*log((1e-20 + x)/0.05)",
+            product({ variable(x), log(divide(sum(number(1e-20), variable(x)), number(0.05))) }),
+            SHOT::E_Convexity::Convex },
+        { "-3*x*log(1 + 2*x)", product({ number(-3.0), variable(x), log(sum(number(1.0), times(2.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        { "x*log(20 - x)", product({ variable(x), log(sum(number(20.0), times(-1.0, x))) }),
+            SHOT::E_Convexity::Concave },
+        // The second derivative (x - 2)/(x - 1)^2 changes sign
+        { "x*log(-1 + x)", product({ variable(x), log(sum(number(-1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        { "y*log(1 + x)", product({ variable(y), log(sum(number(1.0), variable(x))) }), SHOT::E_Convexity::Unknown },
+        // The relative entropy x * log(x/h) is convex and x * log(h/x) concave for affine h > 0
+        { "x*log(x/y) + 2*x*log(x/(3*x + y + 1))",
+            sum(product({ variable(x), log(divide(variable(x), variable(y))) }),
+                product({ number(2.0), variable(x),
+                    log(divide(variable(x), sum(times(3.0, x), sum(variable(y), number(1.0))))) })),
+            SHOT::E_Convexity::Convex },
+        { "x*log((40 - x)/x) + x*log(y/x)",
+            sum(product({ variable(x), log(divide(sum(number(40.0), times(-1.0, x)), variable(x))) }),
+                product({ variable(x), log(divide(variable(y), variable(x))) })),
+            SHOT::E_Convexity::Concave },
+        { "-0.5*x*log(y/x)", product({ number(-0.5), variable(x), log(divide(variable(y), variable(x))) }),
+            SHOT::E_Convexity::Convex },
+        // u * log(a + b*u) and the relative entropy u * log(u/h) for an affine function u
+        { "(x + 2*y)*log(3*x + 6*y) + 2*(x + y)*log((x + y)/y)",
+            sum(product({ sum(variable(x), times(2.0, y)), log(sum(times(3.0, x), times(6.0, y))) }),
+                product({ number(2.0), sum(variable(x), variable(y)),
+                    log(divide(sum(variable(x), variable(y)), variable(y))) })),
+            SHOT::E_Convexity::Convex },
+        { "(x + 2*y)*log((40 - x - 2*y)/(x + 2*y))",
+            product({ sum(variable(x), times(2.0, y)),
+                log(divide(sum(number(40.0), sum(times(-1.0, x), times(-2.0, y))), sum(variable(x), times(2.0, y)))) }),
+            SHOT::E_Convexity::Concave },
+        // The Hessian of (x + 2*y) * log(1 + x) has the determinant -4/(1 + x)^2
+        { "(x + 2*y)*log(1 + x)", product({ sum(variable(x), times(2.0, y)), log(sum(number(1.0), variable(x))) }),
+            SHOT::E_Convexity::Unknown },
+        // The logarithm of a product of powers of nonnegative concave functions is concave
+        { "log(x*y) + 2*log(x^2*sqrt(20 - x - y))",
+            sum(log(product({ variable(x), variable(y) })),
+                product({ number(2.0),
+                    log(product({ std::make_shared<SHOT::ExpressionSquare>(variable(x)),
+                        std::make_shared<SHOT::ExpressionSquareRoot>(
+                            sum(number(20.0), sum(times(-1.0, x), times(-1.0, y)))) })) })),
+            SHOT::E_Convexity::Concave },
+        { "-log(x*y)", product({ number(-1.0), log(product({ variable(x), variable(y) })) }),
+            SHOT::E_Convexity::Convex },
+        { "log(x*(y - 3))", log(product({ variable(x), sum(variable(y), number(-3.0)) })), SHOT::E_Convexity::Unknown },
+        // Products of powers of nonnegative concave functions with degree at most one, e.g., geometric means, are
+        // concave, and their powers with negative exponents are convex
+        { "sqrt((20 - x)*y) + (x*y)^0.5",
+            sum(std::make_shared<SHOT::ExpressionSquareRoot>(
+                    product({ sum(number(20.0), times(-1.0, x)), variable(y) })),
+                power(product({ variable(x), variable(y) }), 0.5)),
+            SHOT::E_Convexity::Concave },
+        { "x^0.3*y^0.7", product({ power(variable(x), 0.3), power(variable(y), 0.7) }), SHOT::E_Convexity::Concave },
+        { "1200/(1.67*sqrt((20 - x)*(10 - y)) - 0.4*x + 258)^0.6 + (x*y)^-0.5",
+            sum(divide(number(1200.0),
+                    power(sum(product({ number(1.67),
+                                  std::make_shared<SHOT::ExpressionSquareRoot>(product(
+                                      { sum(number(20.0), times(-1.0, x)), sum(number(10.0), times(-1.0, y)) })) }),
+                              sum(times(-0.4, x), number(258.0))),
+                        0.6)),
+                power(product({ variable(x), variable(y) }), -0.5)),
+            SHOT::E_Convexity::Convex },
+        { "(800/(1.67*sqrt((20 - x)*(10 - y)) - 0.4*x + 258))^0.6",
+            power(divide(number(800.0),
+                      sum(product({ number(1.67),
+                              std::make_shared<SHOT::ExpressionSquareRoot>(
+                                  product({ sum(number(20.0), times(-1.0, x)), sum(number(10.0), times(-1.0, y)) })) }),
+                          sum(times(-0.4, x), number(258.0)))),
+                0.6),
+            SHOT::E_Convexity::Convex },
+        { "(800/(x*y))^0.6 + (1/(x*y))^2",
+            sum(power(divide(number(800.0), product({ variable(x), variable(y) })), 0.6),
+                power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), 2.0)),
+            SHOT::E_Convexity::Convex },
+        { "(2/(x*y))^-0.5 + (1/(x*y))^-0.25",
+            sum(power(divide(number(2.0), product({ variable(x), variable(y) })), -0.5),
+                power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -0.25)),
+            SHOT::E_Convexity::Concave },
+        // A negative power p of a sum of terms c / h with concave products of powers h is concave if -p times the
+        // degree of each h is at most one, as the constant elasticity of substitution function
+        { "(0.8*x^-0.5 + 0.3*x^-0.25*y^-0.25)^-2 + (0.6 + 2/(x*y))^-0.5",
+            sum(power(sum(product({ number(0.8), power(variable(x), -0.5) }),
+                          product({ number(0.3), power(variable(x), -0.25), power(variable(y), -0.25) })),
+                    -2.0),
+                power(sum(number(0.6), divide(number(2.0), product({ variable(x), variable(y) }))), -0.5)),
+            SHOT::E_Convexity::Concave },
+        // A negative power of a positive concave or a negative convex function is convex, but a negative power of a
+        // positive convex function, e.g., 1/(1 + z^2), which has inflection points, is neither convex nor concave
+        { "(20 - x)^-1 + (20 - x - y)^-2 + (z - 3)^-2",
+            sum(power(sum(number(20.0), times(-1.0, x)), -1.0),
+                sum(power(sum(number(20.0), sum(times(-1.0, x), times(-1.0, y))), -2.0),
+                    power(sum(variable(z), number(-3.0)), -2.0))),
+            SHOT::E_Convexity::Convex },
+        { "(1 + z^2)^-1", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -1.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-2", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(-1 - z^2)^-2",
+            power(sum(number(-1.0), product({ number(-1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z)) })),
+                -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(1 + z^2)^-0.5", power(sum(number(1.0), std::make_shared<SHOT::ExpressionSquare>(variable(z))), -0.5),
+            SHOT::E_Convexity::Unknown },
+        { "(1/(x*y))^-1", power(std::make_shared<SHOT::ExpressionInvert>(product({ variable(x), variable(y) })), -1.0),
+            SHOT::E_Convexity::Unknown },
+        // (1/x + 1/y)^-2 is the square of half the harmonic mean, and z may be negative in (1/x + 1/z)^-0.5
+        { "(x^-1 + y^-1)^-2", power(sum(power(variable(x), -1.0), power(variable(y), -1.0)), -2.0),
+            SHOT::E_Convexity::Unknown },
+        { "(x^-1 + z^-1)^-0.5", power(sum(power(variable(x), -1.0), power(variable(z), -1.0)), -0.5),
+            SHOT::E_Convexity::Unknown },
+        { "x^0.6*y^0.6", product({ power(variable(x), 0.6), power(variable(y), 0.6) }), SHOT::E_Convexity::Unknown },
+        { "(x*y)^2", power(product({ variable(x), variable(y) }), 2.0), SHOT::E_Convexity::Unknown },
+        { "sqrt(x*y*(20 - x))",
+            std::make_shared<SHOT::ExpressionSquareRoot>(
+                product({ variable(x), variable(y), sum(number(20.0), times(-1.0, x)) })),
+            SHOT::E_Convexity::Unknown },
+        // x * log(x/y^2) has an indefinite Hessian, and x * log(x/(y - 3)) a denominator whose bounds contain zero
+        { "x*log(x/y^2)",
+            product({ variable(x), log(divide(variable(x), std::make_shared<SHOT::ExpressionSquare>(variable(y)))) }),
+            SHOT::E_Convexity::Unknown },
+        { "x*log(x/(y - 3))", product({ variable(x), log(divide(variable(x), sum(variable(y), number(-3.0)))) }),
+            SHOT::E_Convexity::Unknown },
+    };
+
+    for(auto& C : cases)
+    {
+        auto convexity = C.expression->getConvexity();
+
+        // Unknown and nonconvex both mean that the expression is neither convex nor concave
+        bool isAsExpected = (C.expected == SHOT::E_Convexity::Unknown)
+            ? (convexity != SHOT::E_Convexity::Convex && convexity != SHOT::E_Convexity::Concave
+                  && convexity != SHOT::E_Convexity::Linear)
+            : (convexity == C.expected);
+
+        if(!isAsExpected)
+        {
+            std::cout << "  FAILED: " << C.description << " has the convexity " << (int)convexity << ", expected "
+                      << (int)C.expected << ".\n";
+            passed = false;
+        }
+        else
+        {
+            std::cout << "  " << C.description << " classified as expected.\n";
+        }
+    }
+
+    // A product of an affine sum and a logarithm, u * log(u) with two copies of u as from a modeling system, is not
+    // multiplied out by the simplification in finalize(), since the terms 3*x*log(u) and 6*y*log(u) are not convex
+    auto objective = std::make_shared<SHOT::NonlinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+    objective->add(sum(product({ log(sum(times(3.0, x), times(6.0, y))), sum(times(3.0, x), times(6.0, y)) }),
+        product({ number(2.0), variable(x), log(sum(number(1.0), variable(x))) })));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<SHOT::NonlinearConstraint>("relative_entropy",
+        product({ sum(variable(x), variable(y)), log(divide(sum(variable(x), variable(y)), variable(y))) }),
+        SHOT_DBL_MIN, 5.0);
+    problem->add(constraint);
+    problem->finalize();
+
+    if(problem->objectiveFunction->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the objective " << problem->objectiveFunction << " has the convexity "
+                  << (int)problem->objectiveFunction->properties.convexity << " after finalize().\n";
+        passed = false;
+    }
+
+    if(constraint->properties.convexity != SHOT::E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the constraint " << constraint << " has the convexity "
+                  << (int)constraint->properties.convexity << " after finalize().\n";
+        passed = false;
     }
 
     return passed;
@@ -10616,8 +11220,8 @@ bool ModelTestLargeQuadraticConvexity()
     terms->getConvexity();
     terms->computeEigenvectors();
 
-    if(terms->eigenvalues.size() != m * m || !(terms->eigenvalues.minCoeff() < -1e-5)
-        || !(terms->eigenvalues.maxCoeff() > 1e-5))
+    if(terms->matrixData->eigenvalues.size() != m * m || !(terms->matrixData->eigenvalues.minCoeff() < -1e-5)
+        || !(terms->matrixData->eigenvalues.maxCoeff() > 1e-5))
     {
         std::cout << "  FAILED: the eigenvalues computed on demand are wrong.\n";
         passed = false;
@@ -10808,6 +11412,11 @@ bool ModelTestPolishFromSeveralPoints()
         // the objective values are within the default gap tolerances
         solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
         solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
+        // The polish does not solve the NLP problem twice from the same point, so the best primal solution is only one
+        // more point if it is not one of the dual solutions. The dual solutions violate the nonlinear constraint by
+        // about 1e-6 to 1e-5, so with the default tolerance it depends on the MIP solver whether the best primal
+        // solution is one of them. With this tolerance, it is always a solution of the line search or the NLP solver.
+        solver->updateSetting("Primal.Tolerance.NonlinearConstraint", 1e-7);
         // The final reduction cut continues the search while the objective gap is open, e.g., with a MIP solver
         // without quadratic constraints, and the solution is then polished again
         solver->updateSetting("Dual.ReductionCut.Use", false);
@@ -12218,18 +12827,19 @@ bool ModelTestSHOTFixedNLPResolve()
     {
         nlpSolver->fixVariables({ binaryIndex }, { value });
         auto status = nlpSolver->solveProblem();
-        double objective = nlpSolver->getObjectiveValue();
+        double nlpObjective = nlpSolver->getObjectiveValue();
         nlpSolver->unfixVariables();
 
-        if(status != E_NLPSolutionStatus::Optimal || std::abs(objective - expectedObjective) > 1e-4)
+        if(status != E_NLPSolutionStatus::Optimal || std::abs(nlpObjective - expectedObjective) > 1e-4)
         {
             std::cout << "  FAILED: with b = " << value << " the status is " << static_cast<int>(status)
-                      << " and the objective " << objective << ", expected optimal and " << expectedObjective << ".\n";
+                      << " and the objective " << nlpObjective << ", expected optimal and " << expectedObjective
+                      << ".\n";
             passed = false;
         }
         else
         {
-            std::cout << "  with b = " << value << " the objective is " << objective << " as expected.\n";
+            std::cout << "  with b = " << value << " the objective is " << nlpObjective << " as expected.\n";
         }
     }
 #endif
@@ -12664,6 +13274,160 @@ bool ModelTestBilinearInverseReformulation()
     return passed;
 }
 
+bool ModelTestBilinearConvexEnvelope()
+{
+    // The McCormick envelope of a continuous bilinear term w = x*y is valid over the bounds of x and y. The fourth row
+    // had the wrong sign of its constant, so it gave w <= -1 at x = y = 1 when xL*yU < 0. Bound tightening on the
+    // reformulated problem then fixed x to 1 and y and z to 0, which cut off the maximum.
+    //
+    // maximize x*y + x*z
+    // s.t.  x*y - x*z <= 0.5,  y + x*y + x*z <= 3,  x in [-1,1],  y, z in [0,1]
+    //
+    // x*y and x*z share x, which has a negative lower bound. The maximum 2 is at x = y = z = 1, where the
+    // overestimator w <= xL*y + yU*x - xL*yU is tight.
+
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    // The quadratic terms are nonlinear, so that the equality w = x*y is not given to the MIP solver, and the
+    // continuous bilinear terms are partitioned and extracted to such equalities
+    solver->updateSetting(
+        "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+    solver->updateSetting(
+        "Model.Reformulation.Constraint.PartitionQuadraticTerms", static_cast<int>(ES_PartitionNonlinearSums::Always));
+    solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms",
+        static_cast<int>(ES_PartitionNonlinearSums::Always));
+    solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
+        static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
+    solver->updateSetting("Model.Reformulation.Bilinear.AddConvexEnvelope", true);
+
+    auto problem = std::make_shared<Problem>(env);
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 1.0);
+    problem->add({ x, y, z });
+
+    auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    objective->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<QuadraticConstraint>("c1", SHOT_DBL_MIN, 0.5);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c1->add(std::make_shared<QuadraticTerm>(-1.0, x, z));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<QuadraticConstraint>("c2", SHOT_DBL_MIN, 3.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, y));
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    c2->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    std::vector<NumericConstraintPtr> envelopes;
+
+    for(auto& C : env->reformulatedProblem->linearConstraints)
+    {
+        if(C->name.rfind("s_blmc_", 0) == 0)
+            envelopes.push_back(C);
+    }
+
+    // Four rows for each of x*y and x*z, which are shared between the objective and the constraints
+    if(envelopes.size() != 8)
+    {
+        std::cout << "  FAILED: expected 8 McCormick envelope rows, got " << envelopes.size() << ".\n";
+        return (false);
+    }
+
+    // Each row holds at the feasible corners of the original box, and at a feasible interior point, with the
+    // auxiliary variables at the values of their bilinear terms. The bounds in the reformulated problem are not used,
+    // since bound tightening with an invalid row reduces them.
+    std::vector<VectorDouble> points;
+
+    for(double xValue : { -1.0, 1.0 })
+    {
+        for(double yValue : { 0.0, 1.0 })
+        {
+            for(double zValue : { 0.0, 1.0 })
+                points.push_back({ xValue, yValue, zValue });
+        }
+    }
+
+    points.push_back({ 0.3, 0.6, 0.2 });
+
+    bool optimumChecked = false;
+
+    for(auto& originalPoint : points)
+    {
+        bool feasible = true;
+
+        for(auto& C : problem->numericConstraints)
+        {
+            if(C->calculateNumericValue(originalPoint).error > 0.0)
+                feasible = false;
+        }
+
+        if(!feasible)
+            continue;
+
+        if(originalPoint == VectorDouble { 1.0, 1.0, 1.0 })
+            optimumChecked = true;
+
+        // The original variables come first in the reformulated problem, and the auxiliary variables are calculated
+        // from them
+        VectorDouble point(env->reformulatedProblem->allVariables.size(), 0.0);
+        std::copy(originalPoint.begin(), originalPoint.end(), point.begin());
+
+        for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+            point.at(V->getIndex()) = V->calculate(point);
+
+        for(auto& C : envelopes)
+        {
+            double error = C->calculateNumericValue(point).error;
+
+            if(error > 1e-9)
+            {
+                std::cout << "  FAILED: " << C->name << " is violated by " << error << " at (" << originalPoint[0]
+                          << ", " << originalPoint[1] << ", " << originalPoint[2] << ").\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!optimumChecked)
+    {
+        std::cout << "  FAILED: the maximum at (1, 1, 1) is not feasible.\n";
+        passed = false;
+    }
+
+    if(!solver->solveProblem())
+    {
+        std::cout << "  FAILED: the problem could not be solved.\n";
+        return (false);
+    }
+
+    if(std::abs(solver->getPrimalBound() - 2.0) > 1e-6 || solver->getCurrentDualBound() < 2.0 - 1e-6)
+    {
+        std::cout << "  FAILED: the bounds are " << solver->getCurrentDualBound() << " and " << solver->getPrimalBound()
+                  << " instead of 2.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
 bool ModelTestAntiEpigraphEligibility()
 {
     bool passed = true;
@@ -12767,16 +13531,16 @@ bool ModelTestAntiEpigraphEligibility()
 
                         auto [solver, env] = SolveWithEpigraphStrategy(ES_ObjectiveEpigraphStrategy::ObjectiveFunction,
                             buildProblem, false, mipSolver,
-                            [=](Solver& solver)
+                            [=](Solver& setupSolver)
                             {
-                                solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
-                                solver.updateSetting("Termination.TimeLimit", 5.0);
-                                solver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
-                                solver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
-                                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                                solver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
+                                setupSolver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+                                setupSolver.updateSetting("Termination.TimeLimit", 5.0);
+                                setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
+                                setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
+                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
-                                solver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
+                                setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
                                     static_cast<int>(partitioning));
                             });
 
@@ -12926,19 +13690,19 @@ bool ModelTestAntiEpigraphReconstruction()
 
                         auto [solver, env] = SolveWithEpigraphStrategy(ES_ObjectiveEpigraphStrategy::ObjectiveFunction,
                             buildProblem, false, mipSolver,
-                            [=](Solver& solver)
+                            [=](Solver& setupSolver)
                             {
-                                solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
-                                solver.updateSetting("Termination.TimeLimit", 5.0);
-                                solver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
-                                solver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
-                                solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                                solver.updateSetting("Primal.FixedInteger.Use", useNLP);
-                                solver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
-                                solver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
-                                solver.updateSetting("Primal.FixedInteger.CallStrategy", 0);
-                                solver.updateSetting("Primal.FixedInteger.Enumeration.UseInitially", useNLP);
-                                solver.updateSetting("Dual.TreeStrategy",
+                                setupSolver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+                                setupSolver.updateSetting("Termination.TimeLimit", 5.0);
+                                setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+                                setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
+                                setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
+                                setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
+                                setupSolver.updateSetting("Primal.FixedInteger.CallStrategy", 0);
+                                setupSolver.updateSetting("Primal.FixedInteger.Enumeration.UseInitially", useNLP);
+                                setupSolver.updateSetting("Dual.TreeStrategy",
                                     useNLP && (mipSolver == ES_MIPSolver::Cplex || mipSolver == ES_MIPSolver::Gurobi)
                                         ? 0
                                         : 1);
@@ -13022,4 +13786,1666 @@ bool ModelTestAntiEpigraphReconstruction()
     }
 
     return passed;
+}
+
+bool ModelTestArgumentExtraction()
+{
+    // Linear arguments of nonlinear expressions are replaced by auxiliary variables w = a^T x + b. Equal arguments, in
+    // different functions and constraints, share the variable. The convex problem
+    //
+    // minimize x1 + x2 + x3 + exp(0.5*x1 + x2)
+    // s.t. exp(x1 + 2*x2) + exp(x1 + x3) <= 30
+    //      -log(x1 + 2*x2) - log(2*x3 + 1) <= -1.5
+    //      (x1 + x2)^2 + (x1 + x2 + x3)^2 <= 10
+    //
+    // has the arguments 0.5*x1 + x2, x1 + 2*x2 (twice), x1 + x3, x1 + x2 and x1 + x2 + x3 with at least two variables,
+    // and 2*x3 + 1 with one. Its optimum must not depend on the extraction.
+
+    auto makeVariable = [](const VariablePtr& variable) { return (std::make_shared<ExpressionVariable>(variable)); };
+
+    auto makeLinear = [&](std::vector<std::pair<double, VariablePtr>> terms, double constant)
+    {
+        auto sum = std::make_shared<ExpressionSum>();
+
+        for(auto& [coefficient, variable] : terms)
+        {
+            if(coefficient == 1.0)
+                sum->children.push_back(makeVariable(variable));
+            else
+                sum->children.push_back(std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(coefficient), makeVariable(variable)));
+        }
+
+        if(constant != 0.0)
+            sum->children.push_back(std::make_shared<ExpressionConstant>(constant));
+
+        return (sum);
+    };
+
+    auto solve = [&](int level, double& objectiveValue, int& numberOfArguments) -> bool
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments", level);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+
+        auto problem = std::make_shared<Problem>(env);
+
+        auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.1, 3.0);
+        auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.1, 3.0);
+        auto x3 = std::make_shared<Variable>("x3", E_VariableType::Real, 0.1, 3.0);
+        problem->add({ x1, x2, x3 });
+
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x1));
+        objective->add(std::make_shared<LinearTerm>(1.0, x2));
+        objective->add(std::make_shared<LinearTerm>(1.0, x3));
+        objective->add(std::make_shared<ExpressionExp>(makeLinear({ { 0.5, x1 }, { 1.0, x2 } }, 0.0)));
+        problem->add(objective);
+
+        auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 30.0);
+        c1->add(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionExp>(makeLinear({ { 1.0, x1 }, { 2.0, x2 } }, 0.0)),
+            std::make_shared<ExpressionExp>(makeLinear({ { 1.0, x1 }, { 1.0, x3 } }, 0.0))));
+        problem->add(c1);
+
+        auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, -1.5);
+        c2->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionNegate>(std::make_shared<ExpressionLog>(
+                                                    makeLinear({ { 1.0, x1 }, { 2.0, x2 } }, 0.0))),
+            std::make_shared<ExpressionNegate>(std::make_shared<ExpressionLog>(makeLinear({ { 2.0, x3 } }, 1.0)))));
+        problem->add(c2);
+
+        auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 10.0);
+        c3->add(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionSquare>(makeLinear({ { 1.0, x1 }, { 1.0, x2 } }, 0.0)),
+            std::make_shared<ExpressionSquare>(makeLinear({ { 1.0, x1 }, { 1.0, x2 }, { 1.0, x3 } }, 0.0))));
+        problem->add(c3);
+
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAILED (level " << level << "): the problem could not be set.\n";
+            return (false);
+        }
+
+        numberOfArguments = 0;
+        bool passed = true;
+
+        // The value of an auxiliary variable is that of its argument
+        VectorDouble point { 0.7, 1.3, 2.1 };
+        env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+
+        for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+        {
+            if(V->properties.auxiliaryType != E_AuxiliaryVariableType::LinearArgument)
+                continue;
+
+            numberOfArguments++;
+
+            double value = V->constant;
+
+            for(auto& T : V->linearTerms)
+                value += T->coefficient * point[T->variable->getIndex()];
+
+            if(std::abs(point[V->getIndex()] - value) > 1e-10)
+            {
+                std::cout << "  FAILED (level " << level << "): " << V->name << " = " << point[V->getIndex()]
+                          << ", but its argument is " << value << ".\n";
+                passed = false;
+            }
+        }
+
+        // The equality constraints of the arguments are fulfilled by the auxiliary variable values
+        for(auto& C : env->reformulatedProblem->linearConstraints)
+        {
+            if(C->name.rfind("s_arg_", 0) == 0 && C->calculateNumericValue(point).error > 1e-10)
+            {
+                std::cout << "  FAILED (level " << level << "): the constraint " << C->name
+                          << " is not fulfilled by the values of the auxiliary variables.\n";
+                passed = false;
+            }
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  FAILED (level " << level << "): no solution.\n";
+            return (false);
+        }
+
+        objectiveValue = solver->getPrimalBound();
+
+        // The solution is accepted within the tolerance for nonlinear constraints
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+        auto maxError
+            = env->problem
+                  ->getMaxNumericConstraintValue(solver->getPrimalSolution().point, env->problem->numericConstraints)
+                  .error;
+
+        if(maxError > tolerance)
+        {
+            std::cout << "  FAILED (level " << level << "): the solution is not feasible, max error " << maxError
+                      << ".\n";
+            passed = false;
+        }
+
+        return (passed);
+    };
+
+    bool passed = true;
+    double reference = 0.0;
+
+    // The number of extracted arguments of each level
+    const std::array<int, 4> expectedArguments { 0, 5, 5, 6 };
+
+    for(int level = 0; level <= 3; level++)
+    {
+        double objectiveValue = 0.0;
+        int numberOfArguments = 0;
+
+        if(!solve(level, objectiveValue, numberOfArguments))
+        {
+            passed = false;
+            continue;
+        }
+
+        if(numberOfArguments != expectedArguments[level])
+        {
+            std::cout << "  FAILED (level " << level << "): " << numberOfArguments << " arguments extracted, expected "
+                      << expectedArguments[level] << ".\n";
+            passed = false;
+        }
+
+        if(level == 0)
+            reference = objectiveValue;
+        else if(std::abs(objectiveValue - reference) > 1e-4 * std::max(1.0, std::abs(reference)))
+        {
+            std::cout << "  FAILED (level " << level << "): objective " << objectiveValue << ", but " << reference
+                      << " without extraction.\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// Verifies the outcome of FBBT: unchanged, reduced, and infeasible when a bound would empty the domain of a continuous
+// or an integer variable. Such a bound is not applied and the problem keeps its bounds. The solver then terminates
+// without iterations, unless Model.BoundTightening.TerminateIfInfeasible is off.
+bool ModelTestBoundTighteningOutcome()
+{
+    bool passed = true;
+
+    struct Case
+    {
+        std::string name;
+        SHOT::E_VariableType type;
+        double lowerBound;
+        double upperBound;
+        double coefficient;
+        double rowLowerBound;
+        double rowUpperBound;
+        SHOT::E_BoundTighteningOutcome expectedOutcome;
+        double expectedUpperBound;
+    };
+
+    // The row is coefficient * x + coefficient * y in [rowLowerBound, rowUpperBound], with x and y in the same domain
+    std::vector<Case> cases = {
+        { "unchanged", SHOT::E_VariableType::Real, 0.0, 2.0, 1.0, SHOT_DBL_MIN, 10.0,
+            SHOT::E_BoundTighteningOutcome::Unchanged, 2.0 },
+        { "reduced", SHOT::E_VariableType::Real, 0.0, 10.0, 1.0, SHOT_DBL_MIN, 1.0,
+            SHOT::E_BoundTighteningOutcome::Reduced, 1.0 },
+        { "continuous contradiction", SHOT::E_VariableType::Real, 0.0, 2.0, 1.0, 5.0, SHOT_DBL_MAX,
+            SHOT::E_BoundTighteningOutcome::Infeasible, 2.0 },
+        // 2x + 2y >= 13 with y <= 3 gives x >= 3.5, which is rounded up to 4 for an integer x in [0, 3]
+        { "integer contradiction", SHOT::E_VariableType::Integer, 0.0, 3.0, 2.0, 13.0, SHOT_DBL_MAX,
+            SHOT::E_BoundTighteningOutcome::Infeasible, 3.0 },
+    };
+
+    for(auto& C : cases)
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto env = solver->getEnvironment();
+        auto problem = std::make_shared<SHOT::Problem>(env);
+
+        auto x = std::make_shared<SHOT::Variable>("x", C.type, C.lowerBound, C.upperBound);
+        auto y = std::make_shared<SHOT::Variable>("y", C.type, C.lowerBound, C.upperBound);
+        problem->add(SHOT::Variables { x, y });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto row = std::make_shared<SHOT::LinearConstraint>("row", C.rowLowerBound, C.rowUpperBound);
+        row->add(std::make_shared<SHOT::LinearTerm>(C.coefficient, x));
+        row->add(std::make_shared<SHOT::LinearTerm>(C.coefficient, y));
+        problem->add(row);
+
+        problem->finalize();
+        auto result = problem->doFBBT();
+
+        std::cout << "\nSub-test: " << C.name << ": outcome " << static_cast<int>(result.getOutcome()) << ", "
+                  << result.numberOfTightenedVariables << " tightened, " << result.numberOfContradictions
+                  << " contradictions, x in [" << x->lowerBound << ", " << x->upperBound << "]\n";
+
+        if(result.getOutcome() != C.expectedOutcome)
+        {
+            std::cout << "  FAILED: expected outcome " << static_cast<int>(C.expectedOutcome) << ".\n";
+            passed = false;
+        }
+
+        if(x->lowerBound != C.lowerBound || x->upperBound != C.expectedUpperBound
+            || y->upperBound != C.expectedUpperBound)
+        {
+            std::cout << "  FAILED: expected x and y in [" << C.lowerBound << ", " << C.expectedUpperBound << "].\n";
+            passed = false;
+        }
+
+        bool isContradiction = C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Infeasible;
+
+        if(isContradiction != (problem->numberOfBoundContradictions > 0))
+        {
+            std::cout << "  FAILED: the problem has " << problem->numberOfBoundContradictions << " contradictions.\n";
+            passed = false;
+        }
+    }
+
+    // Combining the results of several passes keeps the most significant outcome
+    SHOT::BoundTighteningResult combined;
+    SHOT::BoundTighteningResult reduced;
+    reduced.numberOfTightenedVariables = 2;
+    SHOT::BoundTighteningResult interrupted;
+    interrupted.isInterrupted = true;
+
+    combined += reduced;
+
+    if(combined.getOutcome() != SHOT::E_BoundTighteningOutcome::Reduced)
+    {
+        std::cout << "  FAILED: a reduced pass gives a reduced result.\n";
+        passed = false;
+    }
+
+    combined += interrupted;
+
+    if(combined.getOutcome() != SHOT::E_BoundTighteningOutcome::Interrupted || combined.numberOfTightenedVariables != 2)
+    {
+        std::cout << "  FAILED: an interrupted pass gives an interrupted result that keeps the tightened count.\n";
+        passed = false;
+    }
+
+    // x + y >= 5 with x, y in [0, 2], and a nonlinear constraint, since bound tightening is skipped for MILP problems
+    for(bool terminateIfInfeasible : { true, false })
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Model.BoundTightening.TerminateIfInfeasible", terminateIfInfeasible);
+        solver->updateSetting("Termination.IterationLimit", 5);
+        auto problem = std::make_shared<SHOT::Problem>(env);
+
+        auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 2.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 2.0);
+        problem->add(SHOT::Variables { x, y });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto row = std::make_shared<SHOT::LinearConstraint>("row", 5.0, SHOT_DBL_MAX);
+        row->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        row->add(std::make_shared<SHOT::LinearTerm>(1.0, y));
+        problem->add(row);
+
+        auto expression = std::make_shared<SHOT::ExpressionExp>(std::make_shared<SHOT::ExpressionVariable>(x));
+        problem->add(std::make_shared<SHOT::NonlinearConstraint>("nonlinear", expression, SHOT_DBL_MIN, 100.0));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAILED: the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        solver->solveProblem();
+
+        // The report and the result files are also written without iterations
+        solver->outputSolutionReport();
+
+        if(solver->getResultsOSrL().empty() || solver->getResultsTrace().empty())
+        {
+            std::cout << "  FAILED: the results could not be written.\n";
+            passed = false;
+        }
+
+        bool isTerminatedByBoundTightening = env->results->isInfeasibilityProven && env->results->iterations.empty();
+
+        std::cout << "\nSub-test: solver with TerminateIfInfeasible " << terminateIfInfeasible
+                  << ": termination reason " << static_cast<int>(solver->getTerminationReason()) << ", "
+                  << env->results->iterations.size() << " iterations\n";
+
+        if(isTerminatedByBoundTightening != terminateIfInfeasible
+            || (terminateIfInfeasible
+                && solver->getTerminationReason() != SHOT::E_TerminationReason::InfeasibleProblem))
+        {
+            std::cout << "  FAILED: expected the solver "
+                      << (terminateIfInfeasible ? "to terminate as infeasible" : "to iterate") << ".\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// Verifies that functions of arguments with known signs are rewritten in the reformulated problem: |e| becomes e or -e
+// and the signed power becomes a power, while the functions of arguments that can have both signs are kept. Also
+// checks that the square root of a square is the absolute value and that |-e| is |e|. Through the solver, the original
+// problem keeps its functions, and the reformulated constraints have the same values within the bounds.
+bool ModelTestKnownSignSimplification()
+{
+    bool passed = true;
+
+    // Counts the nodes of a type in an expression
+    std::function<int(const NonlinearExpressionPtr&, E_NonlinearExpressionTypes)> countNodes
+        = [&countNodes](const NonlinearExpressionPtr& expression, E_NonlinearExpressionTypes type)
+    {
+        int count = (expression->getType() == type) ? 1 : 0;
+
+        if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            count += countNodes(unary->child, type);
+        }
+        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            count += countNodes(binary->firstChild, type) + countNodes(binary->secondChild, type);
+        }
+        else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& C : general->children)
+                count += countNodes(C, type);
+        }
+
+        return (count);
+    };
+
+    auto signedPower = [](double value, double exponent)
+    { return (value >= 0.0 ? std::pow(value, exponent) : -std::pow(-value, exponent)); };
+
+    // x in [1, 3] and w in [0.5, 2] are positive, y in [-4, -1] is negative and z in [-2, 2] has both signs
+    auto makeVariables = []()
+    {
+        return (std::vector<VariablePtr> { std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 3.0),
+            std::make_shared<Variable>("y", E_VariableType::Real, -4.0, -1.0),
+            std::make_shared<Variable>("z", E_VariableType::Real, -2.0, 2.0),
+            std::make_shared<Variable>("w", E_VariableType::Real, 0.5, 2.0) });
+    };
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+
+    struct Case
+    {
+        std::string name;
+        std::function<NonlinearExpressionPtr(const std::vector<VariablePtr>&)> expression;
+        std::function<double(const VectorDouble&)> value;
+        int expectedAbs;
+        int expectedSignPower;
+    };
+
+    std::vector<Case> cases = {
+        { "|x*w| with x*w >= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(variable(V[0]), variable(V[3]))));
+            },
+            [](auto& p) { return (std::abs(p[0] * p[3])); }, 0, 0 },
+        { "|y*w| with y*w <= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(variable(V[1]), variable(V[3]))));
+            },
+            [](auto& p) { return (std::abs(p[1] * p[3])); }, 0, 0 },
+        { "|z| with both signs", [&](auto& V) { return (std::make_shared<ExpressionAbs>(variable(V[2]))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+        { "|-z| is |z|", [&](auto& V)
+            { return (std::make_shared<ExpressionAbs>(std::make_shared<ExpressionNegate>(variable(V[2])))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+        { "|-3*z| is 3*|z|",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionAbs>(
+                    std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(-3.0), variable(V[2]))));
+            },
+            [](auto& p) { return (3.0 * std::abs(p[2])); }, 1, 0 },
+        { "signpower(x + w, 2) with x + w >= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionSignPower>(
+                    std::make_shared<ExpressionSum>(variable(V[0]), variable(V[3])), 2.0));
+            },
+            [&](auto& p) { return (signedPower(p[0] + p[3], 2.0)); }, 0, 0 },
+        { "signpower(y - w, 1.5) with y - w <= 0",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionSignPower>(
+                    std::make_shared<ExpressionSum>(variable(V[1]), std::make_shared<ExpressionNegate>(variable(V[3]))),
+                    1.5));
+            },
+            [&](auto& p) { return (signedPower(p[1] - p[3], 1.5)); }, 0, 0 },
+        { "signpower(z, 2) with both signs",
+            [&](auto& V) { return (std::make_shared<ExpressionSignPower>(variable(V[2]), 2.0)); },
+            [&](auto& p) { return (signedPower(p[2], 2.0)); }, 0, 1 },
+        { "sqrt(y^2) is -y", [&](auto& V)
+            { return (std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSquare>(variable(V[1])))); },
+            [](auto& p) { return (std::abs(p[1])); }, 0, 0 },
+        { "sqrt(z^2) is |z|", [&](auto& V)
+            { return (std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSquare>(variable(V[2])))); },
+            [](auto& p) { return (std::abs(p[2])); }, 1, 0 },
+    };
+
+    // Points within the bounds, with z of both signs
+    std::vector<VectorDouble> points
+        = { { 1.0, -4.0, -2.0, 0.5 }, { 2.3, -1.7, -0.6, 1.1 }, { 3.0, -1.0, 1.5, 2.0 }, { 1.4, -2.5, 0.0, 0.9 } };
+
+    for(auto& C : cases)
+    {
+        auto caseSolver = std::make_unique<Solver>();
+        auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
+        auto V = makeVariables();
+        problem->add(Variables { V[0], V[1], V[2], V[3] });
+
+        auto expression = simplify(simplifyKnownSigns(simplify(C.expression(V))));
+
+        int numberOfAbs = countNodes(expression, E_NonlinearExpressionTypes::Abs);
+        int numberOfSignPower = countNodes(expression, E_NonlinearExpressionTypes::SignPower);
+
+        std::cout << "\nSub-test: " << C.name << ": " << *expression << "\n";
+
+        if(numberOfAbs != C.expectedAbs || numberOfSignPower != C.expectedSignPower)
+        {
+            std::cout << "  FAILED: " << numberOfAbs << " absolute values and " << numberOfSignPower
+                      << " signed powers, expected " << C.expectedAbs << " and " << C.expectedSignPower << ".\n";
+            passed = false;
+        }
+
+        for(auto& P : points)
+        {
+            double value = expression->calculate(P);
+
+            if(std::abs(value - C.value(P)) > 1e-12 * std::max(1.0, std::abs(C.value(P))))
+            {
+                std::cout << "  FAILED: the value is " << value << " instead of " << C.value(P) << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    // Through the solver: two constraints with several terms of each kind that share variables
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto V = makeVariables();
+    problem->add(Variables { V[0], V[1], V[2], V[3] });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, V[0]));
+    objective->add(std::make_shared<LinearTerm>(1.0, V[1]));
+    objective->add(std::make_shared<LinearTerm>(-1.0, V[2]));
+    objective->add(std::make_shared<LinearTerm>(1.0, V[3]));
+    problem->add(objective);
+
+    // |x*w| + |y*w| + |z| <= 6
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 6.0);
+    c1->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionAbs>(std::make_shared<ExpressionProduct>(variable(V[0]), variable(V[3]))),
+        std::make_shared<ExpressionAbs>(std::make_shared<ExpressionProduct>(variable(V[1]), variable(V[3]))),
+        std::make_shared<ExpressionAbs>(variable(V[2])) }));
+    problem->add(c1);
+
+    // signpower(x + w, 2) + signpower(y - w, 1.5) + signpower(z, 2) <= 5
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, 5.0);
+    c2->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionSignPower>(std::make_shared<ExpressionSum>(variable(V[0]), variable(V[3])), 2.0),
+        std::make_shared<ExpressionSignPower>(
+            std::make_shared<ExpressionSum>(variable(V[1]), std::make_shared<ExpressionNegate>(variable(V[3]))), 1.5),
+        std::make_shared<ExpressionSignPower>(variable(V[2]), 2.0) }));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    auto countInProblem = [&countNodes](const ProblemPtr& P, E_NonlinearExpressionTypes type)
+    {
+        int count = 0;
+
+        for(auto& C : P->nonlinearConstraints)
+        {
+            if(C->nonlinearExpression)
+                count += countNodes(C->nonlinearExpression, type);
+        }
+
+        return (count);
+    };
+
+    // The original problem keeps its functions, and only the signed power of z remains in the reformulated problem,
+    // since the reformulation turns the absolute value of z into linear constraints
+    int originalAbs = countInProblem(env->problem, E_NonlinearExpressionTypes::Abs);
+    int originalSignPower = countInProblem(env->problem, E_NonlinearExpressionTypes::SignPower);
+    int reformulatedAbs = countInProblem(env->reformulatedProblem, E_NonlinearExpressionTypes::Abs);
+    int reformulatedSignPower = countInProblem(env->reformulatedProblem, E_NonlinearExpressionTypes::SignPower);
+
+    std::cout << "\nSub-test: solver: original " << originalAbs << " abs and " << originalSignPower
+              << " signpower, reformulated " << reformulatedAbs << " abs and " << reformulatedSignPower
+              << " signpower\n";
+
+    if(originalAbs != 3 || originalSignPower != 3 || reformulatedAbs != 0 || reformulatedSignPower != 1)
+    {
+        std::cout << "  FAILED: expected 3 and 3 in the original problem, and 0 and 1 in the reformulated problem.\n";
+        passed = false;
+    }
+
+    // The reformulated constraints have the values of the original ones
+    for(auto& P : points)
+    {
+        auto point = P;
+        env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+
+        for(auto& name : { "c1", "c2" })
+        {
+            double originalValue = getConstraintAfterFinalize(env->problem, name)->calculateFunctionValue(P);
+            double reformulatedValue
+                = getConstraintAfterFinalize(env->reformulatedProblem, name)->calculateFunctionValue(point);
+
+            if(std::abs(originalValue - reformulatedValue) > 1e-10 * std::max(1.0, std::abs(originalValue)))
+            {
+                std::cout << "  FAILED: " << name << " is " << reformulatedValue << " in the reformulated problem and "
+                          << originalValue << " in the original problem.\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+    auto maxError
+        = env->problem->getMaxNumericConstraintValue(
+                          solver->getPrimalSolution().point, env->problem->numericConstraints)
+              .error;
+
+    std::cout << "\nSub-test: solver: objective " << solver->getPrimalBound() << ", max error " << maxError << "\n";
+
+    if(maxError > tolerance)
+    {
+        std::cout << "  FAILED: the solution is not feasible in the original problem.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+bool ModelTestConstantPowerSimplification()
+{
+    bool passed = true;
+
+    std::function<int(const NonlinearExpressionPtr&, E_NonlinearExpressionTypes)> countNodes
+        = [&countNodes](const NonlinearExpressionPtr& expression, E_NonlinearExpressionTypes type)
+    {
+        int count = (expression->getType() == type) ? 1 : 0;
+
+        if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            count += countNodes(unary->child, type);
+        }
+        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            count += countNodes(binary->firstChild, type) + countNodes(binary->secondChild, type);
+        }
+        else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& C : general->children)
+                count += countNodes(C, type);
+        }
+
+        return (count);
+    };
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+    auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+
+    // x in [-2, 3] and y in [-1, 2]
+    auto makeVariables = []()
+    {
+        return (std::vector<VariablePtr> { std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 3.0),
+            std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 2.0) });
+    };
+
+    struct Case
+    {
+        std::string name;
+        std::function<NonlinearExpressionPtr(const std::vector<VariablePtr>&)> expression;
+        std::function<double(const VectorDouble&)> value;
+        int expectedPower;
+        int expectedExp;
+    };
+
+    std::vector<Case> cases = {
+        { "2^x is exp(log(2)*x)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(2.0), variable(V[0]))); },
+            [](auto& p) { return (std::pow(2.0, p[0])); }, 0, 1 },
+        { "0.5^y is exp(log(0.5)*y)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(0.5), variable(V[1]))); },
+            [](auto& p) { return (std::pow(0.5, p[1])); }, 0, 1 },
+        { "3^(x - y) is exp(log(3)*x - log(3)*y)",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionPower>(constant(3.0),
+                    std::make_shared<ExpressionSum>(
+                        variable(V[0]), std::make_shared<ExpressionNegate>(variable(V[1])))));
+            },
+            [](auto& p) { return (std::pow(3.0, p[0] - p[1])); }, 0, 1 },
+        { "e^x is exp(x)",
+            [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(std::exp(1.0)), variable(V[0]))); },
+            [](auto& p) { return (std::exp(p[0])); }, 0, 1 },
+        { "1^x is 1", [&](auto& V) { return (std::make_shared<ExpressionPower>(constant(1.0), variable(V[0]))); },
+            [](auto&) { return (1.0); }, 0, 0 },
+        { "x^y is kept", [&](auto& V) { return (std::make_shared<ExpressionPower>(variable(V[0]), variable(V[1]))); },
+            [](auto& p) { return (std::pow(p[0], p[1])); }, 1, 0 },
+        { "2^x*0.5^y is exp(log(2)*x)*exp(log(0.5)*y)",
+            [&](auto& V)
+            {
+                return (std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionPower>(constant(2.0), variable(V[0])),
+                    std::make_shared<ExpressionPower>(constant(0.5), variable(V[1]))));
+            },
+            [](auto& p) { return (std::pow(2.0, p[0]) * std::pow(0.5, p[1])); }, 0, 2 },
+    };
+
+    // Points within the bounds; x^y is only evaluated at positive x
+    std::vector<VectorDouble> points = { { 0.5, -1.0 }, { 1.3, 0.7 }, { 3.0, 2.0 }, { 2.2, -0.4 } };
+
+    for(auto& C : cases)
+    {
+        auto caseSolver = std::make_unique<Solver>();
+        auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
+        auto V = makeVariables();
+        problem->add(Variables { V[0], V[1] });
+
+        auto expression = simplify(C.expression(V));
+
+        int numberOfPower = countNodes(expression, E_NonlinearExpressionTypes::Power);
+        int numberOfExp = countNodes(expression, E_NonlinearExpressionTypes::Exp);
+
+        std::cout << "\nSub-test: " << C.name << ": " << *expression << "\n";
+
+        if(numberOfPower != C.expectedPower || numberOfExp != C.expectedExp)
+        {
+            std::cout << "  FAILED: " << numberOfPower << " powers and " << numberOfExp << " exponentials, expected "
+                      << C.expectedPower << " and " << C.expectedExp << ".\n";
+            passed = false;
+        }
+
+        for(auto& P : points)
+        {
+            double value = expression->calculate(P);
+
+            if(std::abs(value - C.value(P)) > 1e-12 * std::max(1.0, std::abs(C.value(P))))
+            {
+                std::cout << "  FAILED: the value is " << value << " instead of " << C.value(P) << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    // Through the solver: min -x - y s.t. 2^x + 2^y <= 8 and 3^(x - y) + 3^(y - x) + 0.5^x <= 10, with the optimum
+    // x = y = 2, and feasibility-based bound tightening gives x, y <= 3 from the first constraint
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -10.0, 10.0);
+    problem->add(Variables { x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 8.0);
+    c1->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionPower>(constant(2.0), variable(x)),
+        std::make_shared<ExpressionPower>(constant(2.0), variable(y))));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, 10.0);
+    c2->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+        std::make_shared<ExpressionPower>(constant(3.0),
+            std::make_shared<ExpressionSum>(variable(x), std::make_shared<ExpressionNegate>(variable(y)))),
+        std::make_shared<ExpressionPower>(constant(3.0),
+            std::make_shared<ExpressionSum>(variable(y), std::make_shared<ExpressionNegate>(variable(x)))),
+        std::make_shared<ExpressionPower>(constant(0.5), variable(x)) }));
+    problem->add(c2);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    int numberOfPower = 0;
+    int numberOfExp = 0;
+
+    for(auto& C : env->problem->nonlinearConstraints)
+    {
+        numberOfPower += countNodes(C->nonlinearExpression, E_NonlinearExpressionTypes::Power);
+        numberOfExp += countNodes(C->nonlinearExpression, E_NonlinearExpressionTypes::Exp);
+
+        if(C->properties.convexity != E_Convexity::Convex)
+        {
+            std::cout << "  FAILED: " << C->name << " is not convex.\n";
+            passed = false;
+        }
+    }
+
+    std::cout << "\nSub-test: solver: " << numberOfPower << " powers and " << numberOfExp << " exponentials, x in ["
+              << env->problem->allVariables[0]->lowerBound << ", " << env->problem->allVariables[0]->upperBound
+              << "], y in [" << env->problem->allVariables[1]->lowerBound << ", "
+              << env->problem->allVariables[1]->upperBound << "]\n";
+
+    if(numberOfPower != 0 || numberOfExp != 5)
+    {
+        std::cout << "  FAILED: expected 0 powers and 5 exponentials.\n";
+        passed = false;
+    }
+
+    for(auto& V : env->problem->allVariables)
+    {
+        if(V->upperBound > 3.0 + 1e-6)
+        {
+            std::cout << "  FAILED: the upper bound of " << V->name << " is not tightened to 3.\n";
+            passed = false;
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    std::cout << "\nSub-test: solver: objective " << solver->getPrimalBound() << "\n";
+
+    // Within the termination gap
+    if(std::abs(solver->getPrimalBound() - (-4.0)) > 1e-2)
+    {
+        std::cout << "  FAILED: the objective is not -4.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+bool ModelTestComplementarityReformulation()
+{
+    // Two complementarity constraints that share y: x * y = 0 and y * z = 0, or x * y + y * z <= 0 with nonnegative
+    // variables, in max x + 3y + z s.t. x + y + z <= 4. The optimum is 9 at (0, 3, 0), while the relaxation without
+    // the complementarity constraints gives 10. Each pair gets a binary with linear constraints, or a SOS1 constraint,
+    // so the reformulated problem is linear and solved to its global optimum with every MIP solver. The binary
+    // constraints must hold at the solution with the values of the binaries calculated from it. With bounds over the
+    // big-M limit, the automatic formulation uses SOS1 constraints, and the binary formulation reformulates nothing.
+    // HiGHS does not support SOS1 constraints.
+
+    bool passed = true;
+
+    struct TestProblem
+    {
+        std::string description;
+        bool isSum;
+        int formulation;
+        double maximumBigM;
+        int expectedBinaries;
+        int expectedSOS1;
+    };
+
+    using SHOT::ES_ComplementarityFormulation;
+    auto binary = static_cast<int>(ES_ComplementarityFormulation::Binary);
+    auto sos1 = static_cast<int>(ES_ComplementarityFormulation::SOS1);
+    auto automatic = static_cast<int>(ES_ComplementarityFormulation::Automatic);
+    auto none = static_cast<int>(ES_ComplementarityFormulation::None);
+
+    std::vector<TestProblem> problems = { { "x * y = 0 and y * z = 0", false, binary, 1e6, 2, 0 },
+        { "x * y + y * z <= 0", true, binary, 1e6, 2, 0 }, { "automatic, bounded", false, automatic, 1e6, 2, 0 },
+        { "SOS1", false, sos1, 1e6, 0, 2 }, { "automatic, bounds over the big-M limit", false, automatic, 2.5, 0, 2 },
+        { "binary, bounds over the big-M limit", false, binary, 2.5, 0, 0 },
+        { "no reformulation", false, none, 1e6, 0, 0 } };
+
+    auto createProblem = [&](const TestProblem& P, SHOT::EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<SHOT::Problem>(env);
+        auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, P.isSum ? 0.0 : -1.0, 2.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.0, 3.0);
+        auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, 0.0, 2.0);
+        problem->add(SHOT::Variables { x, y, z });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        objective->add(std::make_shared<SHOT::LinearTerm>(3.0, y));
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, z));
+        problem->add(objective);
+
+        auto capacity = std::make_shared<SHOT::LinearConstraint>("capacity", SHOT_DBL_MIN, 4.0);
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, x));
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, y));
+        capacity->add(std::make_shared<SHOT::LinearTerm>(1.0, z));
+        problem->add(capacity);
+
+        if(P.isSum)
+        {
+            auto constraint = std::make_shared<SHOT::QuadraticConstraint>("complementarity", SHOT_DBL_MIN, 0.0);
+            constraint->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x, y));
+            constraint->add(std::make_shared<SHOT::QuadraticTerm>(2.0, y, z));
+            problem->add(constraint);
+        }
+        else
+        {
+            auto first = std::make_shared<SHOT::QuadraticConstraint>("complementarity1", 0.0, 0.0);
+            first->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x, y));
+            problem->add(first);
+
+            auto second = std::make_shared<SHOT::QuadraticConstraint>("complementarity2", 0.0, 0.0);
+            second->add(std::make_shared<SHOT::QuadraticTerm>(-2.0, z, y));
+            problem->add(second);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<SHOT::ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(SHOT::ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        for(auto& P : problems)
+        {
+            auto solver = std::make_unique<SHOT::Solver>();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Termination.TimeLimit", 30.0);
+            solver->updateSetting("Model.Reformulation.Complementarity.Formulation", P.formulation);
+            solver->updateSetting("Model.Reformulation.Complementarity.MaximumBigM", P.maximumBigM);
+
+            std::string description = P.description + " with MIP solver " + std::to_string((int)mipSolver);
+
+            if(!solver->setProblem(createProblem(P, solver->getEnvironment())))
+            {
+                std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto reformulatedProblem = solver->getReformulatedProblem();
+            int numberOfBinaries = 0;
+
+            for(auto& V : reformulatedProblem->auxiliaryVariables)
+            {
+                if(V->properties.auxiliaryType == SHOT::E_AuxiliaryVariableType::Complementarity)
+                    numberOfBinaries++;
+            }
+
+            int numberOfSOS1 = static_cast<int>(reformulatedProblem->specialOrderedSets.size());
+            int expectedSOS1 = (mipSolver == SHOT::ES_MIPSolver::Highs) ? 0 : P.expectedSOS1;
+
+            std::cout << description << ": " << numberOfBinaries << " binaries, " << numberOfSOS1 << " SOS1\n";
+
+            if(numberOfBinaries != P.expectedBinaries || numberOfSOS1 != expectedSOS1)
+            {
+                std::cout << "  FAILED: expected " << P.expectedBinaries << " binaries and " << expectedSOS1
+                          << " SOS1 constraints.\n";
+                passed = false;
+            }
+
+            // The other problems are not solved to optimality by every MIP solver, since x * y = 0 is nonconvex
+            if(P.expectedBinaries == 0 && expectedSOS1 == 0)
+                continue;
+
+            if(reformulatedProblem->properties.numberOfQuadraticConstraints > 0
+                || reformulatedProblem->properties.numberOfNonlinearConstraints > 0)
+            {
+                std::cout << "  FAILED: the reformulated problem has quadratic or nonlinear constraints.\n";
+                passed = false;
+            }
+
+            if(!solver->solveProblem())
+            {
+                std::cout << "  FAILED: the problem could not be solved.\n";
+                passed = false;
+                continue;
+            }
+
+            auto primalSolutions = solver->getPrimalSolutions();
+            double dualBound = solver->getEnvironment()->results->getCurrentDualBound();
+
+            if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - 9.0) > 1e-4
+                || std::abs(dualBound - 9.0) > 1e-3)
+            {
+                std::cout << "  FAILED: expected the objective and dual bound 9, got "
+                          << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << " and "
+                          << dualBound << ".\n";
+                passed = false;
+                continue;
+            }
+
+            // The values of the auxiliary variables at the solution, in the order of their indexes
+            auto point = primalSolutions[0].point;
+
+            for(auto& V : reformulatedProblem->auxiliaryVariables)
+            {
+                point.resize(std::max(point.size(), (size_t)V->getIndex() + 1), 0.0);
+                point[V->getIndex()] = V->calculate(point);
+            }
+
+            for(auto& C : reformulatedProblem->linearConstraints)
+            {
+                if(C->name.rfind("s_compl_", 0) != 0)
+                    continue;
+
+                double value = C->calculateFunctionValue(point);
+
+                if(value < C->valueLHS - 1e-6 || value > C->valueRHS + 1e-6)
+                {
+                    std::cout << "  FAILED: the constraint " << C->name << " is violated at the solution: " << value
+                              << " not in [" << C->valueLHS << ", " << C->valueRHS << "].\n";
+                    passed = false;
+                }
+            }
+        }
+    }
+
+    return (passed);
+}
+
+bool ModelTestProductOfSums()
+{
+    // Products of sums as written by a modeling system that does not expand them, e.g., AMPL, in
+    // min (x - 10) * (x - 10) + (y - 1) * (y - 1)
+    // s.t. (x + y) * (x + y) <= 20, (x + y) * (z + w) + (x + y) * (z - w) >= 1, sqrt((x - y) * (x - y) + 1) <= 5.
+    // The objective becomes a convex quadratic function and the second constraint the quadratic 2xz + 2yz >= 1. The
+    // equal factors in the first and the third constraint become squares, so that these stay convex. The optimum is
+    // (x - 10)^2 + 1 at x = sqrt(20), y = 0, where the third constraint is not active.
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 20.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 5.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 5.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 5.0);
+    problem->add(Variables { x, y, z, w });
+
+    auto variable = [](const VariablePtr& V) { return (std::make_shared<ExpressionVariable>(V)); };
+    auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+    auto sum = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second)
+    { return (std::make_shared<ExpressionSum>(first, second)); };
+    auto product = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second)
+    { return (std::make_shared<ExpressionProduct>(first, second)); };
+    auto negate = [](NonlinearExpressionPtr child) { return (std::make_shared<ExpressionNegate>(child)); };
+
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(sum(product(sum(variable(x), constant(-10.0)), sum(variable(x), constant(-10.0))),
+        product(sum(variable(y), constant(-1.0)), sum(variable(y), constant(-1.0)))));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 20.0);
+    c1->add(product(sum(variable(x), variable(y)), sum(variable(x), variable(y))));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", 1.0, SHOT_DBL_MAX);
+    c2->add(sum(product(sum(variable(x), variable(y)), sum(variable(z), variable(w))),
+        product(sum(variable(x), variable(y)), sum(variable(z), negate(variable(w))))));
+    problem->add(c2);
+
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 5.0);
+    c3->add(std::make_shared<ExpressionSquareRoot>(
+        sum(product(sum(variable(x), negate(variable(y))), sum(variable(x), negate(variable(y)))), constant(1.0))));
+    problem->add(c3);
+
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "  FAILED: the problem could not be set.\n";
+        return (false);
+    }
+
+    auto& objectiveFunction = env->problem->objectiveFunction;
+
+    std::cout << "\nObjective: " << objectiveFunction << "\n";
+
+    if(objectiveFunction->properties.classification != E_ObjectiveFunctionClassification::Quadratic
+        || objectiveFunction->properties.convexity != E_Convexity::Convex)
+    {
+        std::cout << "  FAILED: the objective is not a convex quadratic function.\n";
+        passed = false;
+    }
+
+    // The values must not change: at (x, y, z, w)
+    std::vector<VectorDouble> points = { { 1.0, 2.0, 3.0, 4.0 }, { 4.5, 0.2, 0.0, 5.0 }, { 12.0, 3.5, 1.5, 0.5 } };
+
+    for(auto& P : points)
+    {
+        double value = objectiveFunction->calculateValue(P);
+        double expected = (P[0] - 10.0) * (P[0] - 10.0) + (P[1] - 1.0) * (P[1] - 1.0);
+
+        if(std::abs(value - expected) > 1e-10)
+        {
+            std::cout << "  FAILED: the objective is " << value << " instead of " << expected << ".\n";
+            passed = false;
+        }
+    }
+
+    for(auto& C : env->problem->numericConstraints)
+    {
+        std::cout << "Constraint: " << *C << "\n";
+
+        auto classification = C->properties.classification;
+        bool isQuadratic = (classification == E_ConstraintClassification::Quadratic);
+
+        if(C->name == "c2")
+        {
+            auto quadraticConstraint = std::dynamic_pointer_cast<QuadraticConstraint>(C);
+
+            if(!isQuadratic || !quadraticConstraint || quadraticConstraint->quadraticTerms.size() != 2)
+            {
+                std::cout << "  FAILED: c2 is not the quadratic constraint 2xz + 2yz >= 1.\n";
+                passed = false;
+            }
+
+            // The constraint can be stored as -2xz - 2yz <= -1
+            double sign = (C->valueRHS < SHOT_DBL_MAX) ? -1.0 : 1.0;
+
+            for(auto& P : points)
+            {
+                double value = C->calculateFunctionValue(P);
+                double expected = sign * 2.0 * (P[0] + P[1]) * P[2];
+
+                if(std::abs(value - expected) > 1e-10)
+                {
+                    std::cout << "  FAILED: c2 is " << value << " instead of " << expected << ".\n";
+                    passed = false;
+                }
+            }
+        }
+        else if(C->name == "c1" || C->name == "c3")
+        {
+            if(C->properties.convexity != E_Convexity::Convex)
+            {
+                std::cout << "  FAILED: " << C->name << " is not convex.\n";
+                passed = false;
+            }
+        }
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no solution.\n";
+        return (false);
+    }
+
+    double optimum = (std::sqrt(20.0) - 10.0) * (std::sqrt(20.0) - 10.0) + 1.0;
+    double dualBound = env->results->getGlobalDualBound();
+
+    std::cout << "\nObjective " << solver->getPrimalBound() << ", dual bound " << dualBound << ", optimum " << optimum
+              << "\n";
+
+    // Within the termination gap
+    if(std::abs(solver->getPrimalBound() - optimum) > 1e-2 || std::abs(dualBound - optimum) > 1e-2)
+    {
+        std::cout << "  FAILED: the problem is not solved to the optimum.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+// The bounds of a denominator that is a sum of variables with huge upper bounds can be [0, inf], where the product of
+// the bounds is not a number. The bounds of the inverse and the quotient are then unbounded, instead of an interval
+// error from the division by an interval that contains zero.
+bool ModelTestInverseOfUnboundedDenominator()
+{
+    bool passed = true;
+
+    auto makeVariable = [](const std::string& name, double lb, double ub)
+    { return std::make_shared<SHOT::Variable>(name, SHOT::E_VariableType::Real, lb, ub); };
+
+    auto x = makeVariable("x", 0.0, 1e308);
+    auto y = makeVariable("y", 0.0, 1e308);
+
+    auto sum = [&]()
+    {
+        SHOT::NonlinearExpressions terms;
+        terms.add(std::make_shared<SHOT::ExpressionVariable>(x));
+        terms.add(std::make_shared<SHOT::ExpressionVariable>(y));
+        return (std::make_shared<SHOT::ExpressionSum>(terms));
+    };
+
+    auto check = [&passed](const std::string& description, const SHOT::NonlinearExpressionPtr& expression)
+    {
+        try
+        {
+            auto bounds = expression->getBounds();
+            std::cout << "  " << description << ": [" << bounds.l() << ", " << bounds.u() << "]\n";
+
+            if(bounds.l() != SHOT_DBL_MIN || bounds.u() != SHOT_DBL_MAX)
+            {
+                std::cout << "  FAILED: the bounds of " << description << " are not unbounded.\n";
+                passed = false;
+            }
+        }
+        catch(const SHOT::IntervalError&)
+        {
+            std::cout << "  FAILED: the bounds of " << description << " gave an interval error.\n";
+            passed = false;
+        }
+    };
+
+    std::cout << "Denominator bounds: [" << sum()->getBounds().l() << ", " << sum()->getBounds().u() << "]\n";
+
+    check("1/(x + y)", std::make_shared<SHOT::ExpressionInvert>(sum()));
+    check("1/-(x + y)", std::make_shared<SHOT::ExpressionInvert>(std::make_shared<SHOT::ExpressionNegate>(sum())));
+    check("x/(x + y)", std::make_shared<SHOT::ExpressionDivide>(std::make_shared<SHOT::ExpressionVariable>(x), sum()));
+
+    return passed;
+}
+
+// A constraint that is not defined at a point, here a quotient 0/0, has a value there that is not a number. The largest
+// constraint value, e.g., in the check of primal solutions, regards it as the largest violation instead of ignoring it,
+// both when it is the first constraint and when it is not.
+bool ModelTestUndefinedConstraintValue()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<Solver>();
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    problem->add({ x, y });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+
+    auto sum = [&]()
+    {
+        NonlinearExpressions terms;
+        terms.add(std::make_shared<ExpressionVariable>(x));
+        terms.add(std::make_shared<ExpressionVariable>(y));
+        return (std::make_shared<ExpressionSum>(terms));
+    };
+
+    // x*y/(x + 1) <= 0.5 is defined everywhere, and x/(x + y) <= 1 and y/(x + y) <= 1 are not defined at (0, 0)
+    auto defined = std::make_shared<NonlinearConstraint>("defined",
+        std::make_shared<ExpressionDivide>(
+            std::make_shared<ExpressionProduct>(NonlinearExpressions(
+                { std::make_shared<ExpressionVariable>(x), std::make_shared<ExpressionVariable>(y) })),
+            std::make_shared<ExpressionSum>(NonlinearExpressions(
+                { std::make_shared<ExpressionVariable>(x), std::make_shared<ExpressionConstant>(1.0) }))),
+        SHOT_DBL_MIN, 0.5);
+
+    auto undefinedX = std::make_shared<NonlinearConstraint>("undefined_x",
+        std::make_shared<ExpressionDivide>(std::make_shared<ExpressionVariable>(x), sum()), SHOT_DBL_MIN, 1.0);
+
+    auto undefinedY = std::make_shared<NonlinearConstraint>("undefined_y",
+        std::make_shared<ExpressionDivide>(std::make_shared<ExpressionVariable>(y), sum()), SHOT_DBL_MIN, 1.0);
+
+    problem->add(defined);
+    problem->add(undefinedX);
+    problem->add(undefinedY);
+    problem->finalize();
+
+    VectorDouble point { 0.0, 0.0 };
+
+    for(auto& C : problem->numericConstraints)
+        std::cout << "  " << C->name << ": " << C->calculateFunctionValue(point) << '\n';
+
+    auto check = [&](const std::string& description, const NumericConstraintValue& value)
+    {
+        std::cout << "  Largest value " << description << ": " << value.constraint->name << ", "
+                  << value.normalizedValue << " (error " << value.error << ")\n";
+
+        if(value.constraint->name == "defined" || !(value.error > 1.0))
+        {
+            std::cout << "  FAILED: the undefined constraint is not regarded as the largest violation " << description
+                      << ".\n";
+            passed = false;
+        }
+    };
+
+    check("of the nonlinear constraints", problem->getMaxNumericConstraintValue(point, problem->nonlinearConstraints));
+    check("of the numeric constraints", problem->getMaxNumericConstraintValue(point, problem->numericConstraints));
+
+    // The undefined constraints first
+    NonlinearConstraints reversed(problem->nonlinearConstraints.rbegin(), problem->nonlinearConstraints.rend());
+    check("with the undefined constraints first", problem->getMaxNumericConstraintValue(point, reversed));
+
+    return passed;
+}
+
+// A zero bound times an infinite one is zero in the interval products, so that, e.g., the bounds of x^2*y with x free
+// and y nonnegative are [0, inf] and not [0, 0], which bound tightening used to fix a variable that equals -x^2*y to
+bool ModelTestIntervalProductWithInfiniteBounds()
+{
+    bool passed = true;
+    double infinity = std::numeric_limits<double>::infinity();
+
+    auto check = [&passed](const std::string& description, Interval actual, double lower, double upper)
+    {
+        std::cout << "  " << description << ": [" << actual.l() << ", " << actual.u() << "]\n";
+
+        if(actual.l() != lower || actual.u() != upper)
+        {
+            std::cout << "  FAILED: expected [" << lower << ", " << upper << "].\n";
+            passed = false;
+        }
+    };
+
+    Interval square(0.0, infinity);
+    Interval nonnegative(0.0, SHOT_DBL_MAX);
+
+    check("[0, inf] * [0, max]", square * nonnegative, 0.0, infinity);
+    check("[0, max] * [0, inf]", nonnegative * square, 0.0, infinity);
+    check("[-inf, 0] * [0, max]", Interval(-infinity, 0.0) * nonnegative, -infinity, 0.0);
+    check("[-inf, inf] * [0, 0]", Interval(-infinity, infinity) * Interval(0.0), 0.0, 0.0);
+    check("0 * [-inf, inf]", 0.0 * Interval(-infinity, infinity), 0.0, 0.0);
+    check("[-inf, inf] * 0", Interval(-infinity, infinity) * 0.0, 0.0, 0.0);
+
+    Interval product(1.0);
+    product *= square;
+    product *= nonnegative;
+    check("1 * [0, inf] * [0, max] with *=", product, 0.0, infinity);
+
+    Interval scaled(-infinity, infinity);
+    scaled *= 0.0;
+    check("[-inf, inf] *= 0", scaled, 0.0, 0.0);
+
+    // The bounds of a term x^2*y as an expression
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5e303, 5e303);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, SHOT_DBL_MAX);
+    auto term = std::make_shared<ExpressionProduct>(
+        std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x)),
+        std::make_shared<ExpressionVariable>(y));
+    check("x^2*y", term->getBounds(), 0.0, infinity);
+
+    return passed;
+}
+
+// A convex quadratic objective function that is an expanded sum of squares of linear functions sharing variables,
+// min (x + y - 1)^2 + (x - z + 2)^2 + (y + z)^2 = 2x^2 + 2y^2 + 2z^2 + 2xy - 2xz + 2yz + 2x - 2y - 4z + 5,
+// whose matrix is singular, so that round-off makes its smallest eigenvalue slightly negative. With the decomposition,
+// the MIP solver is given a weighted sum of squares of auxiliary variables; without it, the expanded terms. The
+// optimum is 3, e.g., at (-1/3, 1/3, 2/3). Adding x^2 + y^2 + z^2 makes the matrix well-conditioned with eigenvalues
+// 2, 8 and 8, so that the expanded terms are kept also with the decomposition; the optimum is then 3.5 at
+// (-1/4, 1/4, 1/2).
+bool ModelTestQuadraticObjectiveDecomposition()
+{
+    bool passed = true;
+
+    for(auto [decompose, wellConditioned] : { std::pair { true, false }, { false, false }, { true, true } })
+    {
+        double squareCoefficient = wellConditioned ? 3.0 : 2.0;
+        double optimum = wellConditioned ? 3.5 : 3.0;
+
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Model.Reformulation.Quadratics.Decomposition.Objective", decompose);
+        // A MIP solver without quadratic objective functions converges with cutting planes to the default gaps of 1e-3
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -10.0, 10.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, -10.0, 10.0);
+        problem->add(Variables { x, y, z });
+
+        auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(LinearTerms({ std::make_shared<LinearTerm>(2.0, x), std::make_shared<LinearTerm>(-2.0, y),
+            std::make_shared<LinearTerm>(-4.0, z) }));
+        objective->add(QuadraticTerms({ std::make_shared<QuadraticTerm>(squareCoefficient, x, x),
+            std::make_shared<QuadraticTerm>(squareCoefficient, y, y),
+            std::make_shared<QuadraticTerm>(squareCoefficient, z, z), std::make_shared<QuadraticTerm>(2.0, x, y),
+            std::make_shared<QuadraticTerm>(-2.0, x, z), std::make_shared<QuadraticTerm>(2.0, y, z) }));
+        objective->constant = 5.0;
+        problem->add(objective);
+
+        auto constraint = std::make_shared<LinearConstraint>("sum", SHOT_DBL_MIN, 5.0);
+        constraint->add(LinearTerms({ std::make_shared<LinearTerm>(1.0, x), std::make_shared<LinearTerm>(1.0, y),
+            std::make_shared<LinearTerm>(1.0, z) }));
+        problem->add(constraint);
+
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  FAILED: the problem could not be set.\n";
+            return (false);
+        }
+
+        // Only a MIP solver that supports a quadratic objective function is given one
+        if(auto reformulatedObjective
+            = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->reformulatedProblem->objectiveFunction))
+        {
+            size_t squares = 0;
+            size_t bilinear = 0;
+
+            for(auto& T : reformulatedObjective->quadraticTerms)
+                (T->firstVariable == T->secondVariable ? squares : bilinear)++;
+
+            std::cout << "  Decomposition " << (decompose ? "on" : "off")
+                      << (wellConditioned ? ", well-conditioned" : ", singular") << ": " << squares << " squares and "
+                      << bilinear << " bilinear terms in the objective function\n";
+
+            if(decompose && !wellConditioned && (bilinear > 0 || squares == 0))
+            {
+                std::cout << "  FAILED: the objective function is not a sum of squares.\n";
+                passed = false;
+            }
+            else if((!decompose || wellConditioned) && bilinear != 3)
+            {
+                std::cout << "  FAILED: the objective function does not have the expanded terms.\n";
+                passed = false;
+            }
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  FAILED: no solution.\n";
+            return (false);
+        }
+
+        double dualBound = env->results->getGlobalDualBound();
+        std::cout << "  Objective " << solver->getPrimalBound() << ", dual bound " << dualBound << "\n";
+
+        if(std::abs(solver->getPrimalBound() - optimum) > 1e-4 || std::abs(dualBound - optimum) > 1e-4)
+        {
+            std::cout << "  FAILED: the problem is not solved to the optimum " << optimum << ".\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+bool ModelTestSecondOrderConeReformulation()
+{
+    // Two cones that share x1 and x2: the rotated cone 2*x1^2 + 2*x2^2 <= 4*t*y with a binary y, and the cone
+    // x1^2 + x2^2 <= 4*s^2, in min t + s s.t. x1 + x2 >= 2. Their quadratic functions are nonconvex, but they are
+    // rewritten as convex Euclidean norm constraints, so the problem is solved as a convex one. The optimum is
+    // 1 + sqrt(2)/2 at x1 = x2 = y = 1, t = 1 and s = sqrt(2)/2.
+
+    bool passed = true;
+
+    auto createProblem = [](SHOT::EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<SHOT::Problem>(env);
+        auto x1 = std::make_shared<SHOT::Variable>("x1", SHOT::E_VariableType::Real, -5.0, 5.0);
+        auto x2 = std::make_shared<SHOT::Variable>("x2", SHOT::E_VariableType::Real, -5.0, 5.0);
+        auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Binary, 0.0, 1.0);
+        auto t = std::make_shared<SHOT::Variable>("t", SHOT::E_VariableType::Real, 0.0, 100.0);
+        auto s = std::make_shared<SHOT::Variable>("s", SHOT::E_VariableType::Real, 0.0, 10.0);
+        problem->add(SHOT::Variables { x1, x2, y, t, s });
+
+        auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, t));
+        objective->add(std::make_shared<SHOT::LinearTerm>(1.0, s));
+        problem->add(objective);
+
+        auto sum = std::make_shared<SHOT::LinearConstraint>("sum", 2.0, SHOT_DBL_MAX);
+        sum->add(std::make_shared<SHOT::LinearTerm>(1.0, x1));
+        sum->add(std::make_shared<SHOT::LinearTerm>(1.0, x2));
+        problem->add(sum);
+
+        auto rotated = std::make_shared<SHOT::QuadraticConstraint>("rotated", SHOT_DBL_MIN, 0.0);
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(2.0, x1, x1));
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(2.0, x2, x2));
+        rotated->add(std::make_shared<SHOT::QuadraticTerm>(-4.0, t, y));
+        problem->add(rotated);
+
+        // Given as 4*s^2 - x1^2 - x2^2 >= 0, which is rewritten with an upper bound when the problem is finalized
+        auto standard = std::make_shared<SHOT::QuadraticConstraint>("standard", 0.0, SHOT_DBL_MAX);
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x1, x1));
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x2, x2));
+        standard->add(std::make_shared<SHOT::QuadraticTerm>(4.0, s, s));
+        problem->add(standard);
+
+        problem->finalize();
+        return (problem);
+    };
+
+    // The detection of the cones, and of some constraints that are not cones
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        auto problem = createProblem(solver->getEnvironment());
+
+        for(auto& C : problem->quadraticConstraints)
+        {
+            auto cone = C->getSecondOrderCone();
+
+            // The rotated cone is ||(2*sqrt(2)*x1, 2*sqrt(2)*x2, 2*t - 2*y)|| <= 2*t + 2*y and the other one
+            // ||(x1, x2)|| <= 2*s
+            bool isRotated = C->name == "rotated";
+            bool isExpected = cone && cone->normArguments.size() == (isRotated ? 3 : 2)
+                && cone->upperBound.terms.size() == (isRotated ? 2 : 1) && cone->upperBound.constant == 0.0;
+
+            for(size_t i = 0; isExpected && i < cone->normArguments.size(); i++)
+            {
+                auto& argument = cone->normArguments[i];
+                double expected = (i < 2) ? (isRotated ? 2.0 * std::sqrt(2.0) : 1.0) : 2.0;
+
+                isExpected = argument.terms.size() == (i < 2 ? 1 : 2) && argument.constant == 0.0
+                    && std::abs(argument.terms[0].first - expected) < 1e-12;
+            }
+
+            for(size_t i = 0; isExpected && i < cone->upperBound.terms.size(); i++)
+                isExpected = cone->upperBound.terms[i].first == 2.0;
+
+            if(!isExpected)
+            {
+                std::cout << "  FAILED: the constraint " << C->name << " is not detected as the expected cone.\n";
+                passed = false;
+            }
+        }
+
+        auto x1 = problem->getVariable(0);
+        auto x2 = problem->getVariable(1);
+        auto y = problem->getVariable(2);
+        auto t = problem->getVariable(3);
+
+        // x2 may be negative, a term has a linear term, and the right-hand side is not zero
+        auto negativeFactor = std::make_shared<SHOT::QuadraticConstraint>("negativeFactor", SHOT_DBL_MIN, 0.0);
+        negativeFactor->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        negativeFactor->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, x2, t));
+
+        auto withLinearTerm = std::make_shared<SHOT::QuadraticConstraint>("withLinearTerm", SHOT_DBL_MIN, 0.0);
+        withLinearTerm->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        withLinearTerm->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, y, t));
+        withLinearTerm->add(std::make_shared<SHOT::LinearTerm>(1.0, x2));
+
+        auto nonzeroBound = std::make_shared<SHOT::QuadraticConstraint>("nonzeroBound", SHOT_DBL_MIN, 1.0);
+        nonzeroBound->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x1, x1));
+        nonzeroBound->add(std::make_shared<SHOT::QuadraticTerm>(-1.0, y, t));
+
+        for(auto& C : { negativeFactor, withLinearTerm, nonzeroBound })
+        {
+            if(C->getSecondOrderCone())
+            {
+                std::cout << "  FAILED: the constraint " << C->name << " is detected as a cone.\n";
+                passed = false;
+            }
+        }
+    }
+
+    std::vector<SHOT::ES_MIPSolver> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cplex);
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Gurobi);
+#endif
+#ifdef HAS_CBC
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Cbc);
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.push_back(SHOT::ES_MIPSolver::Highs);
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.push_back(SHOT::ES_MIPSolver::SCIP);
+#endif
+
+    for(auto mipSolver : mipSolvers)
+    {
+        for(bool useConeReformulation : { true, false })
+        {
+            auto solver = std::make_unique<SHOT::Solver>();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Termination.TimeLimit", 30.0);
+            solver->updateSetting("Model.Reformulation.Quadratics.SecondOrderCones", useConeReformulation);
+
+            // The quadratic constraints would otherwise be given to MIP solvers that support nonconvex ones
+            solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
+                static_cast<int>(SHOT::ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
+
+            std::string description = std::string(useConeReformulation ? "with" : "without")
+                + " the cone reformulation and MIP solver " + std::to_string((int)mipSolver);
+
+            if(!solver->setProblem(createProblem(solver->getEnvironment())))
+            {
+                std::cout << "  FAILED: " << description << ": the problem could not be set.\n";
+                passed = false;
+                continue;
+            }
+
+            auto reformulatedProblem = solver->getReformulatedProblem();
+            bool isConvex = reformulatedProblem->properties.convexity == SHOT::E_ProblemConvexity::Convex;
+
+            std::cout << description << ": the reformulated problem is " << (isConvex ? "" : "not ") << "convex\n";
+
+            if(isConvex != useConeReformulation)
+            {
+                std::cout << "  FAILED: the reformulated problem should " << (useConeReformulation ? "" : "not ")
+                          << "be convex.\n";
+                passed = false;
+                continue;
+            }
+
+            if(!useConeReformulation)
+                continue;
+
+            // The reformulated constraints have the same feasible set as the cones. The bound tightening can fix y to
+            // 1, since the problem is infeasible for y = 0, so the points are within these bounds.
+            auto originalProblem = solver->getEnvironment()->problem;
+            std::vector<SHOT::VectorDouble> points
+                = { { 1.0, 1.0, 1.0, 1.0, 0.75 }, { 1.0, 1.0, 1.0, 0.9, 0.75 }, { 1.0, 1.0, 1.0, 0.95, 0.7 },
+                      { 0.0, 0.0, 1.0, 0.0, 0.0 }, { -2.0, 1.0, 1.0, 2.5, 1.2 }, { -2.0, 1.0, 1.0, 2.6, 1.1 } };
+
+            for(auto& C : originalProblem->quadraticConstraints)
+            {
+                SHOT::NumericConstraintPtr reformulated;
+
+                for(auto& RC : reformulatedProblem->numericConstraints)
+                {
+                    if(RC->name == C->name)
+                        reformulated = RC;
+                }
+
+                if(!reformulated || reformulated->properties.convexity != SHOT::E_Convexity::Convex)
+                {
+                    std::cout << "  FAILED: the constraint " << C->name << " is not reformulated as convex.\n";
+                    passed = false;
+                    continue;
+                }
+
+                for(auto& P : points)
+                {
+                    auto reformulatedPoint = P;
+                    reformulatedPoint.resize(reformulatedProblem->properties.numberOfVariables, 0.0);
+
+                    bool isFeasible = C->calculateFunctionValue(P) <= C->valueRHS + 1e-10;
+                    bool isReformulatedFeasible
+                        = reformulated->calculateFunctionValue(reformulatedPoint) <= reformulated->valueRHS + 1e-10;
+
+                    if(isFeasible != isReformulatedFeasible)
+                    {
+                        std::cout << "  FAILED: the constraint " << C->name
+                                  << " and its reformulation differ in feasibility at a point.\n";
+                        passed = false;
+                    }
+                }
+            }
+
+            if(!solver->solveProblem())
+            {
+                std::cout << "  FAILED: the problem could not be solved.\n";
+                passed = false;
+                continue;
+            }
+
+            auto primalSolutions = solver->getPrimalSolutions();
+            double dualBound = solver->getEnvironment()->results->getCurrentDualBound();
+            double optimum = 1.0 + std::sqrt(2.0) / 2.0;
+
+            if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+                || std::abs(dualBound - optimum) > 2e-3)
+            {
+                std::cout << "  FAILED: expected the objective and dual bound " << optimum << ", got "
+                          << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << " and "
+                          << dualBound << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
 }

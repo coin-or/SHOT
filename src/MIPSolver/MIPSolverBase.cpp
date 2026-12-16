@@ -17,6 +17,7 @@
 #include "../Settings.h"
 #include "../Utilities.h"
 
+#include <algorithm>
 #include <set>
 
 namespace SHOT
@@ -86,17 +87,18 @@ E_DualProblemClass MIPSolverBase::getProblemClass()
 
 bool MIPSolverBase::getDiscreteVariableStatus()
 {
-    if(env->reformulatedProblem->properties.numberOfDiscreteVariables == 0
-        && env->reformulatedProblem->properties.numberOfSemicontinuousVariables == 0
-        && env->reformulatedProblem->properties.numberOfSpecialOrderedSets == 0
-        && env->reformulatedProblem->properties.numberOfSemiintegerVariables == 0)
-    {
+    // The discrete variables and special ordered sets of this instance, which for the main dual MIP solver are those of
+    // the reformulated problem
+    if(!isProblemDiscrete)
         return (false);
-    }
-    else
-    {
-        return (discreteVariablesActivated);
-    }
+
+    return (discreteVariablesActivated);
+}
+
+bool MIPSolverBase::hasSemiVariables() const
+{
+    return (std::any_of(variableTypes.begin(), variableTypes.end(), [](E_VariableType type)
+        { return (type == E_VariableType::Semicontinuous || type == E_VariableType::Semiinteger); }));
 }
 
 void MIPSolverBase::executeRelaxationStrategy()

@@ -67,6 +67,7 @@ private:
     std::shared_ptr<INLPSolver> NLPSolver;
 
     VectorInteger discreteVariableIndexes;
+    bool hasNondiscreteSpecialOrderedSetVariables = false;
     std::vector<VectorDouble> testedPoints;
 
     VectorString variableNames;

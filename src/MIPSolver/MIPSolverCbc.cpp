@@ -22,7 +22,10 @@
 
 #include "../Model/Problem.h"
 
+#include <algorithm>
 #include <chrono>
+#include <limits>
+#include <map>
 #include <thread>
 
 #include "CoinBuild.hpp"
@@ -32,6 +35,7 @@
 #include "CbcSolver.hpp"
 #include "CbcBranchLotsize.hpp"
 #include "CbcSOS.hpp"
+#include "ClpSimplex.hpp"
 #include "OsiClpSolverInterface.hpp"
 
 namespace SHOT
@@ -41,7 +45,11 @@ class TerminationEventHandler : public CbcEventHandler, public MIPSolverCallback
 {
 
 public:
-    TerminationEventHandler(EnvironmentPtr envPtr) { env = envPtr; };
+    TerminationEventHandler(EnvironmentPtr envPtr, bool isForMain)
+    {
+        env = envPtr;
+        isForMainDualMIPSolver = isForMain;
+    };
 
     virtual ~TerminationEventHandler() { };
 
@@ -56,7 +64,7 @@ public:
         return *this;
     }
 
-    virtual TerminationEventHandler* clone() const { return new TerminationEventHandler(env); };
+    virtual TerminationEventHandler* clone() const { return new TerminationEventHandler(env, isForMainDualMIPSolver); };
 
     virtual CbcAction event(CbcEvent whichEvent)
     {
@@ -73,6 +81,24 @@ public:
 
 static int dummyCallback(CbcModel* /*model*/, int /*whereFrom*/) { return 0; }
 
+// CoinModel aborts the process on an empty or a duplicate name, so these are replaced by a unique name
+static std::string getUniqueName(
+    const std::string& name, const std::string& prefix, int index, std::unordered_set<std::string>& usedNames)
+{
+    std::string uniqueName = name;
+
+    if(uniqueName.empty() || usedNames.count(uniqueName) > 0)
+    {
+        uniqueName = fmt::format("{}{}", prefix, index);
+
+        for(int suffix = 1; usedNames.count(uniqueName) > 0; suffix++)
+            uniqueName = fmt::format("{}{}_{}", prefix, index, suffix);
+    }
+
+    usedNames.insert(uniqueName);
+    return (uniqueName);
+}
+
 MIPSolverCbc::MIPSolverCbc(EnvironmentPtr envPtr) { env = envPtr; }
 
 MIPSolverCbc::~MIPSolverCbc() = default;
@@ -86,6 +112,8 @@ bool MIPSolverCbc::initializeProblem()
 
     osiInterface = std::make_unique<OsiClpSolverInterface>();
     coinModel = std::make_unique<CoinModel>();
+    columnNames.clear();
+    rowNames.clear();
 
     messageHandler = std::make_unique<CbcMessageHandler>(env);
 
@@ -101,6 +129,7 @@ bool MIPSolverCbc::addVariable(
     std::string name, E_VariableType type, double lowerBound, double upperBound, double semiBound)
 {
     int index = numberOfVariables;
+    name = getUniqueName(name, "x", index, columnNames);
 
     if(lowerBound < -getUnboundedVariableBoundValue())
         lowerBound = -getUnboundedVariableBoundValue();
@@ -229,6 +258,55 @@ bool MIPSolverCbc::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverCbc::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        // The previous coefficients are removed from the model and from the loaded problem
+        for(int i = 0; i < objectiveLinearExpression.getNumElements(); i++)
+        {
+            int index = objectiveLinearExpression.getIndices()[i];
+            coinModel->setColObjective(index, 0.0);
+            osiInterface->setObjCoeff(index, 0.0);
+        }
+
+        objectiveLinearExpression.clear();
+
+        std::map<int, double> coefficients;
+
+        for(auto& T : terms)
+            coefficients[T.index] += T.value;
+
+        // Cbc minimizes, so the signs of the coefficients of a maximization problem are changed, as in
+        // finalizeObjective()
+        double sign = isMinimize ? 1.0 : -1.0;
+
+        for(auto& [index, coefficient] : coefficients)
+        {
+            if(coefficient == 0.0)
+                continue;
+
+            objectiveLinearExpression.insert(index, sign * coefficient);
+            coinModel->setColObjective(index, sign * coefficient);
+            osiInterface->setObjCoeff(index, sign * coefficient);
+        }
+
+        isMinimizationProblem = isMinimize;
+        objectiveConstant = constant;
+        osiInterface->setDblParam(OsiObjOffset, getCbcObjectiveOffset());
+    }
+    catch(std::exception& e)
+    {
+        env->output->outputError("        Cbc exception caught when replacing objective function: ", e.what());
+        return (false);
+    }
+
+    return (true);
+}
+
 bool MIPSolverCbc::initializeConstraint()
 {
     constraintTermIndexes.clear();
@@ -255,6 +333,8 @@ bool MIPSolverCbc::addQuadraticTermToConstraint([[maybe_unused]] double coeffici
 bool MIPSolverCbc::finalizeConstraint(std::string name, double valueLHS, double valueRHS, double constant)
 {
     assert(coinModel->numberRows() == numberOfConstraints);
+
+    name = getUniqueName(name, "c", numberOfConstraints, rowNames);
 
     try
     {
@@ -336,7 +416,7 @@ void MIPSolverCbc::initializeSolverSettings()
         usedSolutionLimit = solLimit;
     }
 
-    cbcModel->setMaximumSolutions(usedSolutionLimit);
+    cbcModel->setMaximumSolutions(static_cast<int>(std::min<long>(usedSolutionLimit, std::numeric_limits<int>::max())));
     cbcModel->setMaximumSavedSolutions(env->settings->getSetting<int>("Dual.MIP.SolutionPool.Capacity"));
 
     // Set number of threads
@@ -443,7 +523,7 @@ void MIPSolverCbc::addBranchingObjects()
     if(cbcobjects.empty())
         return;
 
-    cbcModel->addObjects(cbcobjects.size(), cbcobjects.data());
+    cbcModel->addObjects(static_cast<int>(cbcobjects.size()), cbcobjects.data());
 
     for(CbcObject* o : cbcobjects)
         delete o;
@@ -451,6 +531,9 @@ void MIPSolverCbc::addBranchingObjects()
 
 bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         if(variableWeights.size() == 0)
@@ -458,7 +541,7 @@ bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIn
             variableWeights.resize(variableIndexes.size());
 
             for(size_t i = 0; i < variableIndexes.size(); i++)
-                variableWeights[i] = i;
+                variableWeights[i] = static_cast<double>(i);
         }
 
         assert(variableWeights.size() == variableIndexes.size());
@@ -482,8 +565,7 @@ bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIn
 
 void MIPSolverCbc::activateDiscreteVariables(bool activate)
 {
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     if(activate)
@@ -525,6 +607,9 @@ void MIPSolverCbc::activateDiscreteVariables(bool activate)
 
 E_ProblemSolutionStatus MIPSolverCbc::getSolutionStatus()
 {
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus);
+
     E_ProblemSolutionStatus MIPSolutionStatus;
 
     // When the time limit is reached while the LP relaxation in the root node is solved, Cbc regards the relaxation
@@ -613,8 +698,111 @@ E_ProblemSolutionStatus MIPSolverCbc::getSolutionStatus()
     return (MIPSolutionStatus);
 }
 
+bool MIPSolverCbc::isLinearProgram() const
+{
+    return (!isProblemDiscrete && !hasSemiVariables() && specialOrderedSets.empty());
+}
+
+E_ProblemSolutionStatus MIPSolverCbc::solveLPProblemWithDualSimplex()
+{
+    if(!solveLPsWithLPSolver || !isLinearProgram())
+        return (E_ProblemSolutionStatus::Error);
+
+    return (solveWithLPSolver(true));
+}
+
+E_ProblemSolutionStatus MIPSolverCbc::solveWithLPSolver(bool isDualSimplex)
+{
+    cachedSolutionHasChanged = true;
+    isSolvedWithLPSolver = true;
+    lpPrimalSolution.clear();
+    lpDualSolution.clear();
+
+    try
+    {
+        // The problem of the interface is the one Clp solves, so it keeps its basis between the solves, while Cbc
+        // solves a copy
+        ClpSimplex* clp = osiInterface->getModelPtr();
+        clp->setMaximumWallSeconds(std::max(timeLimit, 1e-3));
+
+        if(!env->settings->getSetting<bool>("Output.Console.DualSolver.Show"))
+            clp->setLogLevel(0);
+
+        // The basis stays primal feasible when only the objective function changes, so the primal simplex continues
+        // from it, while the dual simplex first has to restore dual feasibility. The dual simplex is started from
+        // scratch, since it otherwise ends at the same optimal basis.
+        auto solveSimplex = [&]()
+        {
+            if(isDualSimplex)
+            {
+                clp->allSlackBasis(true);
+                clp->dual();
+            }
+            else
+                clp->primal();
+        };
+
+        solveSimplex();
+
+        // A solve that ends with an error is repeated from scratch, since the next solves otherwise start from the same
+        // basis, e.g., a singular one
+        if(clp->isAbandoned())
+        {
+            clp->allSlackBasis(true);
+            solveSimplex();
+        }
+
+        // An optimal solution of the scaled problem can be infeasible or not optimal in the original one, and the
+        // primal simplex then continues from its basis without scaling, which usually takes a few iterations
+        auto isUnscaledProblemNotSolved = [&]()
+        {
+            return (clp->isProvenOptimal()
+                && (clp->secondaryStatus() == 2 || clp->secondaryStatus() == 3 || clp->secondaryStatus() == 4));
+        };
+
+        if(isUnscaledProblemNotSolved())
+        {
+            int scaling = clp->scalingFlag();
+            clp->scaling(0);
+            clp->primal();
+            clp->scaling(scaling);
+        }
+
+        if(clp->isProvenOptimal() && !isUnscaledProblemNotSolved())
+        {
+            lpPrimalSolution.assign(clp->primalColumnSolution(), clp->primalColumnSolution() + clp->numberColumns());
+            lpDualSolution.assign(clp->dualRowSolution(), clp->dualRowSolution() + clp->numberRows());
+            lpSolutionStatus = E_ProblemSolutionStatus::Optimal;
+        }
+        else if(clp->isProvenOptimal())
+            lpSolutionStatus = E_ProblemSolutionStatus::Numeric;
+        else if(clp->isProvenPrimalInfeasible())
+            lpSolutionStatus = E_ProblemSolutionStatus::Infeasible;
+        else if(clp->isProvenDualInfeasible())
+            lpSolutionStatus = E_ProblemSolutionStatus::Unbounded;
+        else if(clp->status() == 3)
+            lpSolutionStatus = (clp->numberIterations() >= clp->maximumIterations())
+                ? E_ProblemSolutionStatus::IterationLimit
+                : E_ProblemSolutionStatus::TimeLimit;
+        else
+            lpSolutionStatus = E_ProblemSolutionStatus::Error;
+    }
+    catch(std::exception& e)
+    {
+        env->output->outputError("        Error when solving LP problem with Clp", e.what());
+        lpSolutionStatus = E_ProblemSolutionStatus::Error;
+    }
+
+    return (lpSolutionStatus);
+}
+
 E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 {
+    if(solveLPsWithLPSolver && isLinearProgram())
+        return (solveWithLPSolver(false));
+
+    isSolvedWithLPSolver = false;
+
     E_ProblemSolutionStatus MIPSolutionStatus;
     cachedSolutionHasChanged = true;
 
@@ -773,18 +961,14 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 
             // Adding the MIP start provided, so far only if there are no special variable types included, since the MIP
             // start functionality in Cbc version 2 is unstable
-            if(MIPStart.size() > 0
-                && (env->reformulatedProblem->properties.numberOfSemiintegerVariables
-                        + env->reformulatedProblem->properties.numberOfSemicontinuousVariables
-                        + env->reformulatedProblem->properties.numberOfSpecialOrderedSets
-                    == 0))
+            if(MIPStart.size() > 0 && !hasSemiVariables() && specialOrderedSets.empty())
             {
                 cbcModel->setMIPStart(MIPStart);
 
                 // Cbc counts the completed partial start as a solution, so the solve would otherwise stop at the start
                 // when the limit is one
                 if(partialMIPStartAdded && usedSolutionLimit < 2100000000)
-                    cbcModel->setMaximumSolutions(usedSolutionLimit + 1);
+                    cbcModel->setMaximumSolutions(static_cast<int>(usedSolutionLimit) + 1);
             }
 
             // The partial start is only for this solve, the primal start is given again in the next iteration
@@ -807,7 +991,7 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
 
             osiInterface->setDblParam(OsiObjOffset, getCbcObjectiveOffset());
 
-            TerminationEventHandler eventHandler(env);
+            TerminationEventHandler eventHandler(env, isMainDualMIPSolver());
             cbcModel->passInEventHandler(&eventHandler);
 
             CbcMain1(numArguments, const_cast<const char**>(argv), *cbcModel, dummyCallback, solverData);
@@ -875,7 +1059,7 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
         }
     }
 
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible)
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && isMainDualMIPSolver())
     {
         if(env->reformulatedProblem->objectiveFunction->properties.classification
                 == E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear
@@ -913,7 +1097,8 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
     }
 
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         std::vector<std::pair<int, PairDouble>> variablesWithChangedBounds;
         bool problemUpdated = false;
@@ -1352,12 +1537,15 @@ int MIPSolverCbc::increaseSolutionLimit(int increment)
 
     this->setSolutionLimit(this->solLimit);
 
-    return (this->solLimit);
+    return (static_cast<int>(std::min<long>(this->solLimit, std::numeric_limits<int>::max())));
 }
 
 void MIPSolverCbc::setSolutionLimit(long int limit) { this->solLimit = limit; }
 
-int MIPSolverCbc::getSolutionLimit() { return (this->solLimit); }
+int MIPSolverCbc::getSolutionLimit()
+{
+    return (static_cast<int>(std::min<long>(this->solLimit, std::numeric_limits<int>::max())));
+}
 
 void MIPSolverCbc::setTimeLimit(double seconds)
 {
@@ -1374,22 +1562,22 @@ void MIPSolverCbc::setTimeLimit(double seconds)
         osiInterface->getModelPtr()->setMaximumSeconds(timeLimit);
 }
 
-void MIPSolverCbc::setCutOff(double cutOff)
+void MIPSolverCbc::setCutOff(double value)
 {
-    if(cutOff == SHOT_DBL_MAX || cutOff == SHOT_DBL_MIN)
+    if(value == SHOT_DBL_MAX || value == SHOT_DBL_MIN)
         return;
 
     // Cbc minimizes also when the problem is maximized, with the signs of the objective changed, and the cutoff is
     // on the objective it minimizes. The cutoff given already includes the tolerance Dual.MIP.CutOff.Tolerance
-    this->cutOff = isMinimizationProblem ? cutOff : -cutOff;
+    this->cutOff = isMinimizationProblem ? value : -value;
 
     env->output->outputDebug(fmt::format(
-        "        Setting cutoff value to {} for {}.", cutOff, isMinimizationProblem ? "minimization" : "maximization"));
+        "        Setting cutoff value to {} for {}.", value, isMinimizationProblem ? "minimization" : "maximization"));
 }
 
-void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double cutOff)
+void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double value)
 {
-    if(cutOff == SHOT_DBL_MAX || cutOff == SHOT_DBL_MIN)
+    if(value == SHOT_DBL_MAX || value == SHOT_DBL_MIN)
         return;
 
     try
@@ -1399,18 +1587,18 @@ void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double cutOff)
             if(isMinimizationProblem)
             {
                 osiInterface->addRow(objectiveLinearExpression, -osiInterface->getInfinity(),
-                    (cutOff - this->objectiveConstant), "CUTOFF_C");
+                    (value - this->objectiveConstant), "CUTOFF_C");
 
                 env->output->outputDebug(
-                    "        Setting cutoff constraint to " + Utilities::toString(cutOff) + " for minimization.");
+                    "        Setting cutoff constraint to " + Utilities::toString(value) + " for minimization.");
             }
             else
             {
                 osiInterface->addRow(objectiveLinearExpression, -osiInterface->getInfinity(),
-                    -1.0 * (cutOff - this->objectiveConstant), "CUTOFF_C");
+                    -1.0 * (value - this->objectiveConstant), "CUTOFF_C");
 
                 env->output->outputDebug(
-                    "        Setting cutoff constraint value to " + Utilities::toString(cutOff) + " for maximization.");
+                    "        Setting cutoff constraint value to " + Utilities::toString(value) + " for maximization.");
             }
 
             allowRepairOfConstraint.push_back(false);
@@ -1424,17 +1612,17 @@ void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double cutOff)
         {
             if(isMinimizationProblem)
             {
-                osiInterface->setRowUpper(cutOffConstraintIndex, cutOff - this->objectiveConstant);
+                osiInterface->setRowUpper(cutOffConstraintIndex, value - this->objectiveConstant);
 
                 env->output->outputDebug(
-                    "        Setting cutoff constraint value to " + Utilities::toString(cutOff) + " for minimization.");
+                    "        Setting cutoff constraint value to " + Utilities::toString(value) + " for minimization.");
             }
             else
             {
-                osiInterface->setRowUpper(cutOffConstraintIndex, -(cutOff - this->objectiveConstant));
+                osiInterface->setRowUpper(cutOffConstraintIndex, -(value - this->objectiveConstant));
 
                 env->output->outputDebug(
-                    "        Setting cutoff constraint value to " + Utilities::toString(cutOff) + " for maximization.");
+                    "        Setting cutoff constraint value to " + Utilities::toString(value) + " for maximization.");
             }
 
             modelUpdated = true;
@@ -1507,6 +1695,9 @@ double MIPSolverCbc::getObjectiveValue(int solIdx)
 
     double objectiveValue = NAN;
 
+    if(isSolvedWithLPSolver && lpPrimalSolution.empty())
+        return (objectiveValue);
+
     // Cannot trust Cbc to give the correct sign of the objective back se we recalculate it
     try
     {
@@ -1544,7 +1735,7 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
     bool allowIntegerCutRepair = env->settings->getSetting<bool>("Dual.MIP.InfeasibilityRepair.IntegerCuts");
 
     int numConstraintsBefore = osiInterface->getNumRows();
-    int constraintCounter = osiInterface->getNumRows();
+    int rowIndex = osiInterface->getNumRows();
 
     // Verify that no integer values are outside of variable bounds
     for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
@@ -1595,8 +1786,8 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
             if(osiInterface->getNumRows() > tmpNumConstraints)
             {
                 allowRepairOfConstraint.push_back(allowIntegerCutRepair);
-                integerCuts.push_back(constraintCounter);
-                constraintCounter++;
+                integerCuts.push_back(rowIndex);
+                rowIndex++;
             }
         }
         else // Integer cut for problem with general integers
@@ -1668,8 +1859,8 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
                     if(osiInterface->getNumRows() > tmpNumConstraints)
                     {
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     tmpNumConstraints = osiInterface->getNumRows();
@@ -1682,8 +1873,8 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
                     if(osiInterface->getNumRows() > tmpNumConstraints)
                     {
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     tmpNumConstraints = osiInterface->getNumRows();
@@ -1696,8 +1887,8 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
                     if(osiInterface->getNumRows() > tmpNumConstraints)
                     {
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     tmpNumConstraints = osiInterface->getNumRows();
@@ -1710,8 +1901,8 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
                     if(osiInterface->getNumRows() > tmpNumConstraints)
                     {
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     osiInterface->setContinuous(wIndex);
@@ -1733,12 +1924,12 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
             if(osiInterface->getNumRows() > tmpNumConstraints)
             {
                 allowRepairOfConstraint.push_back(allowIntegerCutRepair);
-                integerCuts.push_back(constraintCounter);
-                constraintCounter++;
+                integerCuts.push_back(rowIndex);
+                rowIndex++;
             }
         }
 
-        if(constraintCounter == numConstraintsBefore)
+        if(rowIndex == numConstraintsBefore)
         {
             env->output->outputDebug("        Integer cut not added by Cbc");
             return (false);
@@ -1760,6 +1951,9 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
 
 VectorDouble MIPSolverCbc::getVariableSolution(int solIdx)
 {
+    if(isSolvedWithLPSolver)
+        return (lpPrimalSolution);
+
     bool isMIP = getDiscreteVariableStatus();
     int numVar = cbcModel->getNumCols();
     VectorDouble solution(numVar);
@@ -1794,6 +1988,9 @@ VectorDouble MIPSolverCbc::getVariableSolution(int solIdx)
 
 int MIPSolverCbc::getNumberOfSolutions()
 {
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus == E_ProblemSolutionStatus::Optimal ? 1 : 0);
+
     int numSols = 0;
 
     try
@@ -1895,10 +2092,31 @@ PairDouble MIPSolverCbc::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverCbc::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverCbc::getConstraintDualSolution()
+{
+    if(isSolvedWithLPSolver)
+        return (lpDualSolution);
+
+    // A problem with discrete variables has no dual values
+    if(!cbcModel || !cbcModel->solver() || isProblemDiscrete)
+        return { };
+
+    auto solver = cbcModel->solver();
+    const double* values = solver->getRowPrice();
+
+    if(values == nullptr)
+        return { };
+
+    return (VectorDouble(values, values + solver->getNumRows()));
+}
+
 double MIPSolverCbc::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();
     double objVal = (isMinimizationProblem ? SHOT_DBL_MIN : SHOT_DBL_MAX);
+
+    if(isSolvedWithLPSolver)
+        return (lpSolutionStatus == E_ProblemSolutionStatus::Optimal ? getObjectiveValue() : objVal);
 
     if(!isDualBoundAvailable(getSolutionStatus(), isMIP))
         return (objVal);
@@ -1934,11 +2152,9 @@ double MIPSolverCbc::getDualObjectiveValue()
     return (objVal);
 }
 
-void MIPSolverCbc::checkParameters()
-{
-    // For stability
-    env->settings->updateSetting("Primal.Tolerance.TrustLinearConstraintValues", false);
-}
+// Primal.Tolerance.TrustLinearConstraintValues is turned off with Cbc as a recommended value in SolverSettings.cpp, so
+// that creating an auxiliary instance does not change the settings
+void MIPSolverCbc::checkParameters() { }
 
 int MIPSolverCbc::getNumberOfExploredNodes()
 {
@@ -1960,14 +2176,14 @@ int MIPSolverCbc::getNumberOfThreads()
     if(!cbcModel || !cbcModel->haveMultiThreadSupport())
         return (1);
 
-    int numberOfThreads = env->settings->getSetting<int>("Dual.MIP.NumberOfThreads");
+    int threads = env->settings->getSetting<int>("Dual.MIP.NumberOfThreads");
 
     // Cbc runs serially if zero threads are given, so the automatic number of threads is one per logical core, as
     // with the other MIP solvers
-    if(numberOfThreads == 0)
-        numberOfThreads = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+    if(threads == 0)
+        threads = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
 
-    return (numberOfThreads);
+    return (threads);
 }
 
 int CbcMessageHandler::print()

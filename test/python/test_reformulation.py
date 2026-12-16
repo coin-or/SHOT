@@ -392,12 +392,14 @@ class TestMinimumAndMaximum:
         assert solver.setProblem(problem)
         assert solver.solveProblem()
 
-        assert solver.getPrimalBound() == pytest.approx(2.5, abs=1e-5)
+        # The primal solution can be from the MIP solver, where a binary variable of an absolute value within its
+        # integrality tolerance changes the objective value by more than 1e-5
+        assert solver.getPrimalBound() == pytest.approx(2.5, abs=1e-4)
         assert solver.getCurrentDualBound() == pytest.approx(2.5, abs=1e-4)
 
         point = list(solver.getPrimalSolution().point)
-        assert point[x.index] == pytest.approx(1.5, abs=1e-5)
-        assert point[y.index] == pytest.approx(-1.0, abs=1e-5)
+        assert point[x.index] == pytest.approx(1.5, abs=1e-4)
+        assert point[y.index] == pytest.approx(-1.0, abs=1e-4)
 
         # Every pair shares the absolute value |x - y|, which is maximized and needs a binary; the outer absolute
         # value in c1 is in a convex position
@@ -704,6 +706,8 @@ class TestQuadraticDecompositions:
         return problem
 
     def solve(self, method, formulation):
+        import SHOTpy
+
         solver = make_solver(
             {
                 "Model.Reformulation.Quadratics.Strategy": 0,
@@ -716,9 +720,12 @@ class TestQuadraticDecompositions:
         names = auxiliary_variable_names(solver)
         assert solver.solveProblem()
 
+        # Ipopt refines the solution point, otherwise it is only accurate to the tolerance for accepting it
+        tolerance = 1e-6 if SHOTpy.HAS_IPOPT else solver.getDoubleSetting("Primal.Tolerance.NonlinearConstraint")
+
         point = list(solver.getPrimalSolution().point)
         for name in ("c1", "c2"):
-            assert problem.getConstraint(name).calculateNumericValue(point).error <= 1e-6
+            assert problem.getConstraint(name).calculateNumericValue(point).error <= tolerance
 
         return solver, names
 
@@ -792,6 +799,206 @@ class TestIntegerProducts:
         assert solver.getCurrentDualBound() >= expected - 1e-6
 
 
+class TestArgumentExtraction:
+    """Linear and quadratic arguments of nonlinear expressions are replaced by shared auxiliary variables."""
+
+    LEVELS = {"None": 0, "Arguments": 1, "ProductFactors": 2, "AllAffine": 3}
+    MIP_SOLVERS = {"Gurobi": 1, "Highs": 3, "Scip": 4}
+
+    # The MIP solvers that are given nonconvex quadratic constraints
+    NONCONVEX_QUADRATIC_SOLVERS = ("Gurobi", "Scip")
+
+    def make_solver(self, level, mipSolver="Highs", settings=None):
+        import SHOTpy
+
+        if not getattr(SHOTpy, "HAS_" + mipSolver.upper()):
+            pytest.skip(f"SHOT is built without {mipSolver}")
+
+        return make_solver(
+            {
+                "Model.Reformulation.NonlinearExpressions.ExtractLinearArguments": level,
+                "Dual.MIP.Solver": self.MIP_SOLVERS[mipSolver],
+                **(settings or {}),
+            }
+        )
+
+    def make_convex_problem(self, solver):
+        """A maximized objective with squares of sums, and x1 + 2*x2 in log and exp in two constraints."""
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x1, x2, x3 = (problem.addVariable(name, SHOTpy.VariableType.Real, 0.1, 2.0) for name in ("x1", "x2", "x3"))
+
+        problem.setObjective(
+            -((x1 + x2) ** 2) - (x2 - x3) ** 2 - x3 - SHOTpy.exp(x1 + x3), SHOTpy.ObjectiveDirection.Maximize
+        )
+        problem.addConstraint(SHOTpy.log(x1 + 2 * x2) + SHOTpy.log(2 * x3 + 1) >= 1.5, "c1")
+        problem.addConstraint(SHOTpy.exp(x1 + 2 * x2) + SHOTpy.exp(x1 + x3) <= 30, "c2")
+        problem.finalize()
+        return problem
+
+    def make_quadratic_problem(self, solver):
+        """x1*x2 + x3^2 is the argument of two exponentials, once with the linear term x2."""
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x1, x2, x3 = (problem.addVariable(name, SHOTpy.VariableType.Real, 0.1, 2.0) for name in ("x1", "x2", "x3"))
+
+        problem.setObjective(x1 + x2 + x3)
+        problem.addConstraint(SHOTpy.exp(x1 * x2 + x3**2) + SHOTpy.exp(x1 * x2 + x3**2 + x2) >= 20, "c1")
+        problem.addConstraint(x1 * x3 + x2 <= 5, "c2")
+        problem.finalize()
+        return problem
+
+    def count_arguments(self, solver):
+        return sum(1 for name in auxiliary_variable_names(solver) if name.startswith("s_arg_"))
+
+    @pytest.mark.parametrize("level", LEVELS.values(), ids=LEVELS.keys())
+    def test_auxiliary_variables(self, level):
+        """x1 + 2*x2 needs one auxiliary variable; 2*x3 + 1 is extracted only with all affine arguments."""
+        solver = self.make_solver(level)
+        assert solver.setProblem(self.make_convex_problem(solver))
+
+        # x1 + x2, x2 - x3, x1 + x3, x1 + 2*x2 and, with all affine arguments, 2*x3 + 1
+        assert self.count_arguments(solver) == {0: 0, 1: 4, 2: 4, 3: 5}[level], auxiliary_variable_names(solver)
+
+    @pytest.mark.parametrize("mipSolver", MIP_SOLVERS.keys())
+    @pytest.mark.parametrize("level", LEVELS.values(), ids=LEVELS.keys())
+    def test_optimal_value(self, level, mipSolver):
+        """The problem is convex, so the optimum does not depend on the extraction or on the sign reversal."""
+        values = []
+
+        for extraction in (0, level):
+            solver = self.make_solver(
+                extraction,
+                mipSolver,
+                {"Termination.ObjectiveGap.Absolute": 1e-6, "Termination.ObjectiveGap.Relative": 0.0},
+            )
+            problem = self.make_convex_problem(solver)
+            assert solver.setProblem(problem)
+            assert solver.solveProblem()
+
+            # The solution is accepted within the tolerance for nonlinear constraints
+            tolerance = solver.getDoubleSetting("Primal.Tolerance.NonlinearConstraint")
+            point = list(solver.getPrimalSolution().point)
+            for name in ("c1", "c2"):
+                assert problem.getConstraint(name).calculateNumericValue(point).error <= tolerance
+            values.append(solver.getPrimalBound())
+
+        assert values[0] == pytest.approx(values[1], abs=1e-4)
+
+    @pytest.mark.parametrize("mipSolver", MIP_SOLVERS.keys())
+    def test_quadratic_arguments(self, mipSolver):
+        """The quadratic arguments are extracted only if the MIP solver is given nonconvex quadratic constraints."""
+        solver = self.make_solver(3, mipSolver, {"Model.Reformulation.Quadratics.Strategy": 3})
+        assert solver.setProblem(self.make_quadratic_problem(solver))
+
+        reformulated = solver.getReformulatedProblem()
+        quadratic = [C.name for C in reformulated.quadraticConstraints if C.name.startswith("s_arg_")]
+
+        # x1*x2 + x3^2 and x1*x2 + x3^2 + x2 with Gurobi and SCIP, and none with HiGHS
+        assert len(quadratic) == (2 if mipSolver in self.NONCONVEX_QUADRATIC_SOLVERS else 0), str(reformulated)
+
+        solver = self.make_solver(
+            3,
+            mipSolver,
+            {
+                "Model.Reformulation.Quadratics.Strategy": 3,
+                "Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments": False,
+            },
+        )
+        assert solver.setProblem(self.make_quadratic_problem(solver))
+        assert not any(C.name.startswith("s_arg_") for C in solver.getReformulatedProblem().quadraticConstraints)
+
+    @pytest.mark.parametrize("level", LEVELS.values(), ids=LEVELS.keys())
+    def test_convexity_kept(self, level):
+        """x1/(1 + x1) is concave, but x1/w with w = 1 + x1 is not, so an argument whose variables are also in another
+        operand is not extracted. The arguments of log and exp are, and the problem stays convex."""
+        import SHOTpy
+
+        solver = self.make_solver(level)
+        problem = SHOTpy.Problem(solver)
+        x1, x2, x3 = (problem.addVariable(name, SHOTpy.VariableType.Real, 0.1, 2.0) for name in ("x1", "x2", "x3"))
+
+        problem.setObjective(x1 + x2 + x3)
+        problem.addConstraint(x1 / (1 + x1) + x2 / (1 + x2) >= 0.5, "c1")
+        problem.addConstraint(SHOTpy.log(x1 + x2 + 1) >= 0.5, "c2")
+        problem.addConstraint(SHOTpy.exp(x1 + 2 * x2) <= 30, "c3")
+        problem.finalize()
+        assert solver.setProblem(problem)
+
+        reformulated = solver.getReformulatedProblem()
+        assert reformulated.properties.convexity == SHOTpy.ProblemConvexity.Convex, str(reformulated)
+
+        # x1 + x2 + 1 and x1 + 2*x2, but not 1 + x1 and 1 + x2
+        assert self.count_arguments(solver) == (0 if level == 0 else 2), auxiliary_variable_names(solver)
+
+    def make_norm_problem(self, solver):
+        """Two convex norms of sums sharing variables, whose quadratic arguments must not be extracted."""
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x, y, z = (problem.addVariable(name, SHOTpy.VariableType.Real, 0.1, 2.0) for name in ("x", "y", "z"))
+
+        problem.setObjective(SHOTpy.sqrt((x + y) ** 2 + (y + z) ** 2) + SHOTpy.sqrt((x - z) ** 2 + y**2))
+        problem.addConstraint(x + y + z >= 1, "c")
+        problem.finalize()
+        return problem
+
+    @pytest.mark.parametrize("mipSolver", NONCONVEX_QUADRATIC_SOLVERS)
+    @pytest.mark.parametrize("level", LEVELS.values(), ids=LEVELS.keys())
+    def test_convex_quadratic_arguments(self, level, mipSolver):
+        """A quadratic equality constraint is nonconvex, so the quadratic argument of a convex expression was made
+        nonconvex by its extraction, and the problem was no longer solved to global optimality."""
+        import SHOTpy
+
+        values = []
+
+        for extraction in (0, level):
+            solver = self.make_solver(extraction, mipSolver, {"Model.Reformulation.Quadratics.Strategy": 3})
+            assert solver.setProblem(self.make_norm_problem(solver))
+
+            reformulated = solver.getReformulatedProblem()
+            assert not any(C.name.startswith("s_arg_") for C in reformulated.quadraticConstraints), str(reformulated)
+
+            assert solver.solveProblem()
+            assert solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.OptimalGlobal
+            values.append(solver.getPrimalBound())
+
+        assert values[0] == pytest.approx(values[1], abs=1e-4)
+
+
+class TestPartitionedNonlinearObjective:
+    """The partitioned terms of a nonlinear objective function are not also kept in its nonlinear expression."""
+
+    @pytest.mark.parametrize("level", [0, 1])
+    def test_monomial_and_partitioned_sum(self, level):
+        """With a monomial term, the partitioned sum exp(x1) + exp(x1 + x2) was also kept in the objective function,
+        so that it was counted twice."""
+        import SHOTpy
+
+        solver = make_solver(
+            {
+                "Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms": 0,
+                "Model.Reformulation.NonlinearExpressions.ExtractLinearArguments": level,
+            }
+        )
+        problem = SHOTpy.Problem(solver)
+        x1, x2, x3 = (problem.addVariable(name, SHOTpy.VariableType.Real, 0.5, 2.0) for name in ("x1", "x2", "x3"))
+
+        problem.setObjective(x1 * x2 * x3 + SHOTpy.exp(x1) + SHOTpy.exp(x1 + x2) - x3)
+        problem.addConstraint(x1 + x2 + x3 >= 2, "c")
+        problem.finalize()
+        assert solver.setProblem(problem)
+
+        reformulated = str(solver.getReformulatedProblem())
+        objective = reformulated.split("subject to:")[0]
+
+        assert sum(1 for name in auxiliary_variable_names(solver) if name.startswith("s_pnl_")) == 2, reformulated
+        assert "exp" not in objective, reformulated
+        assert "x1*x2*x3" in objective, reformulated
+
+
 class TestTerminationWithPrimalSolution:
     """A dual problem that becomes infeasible after a primal solution has been found does not make it infeasible."""
 
@@ -816,3 +1023,67 @@ class TestTerminationWithPrimalSolution:
         assert solver.getPrimalBound() == pytest.approx(1.1041, abs=1e-3)
         assert solver.getTerminationReason() != SHOTpy.TerminationReason.InfeasibleProblem
         assert solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.FeasibleSolution
+
+
+class TestProductsOfThreeVariablesWithoutExtraction:
+    """Products of three variables stay nonlinear when monomials and signomials are not extracted."""
+
+    EXTRACTION = {"Extracted": True, "NotExtracted": False}
+
+    def make_problem(self, solver):
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x = [problem.addVariable(f"x{i}", SHOTpy.VariableType.Real, 1.0, 2.0) for i in range(4)]
+
+        problem.setObjective(-(x[0] + x[1] + x[2] + x[3]))
+
+        # Sums of products of three variables, which share variables with each other and with the bilinear term
+        problem.addConstraint(x[0] * x[1] * x[3] + x[2] * x[3] * x[1] <= 6, "c1")
+        problem.addConstraint(x[0] * x[2] * x[3] + 2 * x[1] * x[2] - x[0] <= 7, "c2")
+        problem.finalize()
+        return problem
+
+    @pytest.mark.parametrize("extract", EXTRACTION.values(), ids=EXTRACTION.keys())
+    def test_terms_kept(self, extract):
+        """With the sums of the constraints, the products were replaced by zero, which gave empty linear constraints."""
+        import SHOTpy
+
+        solver = make_solver(
+            {
+                "Model.Reformulation.Monomials.Extract": extract,
+                "Model.Reformulation.Signomials.Extract": extract,
+            }
+        )
+        problem = self.make_problem(solver)
+
+        point = [1.0, 1.25, 1.5, 1.5]
+        c1 = problem.getConstraint("c1")
+        c2 = problem.getConstraint("c2")
+
+        assert isinstance(c1, SHOTpy.NonlinearConstraint), c1
+        assert isinstance(c2, SHOTpy.NonlinearConstraint), c2
+        assert c1.calculateNumericValue(point).functionValue == pytest.approx(1.875 + 2.8125)
+        assert c2.calculateNumericValue(point).functionValue == pytest.approx(2.25 + 3.75 - 1.0)
+
+    def test_optimal_value(self):
+        """The optimal value does not depend on whether the products are extracted."""
+        values = []
+
+        for extract in self.EXTRACTION.values():
+            solver = make_solver(
+                {
+                    "Model.Reformulation.Monomials.Extract": extract,
+                    "Model.Reformulation.Signomials.Extract": extract,
+                }
+            )
+            problem = self.make_problem(solver)
+            assert solver.setProblem(problem)
+            assert solver.solveProblem()
+
+            point = list(solver.getPrimalSolution().point)
+            for name in ("c1", "c2"):
+                assert problem.getConstraint(name).calculateNumericValue(point).error <= 1e-6
+            values.append(solver.getPrimalBound())
+
+        assert values[0] == pytest.approx(values[1], abs=1e-4)

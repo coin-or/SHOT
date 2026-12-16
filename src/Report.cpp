@@ -23,6 +23,8 @@
 
 #include "Model/Problem.h"
 
+#include <algorithm>
+
 namespace SHOT
 {
 
@@ -77,10 +79,16 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
             break;
         }
 
+        // The iterations hidden by the iteration detail are written as debug messages, so that they are shown when
+        // the console or file log level is Debug or Trace
         if(!printLine)
         {
             iterationsWithoutPrintoutCounter++;
-            return;
+
+            if(std::min(env->settings->getSetting<int>("Output.Console.LogLevel"),
+                   env->settings->getSetting<int>("Output.File.LogLevel"))
+                > static_cast<int>(E_LogLevel::Debug))
+                return;
         }
 
         if(!firstIterationHeaderPrinted)
@@ -88,15 +96,26 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
             this->outputIterationDetailHeader();
         }
 
-        if(iterationPrintoutsSinceLastHeader > 75)
+        if(printLine)
         {
-            env->output->outputInfo("");
-            this->outputIterationDetailHeader();
+            if(iterationPrintoutsSinceLastHeader > 75)
+            {
+                env->output->outputInfo("");
+                this->outputIterationDetailHeader();
+            }
+
+            iterationsWithoutPrintoutCounter = 0;
+            iterationPrintoutsSinceLastHeader++;
+            lastIterationOutputTimeStamp = env->timing->getElapsedTime("Total");
         }
 
-        iterationsWithoutPrintoutCounter = 0;
-        iterationPrintoutsSinceLastHeader++;
-        lastIterationOutputTimeStamp = env->timing->getElapsedTime("Total");
+        auto outputLine = [&](const std::string& line)
+        {
+            if(printLine)
+                env->output->outputInfo(line);
+            else
+                env->output->outputDebug(line);
+        };
 
         std::string combDualCuts = "";
 
@@ -111,7 +130,7 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
         {
             combDualCuts = fmt::format("Obj.cut: {:<4g}", primalObjectiveValue);
         }
-        else if(dualCutsAdded > 0)
+        else if(dualCutsAdded > 0 && lineType != E_IterationLineType::BoundTightening)
         {
             combDualCuts = fmt::format("{:>4d} | {:<6d}", dualCutsAdded, dualCutsTotal);
         }
@@ -136,7 +155,13 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
 
         std::string combCurrSol;
 
-        if(std::isnan(currentObjectiveValue))
+        // The numbers of tightened variables of the original problem and of the dual problem are given instead of the
+        // current solution, short enough to fit the column for up to seven digits
+        if(lineType == E_IterationLineType::BoundTightening)
+        {
+            combCurrSol = fmt::format("{:>12s} | {} in dual", fmt::format("{} vars", dualCutsAdded), dualCutsTotal);
+        }
+        else if(std::isnan(currentObjectiveValue))
         {
             combCurrSol = fmt::format("{:>12s} | {}", "", "inf.");
         }
@@ -153,14 +178,14 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
         if(lineType == E_IterationLineType::DualRepair || lineType == E_IterationLineType::DualReductionCut)
         {
             env->output->outputDebug("");
-            env->output->outputInfo(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:^13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
+            outputLine(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:^13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
                 iterationDesc, totalTime, combDualCuts, "", "", ""));
             env->output->outputDebug("");
         }
         else
         {
             env->output->outputDebug("");
-            env->output->outputInfo(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:>13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
+            outputLine(fmt::format("{:>6d}: {:<10s}{:^10.2f}{:>13s}{:>27s}{:>19s}{:<32s}", iterationNumber,
                 iterationDesc, totalTime, combDualCuts, combObjectiveValue, combObjectiveGap, combCurrSol));
             env->output->outputDebug("");
         }
@@ -420,6 +445,11 @@ void Report::outputOptionsReport()
 #ifdef HAS_HIGHS
     if(solver == ES_MIPSolver::Highs)
         dualSolver = "HiGHS";
+#endif
+
+#ifdef HAS_SCIP
+    if(solver == ES_MIPSolver::SCIP)
+        dualSolver = "SCIP";
 #endif
 
     switch(static_cast<E_SolutionStrategy>(env->results->usedSolutionStrategy))
@@ -913,6 +943,21 @@ void Report::outputProblemInstanceReport()
 
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LDLDecomposition); value > 0)
             env->output->outputInfo(fmt::format(" {:56s}{:d}", " - quadratic LDL decomposition:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LinearArgument); value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - linear arguments of nonlinear expressions:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::QuadraticArgument);
+            value > 0)
+            env->output->outputInfo(
+                fmt::format(" {:56s}{:d}", " - quadratic arguments of nonlinear expressions:", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity); value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (binary):", value));
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
+            value > 0)
+            env->output->outputInfo(fmt::format(" {:56s}{:d}", " - complementarity constraints (SOS1):", value));
     }
 }
 
@@ -1072,7 +1117,13 @@ void Report::outputSolutionReport()
             env->settings->getSetting<double>("Termination.ObjectiveGap.Relative")));
     }
 
-    if(static_cast<ES_TreeStrategy>(env->settings->getSetting<int>("Dual.TreeStrategy")) != ES_TreeStrategy::SingleTree)
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    int numberOfIterations = env->results->getNumberOfIterations();
+
+    if(numberOfIterations > 0
+        && static_cast<ES_TreeStrategy>(env->settings->getSetting<int>("Dual.TreeStrategy"))
+            != ES_TreeStrategy::SingleTree)
     {
         if(env->results->getCurrentIteration()->maxDeviation
             <= env->settings->getSetting<double>("Termination.ConstraintTolerance"))
@@ -1089,18 +1140,17 @@ void Report::outputSolutionReport()
         }
     }
 
-    ;
+    int iterationNumber = numberOfIterations > 0 ? env->results->getCurrentIteration()->iterationNumber : 0;
 
-    if(int iterLim = env->settings->getSetting<int>("Termination.IterationLimit");
-        env->results->getCurrentIteration()->iterationNumber > iterLim)
+    if(int iterLim = env->settings->getSetting<int>("Termination.IterationLimit"); iterationNumber > iterLim)
     {
-        fulfilled.push_back(fmt::format("  - iteration limit                              {} > {}",
-            env->results->getCurrentIteration()->iterationNumber, iterLim));
+        fulfilled.push_back(
+            fmt::format("  - iteration limit                              {} > {}", iterationNumber, iterLim));
     }
     else
     {
-        unfulfilled.push_back(fmt::format("  - iteration limit                              {} <= {}",
-            env->results->getCurrentIteration()->iterationNumber, iterLim));
+        unfulfilled.push_back(
+            fmt::format("  - iteration limit                              {} <= {}", iterationNumber, iterLim));
     }
 
     auto timeLimit = env->settings->getSetting<double>("Termination.TimeLimit");

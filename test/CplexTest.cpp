@@ -22,6 +22,7 @@
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Tasks/TaskCreateMIPProblem.h"
 #include "IntegerCutTestCommon.h"
+#include "UnboundedRayTestCommon.h"
 
 #include <cmath>
 #include <functional>
@@ -283,6 +284,7 @@ bool CplexExternalPrimalSolutionSingleTreeTest(std::string filename)
         solver->updateSetting("Termination.TimeLimit", 60.0);
 
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+        solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::SingleTree));
 
@@ -318,6 +320,7 @@ bool CplexExternalPrimalSolutionSingleTreeTest(std::string filename)
     solver->updateSetting("Termination.TimeLimit", 60.0);
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::SingleTree));
 
@@ -377,6 +380,7 @@ bool CplexExternalDualBoundLazyConstraintTest(std::string filename, double exter
     solver->updateSetting("Termination.TimeLimit", 60.0);
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::SingleTree));
 
@@ -444,6 +448,7 @@ bool CplexExternalDualBoundCallbackTest(std::string filename, double dualBoundTo
     solver->updateSetting("Termination.TimeLimit", 60.0);
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
 
@@ -488,6 +493,7 @@ bool CplexExternalDualBoundCallbackTest(std::string filename, double dualBoundTo
     solver->updateSetting("Termination.TimeLimit", 60.0);
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
 
@@ -640,6 +646,10 @@ bool CplexQuadraticObjectiveAndConstraintsTest()
                     solver->updateSetting(
                         "Model.Reformulation.Quadratics.Strategy", static_cast<int>(quadraticStrategy));
                     solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    // The allowance of optimality-based bounds lets the relaxation give a point that violates the
+                    // constraints within their tolerance and is better than the optimum by more than the tolerance
+                    // of the test
+                    solver->updateSetting("Model.BoundTightening.OptimalityBased.Use", false);
                     solver->updateSetting("Primal.FixedInteger.Use", false);
                     solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                     solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-8);
@@ -1158,6 +1168,10 @@ int CplexTest(int argc, char* argv[])
     case 31:
         std::cout << "Testing direct Cplex solves of nonconvex QP and MIQP models.\n";
         passed = CplexDirectNonconvexQPTest();
+        break;
+    case 32:
+        std::cout << "Testing Cplex on an infeasible LP with an unbounded ray.\n";
+        passed = unboundedRayWithoutFeasiblePoint(ES_MIPSolver::Cplex);
         break;
     default:
         passed = false;

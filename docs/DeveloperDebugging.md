@@ -74,7 +74,8 @@ introduced, or reproduce a failure in isolation instead of debugging a full
   a summary with lists of warned/failed instances. The numeric part
   selects the MIP+NLP solver combination (`1`=HiGHS+Ipopt, `2`=Gurobi+Ipopt,
   `3`=Cplex+Ipopt, `4`=Cbc+Ipopt, `5`=HiGHS+SHOT-as-NLP,
-  `6`=Gurobi+SHOT-as-NLP, `7`=Cplex+SHOT-as-NLP, `8`=Cbc+SHOT-as-NLP — this
+  `6`=Gurobi+SHOT-as-NLP, `7`=Cplex+SHOT-as-NLP, `8`=Cbc+SHOT-as-NLP,
+  `12`=SCIP+Ipopt, `13`=SCIP+SHOT-as-NLP — this
   is a fixed, hand-registered list in a `switch` statement, not every
   theoretically valid pairing; see “If this doc is stale” below). Add `-v` for verbose
   per-instance solver output:
@@ -163,8 +164,10 @@ introduced, or reproduce a failure in isolation instead of debugging a full
   (modeling, constraints, callbacks, gradients/Hessians) rather than the
   core solve algorithm, so they're more useful for API-layer bugs than
   solver-behavior ones. `Python_test_tutorial` runs the cells of the SHOTpy
-  tutorial notebook and also needs `numpy`, `matplotlib` and `ipython`, the
-  `test-requires` of the wheels in `pyproject.toml`.
+  tutorial notebooks in `docs/tutorial` and also needs `numpy`,
+  `matplotlib`, `ipython` and `pandas`, the `test-requires` of the wheels in
+  `pyproject.toml`; a notebook whose `%pip install` packages are missing is
+  skipped.
 
 ## Lessons from real debugging sessions
 
@@ -409,6 +412,22 @@ in this codebase — add to this list as you find more.
   can be redundant, and its cuts can still be valid for the feasible set (e.g.
   `-(mu^T x)^2 <= z` next to `(mu^T x)^2 <= z`). Remove the constraint from a
   copy of the model and rerun before blaming it.
+
+### Convex sets with nonconvex functions
+
+- A constraint can describe a convex set although its function is not
+  convex, e.g. the rotated second-order cone `x^2 - y*z <= 0` with
+  `y, z >= 0`, whose function has the Hessian eigenvalues 2, 1 and -1. Do not
+  mark such a constraint as convex in `properties.convexity`. ESH, ECP, the
+  polyhedral outer approximation of the bound tightening, the interior-point
+  LP and `DualSolver` take gradient cuts of the function of every constraint
+  marked convex, and these cuts are only valid at points on the boundary:
+  at `x = 1, y = z = 0` the cut is `2x <= 1`, which cuts off the feasible
+  point `x = y = z = 1`. Rewrite the constraint in the reformulated problem
+  instead, with a function that is convex, as
+  `TaskReformulateProblem::reformulateSecondOrderCone` does with a Euclidean
+  norm, so that the original problem stays nonconvex and the cuts come from
+  the convex function.
 
 ### Equality constraints and ranges
 

@@ -12,6 +12,7 @@
 
 #include <string>
 #include <memory>
+#include <optional>
 
 #include "../Enums.h"
 #include "../Structs.h"
@@ -256,6 +257,22 @@ using LinearConstraints = std::vector<LinearConstraintPtr>;
 
 std::ostream& operator<<(std::ostream& stream, LinearConstraintPtr constraint);
 
+// A second-order cone ||(f_1(x), ..., f_k(x))|| <= g(x) with affine functions f_i and g, i.e., the convex constraint
+// sqrt(f_1(x)^2 + ... + f_k(x)^2) - g(x) <= 0. It describes the same set as the constraint it is identified from,
+// within the bounds of the variables, also when the function of that constraint is not convex.
+struct SecondOrderCone
+{
+    // The affine function sum_j a_j * x_j + b
+    struct AffineFunction
+    {
+        std::vector<std::pair<double, VariablePtr>> terms;
+        double constant = 0.0;
+    };
+
+    std::vector<AffineFunction> normArguments;
+    AffineFunction upperBound;
+};
+
 class QuadraticConstraint : public LinearConstraint
 {
 public:
@@ -328,6 +345,11 @@ public:
     // Sets the convexity of the constraint from the convexity of its function and its bounds
     void updateConvexityFromBounds();
 
+    // Returns the second-order cone if the constraint is one of sum_i a_i*x_i^2 - c*y*z <= 0 (a rotated cone) or
+    // sum_i a_i*x_i^2 - c*y^2 <= 0 (a cone) with a_i > 0, c > 0 and y, z >= 0. Other terms of a derived constraint are
+    // not considered.
+    std::optional<SecondOrderCone> getSecondOrderCone() const;
+
     std::ostream& print(std::ostream& stream) const override;
 
 protected:
@@ -380,7 +402,7 @@ public:
     NonlinearConstraint(std::string constraintName, NonlinearExpressionPtr expression, double LHS, double RHS)
     {
         name = constraintName;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -392,7 +414,7 @@ public:
     {
         name = constraintName;
         quadraticTerms = quadTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -405,7 +427,7 @@ public:
     {
         name = constraintName;
         linearTerms = linTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 
@@ -419,7 +441,7 @@ public:
         name = constraintName;
         linearTerms = linTerms;
         quadraticTerms = quadTerms;
-        nonlinearExpression = expression;
+        nonlinearExpression = flattenNestedSumsAndProducts(expression);
         valueLHS = LHS;
         valueRHS = RHS;
 

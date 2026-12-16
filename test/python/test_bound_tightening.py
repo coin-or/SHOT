@@ -161,3 +161,55 @@ class TestTimeLimit:
 
         solver.solveProblem()
         assert solver.getTerminationReason() == SHOTpy.TerminationReason.TimeLimit
+
+
+class TestInfeasibility:
+    """Bound tightening that would empty the domain of a variable shows that the problem is infeasible."""
+
+    def make_problem(self, solver):
+        """x + y >= 5 cannot be fulfilled with x and y in [0, 2]; the nonlinear constraint is there since the bounds
+        of a linear problem are not tightened."""
+        import SHOTpy
+
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 2.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 2.0)
+        problem.setObjective(x)
+        problem.addConstraint(x + y >= 5, "c1")
+        problem.addConstraint(SHOTpy.exp(x) <= 100, "c2")
+        problem.finalize()
+        return problem
+
+    def test_terminates_as_infeasible(self):
+        import SHOTpy
+
+        solver = make_solver()
+        problem = self.make_problem(solver)
+
+        assert solver.setProblem(problem)
+        assert solver.solveProblem()
+
+        assert solver.getTerminationReason() == SHOTpy.TerminationReason.InfeasibleProblem
+        assert solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.InfeasibleGlobal
+        assert solver.getSolutionStatistics().numberOfIterations == 0
+        assert not solver.hasPrimalSolution()
+
+        # The bounds that would have emptied the domains are not applied
+        assert problem.getVariableUpperBound(0) == 2.0
+        assert problem.getVariableUpperBound(1) == 2.0
+
+        # The result files are written without iterations or a primal solution
+        assert '<status type="infeasible"' in solver.getResultsOSrL()
+        assert "No solution found since the problem is infeasible" in solver.getResultsSol()
+
+    def test_continues_when_turned_off(self):
+        solver = make_solver()
+        solver.updateSetting("Model.BoundTightening.TerminateIfInfeasible", False)
+        solver.updateSetting("Termination.IterationLimit", 5)
+        problem = self.make_problem(solver)
+
+        assert solver.setProblem(problem)
+        solver.solveProblem()
+
+        assert solver.getSolutionStatistics().numberOfIterations > 0
+        assert not solver.hasPrimalSolution()

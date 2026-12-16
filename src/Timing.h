@@ -13,6 +13,8 @@
 #include "Timer.h"
 
 #include <algorithm>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace SHOT
@@ -27,17 +29,18 @@ public:
 
     inline void createTimer(std::string name, std::string description) { timers.emplace_back(name, description); }
 
-    inline void startTimer(std::string name)
+    // Returns false if the timer was already running or does not exist
+    inline bool startTimer(std::string name)
     {
         auto timer = std::find_if(timers.begin(), timers.end(), [name](Timer const& T) { return (T.name == name); });
 
         if(timer == timers.end())
         {
             // env->output->outputError("Timer with name  \"" + name + "\" not found!");
-            return;
+            return (false);
         }
 
-        timer->start();
+        return (timer->start());
     }
 
     inline void stopTimer(std::string name)
@@ -80,6 +83,36 @@ public:
     }
 
     std::vector<Timer> timers;
+};
+
+// Measures the time of a scope: the timer is started unless it is already running, and stopped at the end of the scope,
+// or by stop(), only if it was started here. A nested scope with the same timer then does not stop the timer of the
+// enclosing one, and the timer is also stopped when the scope is left by an early return or an exception.
+class ScopedTimer
+{
+public:
+    ScopedTimer(TimingPtr timingPtr, std::string timerName) : timing(std::move(timingPtr)), name(std::move(timerName))
+    {
+        isStarted = timing->startTimer(name);
+    }
+
+    ~ScopedTimer() { stop(); }
+
+    ScopedTimer(const ScopedTimer&) = delete;
+    ScopedTimer& operator=(const ScopedTimer&) = delete;
+
+    inline void stop()
+    {
+        if(isStarted)
+            timing->stopTimer(name);
+
+        isStarted = false;
+    }
+
+private:
+    TimingPtr timing;
+    std::string name;
+    bool isStarted = false;
 };
 
 } // namespace SHOT

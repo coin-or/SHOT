@@ -75,6 +75,7 @@ reformulation. Common changes include:
 | Transformation | Effect |
 | --- | --- |
 | Expression partitioning | Introduces auxiliary variables and linking constraints for parts of nonlinear expressions in the objective or constraints, so that separate parts can be approximated more effectively. A nonlinear objective can become a linear expression in these auxiliary variables. |
+| Argument extraction | Replaces a linear argument of a nonlinear function, e.g., `x1 + 2*x2` in `exp(x1 + 2*x2)` or `(x1 + x2)^2`, by an auxiliary variable `s_arg_` and a linear equality constraint, so that the function is approximated in one variable and equal arguments share the variable. A square of a sum becomes a quadratic term. With a MIP solver given nonconvex quadratic constraints, quadratic arguments are extracted to quadratic equality constraints, except in convex or concave expressions such as `sqrt((x1 + x2)^2 + x3^2)`, whose convexity a nonconvex equality would lose. For the same reason, a linear argument whose variables are also in another operand of a convex or concave expression, e.g., `1 + x` in `x/(1 + x)`, is not extracted. Controlled by `Model.Reformulation.NonlinearExpressions.ExtractLinearArguments` and `ExtractQuadraticArguments`. |
 | Product reformulation | Introduces auxiliary variables and constraints for eligible bilinear terms; some products involving discrete variables can be reformulated exactly. |
 | Quadratic decomposition | Rewrites supported convex quadratic expressions using lifting variables and eigenvalue or LDL decomposition. |
 | Objective epigraph | Replaces a nonlinear objective with an auxiliary variable and a constraint linking it to the original expression. A minimized convex objective can become a linear objective plus a convex nonlinear constraint. |
@@ -100,7 +101,7 @@ Changing a setting after preparation does not rebuild the model. See
 
 Use bulk variable, constraint, and term containers instead of repeatedly merging
 one term into a large expression. The tutorial's
-[large-model chapter](tutorial/building-large-problems.ipynb) gives the APIs and
+[section on large problems](tutorial/01_getting_started.ipynb#6-building-large-problems-efficiently) gives the APIs and
 explains the cost of repeated insertion. Keep original variable indices/order
 when creating starting points, and check status and feasibility before consuming
 the returned solution.

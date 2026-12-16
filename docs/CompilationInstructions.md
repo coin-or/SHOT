@@ -71,7 +71,7 @@ compiling the submodule, configure with `-DUSE_EXTERNAL_HIGHS=on
 
 ## Installing dependencies
 
-SHOT needs at least one MIP solver (Cbc, CPLEX, Gurobi, or HiGHS). Primal NLP
+SHOT needs at least one MIP solver (Cbc, CPLEX, Gurobi, HiGHS, or SCIP). Primal NLP
 subproblems use Ipopt, Uno, CONOPT, or a GAMS NLP solver when one is enabled,
 and SHOT's built-in NLP solver otherwise.
 
@@ -91,7 +91,7 @@ Matches the packages installed in CI
 ```bash
 sudo apt-get update
 sudo apt-get install -y libc6-dev libbz2-dev zlib1g-dev liblapack-dev \
-    libnauty2-dev libopenblas-base libopenblas-dev libmumps-dev pkgconf
+    libopenblas-dev libmumps-dev pkgconf
 ```
 
 If your distro's packaged Cbc/Ipopt are too old or lack pkg-config files,
@@ -398,6 +398,35 @@ cmake -S . -B build -DUSE_EXTERNAL_HIGHS=on -DHIGHS_EXTERNAL_DIR=/opt/homebrew/o
 If Homebrew's installed version is old, run `brew upgrade highs` first —
 older HiGHS releases may lack APIs `MIPSolverHighs.cpp` relies on.
 
+**SCIP (optional)**: SHOT can also use [SCIP](https://www.scipopt.org) as MIP
+solver. It is off by default; install SCIP 10 or newer, e.g., with
+`brew install scip`, and enable it:
+
+```bash
+cmake -S . -B build -DHAS_SCIP=on -DSCIP_DIR=/opt/homebrew/opt/scip
+```
+
+`SCIP_DIR` is the installation directory of SCIP, or the directory of its
+`scip-config.cmake`. SHOT requires SCIP 10 or newer. On Linux and Windows, the
+packages of SCIP's [GitHub releases](https://github.com/scipopt/scip/releases)
+can be used, e.g., `scipoptsuite_10.1.0-1+noble_amd64.deb` for Ubuntu 24.04
+(`-DSCIP_DIR=/usr`) and `scipoptsuite-10.1.0-win-x64.zip` for Windows, whose
+`bin` directory must then be in `PATH`. SCIP's CMake configuration in these
+packages also requires the headers of GMP and MPFR, so SHOT otherwise finds
+SCIP by `include/scip/scip.h` and its library in `SCIP_DIR`. The Linux library
+contains Ipopt 3.14 and exports its symbols, so it cannot be used together
+with another Ipopt version, e.g., Ubuntu's Ipopt 3.11, in the same build;
+configure such a build with `-DHAS_IPOPT=off` or use Ipopt 3.14. It also
+needs `dgemmt_` from OpenBLAS, so on Ubuntu install `libopenblas-dev`, since
+`-lblas` otherwise links the reference BLAS. SCIP is then selected with `--mip=scip` or
+`Dual.MIP.Solver=4`. SHOT creates the SCIP problem once and changes it between
+the MIP solves; SCIP does not keep the solutions of a solve for the next one,
+where they would count towards its solution limit. SCIP runs with one thread. Quadratic
+objective functions and constraints, also nonconvex ones, are passed to SCIP,
+which solves them to global optimality; the quadratic terms of the objective
+function are given by an auxiliary variable, since SCIP's objective function
+is linear.
+
 ### Proprietary solvers (GAMS, CPLEX, Gurobi)
 
 These all require your own commercial (or free/academic) license to run,
@@ -508,6 +537,14 @@ For a broader GCC/Clang audit, add `-DSHOT_EXTRA_WARNINGS=ON` to enable
 `-Wconversion -Wsign-conversion -Wshadow -Wnon-virtual-dtor -Woverloaded-virtual`.
 This optional mode may produce substantial diagnostics in existing code; use
 `-DSHOT_WARNINGS_AS_ERRORS=OFF` to collect them all before addressing them.
+
+With MSVC, SHOT is compiled with `/W4`, which already includes conversion and
+shadowing warnings; the CI builds it with `SHOT_WARNINGS_AS_ERRORS=ON`. Four
+warnings are disabled: C4251 and C4275 (standard library types in the DLL
+interface, so users of `SHOTSolver.dll` need the same compiler and runtime),
+C4250 (inheritance via dominance, used on purpose by the NLP solvers) and C4661
+(a member that CppAD declares without defining).
+
 There is no portable "all relevant warnings" switch, and a successful build
 checks only the enabled backends and code paths. Validate both Debug and Release
 with GCC and Clang when changing portability-sensitive code.
@@ -522,6 +559,7 @@ Key options (all `option(...)` declarations live at the top of the root
 | `HAS_CPLEX` | `ON` | CPLEX MIP solver |
 | `HAS_GUROBI` | `ON` | Gurobi MIP solver |
 | `HAS_HIGHS` | `ON` | HiGHS MIP solver — like the others, optional; turn off with `-DHAS_HIGHS=off` (see “Getting the source” re: `USE_EXTERNAL_HIGHS`) |
+| `HAS_SCIP` | `OFF` | SCIP MIP solver (see “macOS (Homebrew)”), found by `SCIP_DIR` |
 | `HAS_IPOPT` | `ON` | Ipopt NLP solver |
 | `HAS_UNO` | `OFF` | Uno NLP solver (see “Installing dependencies”) — off by default because building Uno needs a Fortran compiler |
 | `HAS_GAMS` | `ON` | GAMS interface (modeling system + NLP solver) |
@@ -533,10 +571,11 @@ Key options (all `option(...)` declarations live at the top of the root
 | `SHOT_EXTRA_WARNINGS` | `OFF` | Additional GCC/Clang conversion, shadowing, and virtual-function diagnostics |
 | `COMPILE_TESTS` | `OFF` | Build the `test_runner` test suite (“Running the tests”) |
 | `GENERATE_EXE` | `ON` | Build the `./SHOT` console executable |
+| `SHOT_PRECOMPILE_HEADERS` | `ON` | Precompile the third-party and standard headers that most SHOT files include, to speed up compilation; ignored with MSVC |
 | `SIMPLE_OUTPUT_CHARS` | `OFF` | Use only ASCII characters in the console output (always on for MSVC and MinGW) |
 
 `<SOLVER>_DIR` cache variables (`CBC_DIR`, `CPLEX_DIR`, `GUROBI_DIR`,
-`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `HIGHS_EXTERNAL_DIR`) override where each
+`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `HIGHS_EXTERNAL_DIR`, `SCIP_DIR`) override where each
 dependency is searched for, as described in “Installing dependencies”.
 
 Also set `-DCMAKE_BUILD_TYPE=<Release|Debug|RelWithDebInfo>` explicitly —
@@ -576,6 +615,15 @@ This produces the `./SHOT` console executable and `libSHOTSolver` inside
 compiling HiGHS from source (`HAS_HIGHS=on`, the default) can take several
 minutes; pass `-DHAS_HIGHS=off` at configure time if you don't need it and
 want a faster build.
+
+To speed up rebuilds, install [ccache](https://ccache.dev); CMake uses it
+when it is found, unless `CMAKE_<LANG>_COMPILER_LAUNCHER` is set. Most of the
+compile time of a SHOT file is spent on the headers of Eigen, CppAD and
+spdlog, so these and some standard headers are precompiled
+(`SHOT_PRECOMPILE_HEADERS`), except with MSVC. If several build directories or worktrees share
+one cache, raise its size (`ccache -M 20G`) and set `base_dir` to a directory
+that contains them all (`ccache -o base_dir=$HOME`), so that their files
+also hit the cache of the others.
 
 If `pybind11-stubgen` is installed in the Python that CMake finds
 (`pip install pybind11-stubgen`), the build also generates the type stubs
@@ -672,6 +720,8 @@ setting is needed for these installed targets.
 For a full license, set all four environment variables before starting SHOT:
 `CONOPT_LICENSE_INT_1`, `CONOPT_LICENSE_INT_2`, `CONOPT_LICENSE_INT_3`, and
 `CONOPT_LICENSE_TEXT`. SHOT does not persist license values in model or option files.
+When SHOT is run as a GAMS solver from the GAMS distribution, it uses the GAMS/CONOPT
+license instead, if there is one, and otherwise the environment variables.
 With no license configuration, CONOPT uses demo mode. Incomplete configuration
 produces a warning. See [CONOPT licensing](https://conopt.gams.com/licensing/)
 for demo and academic eligibility and usage terms. The NLP demo limit is 1000

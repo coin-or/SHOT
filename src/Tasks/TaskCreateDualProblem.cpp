@@ -36,7 +36,7 @@ TaskCreateDualProblem::TaskCreateDualProblem(EnvironmentPtr envPtr) : TaskBase(e
         return;
     }
 
-    env->timing->startTimer("DualStrategy");
+    ScopedTimer dualTimer(env->timing, "DualStrategy");
 
     env->output->outputDebug(" Creating dual problem");
 
@@ -47,7 +47,6 @@ TaskCreateDualProblem::TaskCreateDualProblem(EnvironmentPtr envPtr) : TaskBase(e
     env->dualSolver->MIPSolver->initializeSolverSettings();
 
     env->output->outputDebug(" Dual problem created");
-    env->timing->stopTimer("DualStrategy");
 }
 
 TaskCreateDualProblem::~TaskCreateDualProblem() = default;
@@ -68,7 +67,7 @@ void TaskCreateDualProblem::run()
     // Only run this task after intialization if we want to rebuild the tree in the multi-tree strategy
     if(env->settings->getSetting<bool>("Dual.TreeStrategy.Multi.Reinitialize"))
     {
-        env->timing->startTimer("DualStrategy");
+        ScopedTimer dualTimer(env->timing, "DualStrategy");
 
         env->output->outputDebug("        Recreating dual problem");
 
@@ -81,7 +80,6 @@ void TaskCreateDualProblem::run()
         }
 
         env->output->outputDebug("        Dual problem recreated");
-        env->timing->stopTimer("DualStrategy");
     }
 }
 

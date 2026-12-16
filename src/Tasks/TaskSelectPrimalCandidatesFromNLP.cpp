@@ -53,8 +53,8 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
     EnvironmentPtr envPtr, bool useReformulatedProblem, bool isFinalPolish)
     : TaskBase(envPtr), isFinalPolish(isFinalPolish)
 {
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     if(useReformulatedProblem)
     {
@@ -72,8 +72,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
     if(env->timing->getElapsedTime("Total") >= env->settings->getSetting<double>("Termination.TimeLimit"))
     {
         env->output->outputDebug(" NLP solver not created since the time limit has been reached");
-        env->timing->stopTimer("PrimalBoundStrategyNLP");
-        env->timing->stopTimer("PrimalStrategy");
         return;
     }
 
@@ -170,15 +168,18 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 
     case(ES_PrimalNLPSolver::SHOT):
     {
-        // Always use the reformulated problem with SHOT
-        sourceProblem = env->reformulatedProblem;
-
         env->results->usedPrimalNLPSolver = ES_PrimalNLPSolver::SHOT;
-        sourceIsReformulatedProblem = true;
 
         try
         {
-            NLPSolver = std::make_shared<NLPSolverSHOT>(env, sourceProblem);
+            auto SHOTSolver = std::make_shared<NLPSolverSHOT>(env, sourceProblem);
+
+            // The hyperplanes of the nested solver are mapped to the main reformulated problem, whose auxiliary
+            // variables are not in a nested solver reformulating the original problem itself
+            if(!sourceIsReformulatedProblem)
+                SHOTSolver->reuseHyperplanes = false;
+
+            NLPSolver = SHOTSolver;
         }
         catch(const std::exception& e)
         {
@@ -198,8 +199,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 
     if(!NLPSolver)
     {
-        env->timing->stopTimer("PrimalBoundStrategyNLP");
-        env->timing->stopTimer("PrimalStrategy");
         return;
     }
 
@@ -220,6 +219,8 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         discreteVariableIndexes.push_back(V->getIndex());
     }
 
+    hasNondiscreteSpecialOrderedSetVariables = sourceProblem->hasNondiscreteSpecialOrderedSetVariables();
+
     if(env->settings->getSetting<bool>("Output.Debug.Enable"))
     {
         for(auto& V : sourceProblem->allVariables)
@@ -233,9 +234,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         NLPSolver->updateVariableLowerBound(V->getIndex(), V->lowerBound);
         NLPSolver->updateVariableUpperBound(V->getIndex(), V->upperBound);
     }
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 }
 
 TaskSelectPrimalCandidatesFromNLP::~TaskSelectPrimalCandidatesFromNLP() = default;
@@ -274,13 +272,10 @@ void TaskSelectPrimalCandidatesFromNLP::run()
         return;
     }
 
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     solveFixedNLP();
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("PrimalStrategy");
 
     return;
 }
@@ -394,6 +389,17 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             }
         }
 
+        // The variables of the special ordered sets that are not chosen in the candidate are fixed to zero as well,
+        // since the NLP solver does not know the sets, and its solution would otherwise not fulfill them
+        VectorInteger fixedVariableIndexes(discreteVariableIndexes);
+
+        if(sourceProblem->properties.numberOfSpecialOrderedSets > 0)
+        {
+            auto zeroVariables = sourceProblem->getSpecialOrderedSetZeroVariables(CAND.point);
+            fixedVariableIndexes.insert(fixedVariableIndexes.end(), zeroVariables.begin(), zeroVariables.end());
+            fixedVariableValues.resize(fixedVariableIndexes.size(), 0.0);
+        }
+
         bool useContinuousWarmstart
             = !isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.Warmstart");
 
@@ -403,8 +409,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         {
             VectorDouble warmstartPoint(CAND.point);
 
-            for(size_t k = 0; k < discreteVariableIndexes.size(); k++)
-                warmstartPoint.at(discreteVariableIndexes.at(k)) = fixedVariableValues.at(k);
+            for(size_t k = 0; k < fixedVariableIndexes.size(); k++)
+                warmstartPoint.at(fixedVariableIndexes.at(k)) = fixedVariableValues.at(k);
 
             if(!hasFiniteFunctionValues(warmstartPoint))
             {
@@ -419,7 +425,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             // Only the discrete variables have a starting point, so that the solution does not depend on the
             // previous NLP problem solved
             NLPSolver->clearStartingPoint();
-            NLPSolver->setStartingPoint(discreteVariableIndexes, fixedVariableValues);
+            NLPSolver->setStartingPoint(fixedVariableIndexes, fixedVariableValues);
         }
         else
         {
@@ -431,6 +437,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                 startingPointIndexes.at(V->getIndex()) = V->getIndex();
                 startingPointValues.at(V->getIndex()) = CAND.point.at(V->getIndex());
             }
+
+            for(size_t k = discreteVariableIndexes.size(); k < fixedVariableIndexes.size(); k++)
+                startingPointValues.at(fixedVariableIndexes.at(k)) = 0.0;
 
             if(env->settings->getSetting<bool>("Output.Debug.Enable"))
             {
@@ -444,7 +453,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             NLPSolver->setStartingPoint(startingPointIndexes, startingPointValues);
         }
 
-        NLPSolver->fixVariables(discreteVariableIndexes, fixedVariableValues);
+        NLPSolver->fixVariables(fixedVariableIndexes, fixedVariableValues);
 
         if(env->settings->getSetting<bool>("Output.Debug.Enable"))
         {
@@ -469,7 +478,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                 "         Retrying fixed NLP problem without warm start for continuous variables.");
 
             NLPSolver->clearStartingPoint();
-            NLPSolver->setStartingPoint(discreteVariableIndexes, fixedVariableValues);
+            NLPSolver->setStartingPoint(fixedVariableIndexes, fixedVariableValues);
 
             solvestatus = NLPSolver->solveProblem();
             env->solutionStatistics.numberOfProblemsFixedNLP++;
@@ -920,6 +929,15 @@ void TaskSelectPrimalCandidatesFromNLP::createSupportingHyperplanes(
 
 void TaskSelectPrimalCandidatesFromNLP::createIntegerCut(VectorDouble variableSolution)
 {
+    // The fixed NLP problem also has the choices in the special ordered sets fixed, but an integer cut can only
+    // exclude the combination of the discrete variables, and would then also exclude the other choices in the sets
+    if(hasNondiscreteSpecialOrderedSetVariables)
+    {
+        env->output->outputDebug("         No integer cut: the discrete variables do not determine the choices in the "
+                                 "special ordered sets.");
+        return;
+    }
+
     bool withinBounds = true;
 
     assert(variableSolution.size() == env->reformulatedProblem->variableLowerBounds.size());
@@ -965,7 +983,7 @@ void TaskSelectPrimalCandidatesFromNLP::createIntegerCut(VectorDouble variableSo
     integerCut.variableIndexes = discreteVariableIndexes;
 
     for(auto& I : discreteVariableIndexes)
-        integerCut.variableValues.push_back(round(variableSolution.at(I)));
+        integerCut.variableValues.push_back(static_cast<int>(std::round(variableSolution.at(I))));
 
     env->dualSolver->addIntegerCut(integerCut);
 }

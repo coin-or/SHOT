@@ -5,11 +5,19 @@ set(CMAKE_CXX_STANDARD 17)
 # The main groups of tests, there should be a file matching the name +"test".cpp
 # in the test directory
 set(cpptests Model Settings MIPCapabilities PrimalNLP)
-set(MIPCapabilities_parts 1 2 3 4 5 6)
-set(PrimalNLP_parts 1 2)
+set(MIPCapabilities_parts
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+)
+set(PrimalNLP_parts 1 2 4)
 
 if(HAS_IPOPT)
-    list(APPEND PrimalNLP_parts 3)
+    list(APPEND PrimalNLP_parts 3 5)
 endif()
 
 add_test(
@@ -50,7 +58,6 @@ set(Model_parts
     27
     28
     29
-    30
     31
     32
     33
@@ -97,7 +104,25 @@ set(Model_parts
     74
     75
     76
+    77
+    78
+    79
+    80
+    81
+    82
+    83
+    84
+    85
+    86
+    87
+    88
+    89
 ) # The different parts of each test (if any)
+
+# Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
+if(HAS_IPOPT)
+    list(APPEND Model_parts 30)
+endif()
 
 set(Settings_parts
     1
@@ -166,6 +191,7 @@ if(HAS_CPLEX)
         29
         30
         31
+        32
     )
     set(cpptests ${cpptests} Cplex)
 endif()
@@ -194,12 +220,39 @@ if(HAS_GUROBI)
         20
         21
         22
+        23
     )
     set(cpptests ${cpptests} Gurobi)
 endif()
 
 if(HAS_HIGHS)
     set(Highs_parts
+        1
+        2
+        3
+        4
+        6
+        7
+        8
+        9
+        10
+        11
+        12
+        13
+        14
+        15
+        16
+    )
+    # Integer cuts are added for fixed-integer NLP problems that the NLP solver finds infeasible, which SHOT itself
+    # cannot do for the nonconvex NLP problems of the instance
+    if(HAS_IPOPT)
+        list(APPEND Highs_parts 5)
+    endif()
+    set(cpptests ${cpptests} Highs)
+endif()
+
+if(HAS_SCIP)
+    set(SCIP_parts
         1
         2
         3
@@ -215,8 +268,14 @@ if(HAS_HIGHS)
         13
         14
         15
+        16
+        17
+        18
+        19
+        20
+        21
     )
-    set(cpptests ${cpptests} Highs)
+    set(cpptests ${cpptests} SCIP)
 endif()
 
 if(HAS_GAMS)
@@ -277,6 +336,27 @@ set(DualBound_parts
 )
 set(cpptests ${cpptests} DualBound)
 
+set(OBBT_parts
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+    8
+    9
+    10
+    11
+    12
+    13
+    14
+    15
+    16
+    17
+)
+set(cpptests ${cpptests} OBBT)
+
 set(Determinism_parts 1 2 3)
 set(cpptests ${cpptests} Determinism)
 
@@ -310,7 +390,6 @@ set(Solver_parts
     27
     28
     29
-    30
     31
     32
     33
@@ -331,10 +410,16 @@ set(Solver_parts
     49
     50
     51
-    53
+    54
+    55
+    56
+    57
+    58
+    59
 )
+# These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
-    list(APPEND Solver_parts 46)
+    list(APPEND Solver_parts 30 46 53)
 endif()
 if(HAS_GUROBI)
     list(APPEND Solver_parts 52)
@@ -472,6 +557,12 @@ endif()
 if(HAS_CBC)
     list(APPEND Instance_parts 8)
 endif()
+if(HAS_SCIP AND HAS_IPOPT)
+    list(APPEND Instance_parts 12)
+endif()
+if(HAS_SCIP)
+    list(APPEND Instance_parts 13)
+endif()
 if(Instance_parts)
     set(cpptests ${cpptests} Instance)
 endif()
@@ -534,6 +625,9 @@ if(WIN32)
 endif()
 if(HAS_HIGHS)
     target_link_libraries(${TEST_EXE_NAME} highs::highs)
+endif()
+if(HAS_SCIP)
+    target_link_libraries(${TEST_EXE_NAME} ${SCIP_LIBRARIES})
 endif()
 if(HAS_CBC)
     target_link_libraries(${TEST_EXE_NAME} CBC::CBC)
@@ -644,6 +738,16 @@ foreach(cpptest ${cpptests})
     endforeach()
 endforeach()
 
+# The executable writes only its version with --version and -v
+if(TARGET SHOT)
+    add_test(NAME Executable_Version COMMAND $<TARGET_FILE:SHOT> --version)
+    add_test(NAME Executable_VersionShort COMMAND $<TARGET_FILE:SHOT> -v)
+    set_tests_properties(
+        Executable_Version Executable_VersionShort PROPERTIES PASS_REGULAR_EXPRESSION
+                                                              "^SHOT ${PROJECT_VERSION}${SHOT_VERSION_SUFFIX}\n$"
+    )
+endif()
+
 # Copies the data files to the test directory
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/data ${CMAKE_CURRENT_BINARY_DIR}/data
@@ -697,7 +801,7 @@ if(TARGET SHOTpy)
                     Python_${pytest_file}
                     PROPERTIES
                         ENVIRONMENT
-                        "PYTHONPATH=${CMAKE_BINARY_DIR};SHOT_TUTORIAL_NOTEBOOK=${PROJECT_SOURCE_DIR}/docs/SHOTpy_Tutorial.ipynb"
+                        "PYTHONPATH=${CMAKE_BINARY_DIR};SHOT_TUTORIAL_FOLDER=${PROJECT_SOURCE_DIR}/docs/tutorial"
                         FAIL_REGULAR_EXPRESSION
                         "FAILED;ERROR"
                         SKIP_RETURN_CODE
@@ -726,7 +830,7 @@ if(TARGET SHOTpy)
                             ${gams_test}
                             PROPERTIES
                                 ENVIRONMENT
-                                "PYTHONPATH=${CMAKE_BINARY_DIR};SHOT_TUTORIAL_NOTEBOOK=${PROJECT_SOURCE_DIR}/docs/SHOTpy_Tutorial.ipynb"
+                                "PYTHONPATH=${CMAKE_BINARY_DIR};SHOT_TUTORIAL_FOLDER=${PROJECT_SOURCE_DIR}/docs/tutorial"
                                 FAIL_REGULAR_EXPRESSION
                                 "FAILED;ERROR"
                                 SKIP_RETURN_CODE

@@ -26,11 +26,7 @@
 namespace SHOT
 {
 
-TaskSelectHyperplanesESH::TaskSelectHyperplanesESH(EnvironmentPtr envPtr) : TaskBase(envPtr)
-{
-    env->timing->startTimer("DualCutGenerationRootSearch");
-    env->timing->stopTimer("DualCutGenerationRootSearch");
-}
+TaskSelectHyperplanesESH::TaskSelectHyperplanesESH(EnvironmentPtr envPtr) : TaskBase(envPtr) { }
 
 TaskSelectHyperplanesESH::~TaskSelectHyperplanesESH() = default;
 
@@ -105,7 +101,7 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
     env->output->outputDebug("        Selecting separating hyperplanes using the ESH method:");
 
-    env->timing->startTimer("DualCutGenerationRootSearch");
+    ScopedTimer rootSearchTimer(env->timing, "DualCutGenerationRootSearch");
 
     if(env->dualSolver->interiorPts.size() == 0)
     {
@@ -115,7 +111,6 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
         env->output->outputDebug("         Adding cutting plane since no interior point is known.");
         tSelectHPPts->run(solPoints);
 
-        env->timing->stopTimer("DualCutGenerationRootSearch");
         return;
     }
     else if(env->solutionStatistics.numberOfIterationsWithDualStagnation > 2
@@ -127,7 +122,6 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
         env->output->outputDebug("         Adding cutting plane since the dual has stagnated.");
         tSelectHPPts->run(solPoints);
 
-        env->timing->stopTimer("DualCutGenerationRootSearch");
         return;
     }
 
@@ -198,11 +192,13 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
                 if(numericConstraintValuesConvex.size() > 0)
                 {
-                    selectedNumericValues.emplace_back(i, j, numericConstraintValuesConvex);
+                    selectedNumericValues.emplace_back(
+                        static_cast<int>(i), static_cast<int>(j), numericConstraintValuesConvex);
                 }
 
                 if(numericConstraintValuesAll.size() > 0)
-                    nonconvexSelectedNumericValues.emplace_back(i, j, numericConstraintValuesAll);
+                    nonconvexSelectedNumericValues.emplace_back(
+                        static_cast<int>(i), static_cast<int>(j), numericConstraintValuesAll);
             }
         }
         else
@@ -244,15 +240,16 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
                     if(NCV.constraint->properties.convexity != E_Convexity::Convex)
                     {
-                        auto numericConstraintValues = NumericConstraintValues();
-                        numericConstraintValues.push_back(NCV);
-                        nonconvexSelectedNumericValues.emplace_back(i, j, numericConstraintValues);
+                        auto nonconvexValues = NumericConstraintValues();
+                        nonconvexValues.push_back(NCV);
+                        nonconvexSelectedNumericValues.emplace_back(
+                            static_cast<int>(i), static_cast<int>(j), nonconvexValues);
                         continue;
                     }
 
-                    auto numericConstraintValues = NumericConstraintValues();
-                    numericConstraintValues.push_back(NCV);
-                    selectedNumericValues.emplace_back(i, j, numericConstraintValues);
+                    auto selectedValues = NumericConstraintValues();
+                    selectedValues.push_back(NCV);
+                    selectedNumericValues.emplace_back(static_cast<int>(i), static_cast<int>(j), selectedValues);
                 }
             }
         }
@@ -283,18 +280,15 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
             try
             {
-                env->timing->startTimer("DualCutGenerationRootSearch");
                 auto xNewc = env->rootsearchMethod->findZero(env->dualSolver->interiorPts.at(interiorPtIndex)->point,
                     solPoints.at(solutionPtIndex).point, rootMaxIter, rootTerminationTolerance, currentConstraints,
                     true);
 
-                env->timing->stopTimer("DualCutGenerationRootSearch");
                 internalPoint = xNewc.first;
                 externalPoint = xNewc.second;
             }
             catch(std::exception&)
             {
-                env->timing->stopTimer("DualCutGenerationRootSearch");
                 externalPoint = solPoints.at(solutionPtIndex).point;
 
                 env->output->outputDebug(
@@ -410,18 +404,15 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
                 try
                 {
-                    env->timing->startTimer("DualCutGenerationRootSearch");
                     auto xNewc = env->rootsearchMethod->findZero(
                         env->dualSolver->interiorPts.at(interiorPtIndex)->point, solPoints.at(solutionPtIndex).point,
                         rootMaxIter, rootTerminationTolerance, currentConstraint, true);
 
-                    env->timing->stopTimer("DualCutGenerationRootSearch");
                     internalPoint = xNewc.first;
                     externalPoint = xNewc.second;
                 }
                 catch(std::exception&)
                 {
-                    env->timing->stopTimer("DualCutGenerationRootSearch");
                     externalPoint = solPoints.at(solutionPtIndex).point;
 
                     env->output->outputDebug(
@@ -555,18 +546,15 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
                 try
                 {
-                    env->timing->startTimer("DualCutGenerationRootSearch");
                     auto xNewc = env->rootsearchMethod->findZero(
                         env->dualSolver->interiorPts.at(interiorPtIndex)->point, solPoints.at(solutionPtIndex).point,
                         rootMaxIter, rootTerminationTolerance, currentConstraints, true);
 
-                    env->timing->stopTimer("DualCutGenerationRootSearch");
                     internalPoint = xNewc.first;
                     externalPoint = xNewc.second;
                 }
                 catch(std::exception&)
                 {
-                    env->timing->stopTimer("DualCutGenerationRootSearch");
                     externalPoint = solPoints.at(solutionPtIndex).point;
 
                     env->output->outputDebug(
@@ -675,19 +663,16 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
 
                     try
                     {
-                        env->timing->startTimer("DualCutGenerationRootSearch");
                         auto xNewc
                             = env->rootsearchMethod->findZero(env->dualSolver->interiorPts.at(interiorPtIndex)->point,
                                 solPoints.at(solutionPtIndex).point, rootMaxIter, rootTerminationTolerance,
                                 currentConstraint, true);
 
-                        env->timing->stopTimer("DualCutGenerationRootSearch");
                         internalPoint = xNewc.first;
                         externalPoint = xNewc.second;
                     }
                     catch(std::exception&)
                     {
-                        env->timing->stopTimer("DualCutGenerationRootSearch");
                         externalPoint = solPoints.at(solutionPtIndex).point;
 
                         env->output->outputDebug(
@@ -829,8 +814,6 @@ void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
                                              "point.",
             numberOfDeviatingValues, numberOfValuesAlreadyCut));
     }
-
-    env->timing->stopTimer("DualCutGenerationRootSearch");
 }
 
 std::string TaskSelectHyperplanesESH::getType()

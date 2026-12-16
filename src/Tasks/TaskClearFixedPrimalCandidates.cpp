@@ -22,13 +22,10 @@ TaskClearFixedPrimalCandidates::~TaskClearFixedPrimalCandidates() = default;
 
 void TaskClearFixedPrimalCandidates::run()
 {
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     env->primalSolver->fixedPrimalNLPCandidates.clear();
-
-    env->timing->stopTimer("PrimalBoundStrategyNLP");
-    env->timing->stopTimer("DualStrategy");
 }
 
 std::string TaskClearFixedPrimalCandidates::getType()

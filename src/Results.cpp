@@ -11,6 +11,7 @@
 #include "Results.h"
 
 #include <algorithm>
+#include <iomanip>
 #include <limits>
 
 #include "Callback.h"
@@ -600,11 +601,16 @@ std::string Results::getResultsOSrL()
     otherNode->SetAttribute("description", "The primal bound for the objective");
     otherResultsNode->InsertEndChild(otherNode);
 
-    otherNode = osrlDocument.NewElement("other");
-    otherNode->SetAttribute("name", "MaxConstraintError");
-    otherNode->SetAttribute("value", getCurrentIteration()->maxDeviation);
-    otherNode->SetAttribute("description", "The maximal constraint error");
-    otherResultsNode->InsertEndChild(otherNode);
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    if(getNumberOfIterations() > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "MaxConstraintError");
+        otherNode->SetAttribute("value", getCurrentIteration()->maxDeviation);
+        otherNode->SetAttribute("description", "The maximal constraint error");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
 
     otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "AbsoluteOptimalityGap");
@@ -740,6 +746,13 @@ std::string Results::getResultsOSrL()
     if(dualSolver == ES_MIPSolver::Highs)
     {
         dualSolverName = "HiGHS";
+    }
+#endif
+
+#ifdef HAS_SCIP
+    if(dualSolver == ES_MIPSolver::SCIP)
+    {
+        dualSolverName = "SCIP";
     }
 #endif
 
@@ -959,6 +972,42 @@ std::string Results::getResultsOSrL()
         otherResultsNode->InsertEndChild(otherNode);
     }
 
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::LinearArgument); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfLinearArgumentReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Linear arguments of nonlinear expressions reformulated");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::QuadraticArgument); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfQuadraticArgumentReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Quadratic arguments of nonlinear expressions reformulated");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::Complementarity); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfComplementarityReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Complementarity constraints reformulated with a binary variable");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfComplementaritySOS1Reformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Complementarity constraints reformulated as special ordered sets");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
     generalNode->InsertFirstChild(otherResultsNode);
 
     osrlNode->InsertFirstChild(generalNode);
@@ -985,7 +1034,6 @@ std::string Results::getResultsOSrL()
     osrlNode->InsertEndChild(jobNode);
 
     auto optimizationNode = osrlDocument.NewElement("optimization");
-    optimizationNode->SetAttribute("numberOfSolutions", (int)primalSolutions.size());
     optimizationNode->SetAttribute("numberOfVariables", env->problem->properties.numberOfVariables);
     optimizationNode->SetAttribute("numberOfConstraints",
         env->problem->properties.numberOfNumericConstraints - env->problem->properties.numberOfAddedLinearizations);
@@ -993,7 +1041,7 @@ std::string Results::getResultsOSrL()
 
     auto solutionNode = osrlDocument.NewElement("solution");
 
-    int numPrimalSols = primalSolutions.size();
+    int numPrimalSols = static_cast<int>(primalSolutions.size());
 
     int numSaveSolutions = std::min(env->settings->getSetting<int>("Output.SaveNumberOfSolutions"), numPrimalSols);
 
@@ -1042,7 +1090,7 @@ std::string Results::getResultsOSrL()
     else if(this->terminationReason == E_TerminationReason::InfeasibleProblem)
     {
         statusNode->SetAttribute("type", "infeasible");
-        statusNode->SetAttribute("description", "No solution found since dual problem is infeasible");
+        statusNode->SetAttribute("description", "No solution found since the problem is infeasible");
 
         if(terminationReasonDescription != "")
         {
@@ -1266,6 +1314,13 @@ std::string Results::getResultsOSrL()
         optimizationNode->InsertEndChild(solutionNode);
     }
 
+    // Without a primal solution, e.g., for an infeasible problem, a solution element only has the status
+    if(numSaveSolutions == 0)
+        optimizationNode->InsertEndChild(solutionNode);
+
+    // The number of solution elements written, as in the OSrL schema
+    optimizationNode->SetAttribute("numberOfSolutions", std::max(numSaveSolutions, 1));
+
     osrlNode->InsertEndChild(optimizationNode);
 
     XMLPrinter printer;
@@ -1344,6 +1399,9 @@ std::string Results::getResultsTrace()
         break;
     case(ES_MIPSolver::Highs):
         ss << "HIGHS";
+        break;
+    case(ES_MIPSolver::SCIP):
+        ss << "SCIP";
         break;
     default:
         ss << "NONE";
@@ -1500,7 +1558,7 @@ std::string Results::getResultsSol()
     else if(this->terminationReason == E_TerminationReason::InfeasibleProblem)
     {
         status = "200";
-        description = "No solution found since dual problem is infeasible";
+        description = "No solution found since the problem is infeasible";
     }
     else if(this->terminationReason == E_TerminationReason::UnboundedProblem)
     {
@@ -1580,6 +1638,9 @@ std::string Results::getResultsSol()
     case(ES_MIPSolver::Highs):
         MIPSolverName = "HiGHS";
         break;
+    case(ES_MIPSolver::SCIP):
+        MIPSolverName = "SCIP";
+        break;
     default:
         break;
     }
@@ -1645,7 +1706,7 @@ std::optional<IterationPtr> Results::getLastFeasibleIteration()
     return iteration;
 }
 
-int Results::getNumberOfIterations() { return (iterations.size()); }
+int Results::getNumberOfIterations() { return (static_cast<int>(iterations.size())); }
 
 double Results::getPrimalBound()
 {

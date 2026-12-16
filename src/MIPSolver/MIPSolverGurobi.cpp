@@ -21,6 +21,9 @@
 #include "../Utilities.h"
 
 #include "../Model/Problem.h"
+#ifdef HAS_GAMS
+#include "../ModelingSystem/ModelingSystemGAMS.h"
+#endif
 
 namespace SHOT
 {
@@ -58,6 +61,10 @@ bool MIPSolverGurobi::initializeProblem()
         // Start an empty environment with console output off, so that the licence messages are not printed
         GRBEnv env = GRBEnv(true);
         env.set(GRB_IntParam_LogToConsole, 0);
+#ifdef HAS_GAMS
+        if(auto modelingSystemGAMS = std::dynamic_pointer_cast<ModelingSystemGAMS>(this->env->modelingSystem))
+            modelingSystemGAMS->setGurobiLicense(env);
+#endif
         env.start();
 
         gurobiModel = std::make_shared<GRBModel>(env);
@@ -220,6 +227,41 @@ bool MIPSolverGurobi::finalizeObjective(bool isMinimize, double constant)
     return (true);
 }
 
+bool MIPSolverGurobi::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    try
+    {
+        // The basis stays primal feasible when only the objective function changes, so the primal simplex continues
+        // from it, while the dual simplex first has to restore dual feasibility
+        if(!isProblemDiscrete)
+            gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_PRIMAL);
+
+        // The coefficients changed temporarily for an unbounded dual problem are not restored over the new ones
+        objectiveCoefficientsToRestore.clear();
+
+        objectiveLinearExpression = GRBLinExpr(constant);
+        objectiveQuadraticExpression = GRBQuadExpr(0);
+
+        for(auto& T : terms)
+            objectiveLinearExpression += T.value * gurobiModel->getVar(T.index);
+
+        // Replaces all the coefficients, and Gurobi keeps the basis
+        gurobiModel->setObjective(objectiveLinearExpression, isMinimize ? GRB_MINIMIZE : GRB_MAXIMIZE);
+        isMinimizationProblem = isMinimize;
+        modelUpdated = true;
+    }
+    catch(GRBException& e)
+    {
+        env->output->outputError("        Gurobi exception caught when replacing objective function: ", e.getMessage());
+        return (false);
+    }
+
+    return (true);
+}
+
 bool MIPSolverGurobi::initializeConstraint()
 {
     constraintTermIndexes.clear();
@@ -270,8 +312,8 @@ bool MIPSolverGurobi::finalizeConstraint(std::string name, double valueLHS, doub
             constraintTermVariables.push_back(gurobiModel->getVar(variableIndex));
 
         GRBLinExpr linearExpression;
-        linearExpression.addTerms(
-            constraintTermCoefficients.data(), constraintTermVariables.data(), constraintTermVariables.size());
+        linearExpression.addTerms(constraintTermCoefficients.data(), constraintTermVariables.data(),
+            static_cast<int>(constraintTermVariables.size()));
 
         if(constant != 0.0)
             linearExpression += constant;
@@ -304,7 +346,7 @@ bool MIPSolverGurobi::finalizeConstraint(std::string name, double valueLHS, doub
             GRBQuadExpr quadraticExpression(linearExpression);
             quadraticExpression.addTerms(constraintQuadraticCoefficients.data(),
                 constraintQuadraticFirstVariables.data(), constraintQuadraticSecondVariables.data(),
-                constraintQuadraticCoefficients.size());
+                static_cast<int>(constraintQuadraticCoefficients.size()));
 
             if(valueLHS == valueRHS)
             {
@@ -350,7 +392,7 @@ bool MIPSolverGurobi::finalizeProblem()
             int setSolLimit;
             bool discreteVariablesActivated = getDiscreteVariableStatus();
 
-            if(env->results->getNumberOfIterations() > 0)
+            if(isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
             {
                 setSolLimit = env->results->getCurrentIteration()->usedMIPSolutionLimit;
                 discreteVariablesActivated = env->results->getCurrentIteration()->isMIP();
@@ -492,6 +534,9 @@ int MIPSolverGurobi::addLinearConstraint(
 
 bool MIPSolverGurobi::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
 {
+    // A special ordered set makes the problem discrete, also without discrete variables
+    isProblemDiscrete = true;
+
     try
     {
         std::vector<GRBVar> variables;
@@ -509,7 +554,7 @@ bool MIPSolverGurobi::addSpecialOrderedSet(E_SOSType type, VectorInteger variabl
 
         assert(variableWeights.size() == variableIndexes.size());
 
-        gurobiModel->addSOS(variables.data(), variableWeights.data(), variables.size(),
+        gurobiModel->addSOS(variables.data(), variableWeights.data(), static_cast<int>(variables.size()),
             (type == E_SOSType::One) ? GRB_SOS_TYPE1 : GRB_SOS_TYPE2);
     }
     catch(GRBException& e)
@@ -593,7 +638,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
 
                 if(gurobiModel->get(GRB_IntAttr_NumConstrs) > tmpNumConstraints)
                 {
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     allowRepairOfConstraint.push_back(false);
                 }
 
@@ -604,7 +649,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
 
                 if(gurobiModel->get(GRB_IntAttr_NumConstrs) > tmpNumConstraints)
                 {
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     allowRepairOfConstraint.push_back(false);
                 }
 
@@ -615,7 +660,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
 
                 if(gurobiModel->get(GRB_IntAttr_NumConstrs) > tmpNumConstraints)
                 {
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     allowRepairOfConstraint.push_back(false);
                 }
 
@@ -626,7 +671,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
 
                 if(gurobiModel->get(GRB_IntAttr_NumConstrs) > tmpNumConstraints)
                 {
-                    integerCuts.push_back(numConstraintsBefore + index);
+                    integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
                     allowRepairOfConstraint.push_back(false);
                 }
             }
@@ -640,7 +685,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
 
         if(gurobiModel->get(GRB_IntAttr_NumConstrs) > tmpNumConstraints)
         {
-            integerCuts.push_back(numConstraintsBefore + index);
+            integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
             allowRepairOfConstraint.push_back(allowIntegerCutRepair);
         }
 
@@ -712,8 +757,7 @@ int MIPSolverGurobi::getNumberOfSolutions()
 void MIPSolverGurobi::activateDiscreteVariables(bool activate)
 {
 
-    if(env->reformulatedProblem->properties.numberOfSemiintegerVariables > 0
-        || env->reformulatedProblem->properties.numberOfSemicontinuousVariables > 0)
+    if(hasSemiVariables())
         return;
 
     if(activate)
@@ -841,6 +885,30 @@ void MIPSolverGurobi::restoreObjectiveCoefficients()
     objectiveCoefficientsToRestore.clear();
 }
 
+E_ProblemSolutionStatus MIPSolverGurobi::solveLPProblemWithDualSimplex()
+{
+    if(isProblemDiscrete)
+        return (E_ProblemSolutionStatus::Error);
+
+    try
+    {
+        // The basis is cleared, since the dual simplex otherwise ends at the same optimal basis with the same dual
+        // values
+        gurobiModel->reset();
+        gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_DUAL);
+
+        auto status = solveProblem();
+
+        gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_PRIMAL);
+        return (status);
+    }
+    catch(GRBException& e)
+    {
+        env->output->outputError("        Error when solving LP problem with the dual simplex", e.getMessage());
+        return (E_ProblemSolutionStatus::Error);
+    }
+}
+
 E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
 {
     E_ProblemSolutionStatus MIPSolutionStatus;
@@ -855,6 +923,9 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
             gurobiModel->update();
             modelUpdated = false;
         }
+        if(gurobiCallback)
+            gurobiCallback->isForMainDualMIPSolver = isMainDualMIPSolver();
+
         gurobiModel->setCallback(gurobiCallback.get());
         gurobiModel->optimize();
 
@@ -875,12 +946,14 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
     // can report a bounded problem as infeasible or unbounded, e.g., the minimax problem, whose objective variable has
     // a large lower bound, so this and the problems solved before the main iterations are solved again to find out
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
-        && (env->results->getNumberOfIterations() == 0 || env->dualSolver->isDualProblemExact()))
+        && (!isMainDualMIPSolver() || env->results->getNumberOfIterations() == 0
+            || env->dualSolver->isDualProblemExact()))
     {
         MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
     }
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         std::vector<PairIndexValue> originalObjectiveCoefficients;
         bool problemUpdated = false;
@@ -967,15 +1040,52 @@ E_ProblemSolutionStatus MIPSolverGurobi::resolveInfeasibleOrUnbounded(E_ProblemS
 {
     try
     {
-        if(gurobiModel->get(GRB_IntAttr_Status) != GRB_INF_OR_UNBD)
+        int gurobiStatus = gurobiModel->get(GRB_IntAttr_Status);
+
+        if(gurobiStatus != GRB_INF_OR_UNBD && gurobiStatus != GRB_UNBOUNDED)
             return (status);
 
         int dualReductions = gurobiModel->get(GRB_IntParam_DualReductions);
+        int presolve = gurobiModel->get(GRB_IntParam_Presolve);
 
-        gurobiModel->set(GRB_IntParam_DualReductions, 0);
-        gurobiModel->optimize();
-        status = getSolutionStatus();
-        gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+        if(gurobiStatus == GRB_INF_OR_UNBD)
+        {
+            // Solved again after INF_OR_UNBD with only the dual reductions turned off, Gurobi can report a bounded
+            // problem as unbounded, e.g., a minimax problem whose rows presolve removes, so presolve is turned off too
+            gurobiModel->set(GRB_IntParam_DualReductions, 0);
+            gurobiModel->set(GRB_IntParam_Presolve, 0);
+            gurobiModel->optimize();
+            status = getSolutionStatus();
+            gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+            gurobiModel->set(GRB_IntParam_Presolve, presolve);
+        }
+
+        // Gurobi reports a problem as unbounded when it finds an improving ray, which says nothing about whether the
+        // problem has a feasible point, e.g., for contradicting rows y >= x and y <= x - 1 when minimizing y. Without
+        // a solution, the problem is therefore solved without an objective, and thus without callbacks and cutoff
+        // that refer to it, to find out whether it is infeasible. Each solve attaches its own callback again.
+        if(gurobiModel->get(GRB_IntAttr_Status) == GRB_UNBOUNDED && gurobiModel->get(GRB_IntAttr_SolCount) == 0)
+        {
+            auto objective = gurobiModel->getObjective();
+            double cutOff = gurobiModel->get(GRB_DoubleParam_Cutoff);
+
+            gurobiModel->setObjective(GRBLinExpr(0.0));
+            gurobiModel->set(GRB_DoubleParam_Cutoff, isMinimizationProblem ? GRB_INFINITY : -GRB_INFINITY);
+            gurobiModel->set(GRB_IntParam_DualReductions, 0);
+            gurobiModel->setCallback(nullptr);
+            gurobiModel->optimize();
+
+            if(gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE)
+            {
+                env->output->outputDebug("        Gurobi reports an unbounded ray, but the problem is infeasible.");
+                status = E_ProblemSolutionStatus::Infeasible;
+            }
+
+            gurobiModel->setObjective(objective);
+            gurobiModel->set(GRB_DoubleParam_Cutoff, cutOff);
+            gurobiModel->set(GRB_IntParam_DualReductions, dualReductions);
+            gurobiModel->update();
+        }
     }
     catch(GRBException& e)
     {
@@ -1247,7 +1357,7 @@ void MIPSolverGurobi::setSolutionLimit(long limit)
     if(limit > GRB_MAXINT)
         gurobiModel->set(GRB_IntParam_SolutionLimit, GRB_MAXINT);
     else
-        gurobiModel->set(GRB_IntParam_SolutionLimit, limit);
+        gurobiModel->set(GRB_IntParam_SolutionLimit, static_cast<int>(limit));
 }
 
 int MIPSolverGurobi::getSolutionLimit() { return (gurobiModel->get(GRB_IntParam_SolutionLimit)); }
@@ -1370,7 +1480,7 @@ void MIPSolverGurobi::addMIPStart(VectorDouble point)
 
         for(size_t i = 0; i < startVal.size(); i++)
         {
-            GRBVar tmpVar = gurobiModel->getVar(i);
+            GRBVar tmpVar = gurobiModel->getVar(static_cast<int>(i));
             tmpVar.set(GRB_DoubleAttr_Start, startVal.at(i));
         }
     }
@@ -1460,15 +1570,17 @@ double MIPSolverGurobi::getObjectiveValue(int solIdx)
 
             for(size_t i = 0; i < objective.size(); i++)
             {
-                objVal += objective.getCoeff(i) * objective.getVar1(i).get(GRB_DoubleAttr_Xn)
-                    * objective.getVar2(i).get(GRB_DoubleAttr_Xn);
+                objVal += objective.getCoeff(static_cast<int>(i))
+                    * objective.getVar1(static_cast<int>(i)).get(GRB_DoubleAttr_Xn)
+                    * objective.getVar2(static_cast<int>(i)).get(GRB_DoubleAttr_Xn);
             }
 
             auto linexpr = objective.getLinExpr();
 
             for(size_t i = 0; i < linexpr.size(); i++)
             {
-                objVal += linexpr.getCoeff(i) * linexpr.getVar(i).get(GRB_DoubleAttr_Xn);
+                objVal += linexpr.getCoeff(static_cast<int>(i))
+                    * linexpr.getVar(static_cast<int>(i)).get(GRB_DoubleAttr_Xn);
             }
         }
     }
@@ -1597,6 +1709,27 @@ PairDouble MIPSolverGurobi::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverGurobi::getUnboundedVariableBoundValue() { return capabilities.unboundedVariableBound; }
 
+VectorDouble MIPSolverGurobi::getConstraintDualSolution()
+{
+    VectorDouble duals;
+
+    try
+    {
+        int numberOfConstraints = gurobiModel->get(GRB_IntAttr_NumConstrs);
+        std::unique_ptr<GRBConstr[]> constraints(gurobiModel->getConstrs());
+        std::unique_ptr<double[]> values(gurobiModel->get(GRB_DoubleAttr_Pi, constraints.get(), numberOfConstraints));
+        duals.assign(values.get(), values.get() + numberOfConstraints);
+    }
+    catch(GRBException& e)
+    {
+        // E.g., a problem with discrete variables has no dual values
+        env->output->outputDebug(fmt::format("        Dual values not available from Gurobi: {}", e.getMessage()));
+        duals.clear();
+    }
+
+    return (duals);
+}
+
 double MIPSolverGurobi::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();
@@ -1678,7 +1811,7 @@ void GurobiCallbackMultiTree::callback()
             message.erase(std::remove(message.begin(), message.end(), '\n'), message.end());
             env->output->outputInfo(fmt::format("      | {} ", message));
         }
-        else if(where == GRB_CB_MIP && env->results->getNumberOfIterations() > 0)
+        else if(where == GRB_CB_MIP && isForMainDualMIPSolver && env->results->getNumberOfIterations() > 0)
         // Used to get the number of open nodes
         {
             auto currIter = env->results->getCurrentIteration();

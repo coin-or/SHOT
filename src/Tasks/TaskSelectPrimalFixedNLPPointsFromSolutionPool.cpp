@@ -119,8 +119,8 @@ void TaskSelectPrimalFixedNLPPointsFromSolutionPool::run()
         return;
     }
 
-    env->timing->startTimer("PrimalStrategy");
-    env->timing->startTimer("PrimalBoundStrategyNLP");
+    ScopedTimer primalTimer(env->timing, "PrimalStrategy");
+    ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
     auto userSettingStrategy = env->settings->getSetting<int>("Primal.FixedInteger.CallStrategy");
     auto userSetting = env->settings->getSetting<int>("Primal.FixedInteger.Source");
@@ -296,11 +296,6 @@ void TaskSelectPrimalFixedNLPPointsFromSolutionPool::run()
             break;
         }
         }
-    }
-    else
-    {
-        env->timing->stopTimer("PrimalBoundStrategyNLP");
-        env->timing->stopTimer("PrimalStrategy");
     }
 
     // The frequency controls when a batch starts, not how many NLP problems it contains. Both formulations use

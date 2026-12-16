@@ -28,23 +28,29 @@
 
 #include "../NLPSolver/NLPSolverSHOT.h"
 
+#include "TaskPerformOBBT.h"
+
 namespace SHOT
 {
 
-TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source) : TaskBase(envPtr)
+TaskPerformBoundTightening::TaskPerformBoundTightening(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble point)
+    : TaskBase(envPtr), startingPoint(std::move(point))
 {
-    env->timing->startTimer("BoundTightening");
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     sourceProblem = source;
-
-    env->timing->stopTimer("BoundTightening");
 }
 
 TaskPerformBoundTightening::~TaskPerformBoundTightening() = default;
 
 void TaskPerformBoundTightening::run()
 {
-    env->timing->startTimer("BoundTightening");
+    // E.g., bound tightening of the original problem has shown that the problem is infeasible, so tightening the
+    // reformulated problem shows nothing more
+    if(env->results->isInfeasibilityProven)
+        return;
+
+    ScopedTimer boundTighteningTimer(env->timing, "BoundTightening");
 
     if(env->settings->getSetting<bool>("Model.BoundTightening.InitialPOA.Use") && env->reformulatedProblem
         && (sourceProblem->properties.numberOfNonlinearConstraints > 0
@@ -52,18 +58,34 @@ void TaskPerformBoundTightening::run()
                 > E_ObjectiveFunctionClassification::Quadratic))
         createPOA();
 
-    bool performBoundTightening = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use");
-
     auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
         env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
 
     // Do not do bound tightening on problems solved by MIP solver
-    if(sourceProblem->properties.isLPProblem || sourceProblem->properties.isMILPProblem)
-        performBoundTightening = false;
-    else if(sourceProblem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        performBoundTightening = false;
-    else if(sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
-        performBoundTightening = false;
+    bool isSolvedByMIPSolver = sourceProblem->properties.isLPProblem || sourceProblem->properties.isMILPProblem
+        || (sourceProblem->properties.isMIQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear)
+        || (sourceProblem->properties.isMIQCQPProblem && quadraticStrategy != ES_QuadraticProblemStrategy::Nonlinear);
+
+    bool performBoundTightening
+        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.Use") && !isSolvedByMIPSolver;
+
+    // Optimality-based bound tightening of the reformulated problem tightens the auxiliary variables of the
+    // reformulations, whose bounds are otherwise only from feasibility-based bound tightening
+    bool performOBBT = env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.Use")
+        && !isSolvedByMIPSolver
+        && (!sourceProblem->properties.isReformulated
+            || env->settings->getSetting<bool>("Model.BoundTightening.OptimalityBased.ReformulatedProblem"))
+        && sourceProblem->properties.numberOfNonlinearVariables > 0;
+
+    if(performBoundTightening || performOBBT || env->callbacks->isActive(E_CallbackLocation::BoundTightening))
+    {
+        env->output->outputInfo("");
+        env->output->outputInfo(sourceProblem->properties.isReformulated
+                ? " Performing bound tightening on reformulated problem."
+                : " Performing bound tightening on original problem.");
+    }
+
+    int numberOfContradictionsBefore = sourceProblem->numberOfBoundContradictions;
 
     if(performBoundTightening)
     {
@@ -87,20 +109,56 @@ void TaskPerformBoundTightening::run()
                 ->nonlinearExpression->tightenBounds(infiniteInterval);
         }
 
-        sourceProblem->doFBBT();
+        result += sourceProblem->doFBBT();
+    }
+
+    bool isTightenedByOBBT = false;
+
+    if(performOBBT)
+    {
+        int maxRounds = env->settings->getSetting<int>("Model.BoundTightening.OptimalityBased.MaxRounds");
+        double timeOfEarlierRounds = 0.0;
+
+        for(int round = 1; round <= maxRounds; round++)
+        {
+            TaskPerformOBBT taskPerformOBBT(env, sourceProblem, startingPoint);
+            taskPerformOBBT.round = round;
+            taskPerformOBBT.timeOfEarlierRounds = timeOfEarlierRounds;
+            taskPerformOBBT.run();
+            timeOfEarlierRounds += taskPerformOBBT.time;
+
+            bool isTightenedInRound = taskPerformOBBT.numberOfTightenedBounds > 0;
+            isTightenedByOBBT = isTightenedByOBBT || isTightenedInRound;
+            result.numberOfTightenedVariables += taskPerformOBBT.numberOfTightenedVariables;
+
+            // The tightened bounds are propagated to the other variables
+            if(isTightenedInRound && performBoundTightening)
+                result += sourceProblem->doFBBT("Feasibility-based after optimality-based");
+
+            // Another round, whose relaxation has the envelopes over the tightened bounds, only follows a round that
+            // tightened a bound and was not stopped, e.g., by the time limit or a contradiction
+            if(!isTightenedInRound || !taskPerformOBBT.isCompleted
+                || sourceProblem->numberOfBoundContradictions > numberOfContradictionsBefore)
+                break;
+        }
     }
 
     bool isTightenedByCallback = applyBoundsFromCallbacks();
 
     if(isTightenedByCallback && performBoundTightening
         && env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseAfterCallback"))
-        sourceProblem->doFBBT();
+        result += sourceProblem->doFBBT("Feasibility-based after callback");
 
-    // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled
-    if(performBoundTightening || isTightenedByCallback)
+    // Also the contradictions found outside FBBT, e.g., by the implicit bounds of the objective function above
+    result.numberOfContradictions = sourceProblem->numberOfBoundContradictions - numberOfContradictionsBefore;
+
+    if(result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
+        terminateIfInfeasible();
+
+    // The objective bounds also follow from the bounds given by a callback when SHOT's bound tightening is disabled.
+    // They are not needed when the problem is infeasible.
+    if((performBoundTightening || isTightenedByOBBT || isTightenedByCallback) && !env->results->isInfeasibilityProven)
         updateObjectiveBounds();
-
-    env->timing->stopTimer("BoundTightening");
 }
 
 bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
@@ -131,26 +189,40 @@ bool TaskPerformBoundTightening::applyBoundsFromCallbacks()
     if(numberOfTightenedVariables == 0)
         return (false);
 
-    env->output->outputInfo(
-        fmt::format("  - Bounds for {} variables tightened by a callback.", numberOfTightenedVariables));
+    env->output->outputInfo(fmt::format("  - Callback: {} variables tightened.", numberOfTightenedVariables));
 
     // As in the bound tightening of the reformulated problem, the bounds of its original variables are also bounds in
     // the original problem
-    if(sourceProblem->properties.isReformulated)
-    {
-        for(size_t k = 0; k < env->problem->allVariables.size(); k++)
-        {
-            auto& original = env->problem->allVariables[k];
-
-            double lowerBound = std::max(original->lowerBound, sourceProblem->allVariables[k]->lowerBound);
-            double upperBound = std::min(original->upperBound, sourceProblem->allVariables[k]->upperBound);
-
-            if(lowerBound != original->lowerBound || upperBound != original->upperBound)
-                env->problem->setVariableBounds(k, lowerBound, upperBound);
-        }
-    }
+    sourceProblem->copyTightenedBoundsToOriginalProblem();
 
     return (true);
+}
+
+void TaskPerformBoundTightening::terminateIfInfeasible()
+{
+    if(!env->settings->getSetting<bool>("Model.BoundTightening.TerminateIfInfeasible"))
+    {
+        env->output->outputWarning("  - Bound tightening shows that the problem is infeasible, but SHOT continues "
+                                   "since Model.BoundTightening.TerminateIfInfeasible is off.");
+        return;
+    }
+
+    // An artificial bound is not a bound of the problem, so a bound contradicting it shows nothing
+    if(env->problem->hasArtificialBounds() || sourceProblem->hasArtificialBounds())
+    {
+        env->output->outputInfo("  - Bound tightening gives bounds that would empty the domains of variables, but "
+                                "this does not show that the problem is infeasible, since there are artificial "
+                                "bounds.");
+        return;
+    }
+
+    env->output->outputInfo("  - Bound tightening shows that the problem is infeasible.");
+
+    // Solver::solveProblem() then finalizes the solution without solving the problem
+    env->results->isInfeasibilityProven = true;
+    env->results->terminationReason = E_TerminationReason::InfeasibleProblem;
+    env->results->terminationReasonDescription
+        = "Terminated since bound tightening shows that the problem is infeasible.";
 }
 
 void TaskPerformBoundTightening::updateObjectiveBounds()
@@ -503,8 +575,9 @@ void TaskPerformBoundTightening::createPOA()
     if(hyperplaneCounter > 0)
     {
         sourceProblem->properties.numberOfAddedLinearizations = hyperplaneCounter;
-        sourceProblem->properties.numberOfNumericConstraints = sourceProblem->numericConstraints.size();
-        sourceProblem->properties.numberOfLinearConstraints = sourceProblem->linearConstraints.size();
+        sourceProblem->properties.numberOfNumericConstraints
+            = static_cast<int>(sourceProblem->numericConstraints.size());
+        sourceProblem->properties.numberOfLinearConstraints = static_cast<int>(sourceProblem->linearConstraints.size());
     }
 
     env->timing->stopTimer("BoundTighteningPOA");

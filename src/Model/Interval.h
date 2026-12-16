@@ -14,7 +14,18 @@
 #include <string>
 #include <vector>
 
+// The exception class of MC++ has no key function, so every library has its own type information for it, which is
+// compared by name only when it is not hidden. SHOTpy is compiled with hidden visibility, so it would otherwise not
+// catch an interval error thrown in the SHOT library, and Python would get an unknown exception instead.
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)
+#endif
+
 #include "interval.hpp"
+
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 
 namespace SHOT
 {
@@ -35,6 +46,11 @@ inline bool isValidInterval(const Interval& interval)
 {
     return (!std::isnan(interval.l()) && !std::isnan(interval.u()) && interval.l() <= interval.u());
 }
+
+// Whether an interval contains zero, as for the interval inverse and division, which throw then. The product of the
+// bounds cannot tell, since it is not a number for, e.g., [0, inf]. An interval whose bounds are not numbers is
+// regarded as containing zero.
+inline bool containsZero(const Interval& interval) { return (!(interval.l() > 0.0 || interval.u() < 0.0)); }
 
 // The description of an interval error, without the name of the implementation that MC++ starts it with
 inline std::string getIntervalErrorMessage(IntervalError& error)

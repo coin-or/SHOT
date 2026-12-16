@@ -47,7 +47,9 @@ usually worth turning up verbosity on top of `--debug`:
   debugging. The default (`1`, "on objective gap update") prints bound
   updates, selected exceptional events, and periodic progress after more than
   100 suppressed calls or two seconds. It can hide intervening iterations.
-  `0` prints all progress rows to both console and file log.
+  `0` prints all progress rows to both console and file log. The rows hidden
+  by the other values are written as debug messages, so a console or file log
+  level of Debug or Trace also shows all of them.
 - `Output.Console.DualSolver.Show=true` — also prints the underlying MIP
   solver's own output (its log lines, e.g. B&C node counts/gaps) inline in
   the console, not just SHOT's summary line. Useful when the MIP solver
@@ -113,7 +115,7 @@ determines which debug files you should expect to see at all:
 - **Single-tree strategy** — solves one branch-and-cut MIP tree, adding
   cuts via callbacks during the search rather than resolving from scratch
   each iteration (requires solver callback support — currently only CPLEX
-  and Gurobi; Cbc and HiGHS are always forced to multi-tree, regardless of
+  and Gurobi; Cbc, HiGHS and SCIP are always forced to multi-tree, regardless of
   `Dual.TreeStrategy`). Selected via the `Dual.TreeStrategy` setting
   (`0`=multi-tree, `1`=single-tree) when the problem is discrete and
   convex; still produces `dualiter{N}_*` files, but "iteration" here
@@ -135,7 +137,7 @@ row counters and original/reformulated constraint indices, see
 
 Every LP model dump listed below also has an MPS counterpart with the same
 basename (for example, `dualiter0_problem.lp` and `dualiter0_problem.mps`).
-This applies to Cbc, CPLEX, Gurobi, and HiGHS, including interior-point,
+This applies to Cbc, CPLEX, Gurobi, HiGHS, and SCIP, including interior-point,
 convex-bounding, and infeasibility-repair models. Cbc may append `.gz` to
 its MPS files when its COIN-OR libraries support compression.
 

@@ -10,7 +10,9 @@
 
 #include "MIPSolverHighs.h"
 
+#include <algorithm>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include "MIPSolverCallbackBase.h"
 
@@ -85,7 +87,7 @@ HighsCallbackFunctionType highsCallback
     // Set user_interrupt to false by default for all non-logging callbacks
     data_in->user_interrupt = false;
 
-    auto MIPSolver = std::dynamic_pointer_cast<MIPSolverHighs>(env->dualSolver->MIPSolver);
+    auto MIPSolver = callback_data.solver;
 
     // Check for user termination
     if(callback_type == kCallbackSimplexInterrupt || callback_type == kCallbackIpmInterrupt
@@ -134,7 +136,8 @@ HighsCallbackFunctionType highsCallback
 
         // Remove auxiliary variables if present (e.g., shot_dual_objvar and variables from integer cuts)
         // Only keep the first numberOfVariables elements that correspond to the reformulated problem
-        solution.resize(env->reformulatedProblem->properties.numberOfVariables);
+        if(MIPSolver->isMainDualMIPSolver())
+            solution.resize(env->reformulatedProblem->properties.numberOfVariables);
 
         double hashValue = Utilities::calculateHash(solution);
 
@@ -161,7 +164,7 @@ HighsCallbackFunctionType highsCallback
             MIPSolver->currentSolutions.size(), data_out->objective_function_value, data_out->mip_gap));
 
         // Sorts the solutions so that the best one is at the first position
-        if(env->reformulatedProblem->objectiveFunction->properties.isMinimize)
+        if(MIPSolver->isMinimizingObjective())
         {
             std::sort(MIPSolver->currentSolutions.begin(), MIPSolver->currentSolutions.end(),
                 [](const SolutionPoint& firstSolution, const SolutionPoint& secondSolution)
@@ -181,6 +184,12 @@ HighsCallbackFunctionType highsCallback
 MIPSolverHighs::MIPSolverHighs(EnvironmentPtr envPtr)
 {
     env = envPtr;
+
+    // The callback is also used for the feasibility problem of the infeasibility repair, which can be solved before the
+    // solver settings are initialized
+    highsCallbackData.env = env;
+    highsCallbackData.solver = this;
+
     // Model loading can log before initializeSolverSettings() installs the logging callback.
     highsInstance.setOptionValue("log_to_console", false);
 }
@@ -274,7 +283,6 @@ bool MIPSolverHighs::addQuadraticTermToObjective([[maybe_unused]] double coeffic
 {
     // TODO: Not implemented
     throw OperationNotImplementedException("Quadratic objective functions not yet implemented in HiGHS interface.");
-    return (false);
 }
 
 bool MIPSolverHighs::finalizeObjective(bool isMinimize, double constant)
@@ -291,6 +299,42 @@ bool MIPSolverHighs::finalizeObjective(bool isMinimize, double constant)
     }
 
     this->objectiveConstant = constant;
+
+    return (true);
+}
+
+bool MIPSolverHighs::replaceLinearObjective(const std::vector<PairIndexValue>& terms, bool isMinimize, double constant)
+{
+    if(hasQuadraticObjective)
+        return (false);
+
+    std::fill(variableCosts.begin(), variableCosts.end(), 0.0);
+
+    for(auto& T : terms)
+        variableCosts.at(T.index) += T.value;
+
+    objectiveSense = isMinimize ? ObjSense::kMinimize : ObjSense::kMaximize;
+    isMinimizationProblem = isMinimize;
+    objectiveConstant = constant;
+
+    // The live model is changed as well, since the construction data above is only passed to HiGHS when the problem is
+    // finalized. HiGHS keeps the basis.
+    //
+    // The basis stays primal feasible when only the objective function changes, so the primal simplex continues from
+    // it, while the dual simplex first has to restore dual feasibility. E.g., when an LP problem is unbounded in the
+    // new direction, the primal simplex finds this in a few iterations and the dual simplex in thousands. The dual
+    // simplex is kept for the LP problems of a MIP problem.
+    if(!highsInstance.getLp().isMip())
+        highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
+
+    if(numberOfVariables > 0
+        && (highsInstance.changeColsCost(0, numberOfVariables - 1, variableCosts.data()) == HighsStatus::kError
+            || highsInstance.changeObjectiveOffset(constant) == HighsStatus::kError
+            || highsInstance.changeObjectiveSense(objectiveSense) == HighsStatus::kError))
+    {
+        env->output->outputError("        HiGHS error when replacing objective function.");
+        return (false);
+    }
 
     return (true);
 }
@@ -320,7 +364,6 @@ bool MIPSolverHighs::addQuadraticTermToConstraint([[maybe_unused]] double coeffi
 {
     // TODO: Not implemented
     throw OperationNotImplementedException("Quadratic constraints not yet implemented in HiGHS interface.");
-    return (false);
 }
 
 bool MIPSolverHighs::finalizeConstraint(std::string name, double valueLHS, double valueRHS, double constant)
@@ -338,7 +381,7 @@ bool MIPSolverHighs::finalizeConstraint(std::string name, double valueLHS, doubl
 
     constraintNames.push_back(name);
 
-    aMatrixStart.push_back(aMatrixStart.back() + currentConstraintTerms.size());
+    aMatrixStart.push_back(aMatrixStart.back() + static_cast<int>(currentConstraintTerms.size()));
 
     for(auto const& [variableIndex, coefficient] : currentConstraintTerms)
     {
@@ -511,6 +554,7 @@ void MIPSolverHighs::initializeSolverSettings()
     // highsInstance.setOptionValue("mip_report_level", 2);
 
     highsCallbackData.env = env;
+    highsCallbackData.solver = this;
     terminationHelper = std::make_unique<HighsTerminationHelper>(env);
     highsCallbackData.terminationHandler = terminationHelper.get();
 
@@ -543,7 +587,7 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
 
     for(size_t i = 0; i < elements.size(); i++)
     {
-        rowStarts.push_back(variableIndexes.size());
+        rowStarts.push_back(static_cast<int>(variableIndexes.size()));
 
         for(auto& E : elements[i])
         {
@@ -557,8 +601,8 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
 
     int numConstraintsBefore = highsInstance.getNumRow();
 
-    highsInstance.addRows(elements.size(), lowerBounds.data(), upperBounds.data(), variableIndexes.size(),
-        rowStarts.data(), variableIndexes.data(), coefficients.data());
+    highsInstance.addRows(static_cast<HighsInt>(elements.size()), lowerBounds.data(), upperBounds.data(),
+        static_cast<HighsInt>(variableIndexes.size()), rowStarts.data(), variableIndexes.data(), coefficients.data());
 
     if(highsInstance.getNumRow() != numConstraintsBefore + (int)elements.size())
     {
@@ -570,7 +614,7 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
 
     for(size_t i = 0; i < elements.size(); i++)
     {
-        int constraintIndex = numConstraintsBefore + i;
+        int constraintIndex = numConstraintsBefore + static_cast<int>(i);
         highsInstance.passRowName(constraintIndex, names[i]);
         allowRepairOfConstraint.push_back(allowRepair);
         constraintIndexes.push_back(constraintIndex);
@@ -596,13 +640,13 @@ int MIPSolverHighs::addLinearConstraint(
     // Adds the cutting plane
     if(isGreaterThan)
     {
-        highsInstance.addRow(-constant, highsInstance.getInfinity(), variableIndexes.size(), variableIndexes.data(),
-            coefficients.data());
+        highsInstance.addRow(-constant, highsInstance.getInfinity(), static_cast<HighsInt>(variableIndexes.size()),
+            variableIndexes.data(), coefficients.data());
     }
     else
     {
-        highsInstance.addRow(-highsInstance.getInfinity(), -constant, variableIndexes.size(), variableIndexes.data(),
-            coefficients.data());
+        highsInstance.addRow(-highsInstance.getInfinity(), -constant, static_cast<HighsInt>(variableIndexes.size()),
+            variableIndexes.data(), coefficients.data());
     }
 
     if(highsInstance.getNumRow() > numConstraintsBefore)
@@ -770,6 +814,21 @@ E_ProblemSolutionStatus MIPSolverHighs::getSolutionStatus()
     return (MIPSolutionStatus);
 }
 
+E_ProblemSolutionStatus MIPSolverHighs::solveLPProblemWithDualSimplex()
+{
+    if(highsInstance.getLp().isMip())
+        return (E_ProblemSolutionStatus::Error);
+
+    // The basis is cleared, since the dual simplex otherwise ends at the same optimal basis with the same dual values
+    highsInstance.clearSolver();
+    highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyDual);
+
+    auto status = solveProblem();
+
+    highsInstance.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
+    return (status);
+}
+
 E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
 {
     E_ProblemSolutionStatus MIPSolutionStatus;
@@ -781,6 +840,11 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     interruptedByTimeLimit = false;
     unsafeIntegerDomainWithoutPresolve = false;
     numberOfPartialMIPStartSolutions = 0;
+
+    // Created with the solver settings
+    if(terminationHelper)
+        terminationHelper->isForMainDualMIPSolver = isMainDualMIPSolver();
+
     highsCallbackData.solveStarted = std::chrono::steady_clock::now();
     highsInstance.getOptionValue("time_limit", highsCallbackData.timeLimit);
 
@@ -839,7 +903,9 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     {
         SolutionPoint solution;
         solution.point = highsInstance.getSolution().col_value;
-        solution.point.resize(env->reformulatedProblem->properties.numberOfVariables);
+
+        if(isMainDualMIPSolver())
+            solution.point.resize(env->reformulatedProblem->properties.numberOfVariables);
         solution.objectiveValue = highsInstance.getInfo().objective_function_value;
         solution.hashValue = Utilities::calculateHash(solution.point);
         currentSolutions.push_back(solution);
@@ -849,13 +915,15 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     }
 
     // An unbounded exact dual problem means that the problem is unbounded, so no point is needed
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0
-        && env->dualSolver->isDualProblemExact())
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
+        && (!isMainDualMIPSolver()
+            || (env->results->getNumberOfIterations() > 0 && env->dualSolver->isDualProblemExact())))
     {
         MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
     }
     // To find a feasible point for an unbounded dual problem and not when solving the minimax-problem
-    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && env->results->getNumberOfIterations() > 0)
+    else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
+        && env->results->getNumberOfIterations() > 0)
     {
         bool problemUpdated = false;
 
@@ -970,6 +1038,11 @@ HighsStatus MIPSolverHighs::runSolver()
     double originalLimit;
     highsInstance.getOptionValue("time_limit", originalLimit);
     highsInstance.setOptionValue("time_limit", remainingTime);
+
+    // HiGHS compares the time limit of an LP with the run time accumulated over all solves of the instance, so
+    // without zeroing its clocks an LP returns at once with a time limit status after earlier solves have used up
+    // the remaining time. MIP solves use a timer of their own.
+    highsInstance.zeroAllClocks();
     auto status = highsInstance.run();
     highsInstance.setOptionValue("time_limit", originalLimit);
     return status;
@@ -1250,7 +1323,7 @@ int MIPSolverHighs::increaseSolutionLimit(int increment)
 {
     this->solutionLimit += increment;
 
-    return (this->solutionLimit);
+    return (static_cast<int>(std::min<long>(this->solutionLimit, std::numeric_limits<int>::max())));
 }
 
 void MIPSolverHighs::setSolutionLimit(long int limit)
@@ -1265,7 +1338,10 @@ void MIPSolverHighs::setSolutionLimit(long int limit)
     }
 }
 
-int MIPSolverHighs::getSolutionLimit() { return (this->solutionLimit); }
+int MIPSolverHighs::getSolutionLimit()
+{
+    return (static_cast<int>(std::min<long>(this->solutionLimit, std::numeric_limits<int>::max())));
+}
 
 void MIPSolverHighs::setTimeLimit(double seconds)
 {
@@ -1302,7 +1378,7 @@ void MIPSolverHighs::setCutOffAsConstraint(double cutOff)
         {
             if(variableCosts[i] != 0.0)
             {
-                variableIndexes.push_back(i);
+                variableIndexes.push_back(static_cast<int>(i));
                 coefficients.push_back(variableCosts[i]);
             }
         }
@@ -1310,14 +1386,14 @@ void MIPSolverHighs::setCutOffAsConstraint(double cutOff)
         if(isMinimizationProblem)
         {
             highsInstance.addRow(-highsInstance.getInfinity(), (cutOff - this->objectiveConstant),
-                variableIndexes.size(), variableIndexes.data(), coefficients.data());
+                static_cast<HighsInt>(variableIndexes.size()), variableIndexes.data(), coefficients.data());
             env->output->outputDebug(
                 "        Setting cutoff constraint to " + Utilities::toString(cutOff) + " for minimization.");
         }
         else
         {
-            highsInstance.addRow(cutOff - this->objectiveConstant, highsInstance.getInfinity(), variableIndexes.size(),
-                variableIndexes.data(), coefficients.data());
+            highsInstance.addRow(cutOff - this->objectiveConstant, highsInstance.getInfinity(),
+                static_cast<HighsInt>(variableIndexes.size()), variableIndexes.data(), coefficients.data());
             env->output->outputDebug(
                 "        Setting cutoff constraint value to " + Utilities::toString(cutOff) + " for maximization.");
         }
@@ -1477,7 +1553,7 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
     bool allowIntegerCutRepair = env->settings->getSetting<bool>("Dual.MIP.InfeasibilityRepair.IntegerCuts");
 
     int numConstraintsBefore = highsInstance.getNumRow();
-    int constraintCounter = highsInstance.getNumRow();
+    int rowIndex = highsInstance.getNumRow();
 
     // Verify that no integer values are outside of variable bounds
     for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
@@ -1527,16 +1603,15 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
 
             // The sum of the variables that are one minus those that are zero is at most the number of ones minus one,
             // which only excludes the given combination
-            highsInstance.addRow(-highsInstance.getInfinity(), numberOfOnes - 1.0, cutIndexes.size(), cutIndexes.data(),
-                cutCoeffs.data());
+            highsInstance.addRow(-highsInstance.getInfinity(), numberOfOnes - 1.0,
+                static_cast<HighsInt>(cutIndexes.size()), cutIndexes.data(), cutCoeffs.data());
 
             if(highsInstance.getNumRow() > tmpNumConstraints)
             {
-                highsInstance.passRowName(
-                    constraintCounter, fmt::format("IC_{}", env->solutionStatistics.numberOfIntegerCuts));
+                highsInstance.passRowName(rowIndex, fmt::format("IC_{}", env->solutionStatistics.numberOfIntegerCuts));
                 allowRepairOfConstraint.push_back(allowIntegerCutRepair);
-                integerCuts.push_back(constraintCounter);
-                constraintCounter++;
+                integerCuts.push_back(rowIndex);
+                rowIndex++;
             }
         }
         else // Integer cut for problem with general integers
@@ -1613,64 +1688,64 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
                     VectorInteger cut1aIndexes = { VAR->getIndex(), wIndex };
                     VectorDouble cut1aCoeffs = { 1.0, 1.0 };
                     int tmpNumConstraints = highsInstance.getNumRow();
-                    highsInstance.addRow(variableValue, highsInstance.getInfinity(), cut1aIndexes.size(),
-                        cut1aIndexes.data(), cut1aCoeffs.data());
+                    highsInstance.addRow(variableValue, highsInstance.getInfinity(),
+                        static_cast<HighsInt>(cut1aIndexes.size()), cut1aIndexes.data(), cut1aCoeffs.data());
 
                     if(highsInstance.getNumRow() > tmpNumConstraints)
                     {
-                        highsInstance.passRowName(constraintCounter,
-                            fmt::format("IC{}_{}_1a", env->solutionStatistics.numberOfIntegerCuts, index));
+                        highsInstance.passRowName(
+                            rowIndex, fmt::format("IC{}_{}_1a", env->solutionStatistics.numberOfIntegerCuts, index));
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     // Constraint 1b: x - w <= variableValue
                     VectorInteger cut1bIndexes = { VAR->getIndex(), wIndex };
                     VectorDouble cut1bCoeffs = { 1.0, -1.0 };
                     tmpNumConstraints = highsInstance.getNumRow();
-                    highsInstance.addRow(-highsInstance.getInfinity(), variableValue, cut1bIndexes.size(),
-                        cut1bIndexes.data(), cut1bCoeffs.data());
+                    highsInstance.addRow(-highsInstance.getInfinity(), variableValue,
+                        static_cast<HighsInt>(cut1bIndexes.size()), cut1bIndexes.data(), cut1bCoeffs.data());
 
                     if(highsInstance.getNumRow() > tmpNumConstraints)
                     {
-                        highsInstance.passRowName(constraintCounter,
-                            fmt::format("IC{}_{}_1b", env->solutionStatistics.numberOfIntegerCuts, index));
+                        highsInstance.passRowName(
+                            rowIndex, fmt::format("IC{}_{}_1b", env->solutionStatistics.numberOfIntegerCuts, index));
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     // Constraint 2: w - x + M1*v <= -variableValue + M1
                     VectorInteger cut2Indexes = { wIndex, VAR->getIndex(), vIndex };
                     VectorDouble cut2Coeffs = { 1.0, -1.0, M1 };
                     tmpNumConstraints = highsInstance.getNumRow();
-                    highsInstance.addRow(-highsInstance.getInfinity(), -variableValue + M1, cut2Indexes.size(),
-                        cut2Indexes.data(), cut2Coeffs.data());
+                    highsInstance.addRow(-highsInstance.getInfinity(), -variableValue + M1,
+                        static_cast<HighsInt>(cut2Indexes.size()), cut2Indexes.data(), cut2Coeffs.data());
 
                     if(highsInstance.getNumRow() > tmpNumConstraints)
                     {
-                        highsInstance.passRowName(constraintCounter,
-                            fmt::format("IC{}_{}_2", env->solutionStatistics.numberOfIntegerCuts, index));
+                        highsInstance.passRowName(
+                            rowIndex, fmt::format("IC{}_{}_2", env->solutionStatistics.numberOfIntegerCuts, index));
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
 
                     // Constraint 3: w + x - M2*v <= variableValue
                     VectorInteger cut3Indexes = { wIndex, VAR->getIndex(), vIndex };
                     VectorDouble cut3Coeffs = { 1.0, 1.0, -M2 };
                     tmpNumConstraints = highsInstance.getNumRow();
-                    highsInstance.addRow(-highsInstance.getInfinity(), variableValue, cut3Indexes.size(),
-                        cut3Indexes.data(), cut3Coeffs.data());
+                    highsInstance.addRow(-highsInstance.getInfinity(), variableValue,
+                        static_cast<HighsInt>(cut3Indexes.size()), cut3Indexes.data(), cut3Coeffs.data());
 
                     if(highsInstance.getNumRow() > tmpNumConstraints)
                     {
-                        highsInstance.passRowName(constraintCounter,
-                            fmt::format("IC{}_{}_3", env->solutionStatistics.numberOfIntegerCuts, index));
+                        highsInstance.passRowName(
+                            rowIndex, fmt::format("IC{}_{}_3", env->solutionStatistics.numberOfIntegerCuts, index));
                         allowRepairOfConstraint.push_back(false);
-                        integerCuts.push_back(constraintCounter);
-                        constraintCounter++;
+                        integerCuts.push_back(rowIndex);
+                        rowIndex++;
                     }
                 }
 
@@ -1679,20 +1754,19 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
 
             // Final constraint: sum >= 1 - sumLB - sumUB
             int tmpNumConstraints = highsInstance.getNumRow();
-            highsInstance.addRow(
-                1 - sumLB - sumUB, highsInstance.getInfinity(), cutIndexes.size(), cutIndexes.data(), cutCoeffs.data());
+            highsInstance.addRow(1 - sumLB - sumUB, highsInstance.getInfinity(),
+                static_cast<HighsInt>(cutIndexes.size()), cutIndexes.data(), cutCoeffs.data());
 
             if(highsInstance.getNumRow() > tmpNumConstraints)
             {
-                highsInstance.passRowName(
-                    constraintCounter, fmt::format("IC{}_4", env->solutionStatistics.numberOfIntegerCuts));
+                highsInstance.passRowName(rowIndex, fmt::format("IC{}_4", env->solutionStatistics.numberOfIntegerCuts));
                 allowRepairOfConstraint.push_back(allowIntegerCutRepair);
-                integerCuts.push_back(constraintCounter);
-                constraintCounter++;
+                integerCuts.push_back(rowIndex);
+                rowIndex++;
             }
         }
 
-        if(constraintCounter == numConstraintsBefore)
+        if(rowIndex == numConstraintsBefore)
         {
             env->output->outputDebug("        Integer cut not added by HiGHS");
             return (false);
@@ -1797,6 +1871,17 @@ PairDouble MIPSolverHighs::getCurrentVariableBounds(int varIndex)
 
 double MIPSolverHighs::getUnboundedVariableBoundValue() { return (highsInstance.getInfinity()); }
 
+VectorDouble MIPSolverHighs::getConstraintDualSolution()
+{
+    // E.g., a problem with discrete variables has no dual values
+    const auto& solution = highsInstance.getSolution();
+
+    if(!solution.dual_valid)
+        return { };
+
+    return (solution.row_dual);
+}
+
 double MIPSolverHighs::getDualObjectiveValue()
 {
     bool isMIP = getDiscreteVariableStatus();
@@ -1828,7 +1913,7 @@ double MIPSolverHighs::getDualObjectiveValue()
 
 void MIPSolverHighs::checkParameters() { }
 
-int MIPSolverHighs::getNumberOfExploredNodes() { return (highsInstance.getInfo().mip_node_count); }
+int MIPSolverHighs::getNumberOfExploredNodes() { return (static_cast<int>(highsInstance.getInfo().mip_node_count)); }
 
 int MIPSolverHighs::getNumberOfThreads() { return (env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")); }
 

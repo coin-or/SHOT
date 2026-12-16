@@ -31,7 +31,21 @@ enum class E_AuxiliaryVariableType
     AntiEpigraph, // For rewriting an epigraph formulation as objective
     EigenvalueDecomposition, // From performing an eigenvalue decomposition on quadratic sums
     LDLDecomposition, // From performing an LDL decomposition on quadratic sums
-    IntegerDiscretization // One-hot binary for an integer value; constant + linearTerms gives the offset from it
+    IntegerDiscretization, // One-hot binary for an integer value; constant + linearTerms gives the offset from it
+    LinearArgument, // From extracting a linear argument of a nonlinear expression to an equality constraint
+    QuadraticArgument, // From extracting a quadratic argument of a nonlinear expression to an equality constraint
+    Complementarity, // The binary of a complementarity constraint x * y = 0, which is one if x may be nonzero
+    ComplementaritySOS1 // Counts complementarity constraints given as special ordered sets, which have no variable
+};
+
+// The outcome of bound tightening, from least to most significant. Infeasible: a bound would have emptied the domain of
+// a variable.
+enum class E_BoundTighteningOutcome
+{
+    Unchanged,
+    Reduced,
+    Interrupted,
+    Infeasible
 };
 
 enum class E_Convexity
@@ -86,7 +100,8 @@ enum class E_IterationLineType
     DualIntegerFixed,
     DualRepair,
     DualReductionCut,
-    PrimalNLP
+    PrimalNLP,
+    BoundTightening
 };
 
 enum class E_DualProblemClass
@@ -225,6 +240,7 @@ enum class E_SettingCondition
     MIPSolverGurobi,
     MIPSolverCbc,
     MIPSolverHighs,
+    MIPSolverSCIP,
     Continuous
 };
 
@@ -339,6 +355,13 @@ enum class ES_ModelingSystem
     API // The problem is built through the API, not read from a file
 };
 
+// The variables whose bounds optimality-based bound tightening tightens
+enum class ES_OBBTVariableSelection
+{
+    Nonlinear,
+    All
+};
+
 enum class ES_ObjectiveRootsearch
 {
     Always,
@@ -358,6 +381,7 @@ enum class ES_MIPSolver
     Gurobi,
     Cbc,
     Highs,
+    SCIP,
     NotUsed // No MIP solver has been used
 };
 
@@ -420,6 +444,14 @@ enum class ES_ReformulateBilinearInteger
     Yes
 };
 
+enum class ES_ComplementarityFormulation
+{
+    None,
+    Binary,
+    SOS1,
+    Automatic
+};
+
 enum class ES_ReformulateBilinearInverse
 {
     None,
@@ -476,6 +508,16 @@ enum class ES_QuadraticTermsExtractStrategy
                                             // expression
     ExtractToEqualityConstraintAlways // Extract terms at all levels (at reformulation step) to a new equality
                                       // expression
+};
+
+// Which linear arguments of nonlinear expressions are replaced by an auxiliary variable w and the equality constraint
+// w = a^T x + b. Each level includes the previous ones.
+enum class ES_NonlinearArgumentExtraction
+{
+    None,
+    Arguments, // Arguments with at least two variables, e.g., exp(x1 + x2) and (x1 + x2)^2
+    ArgumentsAndProductFactors, // Also factors of products and numerators, e.g., (x1 + x2) * exp(x3)
+    AllAffineArguments // Also arguments with one variable, e.g., exp(2 * x1 + 1)
 };
 
 enum class ES_TreeStrategy

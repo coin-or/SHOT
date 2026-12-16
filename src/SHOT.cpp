@@ -60,6 +60,12 @@ int main(int argc, char* argv[])
 
     cmdl.parse(argc, argv);
 
+    if(cmdl[{ "--version", "-v" }])
+    {
+        std::cout << "SHOT " << Solver::getVersion() << std::endl;
+        return static_cast<int>(E_ExitCode::Success);
+    }
+
     std::string filename;
     fs::filesystem::path resultFile, optionsFile, traceFile, logFile, solFile, gdxFile;
 
@@ -120,6 +126,7 @@ int main(int argc, char* argv[])
         env->output->outputCritical("   --osrl FILE              Sets the filename for the OSrL result file");
         env->output->outputCritical(
             "   --trc [FILE]             Prints a trace file to <problemname>.trc or specified filename");
+        env->output->outputCritical("   --version, -v            Prints the version of SHOT");
         env->output->outputCritical("");
         env->output->outputCritical("");
         env->output->outputCritical("  It is possible to specify options directly using the the command line:");
@@ -144,6 +151,9 @@ int main(int argc, char* argv[])
 #endif
 #ifdef HAS_GUROBI
         env->output->outputCritical("   --mip=gurobi             Sets the MIP solver to Gurobi");
+#endif
+#ifdef HAS_SCIP
+        env->output->outputCritical("   --mip=scip               Sets the MIP solver to SCIP");
 #endif
 #ifdef HAS_CONOPT
         env->output->outputCritical("   --nlp=conopt             Sets the primal NLP solver to CONOPT");
@@ -432,6 +442,10 @@ int main(int argc, char* argv[])
         if(argValue == "gurobi")
             solver.updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Gurobi), E_SettingPriority::UserAPI);
 #endif
+#ifdef HAS_SCIP
+        if(argValue == "scip")
+            solver.updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::SCIP), E_SettingPriority::UserAPI);
+#endif
     }
 
     if(cmdl("--nlp") >> argValue)
@@ -485,7 +499,7 @@ int main(int argc, char* argv[])
         {
             solver.updateSetting("Dual.MIP.NumberOfThreads", std::stoi(argValue), E_SettingPriority::UserAPI);
         }
-        catch(const std::exception& e)
+        catch(const std::exception&)
         {
             env->output->outputCritical(" Cannot read value for parameter 'threads'");
         }
@@ -497,7 +511,7 @@ int main(int argc, char* argv[])
         {
             solver.updateSetting("Termination.ObjectiveGap.Absolute", std::stod(argValue), E_SettingPriority::UserAPI);
         }
-        catch(const std::exception& e)
+        catch(const std::exception&)
         {
             env->output->outputCritical(" Cannot read value for parameter 'absgap'");
         }
@@ -509,7 +523,7 @@ int main(int argc, char* argv[])
         {
             solver.updateSetting("Termination.ObjectiveGap.Relative", std::stod(argValue), E_SettingPriority::UserAPI);
         }
-        catch(const std::exception& e)
+        catch(const std::exception&)
         {
             env->output->outputCritical(" Cannot read value for parameter 'relgap'");
         }
@@ -521,7 +535,7 @@ int main(int argc, char* argv[])
         {
             solver.updateSetting("Termination.TimeLimit", std::stod(argValue), E_SettingPriority::UserAPI);
         }
-        catch(const std::exception& e)
+        catch(const std::exception&)
         {
             env->output->outputCritical(" Cannot read value for parameter 'timelimit'");
         }
@@ -588,7 +602,7 @@ int main(int argc, char* argv[])
                 {
                     solver.updateSetting(settingName, std::stoi(value), E_SettingPriority::UserAPI);
                 }
-                catch(const std::exception& e)
+                catch(const std::exception&)
                 {
                     env->output->outputCritical(" Cannot read integer option in " + ARG);
                 }
@@ -609,7 +623,7 @@ int main(int argc, char* argv[])
                 {
                     solver.updateSetting(settingName, std::stoi(value), E_SettingPriority::UserAPI);
                 }
-                catch(const std::exception& e)
+                catch(const std::exception&)
                 {
                     env->output->outputCritical(" Cannot read integer option in " + ARG);
                 }
@@ -630,7 +644,7 @@ int main(int argc, char* argv[])
                 {
                     solver.updateSetting(settingName, std::stod(value), E_SettingPriority::UserAPI);
                 }
-                catch(const std::exception& e)
+                catch(const std::exception&)
                 {
                     env->output->outputCritical(" Cannot read numeric option in " + ARG);
                 }

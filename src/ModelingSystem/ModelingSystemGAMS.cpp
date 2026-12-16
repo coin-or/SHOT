@@ -24,6 +24,11 @@
 #ifdef GAMS_BUILD
 #include "GamsLicensing.h"
 #include "GamsHSLInit.h"
+#include "gevlice.h" // for conopt and gurobi license setup
+#endif
+
+#ifdef HAS_GUROBI
+#include "gurobi_c++.h"
 #endif
 
 #if defined(_WIN32)
@@ -150,26 +155,37 @@ void ModelingSystemGAMS::updateSettings(SettingsPtr settings)
         }
 
         // Sets the number of threads
-        // gevThreadsRaw >= 0 from GAMS have the same meaning in SHOT
+        // gevThreadsRaw >= 0 from GAMS have the same meaning in SHOT for Dual.MIP.NumberOfThreads
         // for gevThreadsRaw < 0, use gevThreads() to translate to number of processors to use
+        // for Primal.FixedInteger.NumberOfThreads, overwrite the default (1; not 0:automatic) only if nthreads > 1
         int nthreads = gevGetIntOpt(modelingEnvironment, gevThreadsRaw);
         if(nthreads < 0)
             nthreads = gevThreads(modelingEnvironment);
         env->settings->updateSetting("Dual.MIP.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
         env->output->outputDebug(fmt::format(
             " MIP number of threads set to {} by GAMS", env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")));
-
-        // Uses NLP solver in GAMS by default, Ipopt can be used directly if value set by user in options file (read
-        // below)
-        env->settings->updateSetting(
-            "Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::GAMS), E_SettingPriority::Default);
+        if(nthreads > 1)
+        {
+            env->settings->updateSetting(
+                "Primal.FixedInteger.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
+            env->output->outputDebug(fmt::format(" NLP number of threads set to {} by GAMS",
+                env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads")));
+        }
 
 #ifdef GAMS_BUILD
-        // Change default MIP solver to CPLEX, which may then be changed to CBC below if no license is available
-        // The original default of Gurobi would lead to SHOT stopping with a license error if no Gurobi license is
-        // available
-        env->settings->updateSetting(
-            "Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex), E_SettingPriority::Default);
+        // if GAMS/CONOPT licensed, then use SHOT's interface to CONOPT by default
+        // otherwise SHOT will use its interface to Ipopt
+        if(GAMScheckCONOPTLicense(auditLicensing, true))
+            env->settings->updateSetting(
+                "Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Conopt), E_SettingPriority::Default);
+
+        // The default MIP solver is Gurobi. If no GAMS/Gurobi license is available, then change the default to CPLEX.
+        // Further below, it may be changed again if no GAMS/CPLEX license is available.
+        // If we change it to CPLEX here, but the user sets Gurobi, then the user needs to have a Gurobi license.
+        assert(env->settings->getSetting<int>("Dual.MIP.Solver") == (int)ES_MIPSolver::Gurobi);
+        if(!GAMScheckGurobiLicense(auditLicensing, true))
+            env->settings->updateSetting(
+                "Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex), E_SettingPriority::Default);
 #endif
     }
 
@@ -206,10 +222,22 @@ void ModelingSystemGAMS::updateSettings(SettingsPtr settings)
          * be */
         if(!GAMScheckCPLEXLicense(auditLicensing, true))
         {
-            env->output->outputInfo(
-                " CPLEX chosen as MIP solver, but no GAMS/CPLEX license available. Changing to CBC.");
-            env->settings->updateSetting(
-                "Dual.MIP.Solver", (int)ES_MIPSolver::Cbc, E_SettingPriority::SolverCompatibility);
+            int numsos1, numsos2, nzsos;
+            gmoGetSosCounts(modelingObject, &numsos1, &numsos2, &nzsos);
+            if(numsos1 > 0 || numsos2 > 0)
+            {
+                env->output->outputInfo(
+                    " CPLEX chosen as MIP solver, but no GAMS/CPLEX license available. Changing to CBC.");
+                env->settings->updateSetting(
+                    "Dual.MIP.Solver", (int)ES_MIPSolver::Cbc, E_SettingPriority::SolverCompatibility);
+            }
+            else
+            {
+                env->output->outputInfo(
+                    " CPLEX chosen as MIP solver, but no GAMS/CPLEX license available. Changing to HiGHS.");
+                env->settings->updateSetting(
+                    "Dual.MIP.Solver", (int)ES_MIPSolver::Highs, E_SettingPriority::SolverCompatibility);
+            }
         }
     }
 #endif
@@ -408,7 +436,7 @@ E_ProblemCreationStatus ModelingSystemGAMS::createProblem(ProblemPtr& problem)
 
 void ModelingSystemGAMS::createModelFromProblemFile(const std::string& filename)
 {
-    char buffer[GMS_SSSIZE];
+    char messageBuffer[GMS_SSSIZE];
     int rc;
 
     assert(modelingObject == nullptr);
@@ -521,11 +549,11 @@ void ModelingSystemGAMS::createModelFromProblemFile(const std::string& filename)
             msg = "GAMS ran out of disk space.";
             break;
         default: /* other errors, I don't want to handle each of them here... */
-            snprintf(buffer, sizeof(buffer),
+            snprintf(messageBuffer, sizeof(messageBuffer),
                 "GAMS call returned with exit code %d (see also "
                 "https://www.gams.com/latest/docs/UG_GAMSReturnCodes.html#UG_GAMSReturnCodes_ListOfErrorCodes).",
                 WEXITSTATUS(rc));
-            msg = buffer;
+            msg = messageBuffer;
             break;
         }
 
@@ -556,16 +584,17 @@ void ModelingSystemGAMS::createModelFromProblemFile(const std::string& filename)
 
 void ModelingSystemGAMS::createModelFromGAMSModel(const std::string& filename)
 {
-    char buffer[GMS_SSSIZE];
+    char messageBuffer[GMS_SSSIZE];
 
     /* initialize GMO and GEV libraries */
 #ifdef GAMSDIR
-    if(!gmoCreateDD(&modelingObject, GAMSDIR, buffer, sizeof(buffer))
-        || !gevCreateDD(&modelingEnvironment, GAMSDIR, buffer, sizeof(buffer)))
+    if(!gmoCreateDD(&modelingObject, GAMSDIR, messageBuffer, sizeof(messageBuffer))
+        || !gevCreateDD(&modelingEnvironment, GAMSDIR, messageBuffer, sizeof(messageBuffer)))
 #else
-    if(!gmoCreate(&modelingObject, buffer, sizeof(buffer)) || !gevCreate(&modelingEnvironment, buffer, sizeof(buffer)))
+    if(!gmoCreate(&modelingObject, messageBuffer, sizeof(messageBuffer))
+        || !gevCreate(&modelingEnvironment, messageBuffer, sizeof(messageBuffer)))
 #endif
-        throw std::logic_error(buffer);
+        throw std::logic_error(messageBuffer);
 
     createdgmo = true;
 
@@ -577,14 +606,14 @@ void ModelingSystemGAMS::createModelFromGAMSModel(const std::string& filename)
         throw std::logic_error("Could not load control file loadgms.tmp/gamscntr.dat.");
     }
 
-    if(gmoRegisterEnvironment(modelingObject, modelingEnvironment, buffer))
+    if(gmoRegisterEnvironment(modelingObject, modelingEnvironment, messageBuffer))
     {
         gmoFree(&modelingObject);
         gevFree(&modelingEnvironment);
-        throw std::logic_error(std::string("Error registering GAMS Environment: ") + buffer);
+        throw std::logic_error(std::string("Error registering GAMS Environment: ") + messageBuffer);
     }
 
-    if(gmoLoadDataLegacy(modelingObject, buffer))
+    if(gmoLoadDataLegacy(modelingObject, messageBuffer))
     {
         gmoFree(&modelingObject);
         gevFree(&modelingEnvironment);
@@ -620,6 +649,45 @@ void ModelingSystemGAMS::createAuditLicensing()
     palLicenseCheck(auditLicensing, gmoM(modelingObject), gmoN(modelingObject), gmoNZ(modelingObject),
         gmoNLNZ(modelingObject), gmoNDisc(modelingObject));
 }
+
+// Get license code for CONOPT, if a GAMS/CONOPT license is available
+// Returns true if a GAMS/CONOPT license is available, false otherwise.
+bool ModelingSystemGAMS::getConoptLicense([[maybe_unused]] int& int1, [[maybe_unused]] int& int2,
+    [[maybe_unused]] int& int3, [[maybe_unused]] std::string& text)
+{
+#ifdef GAMS_BUILD
+    if(!GAMScheckCONOPTLicense(auditLicensing, true))
+        return false;
+
+    int1 = CONOPT_LICENSE_INT_1;
+    int2 = CONOPT_LICENSE_INT_2;
+    int3 = CONOPT_LICENSE_INT_3;
+    text = CONOPT_LICENSE_TEXT;
+
+    return true;
+#else
+    return false;
+#endif
+}
+
+#ifdef HAS_GUROBI
+void ModelingSystemGAMS::setGurobiLicense([[maybe_unused]] GRBEnv& env)
+{
+#ifdef GAMS_BUILD
+    if(!GAMScheckGurobiLicense(auditLicensing, true))
+        return;
+
+    int corelimit = palLicensedCoreLimit(auditLicensing);
+    if(corelimit > 0)
+        env.set(GRB_IntParam_ThreadLimit, corelimit);
+
+    env.set("GURO_PAR_ISVNAME", GUROBI_ISV_NAME);
+    env.set("GURO_PAR_ISVAPPNAME", GUROBI_ISV_APPNAME);
+    env.set("GURO_PAR_ISVKEY", GUROBI_ISV_KEY);
+    env.set("GURO_PAR_ISVEXPIRATION", std::to_string(GUROBI_ISV_EXPIRATION));
+#endif
+}
+#endif
 
 VectorDouble ModelingSystemGAMS::getStartingPoint()
 {
@@ -741,7 +809,10 @@ void ModelingSystemGAMS::finalizeSolution()
 #if GMOAPIVERSION >= 30
     gmoSetHeadnTail(modelingObject, gmoTrelgap, r->getRelativeGlobalObjectiveGap());
 #endif
-    gmoSetHeadnTail(modelingObject, gmoHiterused, r->getCurrentIteration()->iterationNumber);
+    // There are no iterations if SHOT terminated before solving the problem, e.g., since bound tightening showed that
+    // it is infeasible
+    gmoSetHeadnTail(
+        modelingObject, gmoHiterused, r->getNumberOfIterations() > 0 ? r->getCurrentIteration()->iterationNumber : 0);
     // TODO this seems to be 0: gmoSetHeadnTail(modelingObject, gmoHiterused,
     // env->solutionStatistics.numberOfIterations);
     gmoSetHeadnTail(modelingObject, gmoHresused, env->timing->getElapsedTime("Total"));
@@ -771,8 +842,8 @@ void ModelingSystemGAMS::finalizeSolution()
             void* handle;
             bool error = false;
 
-            handle
-                = gmoPrepareSolPoolMerge(modelingObject, solfile.c_str(), r->primalSolutions.size() - 1, "soln_shot_p");
+            handle = gmoPrepareSolPoolMerge(
+                modelingObject, solfile.c_str(), static_cast<int>(r->primalSolutions.size()) - 1, "soln_shot_p");
 
             if(handle != NULL)
             {
@@ -784,7 +855,7 @@ void ModelingSystemGAMS::finalizeSolution()
                     {
                         gmoSetVarL(modelingObject, &r->primalSolutions[i].point[0]);
 
-                        if(gmoUnloadSolPoolSolution(modelingObject, handle, i - 1))
+                        if(gmoUnloadSolPoolSolution(modelingObject, handle, static_cast<int>(i) - 1))
                         {
                             env->output->outputError(" Problems unloading solution point " + std::to_string(i)
                                 + " symbol " + std::to_string(k));
@@ -2442,19 +2513,20 @@ NonlinearExpressionPtr ModelingSystemGAMS::parseGamsInstructions(int codelen, /*
             case fnbinomial:
             {
                 debugout << "nr. " << address + 1 << " - unsupported. Error." << std::endl;
-                char buffer[256];
-                snprintf(
-                    buffer, sizeof(buffer), "Error: Unsupported GAMS function %s.\n", GamsFuncCodeName[address + 1]);
-                gevLogStatPChar(modelingEnvironment, buffer);
+                char messageBuffer[256];
+                snprintf(messageBuffer, sizeof(messageBuffer), "Error: Unsupported GAMS function %s.\n",
+                    GamsFuncCodeName[address + 1]);
+                gevLogStatPChar(modelingEnvironment, messageBuffer);
                 throw OperationNotImplementedException(
                     fmt::format("Error: Unsupported GAMS function {}", GamsFuncCodeName[address + 1]));
             }
             default:
             {
                 debugout << "nr. " << address + 1 << " - unsupported. Error." << std::endl;
-                char buffer[256];
-                snprintf(buffer, sizeof(buffer), "Error: Unsupported new GAMS function %d.\n", address + 1);
-                gevLogStatPChar(modelingEnvironment, buffer);
+                char messageBuffer[256];
+                snprintf(
+                    messageBuffer, sizeof(messageBuffer), "Error: Unsupported new GAMS function %d.\n", address + 1);
+                gevLogStatPChar(modelingEnvironment, messageBuffer);
                 throw OperationNotImplementedException(fmt::format("Error: Unsupported new GAMS function {}", address));
             }
             }
@@ -2464,10 +2536,11 @@ NonlinearExpressionPtr ModelingSystemGAMS::parseGamsInstructions(int codelen, /*
         default:
         {
             debugout << "opcode " << opcode << " - unsuppored. Error." << std::endl;
-            char buffer[256];
-            snprintf(buffer, sizeof(buffer), "Error: Unsupported GAMS opcode %s.\n", GamsOpCodeName[opcode]);
-            gevLogStatPChar(modelingEnvironment, buffer);
-            throw OperationNotImplementedException(fmt::format("Error: Unsupported GAMS opcode {}", buffer));
+            char messageBuffer[256];
+            snprintf(
+                messageBuffer, sizeof(messageBuffer), "Error: Unsupported GAMS opcode %s.\n", GamsOpCodeName[opcode]);
+            gevLogStatPChar(modelingEnvironment, messageBuffer);
+            throw OperationNotImplementedException(fmt::format("Error: Unsupported GAMS opcode {}", messageBuffer));
         }
         }
     }

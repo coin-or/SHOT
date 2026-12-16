@@ -40,7 +40,7 @@ struct Reformulation
 class TaskReformulateProblem : public TaskBase
 {
 public:
-    TaskReformulateProblem(EnvironmentPtr envPtr);
+    TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint = { });
     ~TaskReformulateProblem() override;
 
     void run() override;
@@ -58,10 +58,20 @@ private:
     bool useConvexQuadraticObjective = false;
     bool useNonconvexQuadraticObjective = false;
 
+    // Whether a second-order cone constraint is rewritten as a convex Euclidean norm constraint
+    bool useSecondOrderConeReformulation = true;
+
     bool extractQuadraticTermsFromNonconvexExpressions = false;
     bool extractQuadraticTermsFromConvexExpressions = false;
 
     int maxBilinearIntegerReformulationDomain = 2;
+
+    // Model.Reformulation.NonlinearExpressions.ExtractLinearArguments
+    ES_NonlinearArgumentExtraction argumentExtraction = ES_NonlinearArgumentExtraction::None;
+
+    // Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments, if the MIP solver supports nonconvex
+    // quadratic constraints
+    bool extractQuadraticArguments = false;
 
     // Whether an integer variable in a bilinear term can be discretized: it must have bounds, not the artificial ones
     // from Model.Variables.Integer, and their difference must be less than
@@ -86,6 +96,38 @@ private:
 
     bool useIntegerBilinearTermReformulation = false; // integer term i1*i2 or i1*x2
 
+    // Model.Reformulation.Complementarity.Formulation and MaximumBigM, and whether the MIP solver supports SOS1
+    ES_ComplementarityFormulation complementarityFormulation = ES_ComplementarityFormulation::None;
+    double maximumComplementarityBigM = 0.0;
+    bool useComplementaritySOS1 = false;
+
+    // The pairs of continuous variables whose products a constraint forces to zero: x * y = 0, or a sum of products
+    // c * x * y without other terms whose signs, given by the bounds, are the same, with the side of the constraint
+    // that bounds them at zero. Nothing if the constraint is not of this kind.
+    std::optional<std::vector<std::pair<VariablePtr, VariablePtr>>> getComplementarityPairs(
+        const NumericConstraintPtr& constraint);
+
+    // Replaces the constraint with a binary formulation or a SOS1 constraint for each pair. Returns false, and counts
+    // the constraint, if a pair can be given neither, e.g., without bounds for the binary formulation.
+    bool reformulateComplementarityConstraint(const std::vector<std::pair<VariablePtr, VariablePtr>>& pairs);
+
+    // Whether the bounds of a variable can be big-M values in the binary formulation: each nonzero bound must be
+    // finite, not an artificial bound, and at most Model.Reformulation.Complementarity.MaximumBigM in absolute value
+    bool hasComplementarityBounds(const VariablePtr& variable);
+
+    // Adds xL * b <= x <= xU * b and yL * (1 - b) <= y <= yU * (1 - b) with a binary b
+    void addComplementarityBinary(const VariablePtr& first, const VariablePtr& second);
+
+    // Adds the SOS1 constraint {x, y}
+    void addComplementaritySOS1(const VariablePtr& first, const VariablePtr& second);
+
+    // The reformulated complementarity pairs, by the indexes of their variables, so that a pair in several
+    // constraints is reformulated once
+    std::set<std::pair<int, int>> complementarityPairs;
+
+    // The complementarity constraints that are not reformulated since a pair can be given neither formulation
+    int numberOfNonReformulatedComplementarityConstraints = 0;
+
     void reformulateObjectiveFunction();
     void createEpigraphConstraint();
 
@@ -102,6 +144,11 @@ private:
 
     // Reformulates the lower side -f(x) <= -L of a constraint of the original problem, and adds it to the problem
     void reformulateLowerSide(const NumericConstraintPtr& constraint, std::set<std::string>& usedNames);
+
+    // Rewrites a constraint identified as a second-order cone, which has a convex feasible set but possibly a nonconvex
+    // function, as a constraint with a convex Euclidean norm, so that its cuts are valid
+    NumericConstraintPtr reformulateSecondOrderCone(
+        const NumericConstraintPtr& constraint, const SecondOrderCone& cone);
 
     // Copies a nonlinear constraint whose function convexity is specified by the user without reformulating it, since
     // the convexity of the parts of the function, e.g., of the auxiliary constraints from partitioning it, is not known
@@ -153,18 +200,43 @@ private:
     // dual problem infeasible.
     static constexpr double decompositionCoefficientTolerance = 1e-12;
 
-    // The terms replacing the quadratic terms, or none if the decomposition could not be calculated
-    std::optional<LinearTerms> doEigenvalueDecomposition(QuadraticTerms& quadraticTerms);
-    std::optional<LinearTerms> doLDLDecomposition(QuadraticTerms& quadraticTerms);
+    // The terms replacing the quadratic terms, or none if the decomposition could not be calculated. With
+    // squareTerms, the components y^2 are added to it as square terms, and only the components of binary variables
+    // are returned as linear terms; otherwise, the components are replaced by auxiliary variables w >= y^2.
+    std::optional<LinearTerms> doEigenvalueDecomposition(
+        QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
+    std::optional<LinearTerms> doLDLDecomposition(
+        QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
 
-    // Adds the term value * y^2 of a decomposition with y given by the linear terms
+    // Adds the term value * y^2 of a decomposition with y given by the linear terms, as a square term to squareTerms if
+    // it is given and otherwise as a linear term of an auxiliary variable w >= y^2
     void addDecompositionComponent(const LinearTerms& componentTerms, double value,
-        E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms);
+        E_AuxiliaryVariableType auxVariableType, const std::string& name, std::vector<LinearTermPtr>& resultTerms,
+        std::shared_ptr<QuadraticTerms> squareTerms = nullptr);
 
     NonlinearExpressionPtr reformulateNonlinearExpression(NonlinearExpressionPtr source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionAbs> source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionSquare> source);
     NonlinearExpressionPtr reformulateNonlinearExpression(std::shared_ptr<ExpressionProduct> source);
+
+    // Replaces a linear argument a^T x + b of a nonlinear operator by an auxiliary variable w and adds the equality
+    // constraint w = a^T x + b, or a quadratic argument q(x) by w and w = q(x) if extractQuadraticArguments is set.
+    // An argument that is not extracted is returned as it is. isProductFactor is set for the factors of a product
+    // and the numerator of a division. The argument is not extracted if allowExtraction is not set.
+    NonlinearExpressionPtr extractArgument(
+        NonlinearExpressionPtr argument, bool isProductFactor, bool allowExtraction = true);
+
+    // Whether an argument of the expression may be extracted without losing the convexity or concavity of the
+    // expression. A quadratic argument may not, since the quadratic equality constraint of its auxiliary variable is
+    // nonconvex, and neither may a linear argument whose variables are also in another operand, e.g., x in x/(1 + x).
+    // Called before the argument is reformulated.
+    bool allowsArgumentExtraction(const NonlinearExpressionPtr& expression, const NonlinearExpressionPtr& argument);
+
+    // Applies extractArgument to the factors of a product, unless the product is linear
+    NonlinearExpressionPtr extractProductFactors(NonlinearExpressionPtr source);
+
+    // The auxiliary variables w of the extracted arguments, found by a key of the polynomial
+    std::map<std::string, AuxiliaryVariablePtr> argumentAuxVariables;
 
     std::pair<AuxiliaryVariablePtr, bool> getSquareAuxiliaryVariable(
         VariablePtr firstVariable, double coefficient, E_AuxiliaryVariableType auxVariableType);

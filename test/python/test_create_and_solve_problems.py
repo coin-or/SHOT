@@ -601,6 +601,42 @@ class TestOpenSourceMIPSolvers:
         else:
             assert optimum - 1e-6 <= solver.getGlobalDualBound() <= optimum + 0.1
 
+    @pytest.mark.parametrize("mipSolver", ["Cbc", "Highs"])
+    @pytest.mark.parametrize("variableName, constraintName", [("", "c"), ("x", "c"), ("x1", "c1")])
+    def test_empty_and_duplicate_names(self, mipSolver, variableName, constraintName):
+        """Cbc aborted the process on variables with empty names or the same name, and on constraints with the same
+        name, since the names were given to its model, which requires unique names. In the third case, the name of the
+        first variable is the same as the one generated for the second."""
+        import SHOTpy
+
+        if not getattr(SHOTpy, f"HAS_{mipSolver.upper()}"):
+            pytest.skip(f"SHOT is not built with {mipSolver}")
+
+        solver = SHOTpy.Solver()
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        solver.updateSetting("Dual.MIP.Solver", int(getattr(SHOTpy.MIPSolver, mipSolver)))
+
+        problem = SHOTpy.Problem(solver.getEnvironment())
+
+        # The variables are created on their own, since addVariable names a variable without a name
+        x = SHOTpy.Variable(variableName, SHOTpy.VariableType.Real, 0.0, 4.0)
+        problem.addVariable(x)
+        y = SHOTpy.Variable(variableName, SHOTpy.VariableType.Integer, 0.0, 4.0)
+        problem.addVariable(y)
+        z = problem.addVariable("", SHOTpy.VariableType.Integer, 0.0, 4.0)
+
+        problem.setObjective((x - 1.5) ** 2 + SHOTpy.exp(0.5 * y) - y + z, SHOTpy.ObjectiveDirection.Minimize)
+        problem.addConstraint(SHOTpy.inequality(2.0, x + y, float("inf")), constraintName)
+        problem.addConstraint(x + y + z <= 6.0, constraintName)
+        problem.addConstraint(x - y <= 3.0)
+
+        assert solver.setProblem(problem)
+        assert solver.solveProblem()
+
+        # The optimum is x = 1.5, y = 1 and z = 0
+        assert solver.getModelReturnStatus() == SHOTpy.ModelReturnStatus.OptimalGlobal
+        assert solver.getPrimalBound() == pytest.approx(math.exp(0.5) - 1.0, abs=1e-4)
+
 
 # MINLPLib instances with a constant in the objective function, as minimization problems and as the maximization of
 # the negated objective function, with their optimal values

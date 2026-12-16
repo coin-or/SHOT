@@ -9,6 +9,7 @@
 */
 
 #include "../src/Solver.h"
+#include "../src/DualSolver.h"
 #include "../src/Results.h"
 #include "../src/MIPSolver/MIPSolverCapabilities.h"
 #include "../src/Model/Problem.h"
@@ -26,10 +27,16 @@
 #ifdef HAS_HIGHS
 #include "../src/MIPSolver/MIPSolverHighs.h"
 #endif
+#ifdef HAS_SCIP
+#include "../src/MIPSolver/MIPSolverSCIP.h"
+#endif
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <iostream>
+#include <string>
+#include <vector>
 
 using namespace SHOT;
 
@@ -71,8 +78,8 @@ ProblemPtr makeLinearProblem(EnvironmentPtr env, E_VariableType type = E_Variabl
 
 bool lookupTest()
 {
-    for(auto backend :
-        { ES_MIPSolver::Cbc, ES_MIPSolver::Cplex, ES_MIPSolver::Gurobi, ES_MIPSolver::Highs, ES_MIPSolver::NotUsed })
+    for(auto backend : { ES_MIPSolver::Cbc, ES_MIPSolver::Cplex, ES_MIPSolver::Gurobi, ES_MIPSolver::Highs,
+            ES_MIPSolver::SCIP, ES_MIPSolver::NotUsed })
     {
         auto caps = getMIPSolverCapabilities(backend);
 
@@ -82,16 +89,17 @@ bool lookupTest()
         if(!caps)
             continue;
 
-        bool quadratic = backend == ES_MIPSolver::Cplex || backend == ES_MIPSolver::Gurobi;
+        bool singleTree = backend == ES_MIPSolver::Cplex || backend == ES_MIPSolver::Gurobi;
+        bool quadratic = singleTree || backend == ES_MIPSolver::SCIP;
 
         if(caps->convexQuadraticObjective != quadratic || caps->nonconvexQuadraticObjective != quadratic
-            || caps->convexQuadraticConstraints != quadratic || caps->singleTree != quadratic
-            || caps->nonconvexQuadraticConstraints != (backend == ES_MIPSolver::Gurobi)
+            || caps->convexQuadraticConstraints != quadratic || caps->singleTree != singleTree
+            || caps->nonconvexQuadraticConstraints != (backend == ES_MIPSolver::Gurobi || backend == ES_MIPSolver::SCIP)
             || caps->nonconvexObjectiveExcludesQuadraticConstraints != (backend == ES_MIPSolver::Cplex)
             || caps->SOS1 != (backend != ES_MIPSolver::Highs) || caps->SOS2 != (backend != ES_MIPSolver::Highs))
             return false;
 
-        auto semi = backend == ES_MIPSolver::Highs || backend == ES_MIPSolver::Cplex
+        auto semi = backend == ES_MIPSolver::Highs || backend == ES_MIPSolver::Cplex || backend == ES_MIPSolver::SCIP
             ? E_SemiVariableSupport::NonnegativeInterval
             : E_SemiVariableSupport::SignedInterval;
 
@@ -246,7 +254,9 @@ bool semiTest()
                         solver.getEnvironment(), type, negative ? -2.5 : 2.5, negative, forceNonzero);
                     bool accepted = solver.setProblem(problem);
 
-                    if(negative && (backend == ES_MIPSolver::Highs || backend == ES_MIPSolver::Cplex))
+                    if(negative
+                        && (backend == ES_MIPSolver::Highs || backend == ES_MIPSolver::Cplex
+                            || backend == ES_MIPSolver::SCIP))
                     {
                         if(accepted)
                             return false;
@@ -376,7 +386,8 @@ bool constructionTest()
 
 bool fallbackTest()
 {
-    for(auto unavailable : { ES_MIPSolver::Cplex, ES_MIPSolver::Gurobi, ES_MIPSolver::Cbc, ES_MIPSolver::Highs })
+    for(auto unavailable :
+        { ES_MIPSolver::Cplex, ES_MIPSolver::Gurobi, ES_MIPSolver::Cbc, ES_MIPSolver::Highs, ES_MIPSolver::SCIP })
     {
         if(Solver::hasMIPSolver(unavailable))
             continue;
@@ -431,6 +442,216 @@ bool fallbackTest()
 
     return true;
 }
+// An auxiliary instance, e.g., for bound tightening, solves an LP problem with several objective functions, which are
+// replaced without rebuilding the problem, before SHOT has a problem, a reformulated problem or a main dual MIP solver.
+// The solve must not change the state of the main solution process.
+bool auxiliaryObjectiveReplacementTest()
+{
+    std::vector<std::pair<std::string, std::function<std::shared_ptr<MIPSolverBase>(EnvironmentPtr)>>> backends;
+
+#ifdef HAS_CBC
+    backends.emplace_back("Cbc", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCbc>(env)); });
+    backends.emplace_back("Cbc LP solver",
+        [](EnvironmentPtr env)
+        {
+            auto solver = std::make_shared<MIPSolverCbc>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        });
+#endif
+#ifdef HAS_CPLEX
+    backends.emplace_back("Cplex", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCplex>(env)); });
+#endif
+#ifdef HAS_GUROBI
+    backends.emplace_back("Gurobi", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverGurobi>(env)); });
+#endif
+#ifdef HAS_HIGHS
+    backends.emplace_back("Highs", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverHighs>(env)); });
+#endif
+#ifdef HAS_SCIP
+    backends.emplace_back("SCIP", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverSCIP>(env)); });
+    backends.emplace_back("SCIP LP solver",
+        [](EnvironmentPtr env)
+        {
+            auto solver = std::make_shared<MIPSolverSCIP>(env);
+            solver->solveLPsWithLPSolver = true;
+            return (solver);
+        });
+#endif
+
+    struct Objective
+    {
+        std::string name;
+        std::vector<PairIndexValue> terms;
+        bool isMinimize;
+        double constant;
+        double expectedValue;
+    };
+
+    // x, y in [0, 4] and z in [-1, 3] with x + y <= 5, y - x <= 1 and z - x <= 0. Each objective function after the
+    // first one omits variables of the previous one, whose coefficients must then be zero.
+    std::vector<Objective> objectives = {
+        { "max x + 2y + 10", { { 0, 1.0 }, { 1, 2.0 } }, false, 10.0, 18.0 },
+        { "min z", { { 2, 1.0 } }, true, 0.0, -1.0 },
+        { "max y", { { 1, 1.0 } }, false, 0.0, 3.0 },
+        { "max z", { { 2, 1.0 } }, false, 0.0, 3.0 },
+        { "min y - x - 3", { { 1, 1.0 }, { 0, -1.0 } }, true, -3.0, -7.0 },
+        { "min x, as two terms", { { 0, 0.5 }, { 0, 0.5 } }, true, 0.0, 0.0 },
+    };
+
+    bool passed = true;
+
+    for(auto& backend : backends)
+    {
+        const std::string& name = backend.first;
+        auto& create = backend.second;
+
+        Solver solver;
+        solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        auto env = solver.getEnvironment();
+
+        auto mip = create(env);
+        auto interface = std::dynamic_pointer_cast<IMIPSolver>(mip);
+
+        bool built = interface->initializeProblem() && interface->addVariable("x", E_VariableType::Real, 0.0, 4.0, 0.0)
+            && interface->addVariable("y", E_VariableType::Real, 0.0, 4.0, 0.0)
+            && interface->addVariable("z", E_VariableType::Real, -1.0, 3.0, 0.0) && interface->initializeObjective()
+            && interface->addLinearTermToObjective(1.0, 0) && interface->finalizeObjective(true);
+
+        auto addRow = [&](std::vector<PairIndexValue> terms, double upperBound, const std::string& rowName)
+        {
+            bool isAdded = interface->initializeConstraint();
+
+            for(auto& T : terms)
+                isAdded = isAdded && interface->addLinearTermToConstraint(T.value, T.index);
+
+            return (isAdded && interface->finalizeConstraint(rowName, SHOT_DBL_MIN, upperBound));
+        };
+
+        built = built && addRow({ { 0, 1.0 }, { 1, 1.0 } }, 5.0, "r1") && addRow({ { 1, 1.0 }, { 0, -1.0 } }, 1.0, "r2")
+            && addRow({ { 2, 1.0 }, { 0, -1.0 } }, 0.0, "r3") && interface->finalizeProblem();
+
+        if(!built)
+        {
+            std::cout << name << ": the problem could not be built.\n";
+            passed = false;
+            continue;
+        }
+
+        // As the main solution process, the caller sets the limits, e.g., Cbc stops at its first solution otherwise
+        interface->initializeSolverSettings();
+        interface->setSolutionLimit(2100000000);
+        interface->setTimeLimit(10.0);
+
+        if(mip->isMainDualMIPSolver())
+        {
+            std::cout << name << ": the instance is the main dual MIP solver.\n";
+            passed = false;
+        }
+
+        // The objective function of the construction, min x
+        auto check = [&](const std::string& objectiveName, double expectedValue)
+        {
+            auto status = interface->solveProblem();
+            double value = interface->getObjectiveValue();
+            double dualValue = interface->getDualObjectiveValue();
+
+            std::cout << name << ", " << objectiveName << ": status " << static_cast<int>(status) << ", objective "
+                      << value << ", dual bound " << dualValue << "\n";
+
+            if(status != E_ProblemSolutionStatus::Optimal || std::abs(value - expectedValue) > 1e-6
+                || std::abs(dualValue - expectedValue) > 1e-6)
+            {
+                std::cout << "  FAILED: expected an optimal objective value of " << expectedValue << ".\n";
+                passed = false;
+            }
+        };
+
+        check("min x", 0.0);
+
+        for(auto& O : objectives)
+        {
+            if(!interface->replaceLinearObjective(O.terms, O.isMinimize, O.constant))
+            {
+                std::cout << name << ", " << O.name << ": the objective function could not be replaced.\n";
+                passed = false;
+                continue;
+            }
+
+            check(O.name, O.expectedValue);
+
+            // At the optimum x = 2, y = 3 of max x + 2y, (1, 2) = 1.5 * (1, 1) + 0.5 * (-1, 1) with the rows x + y <= 5
+            // and y - x <= 1. The signs of the dual values of a maximization problem differ between the solvers.
+            if(O.name == "max x + 2y + 10" && name != "SCIP")
+            {
+                auto duals = interface->getConstraintDualSolution();
+
+                if(duals.size() != 3 || std::abs(std::abs(duals[0]) - 1.5) > 1e-6
+                    || std::abs(std::abs(duals[1]) - 0.5) > 1e-6 || std::abs(duals[2]) > 1e-6)
+                {
+                    std::cout << "  FAILED: expected the dual values 1.5, 0.5 and 0 in absolute value.\n";
+                    passed = false;
+                }
+            }
+
+            // Solving again from scratch with the dual simplex gives the same solution and dual values, and is an
+            // error for the solvers without it
+            if(O.name == "max x + 2y + 10")
+            {
+                bool hasDualSimplex
+                    = (name == "Cbc LP solver" || name == "Gurobi" || name == "Highs" || name == "SCIP LP solver");
+                auto status = interface->solveLPProblemWithDualSimplex();
+                auto duals = interface->getConstraintDualSolution();
+
+                std::cout << name << ", " << O.name << " with the dual simplex: status " << static_cast<int>(status)
+                          << "\n";
+
+                if(hasDualSimplex
+                    && (status != E_ProblemSolutionStatus::Optimal
+                        || std::abs(interface->getObjectiveValue() - O.expectedValue) > 1e-6 || duals.size() != 3
+                        || std::abs(std::abs(duals[0]) - 1.5) > 1e-6 || std::abs(std::abs(duals[1]) - 0.5) > 1e-6
+                        || std::abs(duals[2]) > 1e-6))
+                {
+                    std::cout << "  FAILED: expected the same solution and dual values as before.\n";
+                    passed = false;
+                }
+                else if(!hasDualSimplex && status != E_ProblemSolutionStatus::Error)
+                {
+                    std::cout << "  FAILED: expected an error from a solver without the dual simplex solve.\n";
+                    passed = false;
+                }
+            }
+        }
+
+        // A changed bound, x <= 1, and a row added after the solves, y <= 1.5, are used in the next solves
+        interface->updateVariableBound(0, 0.0, 1.0);
+        interface->replaceLinearObjective({ { 1, 1.0 } }, false, 0.0);
+        check("max y with x <= 1", 2.0);
+
+        // A row added after the problem is finalized, as a cut: y - 1.5 <= 0
+        std::map<int, double> cut = { { 1, 1.0 } };
+
+        if(interface->addLinearConstraint(cut, -1.5, "r4") < 0)
+        {
+            std::cout << name << ": the row could not be added.\n";
+            passed = false;
+        }
+
+        check("max y with y <= 1.5", 1.5);
+
+        // The state of the main solution process is unchanged
+        if(env->results->getNumberOfIterations() != 0 || env->dualSolver->MIPSolver != nullptr
+            || env->reformulatedProblem != nullptr
+            || !env->settings->getSetting<bool>("Primal.Tolerance.TrustLinearConstraintValues"))
+        {
+            std::cout << name << ": the state of the main solution process was changed.\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
 } // namespace
 
 int MIPCapabilitiesTest(int argc, char* argv[])
@@ -461,6 +682,9 @@ int MIPCapabilitiesTest(int argc, char* argv[])
         break;
     case 6:
         passed = freeVariableParsingTest();
+        break;
+    case 7:
+        passed = auxiliaryObjectiveReplacementTest();
         break;
     }
 

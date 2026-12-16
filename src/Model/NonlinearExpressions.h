@@ -19,6 +19,7 @@
 
 #include "CppAD.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -152,7 +153,12 @@ public:
 
     virtual int getNumberOfChildren() const = 0;
 
-    virtual void appendNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) = 0;
+    // Appends the variables in the expression that are not in nonlinearVariables already, in the order they appear
+    void appendNonlinearVariables(Variables& nonlinearVariables);
+
+    // Appends the variables in the expression, a variable once for every time it appears. Checking for every variable
+    // whether it has been appended already would be quadratic in the number of variables
+    virtual void collectNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) = 0;
 
     inline friend std::ostream& operator<<(std::ostream& stream, const NonlinearExpression& expr)
     {
@@ -174,8 +180,30 @@ inline std::ostream& operator<<(std::ostream& stream, NonlinearExpressionPtr exp
     return stream;
 }
 
-bool checkPerspectiveConvexity(
-    NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable, double constant);
+// Whether sign * s * expression is convex, where s = linearCoefficient * linearVariable + constant is positive
+bool checkPerspectiveConvexity(NonlinearExpressionPtr expression, double linearCoefficient, VariablePtr linearVariable,
+    double constant, double sign = 1.0);
+
+// The degree a_1 + ... + a_n if the expression is c * g_1^a_1 * ... * g_n^a_n with c > 0, a_i > 0 and nonnegative
+// concave (or affine) functions g_i, e.g., x^2*y or sqrt((c - x)*y). The logarithm of such a product is concave, its
+// inverse is convex, and with degree at most one it is concave itself.
+std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr& expression);
+
+// The degree a_1 + ... + a_n if the expression is c / (g_1^a_1 * ... * g_n^a_n) with c > 0, a_i > 0 and nonnegative
+// concave (or affine) functions g_i, e.g., 2 * x^-0.5 * y^-1, or zero for a positive constant. A sum of such terms
+// t_i to a power p < 0 is concave if -p times the degree of each term is at most one, since it is the power mean
+// (u_1^-r + ... + u_n^-r)^(-1/r) with r = -1/p > 0, which is concave and nondecreasing, of the concave u_i = t_i^p.
+std::optional<double> getInversePowerProductDegree(const NonlinearExpressionPtr& expression);
+
+// The convexity of u * log(g) for an affine function u, which is known if g = a + b*u with a >= 0: u * log(a + b*u)
+// has the second derivative b(2a + bu)/(a + bu)^2 in u, which has the sign of b where a + bu > 0. It is also known for
+// the relative entropy, g = u/h or g = h/u with h affine.
+E_Convexity getAffineTimesLogConvexity(const NonlinearExpressionPtr& factor, const NonlinearExpressionPtr& logArgument);
+
+// The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
+// e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
+std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
+    const NonlinearExpressionPtr& expression);
 
 class NonlinearExpressions : private std::vector<NonlinearExpressionPtr>
 {
@@ -215,6 +243,21 @@ public:
     };
 };
 
+// The degree of the product of the factors, as for getConcavePowerProductDegree() of a product expression
+std::optional<double> getConcavePowerProductDegree(const NonlinearExpressions& factors);
+
+// Destroys the descendants that are destroyed with an expression one at a time instead of recursively. A sum built by
+// adding one term at a time is as deep as its number of terms, and destroying it recursively would overflow the stack
+void releaseChildren(NonlinearExpressionPtr& child);
+void releaseChildren(NonlinearExpressions& children);
+
+// The expression with every sum or product that is a term of a sum or a factor of a product, respectively, replaced by
+// its terms or factors, e.g., (a + b) + c by a + b + c, without recursion. This keeps a sum built by adding one term
+// at a time from overflowing the stack in the recursive passes over the expression. The expression is not changed,
+// since parts of it can be used elsewhere: the nodes above a flattened one are new, and the parts without nested sums
+// or products are kept
+NonlinearExpressionPtr flattenNestedSumsAndProducts(const NonlinearExpressionPtr& expression);
+
 class ExpressionConstant : public NonlinearExpression
 {
 public:
@@ -243,7 +286,7 @@ public:
 
     inline int getNumberOfChildren() const override { return 0; }
 
-    inline void appendNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) override { };
+    inline void collectNonlinearVariables([[maybe_unused]] Variables& nonlinearVariables) override { };
 
     inline bool operator==(const NonlinearExpression& rhs) const override
     {
@@ -289,10 +332,9 @@ public:
 
     inline int getNumberOfChildren() const override { return 0; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        if(std::find(nonlinearVariables.begin(), nonlinearVariables.end(), variable) == nonlinearVariables.end())
-            nonlinearVariables.push_back(variable);
+        nonlinearVariables.push_back(variable);
     };
 
     inline bool operator==(const NonlinearExpression& rhs) const override
@@ -311,6 +353,8 @@ class ExpressionUnary : public NonlinearExpression
 public:
     NonlinearExpressionPtr child;
 
+    ~ExpressionUnary() override { releaseChildren(child); }
+
     inline void takeOwnership(ProblemPtr owner) override
     {
         ownerProblem = owner;
@@ -324,9 +368,9 @@ public:
 
     inline int getNumberOfChildren() const override { return 1; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        child->appendNonlinearVariables(nonlinearVariables);
+        child->collectNonlinearVariables(nonlinearVariables);
     };
 };
 
@@ -336,6 +380,12 @@ private:
 public:
     NonlinearExpressionPtr firstChild;
     NonlinearExpressionPtr secondChild;
+
+    ~ExpressionBinary() override
+    {
+        releaseChildren(firstChild);
+        releaseChildren(secondChild);
+    }
 
     inline void takeOwnership(ProblemPtr owner) override
     {
@@ -351,10 +401,10 @@ public:
 
     inline int getNumberOfChildren() const override { return 2; }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
-        firstChild->appendNonlinearVariables(nonlinearVariables);
-        secondChild->appendNonlinearVariables(nonlinearVariables);
+        firstChild->collectNonlinearVariables(nonlinearVariables);
+        secondChild->collectNonlinearVariables(nonlinearVariables);
     };
 };
 
@@ -362,6 +412,8 @@ class ExpressionGeneral : public NonlinearExpression
 {
 public:
     NonlinearExpressions children;
+
+    ~ExpressionGeneral() override { releaseChildren(children); }
 
     inline void takeOwnership(ProblemPtr owner) override
     {
@@ -376,12 +428,12 @@ public:
     FactorableFunction getFactorableFunction() override = 0;
     E_NonlinearExpressionTypes getType() const override = 0;
 
-    inline int getNumberOfChildren() const override { return children.size(); }
+    inline int getNumberOfChildren() const override { return static_cast<int>(children.size()); }
 
-    inline void appendNonlinearVariables(Variables& nonlinearVariables) override
+    inline void collectNonlinearVariables(Variables& nonlinearVariables) override
     {
         for(auto& C : children)
-            C->appendNonlinearVariables(nonlinearVariables);
+            C->collectNonlinearVariables(nonlinearVariables);
     };
 };
 
@@ -481,7 +533,7 @@ public:
         auto denominatorBounds = child->calculate(intervalVector);
 
         // The interval division throws for a denominator that contains zero
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
         return (1.0 / denominatorBounds);
@@ -491,10 +543,10 @@ public:
     {
         auto denominatorBounds = child->getBounds();
 
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
-        return (1.0 / child->getBounds());
+        return (1.0 / denominatorBounds);
     }
 
     inline bool tightenBounds(Interval bound) override
@@ -526,17 +578,26 @@ public:
         auto childConvexity = child->getConvexity();
         auto bounds = child->getBounds();
 
-        if((bounds.l() <= 0.0 && bounds.u() >= 0))
+        // The bounds of the child may reach zero, e.g., 1/(c-x) with x <= c, since the function then tends to
+        // infinity at the boundary of its domain, but they may not contain zero in their interior
+        if(!(bounds.l() >= 0.0 && bounds.u() > 0.0) && !(bounds.u() <= 0.0 && bounds.l() < 0.0))
             return E_Convexity::Unknown;
 
-        if(bounds.l() > 0 && childConvexity == E_Convexity::Concave)
+        if(bounds.l() >= 0 && childConvexity == E_Convexity::Concave)
             return E_Convexity::Convex;
 
-        if(bounds.l() > 0 && childConvexity == E_Convexity::Linear)
+        if(bounds.l() >= 0 && childConvexity == E_Convexity::Linear)
             return E_Convexity::Convex;
 
-        if(bounds.l() < 0 && childConvexity == E_Convexity::Convex)
+        if(bounds.u() <= 0 && childConvexity == E_Convexity::Convex)
             return E_Convexity::Concave;
+
+        if(bounds.u() <= 0 && childConvexity == E_Convexity::Linear)
+            return E_Convexity::Concave;
+
+        // The inverse of a product of powers of nonnegative concave functions, e.g., 1/(x^2*y), is log-convex
+        if(getConcavePowerProductDegree(child))
+            return E_Convexity::Convex;
 
         return E_Convexity::Unknown;
     };
@@ -686,6 +747,11 @@ public:
         if(childBounds.l() >= 0 && childConvexity == E_Convexity::Concave)
             return E_Convexity::Concave;
 
+        // The square root of a product of powers of nonnegative concave functions with degree at most two, e.g.,
+        // sqrt((c - x)*y), is a geometric mean, which is concave
+        if(auto degree = getConcavePowerProductDegree(child); degree && 0.5 * *degree <= 1.0 + 1e-12)
+            return E_Convexity::Concave;
+
         return E_Convexity::Unknown;
     };
 
@@ -751,6 +817,11 @@ public:
         auto childBounds = child->getBounds();
 
         if(childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear)
+            return E_Convexity::Concave;
+
+        // The logarithm of a product of powers of nonnegative concave functions, e.g., log(x*y), is a sum of their
+        // logarithms with positive factors
+        if(getConcavePowerProductDegree(child))
             return E_Convexity::Concave;
 
         return E_Convexity::Unknown;
@@ -1973,7 +2044,7 @@ public:
     {
         auto denominatorBounds = secondChild->getBounds();
 
-        if(denominatorBounds.l() * denominatorBounds.u() <= 0)
+        if(containsZero(denominatorBounds))
             return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
 
         return (firstChild->getBounds() / denominatorBounds);
@@ -2041,23 +2112,31 @@ public:
         auto bounds1 = firstChild->getBounds();
         auto bounds2 = secondChild->getBounds();
 
-        if(bounds2.l() * bounds2.u() <= 0)
+        bool isDenominatorPositive = (bounds2.l() > 0);
+        bool isDenominatorNegative = (bounds2.u() < 0);
+
+        // A nonconstant denominator may reach zero, e.g., in 1/(c-x) with x <= c, since the function then tends to
+        // infinity at the boundary of its domain, but its bounds may not contain zero in their interior
+        bool isDenominatorNonnegative = (bounds2.l() >= 0 && bounds2.u() > 0);
+        bool isDenominatorNonpositive = (bounds2.u() <= 0 && bounds2.l() < 0);
+
+        if(!isDenominatorNonnegative && !isDenominatorNonpositive)
             return E_Convexity::Unknown;
 
         if(child2Monotonicity == E_Monotonicity::Constant)
         {
             auto child1Convexity = firstChild->getConvexity();
 
-            if(child1Convexity == E_Convexity::Convex && bounds2.l() > 0)
+            if(child1Convexity == E_Convexity::Convex && isDenominatorPositive)
                 return E_Convexity::Convex;
 
-            if(child1Convexity == E_Convexity::Concave && bounds2.u() < 0)
+            if(child1Convexity == E_Convexity::Concave && isDenominatorNegative)
                 return E_Convexity::Convex;
 
-            if(child1Convexity == E_Convexity::Concave && bounds2.l() > 0)
+            if(child1Convexity == E_Convexity::Concave && isDenominatorPositive)
                 return E_Convexity::Concave;
 
-            if(child1Convexity == E_Convexity::Convex && bounds2.u() < 0)
+            if(child1Convexity == E_Convexity::Convex && isDenominatorNegative)
                 return E_Convexity::Concave;
         }
 
@@ -2065,38 +2144,67 @@ public:
         {
             auto child2Convexity = secondChild->getConvexity();
 
+            // The inverse of a product of powers of nonnegative concave functions, e.g., c/(x^2*y), is log-convex
+            if(child2Convexity != E_Convexity::Linear && child2Convexity != E_Convexity::Concave
+                && getConcavePowerProductDegree(secondChild))
+                return (bounds1.l() >= 0 ? E_Convexity::Convex : E_Convexity::Concave);
+
             if(bounds1.l() >= 0)
             {
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Concave)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
                     return E_Convexity::Convex;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Convex;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Convex)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
                     return E_Convexity::Concave;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Concave;
             }
             else
             {
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Convex)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
                     return E_Convexity::Convex;
 
-                if(bounds2.u() < 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Convex;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Concave)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
                     return E_Convexity::Concave;
 
-                if(bounds2.l() > 0 && child2Convexity == E_Convexity::Linear)
+                if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
                     return E_Convexity::Concave;
             }
         }
 
+        // The quadratic over linear function f(x)^2/g(x), with f and g affine, is convex where g > 0 and concave
+        // where g < 0
+        if(secondChild->getConvexity() == E_Convexity::Linear)
+        {
+            NonlinearExpressionPtr base;
+
+            if(firstChild->getType() == E_NonlinearExpressionTypes::Square)
+            {
+                base = std::dynamic_pointer_cast<ExpressionSquare>(firstChild)->child;
+            }
+            else if(firstChild->getType() == E_NonlinearExpressionTypes::Power)
+            {
+                auto power = std::dynamic_pointer_cast<ExpressionBinary>(firstChild);
+
+                if(power->secondChild->getType() == E_NonlinearExpressionTypes::Constant
+                    && std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant == 2.0)
+                    base = power->firstChild;
+            }
+
+            if(base && base->getConvexity() == E_Convexity::Linear)
+                return (isDenominatorNonnegative ? E_Convexity::Convex : E_Convexity::Concave);
+        }
+
         // Handle x/(c+dx), assuming c+dx > 0
-        if(firstChild->getType() == E_NonlinearExpressionTypes::Variable
+        if((isDenominatorPositive || isDenominatorNegative)
+            && firstChild->getType() == E_NonlinearExpressionTypes::Variable
             && secondChild->getType() == E_NonlinearExpressionTypes::Sum && secondChild->getNumberOfChildren() == 2)
         {
             auto sum = std::dynamic_pointer_cast<ExpressionGeneral>(secondChild);
@@ -2207,7 +2315,7 @@ public:
             // its bounds do not contain zero
             if(isValid)
             {
-                double denominatorSign = (bounds2.l() > 0) ? 1.0 : -1.0;
+                double denominatorSign = isDenominatorPositive ? 1.0 : -1.0;
                 double sign = constant * coefficient * denominatorSign;
 
                 if(sign < 0)
@@ -2394,7 +2502,31 @@ public:
     inline bool tightenBounds(Interval bound) override
     {
         if(secondChild->getMonotonicity() != E_Monotonicity::Constant)
-            return (false);
+        {
+            if(firstChild->getMonotonicity() != E_Monotonicity::Constant)
+                return (false);
+
+            // A positive constant to a variable power, c^y = exp(log(c)*y), as for the exponential function: a
+            // nonpositive lower bound carries no information, and a missing upper bound stays missing
+            double base = firstChild->getBounds().l();
+
+            if(!(base > 0.0) || base == 1.0 || bound.u() <= 0.0)
+                return (false);
+
+            double logBase = std::log(base);
+            double logLower = (bound.l() <= 0.0) ? -SHOT_DBL_INF : std::log(bound.l());
+            double logUpper = (bound.u() >= SHOT_DBL_MAX) ? SHOT_DBL_INF : std::log(bound.u());
+
+            // A base below one gives a decreasing power, and dividing by its negative logarithm also turns a missing
+            // bound into one in the other direction
+            double lower = logLower / logBase;
+            double upper = logUpper / logBase;
+
+            if(logBase < 0.0)
+                std::swap(lower, upper);
+
+            return (secondChild->tightenBounds(Interval(lower, upper)));
+        }
 
         double power = secondChild->getBounds().l();
 
@@ -2565,7 +2697,80 @@ public:
 
             double exponentValue = secondChild->getBounds().l();
 
-            return getConvexityConstantExponent(exponentValue, baseConvexity, baseBounds);
+            auto convexity = getConvexityConstantExponent(exponentValue, baseConvexity, baseBounds);
+
+            // A power of a product of powers of nonnegative concave functions, e.g., (x*y)^p, is concave if the
+            // degree of the result is at most one, and log-convex for a negative exponent
+            if(convexity != E_Convexity::Convex && convexity != E_Convexity::Concave && convexity != E_Convexity::Linear
+                && exponentValue != 0.0)
+            {
+                if(auto degree = getConcavePowerProductDegree(firstChild))
+                {
+                    if(exponentValue < 0)
+                        return E_Convexity::Convex;
+
+                    if(exponentValue * *degree <= 1.0 + 1e-12)
+                        return E_Convexity::Concave;
+                }
+
+                // A power of the inverse of such a product, (c/h)^p = c^p * h^-p for c > 0
+                NonlinearExpressionPtr denominator;
+
+                if(firstChild->getType() == E_NonlinearExpressionTypes::Invert)
+                {
+                    denominator = std::dynamic_pointer_cast<ExpressionUnary>(firstChild)->child;
+                }
+                else if(firstChild->getType() == E_NonlinearExpressionTypes::Divide)
+                {
+                    auto quotient = std::dynamic_pointer_cast<ExpressionBinary>(firstChild);
+
+                    if(quotient->firstChild->getType() == E_NonlinearExpressionTypes::Constant
+                        && std::dynamic_pointer_cast<ExpressionConstant>(quotient->firstChild)->constant > 0)
+                        denominator = quotient->secondChild;
+                }
+
+                if(denominator)
+                {
+                    if(auto degree = getConcavePowerProductDegree(denominator))
+                    {
+                        if(exponentValue > 0)
+                            return E_Convexity::Convex;
+
+                        if(-exponentValue * *degree <= 1.0 + 1e-12)
+                            return E_Convexity::Concave;
+                    }
+                }
+
+                // A negative power of a sum of terms c_i / h_i, e.g., the constant elasticity of substitution function
+                // (a*x^-r + b*y^-r)^(-1/r) for r > 0
+                if(exponentValue < 0)
+                {
+                    NonlinearExpressions terms;
+
+                    if(firstChild->getType() == E_NonlinearExpressionTypes::Sum)
+                        terms = std::dynamic_pointer_cast<ExpressionGeneral>(firstChild)->children;
+                    else
+                        terms.add(firstChild);
+
+                    bool isConcave = terms.size() > 0;
+
+                    for(auto& T : terms)
+                    {
+                        auto degree = getInversePowerProductDegree(T);
+
+                        if(!degree || -exponentValue * *degree > 1.0 + 1e-12)
+                        {
+                            isConcave = false;
+                            break;
+                        }
+                    }
+
+                    if(isConcave)
+                        return E_Convexity::Concave;
+                }
+            }
+
+            return convexity;
         }
         else if(baseMonotonicity == E_Monotonicity::Constant)
         {
@@ -2658,14 +2863,13 @@ private:
             }
             else
             {
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex
-                       || baseConvexity == E_Convexity::Concave)
+                // f^-n = (1/f)^n, where 1/f is convex and positive for a positive concave f and 1/|f| for a negative
+                // convex f. A negative power of a convex function, e.g., (1 + x^2)^-2, is neither convex nor concave.
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave)
                     && baseBounds.l() > 0)
                     return E_Convexity::Convex;
 
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex
-                       || baseConvexity == E_Convexity::Concave)
-                    && baseBounds.u() < 0)
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.u() < 0)
                     return E_Convexity::Convex;
             }
         }
@@ -2683,7 +2887,9 @@ private:
             }
             else
             {
-                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.l() > 0)
+                // 1/f^n is convex for a positive concave f, but not for a convex f, e.g., (1 + x^2)^-1
+                if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave)
+                    && baseBounds.l() > 0)
                     return E_Convexity::Convex;
 
                 if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && baseBounds.u() < 0)
@@ -2703,9 +2909,6 @@ private:
 
             if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Concave) && exponentValue > 0.0
                 && exponentValue < 1.0)
-                return E_Convexity::Concave;
-
-            if((baseConvexity == E_Convexity::Linear || baseConvexity == E_Convexity::Convex) && exponentValue < 0.0)
                 return E_Convexity::Concave;
         }
 
@@ -3311,37 +3514,81 @@ public:
 
         // Identify convex hull reformulation
 
-        if(children.size() == 2)
+        // Constant factors, e.g., in c * s * f(x / s), multiply the perspective
+        double constantFactor = 1.0;
+        int numberOfConstantFactors = 0;
+
+        for(auto& C : children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+            {
+                constantFactor *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+                numberOfConstantFactors++;
+            }
+        }
+
+        if(static_cast<int>(children.size()) - numberOfConstantFactors == 2 && constantFactor != 0.0)
+        {
+            // Products of an affine function and a logarithm, e.g., x * log(a + b*x)
+            NonlinearExpressionPtr affineFactor;
+            std::shared_ptr<ExpressionLog> logFactor;
+
+            for(auto& C : children)
+            {
+                if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                    continue;
+
+                if(C->getType() == E_NonlinearExpressionTypes::Log && !logFactor)
+                    logFactor = std::dynamic_pointer_cast<ExpressionLog>(C);
+                else
+                    affineFactor = C;
+            }
+
+            if(affineFactor && logFactor)
+            {
+                auto convexity = getAffineTimesLogConvexity(affineFactor, logFactor->child);
+
+                if(convexity == E_Convexity::Convex)
+                    return (constantFactor > 0 ? E_Convexity::Convex : E_Convexity::Concave);
+
+                if(convexity == E_Convexity::Concave)
+                    return (constantFactor > 0 ? E_Convexity::Concave : E_Convexity::Convex);
+            }
+        }
+
+        if(static_cast<int>(children.size()) - numberOfConstantFactors == 2 && constantFactor != 0.0)
         {
             bool isConvex = false;
-            bool isValid = true;
+            bool isLinearProduct = true;
 
             NonlinearExpressionPtr otherFactor;
             NonlinearExpressionPtr linearFactor;
 
             double linearCoefficient = 0.0;
             VariablePtr linearVariable;
-            double constant = 0.0;
+            double linearConstant = 0.0;
 
             // Check for and get linear factor and other factor
             for(auto& C : children)
             {
-                if(C->getType() == E_NonlinearExpressionTypes::Sum && C->getNumberOfChildren() == 2)
+                if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                    continue;
+
+                if((C->getType() == E_NonlinearExpressionTypes::Sum && C->getNumberOfChildren() == 2)
+                    || C->getType() == E_NonlinearExpressionTypes::Variable)
                 {
-                    if(auto linearTermAndConstant
-                        = std::dynamic_pointer_cast<ExpressionSum>(C)->getAsLinearTermPlusConstant();
-                        linearTermAndConstant)
+                    if(auto linearTermAndConstant = getAsLinearTermPlusConstant(C); linearTermAndConstant)
                     {
                         if(linearFactor) // Double linear factor found
                         {
-                            isValid = false;
+                            isLinearProduct = false;
                             isConvex = false;
                             break;
                         }
 
                         linearCoefficient = std::get<0>(*linearTermAndConstant);
                         linearVariable = std::get<1>(*linearTermAndConstant);
-                        constant = std::get<2>(*linearTermAndConstant);
+                        linearConstant = std::get<2>(*linearTermAndConstant);
 
                         linearFactor = C;
                         continue;
@@ -3350,7 +3597,7 @@ public:
 
                 if(otherFactor) // Double other factor found
                 {
-                    isValid = false;
+                    isLinearProduct = false;
                     isConvex = false;
                     break;
                 }
@@ -3359,7 +3606,7 @@ public:
             }
 
             // The perspective is only convex if the linear factor is positive
-            if(isValid && linearFactor && otherFactor && linearFactor->getBounds().l() > 0)
+            if(isLinearProduct && linearFactor && otherFactor && linearFactor->getBounds().l() > 0)
             {
                 isConvex = true;
                 NonlinearExpressions terms;
@@ -3371,7 +3618,9 @@ public:
 
                 for(auto& T : terms)
                 {
-                    isConvex = isConvex && checkPerspectiveConvexity(T, linearCoefficient, linearVariable, constant);
+                    isConvex = isConvex
+                        && checkPerspectiveConvexity(
+                            T, linearCoefficient, linearVariable, linearConstant, constantFactor > 0 ? 1.0 : -1.0);
 
                     if(!isConvex)
                         break;
@@ -3380,6 +3629,13 @@ public:
 
             if(isConvex)
                 return (E_Convexity::Convex);
+        }
+
+        // A product of powers of nonnegative concave functions with degree at most one, e.g., x^0.3*y^0.7, is concave
+        if(numberOfChildren - numberOfConstantFactors >= 2)
+        {
+            if(auto degree = getConcavePowerProductDegree(children); degree && *degree <= 1.0 + 1e-12)
+                return E_Convexity::Concave;
         }
 
         return E_Convexity::Unknown;
@@ -3649,6 +3905,100 @@ inline NonlinearExpressionPtr createMaximum(const NonlinearExpressions& argument
 inline NonlinearExpressionPtr createMinimum(const NonlinearExpressions& arguments)
 {
     return (createMinimumOrMaximum(arguments, false));
+}
+
+// An affine expression, with the coefficients of its variables by their indexes, so that their order does not depend
+// on memory addresses
+struct AffineParts
+{
+    double constant = 0.0;
+    std::map<int, std::pair<VariablePtr, double>> linear;
+
+    inline bool operator==(const AffineParts& other) const
+    {
+        if(constant != other.constant || linear.size() != other.linear.size())
+            return (false);
+
+        for(auto it = linear.begin(), otherIt = other.linear.begin(); it != linear.end(); ++it, ++otherIt)
+        {
+            if(it->first != otherIt->first || it->second.second != otherIt->second.second)
+                return (false);
+        }
+
+        return (true);
+    }
+};
+
+// Adds the expression times the factor to the affine parts, if the expression is affine
+inline bool addAffineParts(const NonlinearExpressionPtr& expression, double factor, AffineParts& parts)
+{
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Constant:
+        parts.constant += factor * std::dynamic_pointer_cast<ExpressionConstant>(expression)->constant;
+        return (true);
+    case E_NonlinearExpressionTypes::Variable:
+    {
+        auto variable = std::dynamic_pointer_cast<ExpressionVariable>(expression)->variable;
+
+        if(variable->getIndex() < 0)
+            return (false);
+
+        auto it = parts.linear.try_emplace(variable->getIndex(), variable, 0.0).first;
+        it->second.second += factor;
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Negate:
+        return (addAffineParts(std::dynamic_pointer_cast<ExpressionNegate>(expression)->child, -factor, parts));
+    case E_NonlinearExpressionTypes::Sum:
+    {
+        for(auto& C : std::dynamic_pointer_cast<ExpressionSum>(expression)->children)
+        {
+            if(!addAffineParts(C, factor, parts))
+                return (false);
+        }
+
+        return (true);
+    }
+    case E_NonlinearExpressionTypes::Product:
+    {
+        double coefficient = factor;
+        NonlinearExpressionPtr affineFactor;
+
+        for(auto& C : std::dynamic_pointer_cast<ExpressionProduct>(expression)->children)
+        {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant)
+                coefficient *= std::dynamic_pointer_cast<ExpressionConstant>(C)->constant;
+            else if(affineFactor)
+                return (false);
+            else
+                affineFactor = C;
+        }
+
+        if(!affineFactor)
+        {
+            parts.constant += coefficient;
+            return (true);
+        }
+
+        return (addAffineParts(affineFactor, coefficient, parts));
+    }
+    default:
+        return (false);
+    }
+}
+
+inline std::optional<AffineParts> getAffineParts(const NonlinearExpressionPtr& expression)
+{
+    AffineParts parts;
+
+    if(!addAffineParts(expression, 1.0, parts))
+        return (std::nullopt);
+
+    for(auto it = parts.linear.begin(); it != parts.linear.end();)
+        it = (it->second.second == 0.0) ? parts.linear.erase(it) : std::next(it);
+
+    return (parts);
 }
 
 } // namespace SHOT

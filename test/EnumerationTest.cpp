@@ -306,6 +306,11 @@ bool EnumerationTestConvex(ES_TreeStrategy treeStrategy, ES_PrimalNLPProblemSour
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
         solver->updateSetting("Primal.FixedInteger.SourceProblem", static_cast<int>(sourceProblem));
 
+        // Without bound tightening, Ipopt 3.11 does not converge for one combination when the argument of the
+        // logarithms is extracted to an auxiliary variable, which is not what this test is about
+        solver->updateSetting("Model.Reformulation.NonlinearExpressions.ExtractLinearArguments",
+            static_cast<int>(ES_NonlinearArgumentExtraction::None));
+
         if(useEnumeration)
             solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", true);
 

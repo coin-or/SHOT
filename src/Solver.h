@@ -48,6 +48,7 @@ private:
     // Sets the reformulation settings given by Model.Convexity.AssumeConvex and the MIP solver
     void setReformulationSettings();
 
+    void setConvexityBasedSettingsPreBoundTightening();
     void setConvexityBasedSettingsPreReformulation();
     void setConvexityBasedSettings();
 
@@ -65,6 +66,14 @@ private:
 
     // Given to the primal solver when solveProblem() is called, see setStartingPoint()
     VectorDouble startingPoint;
+
+    // A starting point given before a problem has been set, which the next setProblem() uses
+    VectorDouble pendingStartingPoint;
+
+    // Sets the starting point of a new problem before bound tightening, which can use its objective value as cutoff:
+    // the point given before the problem was set, or else the one of the modeling system. Returns false if the point
+    // given before has the wrong size.
+    bool initializeStartingPoint();
 
     // The setting groups of backends that are not compiled in, which a warning has been given about
     std::set<std::string> warnedUnavailableSettingGroups;
@@ -109,12 +118,15 @@ public:
      * point of an NLP problem with the discrete variables fixed to their rounded values if
      * Primal.FixedInteger.UseStartingPoint is true and the point is not feasible.
      *
-     * Must be called after setProblem(), which replaces the starting point with the one of the modeling system,
-     * e.g., the initial values in an AMPL .nl file or the levels of the variables in GAMS, or removes it.
+     * Before the first setProblem(), the point is kept for the problem that is set next, and takes precedence over
+     * the starting point of the modeling system, e.g., the initial values in an AMPL .nl file or the levels of the
+     * variables in GAMS. Its size is then checked by setProblem(). If it is feasible, its objective value is also the
+     * cutoff of optimality-based bound tightening, which setProblem() performs. After setProblem(), the point replaces
+     * the one of the problem, and a later setProblem() replaces it with the one of the modeling system or removes it.
      *
      * @param point The values of the variables in the order of the variables of the original problem, or an empty
      * vector to remove the starting point
-     * @return False if no problem has been set, or if the point has the wrong size or a value that is not finite
+     * @return False if the point has the wrong size for the problem that has been set or a value that is not finite
      */
     bool setStartingPoint(const VectorDouble& point);
 
@@ -240,6 +252,9 @@ public:
     // A message that the convexity of the problem, the objective function or some constraints has been specified by
     // the user instead of detected, empty otherwise
     std::string getUserSpecifiedConvexityDescription();
+
+    // The version of SHOT, e.g., 2.0.0, or 2.0.0rc1 for a prerelease, the same as the version of the SHOTpy package
+    static std::string getVersion();
 
     // Static methods to query available solvers and modeling systems
     static std::vector<ES_ModelingSystem> getSupportedModelingSystems();

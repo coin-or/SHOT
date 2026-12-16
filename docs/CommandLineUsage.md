@@ -21,6 +21,11 @@ precedence and common configurations, see [Configuring SHOT](Configuration.md).
 `PROBLEMFILE` is the only required positional argument. Everything else is
 optional. Run `./SHOT --help` for the built-in usage summary.
 
+`./SHOT --version` (or `-v`, as for AMPL solvers) writes only the version,
+e.g., `SHOT 2.0.0`, and creates no log file. In the APIs, the version is
+given by `Solver::getVersion()` in C++, and by `SHOTpy.__version__` or
+`SHOTpy.getVersion()` in Python.
+
 The SHOTpy pip package (`pip install SHOTpy`, or `pipx install SHOTpy` /
 `uv tool install SHOTpy` for only the command) contains the executable, built
 with Cbc, Ipopt and HiGHS, and installs it as the command `SHOT`, which takes
@@ -67,9 +72,9 @@ Options on the command line take precedence over those in `shot_options`.
 |---|---|
 | `--convex` | Assumes the problem is convex (sets `Model.Convexity.AssumeConvex=true`) |
 | `--debug` / `--debug=<directory>` | Enables debug-output mode; see [DebuggingSHOT.md](DebuggingSHOT.md) |
-| `--mip=<cbc\|highs\|cplex\|gurobi>` | Selects the MIP (dual) solver — only the ones the build was compiled with are available |
+| `--mip=<cbc\|highs\|cplex\|gurobi\|scip>` | Selects the MIP (dual) solver — only the ones the build was compiled with are available |
 | `--nlp=<ipopt\|gams\|shot\|uno\|conopt>` | Selects the primal NLP solver |
-| `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc and HiGHS are always forced to multi-tree |
+| `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc, HiGHS and SCIP are always forced to multi-tree |
 | `--threads=<n>` | Maximum number of threads (`Dual.MIP.NumberOfThreads`) |
 | `--absgap=<value>` | Absolute objective gap termination tolerance (`Termination.ObjectiveGap.Absolute`) |
 | `--relgap=<value>` | Relative objective gap termination tolerance (`Termination.ObjectiveGap.Relative`) |
@@ -130,7 +135,7 @@ limit, still exits with 0, and the status is written to the result files.
 
 | Code | Meaning |
 |------|---------|
-| 0 | The problem was solved (whatever the model status), or `--help`/`--docs` was run |
+| 0 | The problem was solved (whatever the model status), or `--help`/`--docs`/`--version` was run |
 | 1 | Invalid command line, e.g. no problem file given, or `--AMPL` with a problem that is not an AMPL (`.nl`) file |
 | 2 | The problem file or the options file given by `--opt`/`--osol` cannot be found or read |
 | 3 | An error occurred while solving the problem, e.g. a callback failed |
@@ -197,7 +202,7 @@ available in `results.solver.id`:
 | 102 | User abort, feasible solution found | `optimal` / `warning` |
 | 103 | Error occurred, feasible solution found | `optimal` / `warning` |
 | 104 | Feasible solution found, optimality not guaranteed (e.g. nonconvex problems) | `optimal` / `warning` |
-| 200 | No solution found since dual problem is infeasible | `infeasible` / `warning` |
+| 200 | No solution found since the problem is infeasible | `infeasible` / `warning` |
 | 300 | No solution found since dual problem is unbounded | `unbounded` / `warning` |
 | 400 | Time limit, feasible solution found; or a limit was reached with no solution | `maxIterations` / `warning` |
 | 500 | No solution found since an error occurred | `internalSolverError` / `error` |

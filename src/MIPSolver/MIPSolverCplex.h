@@ -73,6 +73,8 @@ public:
     bool addLinearTermToObjective(double coefficient, int variableIndex) override;
     bool addQuadraticTermToObjective(double coefficient, int firstVariableIndex, int secondVariableIndex) override;
     bool finalizeObjective(bool isMinimize, double constant = 0.0) override;
+    bool replaceLinearObjective(
+        const std::vector<PairIndexValue>& terms, bool isMinimize, double constant = 0.0) override;
 
     bool initializeConstraint() override;
     bool addLinearTermToConstraint(double coefficient, int variableIndex) override;
@@ -158,6 +160,7 @@ public:
     VectorDouble getVariableSolution(int solIdx) override;
     std::vector<SolutionPoint> getAllVariableSolutions() override { return (MIPSolverBase::getAllVariableSolutions()); }
     double getDualObjectiveValue() override;
+    VectorDouble getConstraintDualSolution() override;
     double getObjectiveValue(int solIdx) override;
     double getObjectiveValue() override { return (MIPSolverBase::getObjectiveValue()); }
 
@@ -227,7 +230,8 @@ protected:
     void deleteMIPStartsWithName(const char* name);
 
     // CPLEX can only tell whether a problem is infeasible or unbounded if presolve reductions are not used, so such a
-    // problem is solved again without them
+    // problem is solved again without them. An unbounded ray without a solution does not prove that the problem is
+    // feasible, so such a problem is solved again without objective.
     E_ProblemSolutionStatus resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status);
 
     // Retry numerical trouble or apparent infeasibility with numerical emphasis and, if still infeasible, without
