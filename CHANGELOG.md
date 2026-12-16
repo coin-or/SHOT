@@ -230,6 +230,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Native MSVC builds with Gurobi copy the Gurobi DLL to the build directory,
+  so SHOT, SHOTpy and the tests run there without changing `PATH`. Building
+  SHOTpy failed since Python does not search `PATH` for the DLLs of an
+  extension module ([#414]).
 - A GAMS NLP solver used for the fixed-integer NLP problems keeps the variable
   bounds from SHOT's bound tightening after the first problem, instead of
   falling back to the bounds of the GAMS model ([#332]).
@@ -829,6 +833,7 @@ Changes since SHOT 1.1.
 [#409]: https://github.com/coin-or/SHOT/pull/409
 [#410]: https://github.com/coin-or/SHOT/pull/410
 [#411]: https://github.com/coin-or/SHOT/pull/411
+[#414]: https://github.com/coin-or/SHOT/pull/414
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

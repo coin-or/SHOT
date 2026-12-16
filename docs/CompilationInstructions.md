@@ -268,7 +268,6 @@ cmake -S . -B build-msvc-gurobi -G Ninja -DCMAKE_BUILD_TYPE=Release ^
   -DHAS_CPLEX=OFF -DHAS_GAMS=OFF -DHAS_UNO=OFF -DHAS_PYTHON=OFF ^
   -DCOMPILE_TESTS=ON
 cmake --build build-msvc-gurobi --parallel 4
-set "PATH=C:\gurobi1303\win64\bin;%PATH%"
 ctest --test-dir build-msvc-gurobi --output-on-failure --timeout 120 -R "^Gurobi_"
 build-msvc-gurobi\SHOT.exe test\data\alan.osil --mip=gurobi --nlp=ipopt
 ```
@@ -277,17 +276,11 @@ The selected Gurobi C++ wrapper uses `/MD`, so select
 `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` as shown. If also enabling Cbc,
 use the `/MD` Cbc 2.10.13 package described in the wheel section; the Cbc
 2.10.12 archive above requires `/MT` and cannot be combined with this wrapper.
-Keep Gurobi's `bin` directory on `PATH` so Windows can load `gurobi130.dll`.
-Gurobi is not included in the public SHOTpy wheels.
-
-With `-DHAS_PYTHON=ON`, `PATH` is not enough: Python 3.8 and newer do not
-search it for the DLLs of an extension module. Copy `gurobi130.dll` beside
-`SHOTpy` in the build directory before building, e.g.,
-`copy C:\gurobi1303\win64\bin\gurobi130.dll build-msvc-gurobi\`. Otherwise
-importing SHOTpy from the build directory, e.g., in the Python tests, fails with
-`ImportError: DLL load failed while importing SHOTpy`. If `pybind11-stubgen` is
-installed, the build itself imports SHOTpy to generate its type stubs and fails
-with this error.
+CMake copies `gurobi130.dll` from Gurobi's `bin` directory beside SHOT in the
+build directory, so SHOT, SHOTpy and the tests run from there without `PATH`
+changes; Python does not search `PATH` for the DLLs of an extension module. The
+DLL is not installed, so keep Gurobi's `bin` directory on `PATH` to run an
+installed SHOT. Gurobi is not included in the public SHOTpy wheels.
 
 #### Adding CONOPT
 
