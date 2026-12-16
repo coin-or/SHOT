@@ -456,9 +456,12 @@ private:
  * round, so another round follows, up to Presolve.MaxRounds. The user is responsible for the validity of the actions,
  * as for the bounds of BoundTightening: the guarantee of an action says which solutions it keeps. A bound or a fixing
  * that keeps every feasible point, E_PresolveReductionClass::Equivalent, holds for the problem the callback sees.
- * Actions whose guarantee Presolve.DualReductions does not allow are not applied. Such bounds also go to the original
- * problem, except after an action of another guarantee, also one of SHOT's own reductions, since the problem the
- * callback sees, and so the bounds, can then depend on it.
+ * Actions whose guarantee Presolve.DualReductions does not allow are not applied, nor are the actions made after them,
+ * which can depend on them. Bounds that hold for every feasible point also go to the original problem, except those
+ * made after an action of another guarantee, also one of SHOT's own reductions, since the problem the callback sees,
+ * and so the bounds, can then depend on it. If the starting point is feasible in the original problem and a bound, a
+ * fixing or a linear constraint with the guarantee Equivalent cuts it off, no action of the callbacks in the round is
+ * applied.
  */
 class DllExport PresolveContext : public CallbackContext
 {
@@ -478,11 +481,13 @@ public:
     const VectorDouble& getVariableLowerBounds() const;
     const VectorDouble& getVariableUpperBounds() const;
 
-    /// Proposes bounds for the variable that hold for every feasible point, as for BoundTightening: they are
-    /// intersected with SHOT's bounds and those proposed before, and the bounds of a discrete variable are rounded
-    /// inward. Throws std::invalid_argument if the bounds are NaN, if lowerBound > upperBound, or if they do not
-    /// intersect.
-    void setVariableBounds(int variableIndex, double lowerBound, double upperBound);
+    /// Proposes bounds for the variable, as for BoundTightening: they are intersected with SHOT's bounds and those
+    /// proposed before, and the bounds of a discrete variable are rounded inward. With the guarantee Equivalent they
+    /// hold for every feasible point, and with AllOptima or OneOptimum for every or for one optimal solution, e.g.,
+    /// bounds that larger values never improve the objective for. Throws std::invalid_argument if the bounds are NaN,
+    /// if lowerBound > upperBound, or if they do not intersect.
+    void setVariableBounds(int variableIndex, double lowerBound, double upperBound,
+        E_PresolveReductionClass guarantee = E_PresolveReductionClass::Equivalent);
 
     /// Fixes the variable at the value within its bounds, which is an integer for a discrete variable. With the
     /// guarantee AllOptima or OneOptimum, the fixing may remove feasible points, e.g., a variable that only makes the
@@ -511,8 +516,9 @@ public:
     /// the constraints imply for every feasible point. Its value in a solution is computed from the representative.
     void substituteVariable(int variableIndex, int representativeIndex, double factor, double offset);
 
-    /// The edits of the actions: the bounds first, since they hold for every feasible point, and then the other
-    /// actions in the order they were made
+    /// The edits of the actions: first the bounds with the guarantee Equivalent proposed before any action with
+    /// another guarantee, which hold for every feasible point, and then the other actions in the order they were
+    /// made, since they can depend on an action that only keeps some optimal solutions
     PresolveEdits getEdits() const;
 
     void discardActions() override;
@@ -527,6 +533,15 @@ private:
     VectorDouble variableUpperBounds;
     VectorDouble proposedVariableLowerBounds;
     VectorDouble proposedVariableUpperBounds;
+
+    // The bounds with the guarantee Equivalent proposed before any action with another guarantee, which are applied
+    // first
+    VectorDouble firstVariableLowerBounds;
+    VectorDouble firstVariableUpperBounds;
+
+    // Whether an action with another guarantee than Equivalent has been made, after which bounds are edits in the order
+    // of the actions
+    bool hasNonEquivalentAction = false;
 
     // The values the callbacks have fixed the variables to, NaN if not fixed
     VectorDouble fixedValues;

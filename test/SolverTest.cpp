@@ -3856,6 +3856,152 @@ bool TestPresolveCallback()
     return (passed);
 }
 
+// The guarantee of the bounds of a Presolve callback decides whether they go to the original problem: bounds that hold
+// for every feasible point do, unless they are given after an action that only keeps some optimal solutions, since they
+// can depend on it. An action that Presolve.DualReductions does not allow is not applied, nor are the actions after it.
+// An action that is to keep every feasible point but cuts off a feasible starting point makes SHOT apply no action.
+bool TestPresolveCallbackBoundGuarantee()
+{
+    bool passed = true;
+
+    // Feasibility-based bound tightening gives x <= ln(5) and y <= sqrt(5 - exp(-3)) from c1, so the bounds of the
+    // callbacks below are tighter
+    auto setProblem =
+        [](int dualReductions, std::function<void(PresolveContext&)> callback, const VectorDouble& startingPoint = { })
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.ProportionalVariables.Use", false);
+        solver->updateSetting("Presolve.RedundantConstraints.Use", false);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+        solver->updateSetting("Presolve.DualReductions", dualReductions);
+
+        solver->registerCallback<PresolveContext>(
+            [callback](PresolveContext& context)
+            {
+                if(context.getRound() == 1)
+                    callback(context);
+            });
+
+        if(!startingPoint.empty())
+            solver->setStartingPoint(startingPoint);
+
+        if(!solver->setProblem(MakePresolveCallbackProblem(solver->getEnvironment())))
+            solver.reset();
+
+        return (solver);
+    };
+
+    auto upperBound = [](const ProblemPtr& problem, int index) { return (problem->allVariables[index]->upperBound); };
+    auto lowerBound = [](const ProblemPtr& problem, int index) { return (problem->allVariables[index]->lowerBound); };
+
+    // An equivalent bound on y before a fixing of w that keeps one optimal solution, and one on x after it
+    auto boundsAroundFixing = [](PresolveContext& context)
+    {
+        context.setVariableBounds(1, -3.0, 2.0);
+        context.fixVariable(3, 0.0, E_PresolveReductionClass::OneOptimum);
+        context.setVariableBounds(0, -3.0, 1.0);
+    };
+
+    for(int dualReductions : { 1, 2 })
+    {
+        auto solver = setProblem(dualReductions, boundsAroundFixing);
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto original = solver->getOriginalProblem();
+        bool isFixingApplied = (dualReductions == 2);
+
+        if(upperBound(presolved, 1) != 2.0 || upperBound(original, 1) != 2.0)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the bound on y given before the fixing is "
+                                     "{} in the presolved and {} in the original problem instead of 2.\n",
+                dualReductions, upperBound(presolved, 1), upperBound(original, 1));
+            passed = false;
+        }
+
+        if((upperBound(presolved, 3) == 0.0) != isFixingApplied || (upperBound(presolved, 0) == 1.0) != isFixingApplied)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the fixing of w and the bound on x after it "
+                                     "give the upper bounds {} and {} in the presolved problem.\n",
+                dualReductions, upperBound(presolved, 3), upperBound(presolved, 0));
+            passed = false;
+        }
+
+        if(upperBound(original, 3) != 1.0 || upperBound(original, 0) <= 1.0)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the fixing of w or the bound on x after it "
+                                     "went to the original problem, with the upper bounds {} and {}.\n",
+                dualReductions, upperBound(original, 3), upperBound(original, 0));
+            passed = false;
+        }
+    }
+
+    // A bound that only keeps one optimal solution, which a larger y never is
+    for(int dualReductions : { 1, 2 })
+    {
+        auto solver = setProblem(dualReductions, [](PresolveContext& context)
+            { context.setVariableBounds(1, -3.0, 1.5, E_PresolveReductionClass::OneOptimum); });
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        if((upperBound(solver->getPresolvedProblem(), 1) == 1.5) != (dualReductions == 2)
+            || upperBound(solver->getOriginalProblem(), 1) <= 1.5)
+        {
+            std::cout << fmt::format(
+                "  With Presolve.DualReductions = {}, a bound on y that keeps one optimal solution "
+                "gives the upper bound {} in the presolved and {} in the original problem.\n",
+                dualReductions, upperBound(solver->getPresolvedProblem(), 1),
+                upperBound(solver->getOriginalProblem(), 1));
+            passed = false;
+        }
+    }
+
+    // A bound w >= 0.6 that is to hold for every feasible point cuts off the feasible starting point with w = 0.5, so
+    // no action is applied. With an infeasible starting point, where y^2 + exp(x) > 5, the actions are applied.
+    auto boundsCuttingOffPoint = [](PresolveContext& context)
+    {
+        context.setVariableBounds(1, -3.0, 2.0);
+        context.setVariableBounds(3, 0.6, 1.0);
+    };
+
+    for(bool isFeasible : { true, false })
+    {
+        auto solver = setProblem(2, boundsCuttingOffPoint,
+            isFeasible ? VectorDouble { 0.0, 0.0, 0.0, 0.5 } : VectorDouble { 0.0, 3.0, 0.0, 0.5 });
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        bool isApplied = (upperBound(presolved, 1) == 2.0 && lowerBound(presolved, 3) == 0.6);
+        bool isNotApplied = (upperBound(presolved, 1) > 2.0 && lowerBound(presolved, 3) == 0.0);
+
+        if(isFeasible ? !isNotApplied : !isApplied)
+        {
+            std::cout << fmt::format(
+                "  With a {} starting point, the bounds of the callback give y <= {} and w >= {} in "
+                "the presolved problem.\n",
+                isFeasible ? "feasible" : "infeasible", upperBound(presolved, 1), lowerBound(presolved, 3));
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 bool TestTaskConditionalAndGoto()
 {
     bool passed = true;
@@ -6184,6 +6330,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the Presolve callback" << std::endl;
         passed = TestPresolveCallback();
         std::cout << "Finished test for the Presolve callback." << std::endl;
+        break;
+    case 61:
+        std::cout << "Starting test for the guarantee of the bounds of a Presolve callback" << std::endl;
+        passed = TestPresolveCallbackBoundGuarantee();
+        std::cout << "Finished test for the guarantee of the bounds of a Presolve callback." << std::endl;
         break;
     default:
         passed = false;

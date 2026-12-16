@@ -779,6 +779,8 @@ PresolveContext::PresolveContext(EnvironmentPtr envPtr, ProblemPtr problem, int 
 
     proposedVariableLowerBounds = variableLowerBounds;
     proposedVariableUpperBounds = variableUpperBounds;
+    firstVariableLowerBounds = variableLowerBounds;
+    firstVariableUpperBounds = variableUpperBounds;
     fixedValues.assign(variableLowerBounds.size(), std::numeric_limits<double>::quiet_NaN());
 }
 
@@ -853,10 +855,12 @@ void PresolveContext::checkGuarantee(E_PresolveReductionClass guarantee) const
         throw std::invalid_argument("A presolve action cannot depend on an objective cutoff.");
 }
 
-void PresolveContext::setVariableBounds(int variableIndex, double lowerBound, double upperBound)
+void PresolveContext::setVariableBounds(
+    int variableIndex, double lowerBound, double upperBound, E_PresolveReductionClass guarantee)
 {
     checkValid();
     checkVariableIndex(variableIndex);
+    checkGuarantee(guarantee);
 
     auto& variable = presolvedProblem->allVariables[variableIndex];
 
@@ -904,6 +908,23 @@ void PresolveContext::setVariableBounds(int variableIndex, double lowerBound, do
 
     proposedVariableLowerBounds[variableIndex] = newLowerBound;
     proposedVariableUpperBounds[variableIndex] = newUpperBound;
+
+    // Until an action with another guarantee has been made, all the bounds proposed hold for every feasible point
+    if(guarantee == E_PresolveReductionClass::Equivalent && !hasNonEquivalentAction)
+    {
+        firstVariableLowerBounds[variableIndex] = newLowerBound;
+        firstVariableUpperBounds[variableIndex] = newUpperBound;
+        return;
+    }
+
+    // The context reports a missing bound as infinite, which SHOT stores as the largest double
+    auto edit = PresolveEdit::tightenVariableBounds(
+        variableIndex, std::max(newLowerBound, SHOT_DBL_MIN), std::min(newUpperBound, SHOT_DBL_MAX), guarantee);
+    edit.reason = fmt::format("tighten the bounds of {} by a callback", variable->name);
+    edits.push_back(edit);
+
+    if(guarantee != E_PresolveReductionClass::Equivalent)
+        hasNonEquivalentAction = true;
 }
 
 void PresolveContext::fixVariable(int variableIndex, double value, E_PresolveReductionClass guarantee)
@@ -944,6 +965,9 @@ void PresolveContext::fixVariable(int variableIndex, double value, E_PresolveRed
     auto edit = PresolveEdit::tightenVariableBounds(variableIndex, value, value, guarantee);
     edit.reason = fmt::format("fix {} to {} by a callback", variable->name, value);
     edits.push_back(edit);
+
+    if(guarantee != E_PresolveReductionClass::Equivalent)
+        hasNonEquivalentAction = true;
 }
 
 void PresolveContext::removeConstraint(int constraintIndex)
@@ -1003,6 +1027,9 @@ void PresolveContext::addLinearConstraint(const std::vector<int>& variableIndexe
         std::min(upperBound, SHOT_DBL_MAX), fmt::format("callback_{}_{}", round, edits.size()), guarantee);
     edit.reason = "add a linear constraint by a callback";
     edits.push_back(edit);
+
+    if(guarantee != E_PresolveReductionClass::Equivalent)
+        hasNonEquivalentAction = true;
 }
 
 void PresolveContext::substituteVariable(int variableIndex, int representativeIndex, double factor, double offset)
@@ -1029,16 +1056,17 @@ PresolveEdits PresolveContext::getEdits() const
 
     PresolveEdits result;
 
-    for(size_t i = 0; i < proposedVariableLowerBounds.size(); i++)
+    for(size_t i = 0; i < firstVariableLowerBounds.size(); i++)
     {
-        if(proposedVariableLowerBounds[i] == variableLowerBounds[i]
-            && proposedVariableUpperBounds[i] == variableUpperBounds[i])
+        if(firstVariableLowerBounds[i] == variableLowerBounds[i]
+            && firstVariableUpperBounds[i] == variableUpperBounds[i])
             continue;
 
         // The context reports a missing bound as infinite, which SHOT stores as the largest double
-        result.push_back(PresolveEdit::tightenVariableBounds(static_cast<int>(i),
-            std::max(proposedVariableLowerBounds[i], SHOT_DBL_MIN),
-            std::min(proposedVariableUpperBounds[i], SHOT_DBL_MAX)));
+        auto edit = PresolveEdit::tightenVariableBounds(static_cast<int>(i),
+            std::max(firstVariableLowerBounds[i], SHOT_DBL_MIN), std::min(firstVariableUpperBounds[i], SHOT_DBL_MAX));
+        edit.reason = fmt::format("tighten the bounds of {} by a callback", presolvedProblem->allVariables[i]->name);
+        result.push_back(edit);
     }
 
     result.insert(result.end(), edits.begin(), edits.end());
@@ -1051,6 +1079,9 @@ void PresolveContext::discardActions()
     CallbackContext::discardActions();
     proposedVariableLowerBounds = variableLowerBounds;
     proposedVariableUpperBounds = variableUpperBounds;
+    firstVariableLowerBounds = variableLowerBounds;
+    firstVariableUpperBounds = variableUpperBounds;
+    hasNonEquivalentAction = false;
     fixedValues.assign(variableLowerBounds.size(), std::numeric_limits<double>::quiet_NaN());
     edits.clear();
 }
@@ -1062,6 +1093,8 @@ void PresolveContext::releaseData()
     VectorDouble().swap(variableUpperBounds);
     VectorDouble().swap(proposedVariableLowerBounds);
     VectorDouble().swap(proposedVariableUpperBounds);
+    VectorDouble().swap(firstVariableLowerBounds);
+    VectorDouble().swap(firstVariableUpperBounds);
     VectorDouble().swap(fixedValues);
     PresolveEdits().swap(edits);
 }
