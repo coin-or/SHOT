@@ -48,6 +48,7 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <regex>
@@ -5450,6 +5451,117 @@ bool TestSetProblemFinalizesProblemWithUnnamedVariables()
     return passed;
 }
 
+// A MIP solver accepts a binary variable within its integer tolerance of 0 or 1, e.g., 1e-6, and a continuous variable
+// bounded by a multiple of it can then be positive. A primal solution must not have an objective value better than the
+// optimal one because of this: the discrete variables are set to the integers if the constraints are still fulfilled,
+// and a point from a line search is not used otherwise. A point from the MIP solver is kept as it is.
+bool TestPrimalSolutionDiscreteVariablesWithinTolerance()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "integertolerance";
+
+    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 2.0);
+    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 2.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x1, x2, b1, b2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, x2));
+    objective->add(std::make_shared<LinearTerm>(5.0, b1));
+    objective->add(std::make_shared<LinearTerm>(6.0, b2));
+    problem->add(objective);
+
+    auto e1 = std::make_shared<LinearConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x1));
+    e1->add(std::make_shared<LinearTerm>(-2.0, b1));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 0.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, x2));
+    e2->add(std::make_shared<LinearTerm>(-2.0, b2));
+    problem->add(e2);
+
+    auto e3 = std::make_shared<LinearConstraint>("e3", SHOT_DBL_MIN, 1.0);
+    e3->add(std::make_shared<LinearTerm>(1.0, b1));
+    e3->add(std::make_shared<LinearTerm>(1.0, b2));
+    problem->add(e3);
+
+    // x1^2 + x2^2 <= 4
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 4.0);
+    c1->add(
+        std::make_shared<ExpressionSum>(std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x1)),
+            std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x2))));
+    problem->add(c1);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    auto makeSolution = [](VectorDouble point, E_PrimalSolutionSource source)
+    {
+        PrimalSolution solution;
+        solution.point = point;
+        solution.sourceType = source;
+        solution.objValue = -point[0] - point[1] + 5.0 * point[2] + 6.0 * point[3];
+        solution.iterFound = 1;
+        return (solution);
+    };
+
+    // The binary variables can be set to 0 and 1, and the objective value is then that of the integer point
+    if(!env->primalSolver->checkPrimalSolutionPoint(
+           makeSolution({ 0.0, 1.9, 1e-6, 1.0 - 1e-6 }, E_PrimalSolutionSource::MIPCallback)))
+    {
+        std::cout << "A point whose binary variables can be set to 0 and 1 was not accepted\n";
+        return (false);
+    }
+
+    auto point = env->results->primalSolution;
+
+    if(point.size() != 4 || point[2] != 0.0 || point[3] != 1.0)
+    {
+        std::cout << "The binary variables were not set to 0 and 1\n";
+        passed = false;
+    }
+
+    if(std::abs(env->results->getPrimalBound() - 4.1) > 1e-12)
+    {
+        std::cout << "The primal bound is " << std::setprecision(17) << env->results->getPrimalBound()
+                  << " instead of 4.1\n";
+        passed = false;
+    }
+
+    // With b1 = 0, e1 is violated by x1 = 2e-6, and the objective value would be 4.1 - 3e-6 without b1 = 0
+    VectorDouble fractionalPoint = { 2e-6, 1.9, 1e-6, 1.0 - 1e-6 };
+
+    if(env->primalSolver->checkPrimalSolutionPoint(makeSolution(fractionalPoint, E_PrimalSolutionSource::Rootsearch)))
+    {
+        std::cout << "A point from a line search whose binary variables cannot be set to 0 and 1 was accepted\n";
+        passed = false;
+    }
+
+    if(!env->primalSolver->checkPrimalSolutionPoint(makeSolution(fractionalPoint, E_PrimalSolutionSource::MIPCallback)))
+    {
+        std::cout << "A point from the MIP solver whose binary variables cannot be set to 0 and 1 was not accepted\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 // The iterations hidden by the iteration detail are written to the console and the log file with the log level Debug.
 // The console and the file of the same solve are compared, since the shown iterations depend on the solution time.
 bool TestIterationOutputWithDebugLogLevel()
@@ -5858,6 +5970,13 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for setProblem() with a problem that has not been finalized" << std::endl;
         passed = TestSetProblemFinalizesProblemWithUnnamedVariables();
         std::cout << "Finished test for setProblem() with a problem that has not been finalized." << std::endl;
+        break;
+    case 59:
+        std::cout << "Starting test for discrete variables within the integer tolerance in primal solutions"
+                  << std::endl;
+        passed = TestPrimalSolutionDiscreteVariablesWithinTolerance();
+        std::cout << "Finished test for discrete variables within the integer tolerance in primal solutions."
+                  << std::endl;
         break;
     default:
         passed = false;

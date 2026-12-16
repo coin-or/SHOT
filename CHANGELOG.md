@@ -369,6 +369,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   functions `(a*x^-r + b*y^-r)^(-1/r)`. A negative power of a positive convex
   function, e.g., `(1 + z^2)^-1`, is no longer classified as concave, which
   it is not ([#410]).
+- The integer and binary variables of a primal solution that are within
+  `Primal.Tolerance.Integer` of an integer are set to it. A primal solution from
+  a line search that no longer fulfills the constraints with the integer values
+  is rejected. Before, a binary variable at, e.g., 1e-6 could allow a
+  continuous variable bounded by it to be nonzero, which gave a primal bound
+  better than the optimum.
 
 ## 2.0.0 — 2026-11-11
 

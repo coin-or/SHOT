@@ -434,6 +434,51 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
 
         primalSol.integerRoundingPerformed = isRounded;
         primalSol.maxIntegerToleranceError = maxIntegerError;
+
+        // A discrete variable within the integer tolerance of an integer is set to that integer if the constraints are
+        // still fulfilled. Otherwise, a point with, e.g., a binary variable at 1e-6 that the objective function
+        // penalizes can have an objective value better than the optimal one. If the constraints are not fulfilled,
+        // e.g., when a continuous variable is bounded by a multiple of the binary variable, a point from a line search
+        // is not used, since it is only an interpolation and the fixed NLP problem is solved for its integer
+        // combination. Other points are kept as they are, since a solution of the MIP problem can be the only primal
+        // solution found.
+        VectorDouble ptIntegral(tmpPoint);
+        bool isIntegralPointDifferent = false;
+
+        for(auto& V : env->problem->allVariables)
+        {
+            if(V->properties.type != E_VariableType::Binary && V->properties.type != E_VariableType::Integer
+                && V->properties.type != E_VariableType::Semiinteger)
+                continue;
+
+            int index = V->getIndex();
+            double rounded = std::round(ptIntegral.at(index));
+
+            if(rounded != ptIntegral.at(index))
+            {
+                ptIntegral.at(index) = rounded;
+                isIntegralPointDifferent = true;
+            }
+        }
+
+        if(isIntegralPointDifferent)
+        {
+            if(areConstraintsFulfilled(ptIntegral))
+            {
+                reCalculateObjective = true;
+                tmpPoint = ptIntegral;
+
+                env->output->outputDebug("         Discrete variables set to the integers within the tolerance.");
+            }
+            else if(primalSol.sourceType == E_PrimalSolutionSource::Rootsearch
+                || primalSol.sourceType == E_PrimalSolutionSource::RootsearchFixedIntegers)
+            {
+                env->output->outputDebug("         The constraints are not fulfilled with the discrete variables set "
+                                         "to the integers within the tolerance.");
+
+                return (false);
+            }
+        }
     }
 
     // Check that solution fulfills special ordered sets
@@ -581,6 +626,34 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
     primalSol.point = tmpPoint;
 
     env->results->addPrimalSolution(primalSol);
+
+    return (true);
+}
+
+bool PrimalSolver::areConstraintsFulfilled(const VectorDouble& point)
+{
+    if(env->problem->properties.numberOfLinearConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->linearConstraints).error
+            > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"))
+    {
+        return (false);
+    }
+
+    auto nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+    if(env->problem->properties.numberOfQuadraticConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->quadraticConstraints).normalizedValue
+            > nonlinearTolerance)
+    {
+        return (false);
+    }
+
+    if(env->problem->properties.numberOfNonlinearConstraints > 0
+        && env->problem->getMaxNumericConstraintValue(point, env->problem->nonlinearConstraints).normalizedValue
+            > nonlinearTolerance)
+    {
+        return (false);
+    }
 
     return (true);
 }
