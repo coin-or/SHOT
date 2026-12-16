@@ -197,6 +197,10 @@ Changes since SHOT 1.1.
 
 ### Fixed
 
+- Native MSVC builds with Gurobi copy the Gurobi DLL to the build directory,
+  so SHOT, SHOTpy and the tests run there without changing `PATH`. Building
+  SHOTpy failed since Python does not search `PATH` for the DLLs of an
+  extension module ([#414]).
 - The infeasibility repair of the dual problem works with HiGHS for
   maximization problems, and when the objective is unbounded with the cuts
   relaxed. It failed in both cases, so that SHOT stopped without a solution
@@ -622,6 +626,7 @@ Changes since SHOT 1.1.
 [#312]: https://github.com/coin-or/SHOT/pull/312
 [#317]: https://github.com/coin-or/SHOT/pull/317
 [#318]: https://github.com/coin-or/SHOT/pull/318
+[#414]: https://github.com/coin-or/SHOT/pull/414
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
