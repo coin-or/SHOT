@@ -369,6 +369,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   functions `(a*x^-r + b*y^-r)^(-1/r)`. A negative power of a positive convex
   function, e.g., `(1 + z^2)^-1`, is no longer classified as concave, which
   it is not ([#410]).
+- The integer and binary variables of a primal solution that are within
+  `Primal.Tolerance.Integer` of an integer are set to it. A primal solution from
+  a line search that no longer fulfills the constraints with the integer values
+  is rejected. Before, a binary variable at, e.g., 1e-6 could allow a
+  continuous variable bounded by it to be nonzero, which gave a primal bound
+  better than the optimum ([#411]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -822,6 +828,7 @@ Changes since SHOT 1.1.
 [#408]: https://github.com/coin-or/SHOT/pull/408
 [#409]: https://github.com/coin-or/SHOT/pull/409
 [#410]: https://github.com/coin-or/SHOT/pull/410
+[#411]: https://github.com/coin-or/SHOT/pull/411
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

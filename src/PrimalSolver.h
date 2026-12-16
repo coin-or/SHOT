@@ -64,6 +64,9 @@ public:
 
 private:
     EnvironmentPtr env;
+
+    // Whether the point fulfills the linear, quadratic and nonlinear constraints to the primal tolerances
+    bool areConstraintsFulfilled(const VectorDouble& point);
 };
 
 } // namespace SHOT
