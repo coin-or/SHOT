@@ -46,6 +46,18 @@ TaskCreateDualProblem::TaskCreateDualProblem(EnvironmentPtr envPtr) : TaskBase(e
     taskCreateMIPProblem->run();
     env->dualSolver->MIPSolver->initializeSolverSettings();
 
+    if(env->settings->getSetting<bool>("Dual.HyperplaneCuts.UsePerspectiveCuts"))
+    {
+        if(int numberOfSwitches = env->dualSolver->detectPerspectiveSwitches(); numberOfSwitches > 0)
+        {
+            bool isObjectiveSwitched = env->dualSolver->perspectiveSwitches.count(-1) > 0;
+            int numberOfConstraints = numberOfSwitches - (isObjectiveSwitched ? 1 : 0);
+
+            env->output->outputInfo(" Perspective cuts are used for " + std::to_string(numberOfConstraints)
+                + " nonlinear constraints" + (isObjectiveSwitched ? " and the objective function." : "."));
+        }
+    }
+
     env->output->outputDebug(" Dual problem created");
 }
 

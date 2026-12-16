@@ -100,6 +100,11 @@ std::optional<std::tuple<int, double, double>> solveWithSeed(ES_MIPSolver mipSol
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 60.0);
 
+    // The primal bound is compared to the optimal value with a tolerance of 1e-4, which the default gaps of 1e-3 do
+    // not guarantee
+    solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
+    solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
+
     if(!solver->setProblem(problemFile))
     {
         std::cout << "  " << name(mipSolver) << ": could not read " << problemFile << '\n';

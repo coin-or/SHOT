@@ -145,6 +145,10 @@ void Solver::initializeSettings()
         "Add integer cuts for infeasible integer-combinations for binary problems");
     env->settings->addConditionalValue("Dual.HyperplaneCuts.UseIntegerCuts", nonconvex, true);
 
+    env->settings->createSetting("Dual.HyperplaneCuts.UsePerspectiveCuts", true,
+        "Strengthen the cuts of convex constraints whose nonlinear variables a binary variable switches off to "
+        "perspective cuts");
+
     VectorString enumObjectiveRootsearch;
     enumObjectiveRootsearch.push_back("Always");
     enumObjectiveRootsearch.push_back("IfConvex");

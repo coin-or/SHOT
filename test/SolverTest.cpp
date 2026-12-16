@@ -5664,6 +5664,466 @@ bool TestIterationOutputWithDebugLogLevel()
     return passed;
 }
 
+// Perspective cuts for convex constraints whose variables a binary switches off: min t1 + t2 + b + 10y - 2z with
+// x1^2 + x2^2 <= t1, exp(x1) - 1 <= t2, z + b - log(1 + x1 + x2) <= 1, x1 + x2 + y >= 2, and x1 <= 3b, x2 <= 3b,
+// z <= 2b. All the variables of the logarithmic constraint are switched off, as in a big-M formulation of a process
+// unit. The optimum is at b = 1 with 4*x1 + exp(x1) = 4, x2 = 2 - x1 and z = log(3). A perspective cut must be
+// fulfilled where the constraint is, both where the binary is one and where it is zero and the switched variables are
+// zero, and it must cut off more than the usual cut in a point with a fractional binary.
+bool TestPerspectiveCuts()
+{
+    bool passed = true;
+
+    auto createProblem = [](EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<Problem>(env);
+
+        auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 3.0);
+        auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 3.0);
+        auto t1 = std::make_shared<Variable>("t1", E_VariableType::Real, 0.0, 100.0);
+        auto t2 = std::make_shared<Variable>("t2", E_VariableType::Real, 0.0, 100.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 2.0);
+        problem->add({ b, x1, x2, t1, t2, y, z });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, t1));
+        objective->add(std::make_shared<LinearTerm>(1.0, t2));
+        objective->add(std::make_shared<LinearTerm>(1.0, b));
+        objective->add(std::make_shared<LinearTerm>(10.0, y));
+        objective->add(std::make_shared<LinearTerm>(-2.0, z));
+        problem->add(objective);
+
+        LinearTerms squareTerms;
+        squareTerms.add(std::make_shared<LinearTerm>(-1.0, t1));
+        auto squares = std::make_shared<NonlinearConstraint>("squares", squareTerms,
+            std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x1)),
+                std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x2))),
+            SHOT_DBL_MIN, 0.0);
+        problem->add(squares);
+
+        LinearTerms exponentialTerms;
+        exponentialTerms.add(std::make_shared<LinearTerm>(-1.0, t2));
+        auto exponential = std::make_shared<NonlinearConstraint>("exponential", exponentialTerms,
+            std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x1)), SHOT_DBL_MIN, 1.0);
+        problem->add(exponential);
+
+        LinearTerms productionTerms;
+        productionTerms.add(std::make_shared<LinearTerm>(1.0, z));
+        productionTerms.add(std::make_shared<LinearTerm>(1.0, b));
+        auto production = std::make_shared<NonlinearConstraint>("production", productionTerms,
+            std::make_shared<ExpressionNegate>(std::make_shared<ExpressionLog>(
+                std::make_shared<ExpressionSum>(std::make_shared<ExpressionConstant>(1.0),
+                    std::make_shared<ExpressionVariable>(x1), std::make_shared<ExpressionVariable>(x2)))),
+            SHOT_DBL_MIN, 1.0);
+        problem->add(production);
+
+        auto demand = std::make_shared<LinearConstraint>("demand", 2.0, SHOT_DBL_MAX);
+        demand->add(std::make_shared<LinearTerm>(1.0, x1));
+        demand->add(std::make_shared<LinearTerm>(1.0, x2));
+        demand->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(demand);
+
+        for(auto& x : { x1, x2 })
+        {
+            auto onOff = std::make_shared<LinearConstraint>("onOff_" + x->name, SHOT_DBL_MIN, 0.0);
+            onOff->add(std::make_shared<LinearTerm>(1.0, x));
+            onOff->add(std::make_shared<LinearTerm>(-3.0, b));
+            problem->add(onOff);
+        }
+
+        auto onOffZ = std::make_shared<LinearConstraint>("onOff_z", SHOT_DBL_MIN, 0.0);
+        onOffZ->add(std::make_shared<LinearTerm>(1.0, z));
+        onOffZ->add(std::make_shared<LinearTerm>(-2.0, b));
+        problem->add(onOffZ);
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<std::pair<ES_MIPSolver, std::string>> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.emplace_back(ES_MIPSolver::Cplex, "CPLEX");
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.emplace_back(ES_MIPSolver::Gurobi, "Gurobi");
+#endif
+#ifdef HAS_CBC
+    mipSolvers.emplace_back(ES_MIPSolver::Cbc, "Cbc");
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.emplace_back(ES_MIPSolver::Highs, "HiGHS");
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.emplace_back(ES_MIPSolver::SCIP, "SCIP");
+#endif
+
+    double x1Optimal = 0.5616215836900172;
+    double optimum
+        = x1Optimal * x1Optimal + (2.0 - x1Optimal) * (2.0 - x1Optimal) + std::exp(x1Optimal) - 2.0 * std::log(3.0);
+
+    for(auto& [mipSolver, name] : mipSolvers)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Dual.HyperplaneCuts.UsePerspectiveCuts", true);
+        solver->updateSetting("Termination.TimeLimit", 30.0);
+
+        if(!solver->setProblem(createProblem(solver->getEnvironment())) || !solver->solveProblem())
+        {
+            std::cout << "  FAILED: the problem could not be solved with " << name << ".\n";
+            passed = false;
+            continue;
+        }
+
+        auto env = solver->getEnvironment();
+        auto primalSolutions = solver->getPrimalSolutions();
+        double dualBound = env->results->getCurrentDualBound();
+
+        std::cout << "  " << name << ": objective "
+                  << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << ", dual bound "
+                  << dualBound << " (expected " << optimum << "), " << env->dualSolver->perspectiveSwitches.size()
+                  << " constraints with perspective cuts.\n";
+
+        if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+            || std::abs(dualBound - optimum) > 5e-3)
+        {
+            std::cout << "  FAILED: the objective or dual bound with " << name << " is not the optimum.\n";
+            passed = false;
+        }
+
+        // The exponential and logarithmic constraints are never given to the MIP solver, so they have cuts with every
+        // MIP solver, and the logarithmic one has only switched variables
+        bool isAllSwitchedConstraintFound = false;
+
+        for(auto& [index, perspectiveSwitch] : env->dualSolver->perspectiveSwitches)
+            isAllSwitchedConstraintFound = isAllSwitchedConstraintFound || perspectiveSwitch.areAllVariablesSwitched;
+
+        if(env->dualSolver->perspectiveSwitches.size() < 2 || !isAllSwitchedConstraintFound)
+        {
+            std::cout << "  FAILED: no constraint with perspective cuts was found with " << name << ".\n";
+            passed = false;
+            continue;
+        }
+
+        auto problem = env->reformulatedProblem;
+        int numberOfVariables = problem->properties.numberOfVariables;
+        auto switches = env->dualSolver->perspectiveSwitches;
+
+        for(auto& [constraintIndex, perspectiveSwitch] : switches)
+        {
+            auto constraint = problem->getConstraint(constraintIndex);
+            auto numericConstraint = std::dynamic_pointer_cast<NumericConstraint>(constraint);
+            int binaryIndex = perspectiveSwitch.binary->getIndex();
+
+            for(double binaryValue : { 0.25, 0.5, 1.0 })
+            {
+                // A point with x = x0 + 1.5 * b in the switched variables, and the midpoints of the bounds otherwise
+                VectorDouble point(numberOfVariables);
+
+                for(auto& V : problem->allVariables)
+                    point[V->getIndex()] = 0.5 * (V->lowerBound + std::min(V->upperBound, 100.0));
+
+                point[binaryIndex] = binaryValue;
+
+                for(size_t k = 0; k < perspectiveSwitch.variables.size(); k++)
+                    point[perspectiveSwitch.variables[k]->getIndex()]
+                        = perspectiveSwitch.offValues[k] + 1.5 * binaryValue;
+
+                auto hyperplane = std::make_shared<ConstraintHyperplane>();
+                hyperplane->source = E_HyperplaneSource::MIPOptimalRootsearch;
+                hyperplane->sourceConstraint = numericConstraint;
+                hyperplane->generatedPoint = point;
+
+                auto terms = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+
+                env->dualSolver->perspectiveSwitches.clear();
+                auto usualTerms = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+                env->dualSolver->perspectiveSwitches = switches;
+
+                if(!terms || !usualTerms)
+                {
+                    std::cout << "  FAILED: no cut was created for " << constraint->name << " with " << name << ".\n";
+                    passed = false;
+                    continue;
+                }
+
+                auto cutValue = [](const std::pair<std::map<int, double>, double>& cut, const VectorDouble& x)
+                {
+                    double value = cut.second;
+
+                    for(auto& [index, coefficient] : cut.first)
+                        value += coefficient * x[index];
+
+                    return (value);
+                };
+
+                // The perspective cut cuts off at least as much as the usual cut, and more for a fractional binary
+                double perspectiveValue = cutValue(*terms, point);
+                double usualValue = cutValue(*usualTerms, point);
+
+                if(perspectiveValue < usualValue - 1e-9 || (binaryValue < 1.0 && perspectiveValue <= usualValue + 1e-6))
+                {
+                    std::cout << "  FAILED: the perspective cut of " << constraint->name << " in b = " << binaryValue
+                              << " has the value " << perspectiveValue << ", and the usual cut " << usualValue
+                              << ", with " << name << ".\n";
+                    passed = false;
+                }
+
+                // The cut underestimates the constraint function where the binary is one. Where it is zero and the
+                // switched variables are zero, it is fulfilled if the constraint is, and it is at most the constraint
+                // function if not all the variables are switched off.
+                for(int i = 0; i <= 10; i++)
+                {
+                    for(double onValue : { 0.0, 1.0 })
+                    {
+                        VectorDouble testPoint = point;
+                        testPoint[binaryIndex] = perspectiveSwitch.isOffWhenOne ? 1.0 - onValue : onValue;
+
+                        for(size_t k = 0; k < perspectiveSwitch.variables.size(); k++)
+                        {
+                            double onPointValue = perspectiveSwitch.onBounds[k].first
+                                + (perspectiveSwitch.onBounds[k].second - perspectiveSwitch.onBounds[k].first)
+                                    * ((i + 3 * k) % 11) / 10.0;
+
+                            testPoint[perspectiveSwitch.variables[k]->getIndex()]
+                                = onValue == 1.0 ? onPointValue : perspectiveSwitch.offValues[k];
+                        }
+
+                        for(size_t k = 0; k < perspectiveSwitch.linearVariables.size(); k++)
+                        {
+                            auto V = perspectiveSwitch.linearVariables[k];
+                            testPoint[V->getIndex()] = onValue == 1.0
+                                ? 0.5 * (V->lowerBound + std::min(V->upperBound, 100.0)) * (i % 3)
+                                : perspectiveSwitch.linearOffValues[k];
+                        }
+
+                        double functionValue
+                            = numericConstraint->calculateFunctionValue(testPoint) - numericConstraint->valueRHS;
+
+                        if(onValue == 0.0 && perspectiveSwitch.areAllVariablesSwitched)
+                            functionValue = std::max(functionValue, 0.0);
+
+                        if(cutValue(*terms, testPoint) > functionValue + 1e-6)
+                        {
+                            std::cout << "  FAILED: the perspective cut of " << constraint->name
+                                      << " is not valid in a point with b = " << testPoint[binaryIndex] << " with "
+                                      << name << ".\n";
+                            passed = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return passed;
+}
+
+// Perspective cuts for a convex objective function whose variables a binary switches off: min exp(x1 + x2) - 4*x1
+// - 3*x2 + 2b with x1^2 + x2^2 <= 4, x1 <= 3b and x2 <= 3b. The exponential is kept as the objective function, and
+// its linear argument is an auxiliary variable that the binary switches off through its defining equality. The
+// optimum is 6 - 4*log(4) at b = 1, x1 = log(4) and x2 = 0, while b = 0 gives 1. A cut of the objective function
+// must underestimate it where the binary is one and where it is zero and the switched variables are zero, and it
+// must cut off more than the usual cut in a point with a fractional binary.
+bool TestPerspectiveObjectiveCuts()
+{
+    bool passed = true;
+
+    auto createProblem = [](EnvironmentPtr env)
+    {
+        auto problem = std::make_shared<Problem>(env);
+
+        auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 3.0);
+        auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 3.0);
+        problem->add({ b, x1, x2 });
+
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(-4.0, x1));
+        objective->add(std::make_shared<LinearTerm>(-3.0, x2));
+        objective->add(std::make_shared<LinearTerm>(2.0, b));
+        objective->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionVariable>(x1), std::make_shared<ExpressionVariable>(x2))));
+        problem->add(objective);
+
+        auto squares = std::make_shared<NonlinearConstraint>("squares", LinearTerms(),
+            std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x1)),
+                std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x2))),
+            SHOT_DBL_MIN, 4.0);
+        problem->add(squares);
+
+        for(auto& x : { x1, x2 })
+        {
+            auto onOff = std::make_shared<LinearConstraint>("onOff_" + x->name, SHOT_DBL_MIN, 0.0);
+            onOff->add(std::make_shared<LinearTerm>(1.0, x));
+            onOff->add(std::make_shared<LinearTerm>(-3.0, b));
+            problem->add(onOff);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    std::vector<std::pair<ES_MIPSolver, std::string>> mipSolvers;
+#ifdef HAS_CPLEX
+    mipSolvers.emplace_back(ES_MIPSolver::Cplex, "CPLEX");
+#endif
+#ifdef HAS_GUROBI
+    mipSolvers.emplace_back(ES_MIPSolver::Gurobi, "Gurobi");
+#endif
+#ifdef HAS_CBC
+    mipSolvers.emplace_back(ES_MIPSolver::Cbc, "Cbc");
+#endif
+#ifdef HAS_HIGHS
+    mipSolvers.emplace_back(ES_MIPSolver::Highs, "HiGHS");
+#endif
+#ifdef HAS_SCIP
+    mipSolvers.emplace_back(ES_MIPSolver::SCIP, "SCIP");
+#endif
+
+    double optimum = 6.0 - 4.0 * std::log(4.0);
+
+    for(auto& [mipSolver, name] : mipSolvers)
+    {
+        auto solver = std::make_unique<Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Dual.HyperplaneCuts.UsePerspectiveCuts", true);
+        solver->updateSetting("Termination.TimeLimit", 30.0);
+
+        if(!solver->setProblem(createProblem(solver->getEnvironment())) || !solver->solveProblem())
+        {
+            std::cout << "  FAILED: the problem could not be solved with " << name << ".\n";
+            passed = false;
+            continue;
+        }
+
+        auto env = solver->getEnvironment();
+        auto primalSolutions = solver->getPrimalSolutions();
+        double dualBound = env->results->getCurrentDualBound();
+
+        std::cout << "  " << name << ": objective "
+                  << (primalSolutions.empty() ? SHOT_DBL_MAX : primalSolutions[0].objValue) << ", dual bound "
+                  << dualBound << " (expected " << optimum << ").\n";
+
+        if(primalSolutions.empty() || std::abs(primalSolutions[0].objValue - optimum) > 1e-3
+            || std::abs(dualBound - optimum) > 5e-3)
+        {
+            std::cout << "  FAILED: the objective or dual bound with " << name << " is not the optimum.\n";
+            passed = false;
+        }
+
+        auto switches = env->dualSolver->perspectiveSwitches;
+        auto objectiveSwitch = switches.find(-1);
+
+        if(objectiveSwitch == switches.end())
+        {
+            std::cout << "  FAILED: the objective function has no perspective cuts with " << name << ".\n";
+            passed = false;
+            continue;
+        }
+
+        auto problem = env->reformulatedProblem;
+        auto objective = problem->objectiveFunction;
+        int numberOfVariables = problem->properties.numberOfVariables;
+        const auto& perspectiveSwitch = objectiveSwitch->second;
+        int binaryIndex = perspectiveSwitch.binary->getIndex();
+
+        // The cut is L(x) - mu <= 0 for the objective variable mu, which is not a variable of the reformulated
+        // problem, so the cut is checked as the underestimator L(x) of the objective function
+        auto underestimatorValue = [&](const std::pair<std::map<int, double>, double>& cut, const VectorDouble& x)
+        {
+            double value = cut.second;
+
+            for(auto& [index, coefficient] : cut.first)
+            {
+                if(index < numberOfVariables)
+                    value += coefficient * x[index];
+            }
+
+            return (value);
+        };
+
+        for(double binaryValue : { 0.25, 0.5, 1.0 })
+        {
+            VectorDouble point(numberOfVariables);
+
+            for(auto& V : problem->allVariables)
+                point[V->getIndex()] = 0.5 * (V->lowerBound + V->upperBound);
+
+            point[binaryIndex] = binaryValue;
+
+            for(size_t k = 0; k < perspectiveSwitch.variables.size(); k++)
+                point[perspectiveSwitch.variables[k]->getIndex()] = perspectiveSwitch.offValues[k] + 1.2 * binaryValue;
+
+            auto hyperplane = std::make_shared<ObjectiveHyperplane>();
+            hyperplane->source = E_HyperplaneSource::ObjectiveCuttingPlane;
+            hyperplane->generatedPoint = point;
+            hyperplane->objectiveFunctionValue = objective->calculateValue(point);
+
+            auto terms = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+
+            env->dualSolver->perspectiveSwitches.clear();
+            auto usualTerms = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+            env->dualSolver->perspectiveSwitches = switches;
+
+            if(!terms || !usualTerms)
+            {
+                std::cout << "  FAILED: no objective cut was created with " << name << ".\n";
+                passed = false;
+                continue;
+            }
+
+            double perspectiveValue = underestimatorValue(*terms, point);
+            double usualValue = underestimatorValue(*usualTerms, point);
+
+            if(perspectiveValue < usualValue - 1e-9 || (binaryValue < 1.0 && perspectiveValue <= usualValue + 1e-6))
+            {
+                std::cout << "  FAILED: the perspective cut of the objective function in b = " << binaryValue
+                          << " has the value " << perspectiveValue << ", and the usual cut " << usualValue << ", with "
+                          << name << ".\n";
+                passed = false;
+            }
+
+            for(int i = 0; i <= 10; i++)
+            {
+                for(double onValue : { 0.0, 1.0 })
+                {
+                    VectorDouble testPoint = point;
+                    testPoint[binaryIndex] = perspectiveSwitch.isOffWhenOne ? 1.0 - onValue : onValue;
+
+                    for(size_t k = 0; k < perspectiveSwitch.variables.size(); k++)
+                    {
+                        double onPointValue = perspectiveSwitch.onBounds[k].first
+                            + (perspectiveSwitch.onBounds[k].second - perspectiveSwitch.onBounds[k].first)
+                                * ((i + 3 * k) % 11) / 10.0;
+
+                        testPoint[perspectiveSwitch.variables[k]->getIndex()]
+                            = onValue == 1.0 ? onPointValue : perspectiveSwitch.offValues[k];
+                    }
+
+                    if(underestimatorValue(*terms, testPoint) > objective->calculateValue(testPoint) + 1e-6)
+                    {
+                        std::cout << "  FAILED: the perspective cut of the objective function is not valid in a point "
+                                     "with b = "
+                                  << testPoint[binaryIndex] << " with " << name << ".\n";
+                        passed = false;
+                    }
+                }
+            }
+        }
+    }
+
+    return passed;
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -5977,6 +6437,12 @@ int SolverTest(int argc, char* argv[])
         passed = TestPrimalSolutionDiscreteVariablesWithinTolerance();
         std::cout << "Finished test for discrete variables within the integer tolerance in primal solutions."
                   << std::endl;
+        break;
+    case 60:
+        std::cout << "Starting test for perspective cuts" << std::endl;
+        passed = TestPerspectiveCuts();
+        passed = TestPerspectiveObjectiveCuts() && passed;
+        std::cout << "Finished test for perspective cuts." << std::endl;
         break;
     default:
         passed = false;

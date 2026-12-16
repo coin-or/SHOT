@@ -27,6 +27,8 @@
 
 namespace SHOT
 {
+struct PerspectiveSwitch;
+
 class MIPSolverBase
 {
 private:
@@ -136,6 +138,11 @@ public:
     virtual bool setConstraintUpperBound(int constraintIndex, double upperBound) = 0;
 
     std::optional<std::pair<std::map<int, double>, double>> createHyperplaneTerms(HyperplanePtr hyperplane);
+
+    // The terms of a perspective cut of a constraint or the objective function whose nonlinear variables the binary of
+    // the switch turns off. Empty if the cut cannot be created, e.g., if the function is not finite in the off point.
+    std::optional<std::pair<std::map<int, double>, double>> createPerspectiveHyperplaneTerms(
+        const NumericHyperplanePtr& hyperplane, const PerspectiveSwitch& perspectiveSwitch);
 
     // Scales a cut with large values in the RHS or coefficients, so that the largest is 1e9. Returns whether the cut
     // was scaled.

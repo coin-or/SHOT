@@ -21,6 +21,33 @@ namespace SHOT
 {
 class Variable;
 
+// A convex constraint or objective function whose nonlinear part is in variables that a binary variable switches off,
+// i.e., fixes to an off value, through linear constraints with two variables, e.g., x <= u*b with x >= 0, or through
+// linear equalities in such variables. Its cuts can then be strengthened to perspective cuts, which are the usual cuts
+// when the binary is on and the constraint in the off point when it is off.
+struct PerspectiveSwitch
+{
+    std::shared_ptr<Variable> binary;
+
+    // Whether the variables are switched off when the binary is one instead of zero
+    bool isOffWhenOne = false;
+
+    // The variables of the nonlinear part, their off values, and their bounds implied by the linear constraints when
+    // the binary is on
+    std::vector<std::shared_ptr<Variable>> variables;
+    std::vector<double> offValues;
+    std::vector<std::pair<double, double>> onBounds;
+
+    // The variables that are only in the linear part and that the binary also switches off, and their off values
+    std::vector<std::shared_ptr<Variable>> linearVariables;
+    std::vector<double> linearOffValues;
+
+    // Whether all the variables of the constraint except the binary are switched off, so that the constraint value in
+    // the off point is a constant. If it is negative, the constraint is not binding there, and the cut can use zero
+    // instead, which gives the cut of the perspective of the constraint with the binary on, as in a hull reformulation.
+    bool areAllVariablesSwitched = false;
+};
+
 class DualSolver
 {
 public:
@@ -114,6 +141,13 @@ public:
     // The variables found at artificial bounds in a callback, where the bounds cannot be changed. The MIP solver is
     // then interrupted, and the bounds are removed before solving again.
     std::vector<std::shared_ptr<Variable>> variablesAtArtificialBounds;
+
+    // The perspective switches of the convex nonlinear constraints of the reformulated problem by constraint index,
+    // and of the objective function by the index -1
+    std::map<int, PerspectiveSwitch> perspectiveSwitches;
+
+    // Finds the constraints of the reformulated problem with perspective switches, and returns how many there are
+    int detectPerspectiveSwitches();
 
 private:
     EnvironmentPtr env;
