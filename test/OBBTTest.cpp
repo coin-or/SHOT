@@ -683,8 +683,9 @@ bool fixedSlopeEnvelopeTest()
 
     using Maker = std::function<NonlinearExpressionPtr(NonlinearExpressionPtr)>;
 
+    // MSVC does not accept the type of a parameter of the enclosing lambda in a lambda that does not capture it
     auto make = [](auto type) -> Maker
-    { return [](NonlinearExpressionPtr child) { return (std::make_shared<decltype(type)>(child)); }; };
+    { return [type](NonlinearExpressionPtr child) { return (std::make_shared<decltype(type)>(child)); }; };
 
     auto makePower = [](double exponent) -> Maker
     { return [exponent](NonlinearExpressionPtr child) { return (power(child, exponent)); }; };
