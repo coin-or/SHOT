@@ -159,7 +159,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   constraint, so that the dual bound of problems with on/off decisions is
   tighter, e.g., facility location and process synthesis problems written with
   big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
-  turns this off.
+  turns this off ([#417]).
 
 ### Changed
 
@@ -842,6 +842,7 @@ Changes since SHOT 1.1.
 [#410]: https://github.com/coin-or/SHOT/pull/410
 [#411]: https://github.com/coin-or/SHOT/pull/411
 [#414]: https://github.com/coin-or/SHOT/pull/414
+[#417]: https://github.com/coin-or/SHOT/pull/417
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
