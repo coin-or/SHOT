@@ -230,6 +230,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- SHOTpy writes its log to Python's `sys.stdout` instead of the C stdout, so
+  that it is shown in a Jupyter notebook on Windows, and redirecting
+  `sys.stdout` also redirects it. Before, e.g., the reason why `setProblem()`
+  returned `False` was not shown in the notebook. Warnings and errors are also
+  written to the log file at once, instead of only when the solver is
+  destroyed.
 - Native MSVC builds with Gurobi copy the Gurobi DLL to the build directory,
   so SHOT, SHOTpy and the tests run there without changing `PATH`. Building
   SHOTpy failed since Python does not search `PATH` for the DLLs of an
