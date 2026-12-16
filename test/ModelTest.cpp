@@ -10781,13 +10781,13 @@ bool ModelTestStartingPointAndInfiniteObjective()
 bool ModelTestPolishFromSeveralPoints()
 {
     // The final NLP problem is solved from the first solutions of the last Primal.PolishSolution.NumberOfPoints
-    // iterations of the dual problem that have solutions, and from the best primal solution, and not at all if it is
-    // zero. Without a starting point, and without the NLP problems during the search (Primal.FixedInteger.Use), the
-    // polish is the only NLP problem solved for a continuous problem, so the NLP solutions checked as primal candidates
-    // are counted. The problem, min -x1 - ... - x5 s.t. exp(x1) + ... + exp(x5) <= 10 and x1^2 + x2^2 >= 0.01, needs
-    // several iterations of cutting planes. The second constraint makes it nonconvex, since convex continuous problems
-    // are not polished, but is not active near the optimum x_i = ln 2, with the objective -5 ln 2, so the NLP problem
-    // is solved from every point.
+    // iterations of the dual problem that have solutions, and from the best primal solution unless it is the same point
+    // as one of these, and not at all if it is zero. Without a starting point, and without the NLP problems during the
+    // search (Primal.FixedInteger.Use), the polish is the only NLP problem solved for a continuous problem, so the NLP
+    // solutions checked as primal candidates are counted. The problem, min -x1 - ... - x5 s.t. exp(x1) + ... + exp(x5)
+    // <= 10 and x1^2 + x2^2 >= 0.01, needs several iterations of cutting planes. The second constraint makes it
+    // nonconvex, since convex continuous problems are not polished, but is not active near the optimum x_i = ln 2, with
+    // the objective -5 ln 2, so the NLP problem is solved from every point.
 
     bool passed = true;
 
@@ -10855,6 +10855,21 @@ bool ModelTestPolishFromSeveralPoints()
                     numberOfNLPSolutions++;
             });
 
+        // The polish is the only source of NLP solutions, so the last incumbent from another source is the best primal
+        // solution when the polish starts
+        bool hasPrimalSolutionBeforePolish = false;
+        SHOT::VectorDouble primalPointBeforePolish;
+
+        solver->registerCallback<SHOT::NewPrimalSolutionContext>(
+            [&hasPrimalSolutionBeforePolish, &primalPointBeforePolish](SHOT::NewPrimalSolutionContext& context)
+            {
+                if(context.isIncumbent() && context.getSource() != SHOT::E_PrimalSolutionSource::NLPFixedIntegers)
+                {
+                    hasPrimalSolutionBeforePolish = true;
+                    primalPointBeforePolish = context.getPoint();
+                }
+            });
+
         if(!solver->setProblem(problem) || !solver->solveProblem())
         {
             std::cout << "  FAILED: the problem could not be solved with " << numberOfPoints << " points.\n";
@@ -10869,10 +10884,46 @@ bool ModelTestPolishFromSeveralPoints()
             if(!I->solutionPoints.empty())
                 numberOfIterationsWithSolutions++;
 
-        // The best primal solution is one more point to start from
         int expected = std::min(numberOfPoints, numberOfIterationsWithSolutions);
 
-        if(numberOfPoints > 0 && solver->getEnvironment()->results->hasPrimalSolution())
+        // The best primal solution is one more point to start from, unless it is the same point as the first solution
+        // of one of these iterations, e.g., a solution of the dual problem that fulfils the nonlinear constraints. The
+        // points of the dual problem can have more variables than the primal solution, so only these are compared.
+        bool isPrimalPointADualPoint = false;
+        int numberOfDualPoints = 0;
+
+        for(auto it = env->results->iterations.rbegin();
+            it != env->results->iterations.rend() && numberOfDualPoints < numberOfPoints; ++it)
+        {
+            if((*it)->solutionPoints.empty())
+                continue;
+
+            numberOfDualPoints++;
+            auto& dualPoint = (*it)->solutionPoints.at(0).point;
+
+            if(dualPoint.size() < primalPointBeforePolish.size())
+                continue;
+
+            bool isSamePoint = true;
+
+            for(size_t i = 0; i < primalPointBeforePolish.size(); i++)
+            {
+                if(std::abs(dualPoint[i] - primalPointBeforePolish[i])
+                    > 1e-10 * (1.0 + std::abs(primalPointBeforePolish[i])))
+                {
+                    isSamePoint = false;
+                    break;
+                }
+            }
+
+            if(isSamePoint)
+            {
+                isPrimalPointADualPoint = true;
+                break;
+            }
+        }
+
+        if(numberOfPoints > 0 && hasPrimalSolutionBeforePolish && !isPrimalPointADualPoint)
             expected++;
 
         if(numberOfIterationsWithSolutions < numberOfPoints)
@@ -10898,7 +10949,8 @@ bool ModelTestPolishFromSeveralPoints()
         }
 
         std::cout << "  " << numberOfPoints << " points: " << numberOfNLPSolutions << " NLP solutions in "
-                  << numberOfIterationsWithSolutions << " iterations with solutions, primal bound "
+                  << numberOfIterationsWithSolutions << " iterations with solutions"
+                  << (isPrimalPointADualPoint ? ", the primal solution is a dual solution" : "") << ", primal bound "
                   << solver->getPrimalBound() << ".\n";
     }
 
