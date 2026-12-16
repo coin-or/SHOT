@@ -1209,6 +1209,22 @@ if(WIN32)
             )
         endif()
     endif()
+    # Also copy Gurobi's DLL, since Python does not search PATH for the dependencies of SHOTpy. It is not installed,
+    # since Gurobi is licensed separately.
+    if(HAS_GUROBI AND GUROBI_FOUND)
+        # The DLL is named after the SDK version, e.g., gurobi130.dll for Gurobi 13.0, like its import library
+        set(_gurobi_dll "${GUROBI_INSTALL_DIR}/bin/gurobi${GUROBI_VERSION_MAJOR}${GUROBI_VERSION_MINOR}.dll")
+        if(EXISTS "${_gurobi_dll}")
+            add_custom_command(
+                TARGET SHOTSolver
+                POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_gurobi_dll}" $<TARGET_FILE_DIR:SHOTSolver>
+                VERBATIM
+            )
+        else()
+            message(WARNING "Gurobi's DLL ${_gurobi_dll} was not found; add its directory to PATH to run SHOT")
+        endif()
+    endif()
 endif()
 
 # Preserve external solver notices in wheels on every platform, including the
