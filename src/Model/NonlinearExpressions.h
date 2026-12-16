@@ -133,7 +133,7 @@ public:
 
     std::weak_ptr<Problem> ownerProblem;
 
-    virtual inline void takeOwnership(ProblemPtr owner) { ownerProblem = owner; }
+    virtual inline void takeOwnership(const ProblemPtr& owner) { ownerProblem = owner; }
 
     virtual double calculate([[maybe_unused]] const VectorDouble& point) const = 0;
     virtual Interval calculate([[maybe_unused]] const IntervalVector& intervalVector) const = 0;
@@ -284,7 +284,7 @@ public:
 
     ExpressionVariable(VariablePtr variable) : variable(variable) { };
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         ownerProblem = owner;
         assert(variable->ownerProblem.lock().get() == owner.get());
@@ -335,7 +335,7 @@ public:
 
     ~ExpressionUnary() override { releaseChildren(child); }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         ownerProblem = owner;
         child->takeOwnership(owner);
@@ -367,7 +367,7 @@ public:
         releaseChildren(secondChild);
     }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         ownerProblem = owner;
         firstChild->takeOwnership(owner);
@@ -395,7 +395,7 @@ public:
 
     ~ExpressionGeneral() override { releaseChildren(children); }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         ownerProblem = owner;
 

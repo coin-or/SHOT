@@ -14,7 +14,7 @@
 
 namespace SHOT
 {
-void AuxiliaryVariable::takeOwnership(ProblemPtr owner)
+void AuxiliaryVariable::takeOwnership(const ProblemPtr& owner)
 {
     Variable::takeOwnership(owner);
 

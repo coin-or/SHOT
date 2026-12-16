@@ -19,7 +19,9 @@
 #include "../Tasks/TaskReformulateProblem.h"
 
 #include <algorithm>
+#include <array>
 #include <exception>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -154,16 +156,21 @@ void Problem::updateConstraints()
     // strategy needs nonlinear constraints of the form f(x) <= U, and these are created for the reformulated problem
     // in TaskReformulateProblem.
 
-    env->output->outputTrace(" Swapping bounds");
-    for(auto& C : numericConstraints)
+    // Each constraint is visited once, since a large problem has too many of them to stay in the cache from one pass
+    // to the next: the bounds are swapped if needed, the constraint is standardized and its properties updated
+    assert(numericConstraints.size()
+        == linearConstraints.size() + quadraticConstraints.size() + nonlinearConstraints.size());
+
+    auto owner = shared_from_this();
+
+    this->objectiveFunction->takeOwnership(owner);
+
+    env->output->outputTrace(" Standardizing and updating linear constraints");
+    for(auto& C : linearConstraints)
     {
         if(C->valueLHS > C->valueRHS)
             std::swap(C->valueRHS, C->valueLHS);
-    }
 
-    env->output->outputTrace(" Standardizing linear constraints");
-    for(auto& C : linearConstraints)
-    {
         if(C->valueRHS == SHOT_DBL_MAX && C->valueLHS != SHOT_DBL_MIN)
         {
             if(C->valueRHS != 0.0)
@@ -180,11 +187,17 @@ void Problem::updateConstraints()
 
             C->constant *= -1.0;
         }
+
+        C->updateProperties();
+        C->takeOwnership(owner);
     }
 
-    env->output->outputTrace(" Standardizing quadratic constraints");
+    env->output->outputTrace(" Standardizing and updating quadratic constraints");
     for(auto& C : quadraticConstraints)
     {
+        if(C->valueLHS > C->valueRHS)
+            std::swap(C->valueRHS, C->valueLHS);
+
         if(C->valueRHS == SHOT_DBL_MAX && C->valueLHS != SHOT_DBL_MIN)
         {
             if(C->valueRHS != 0.0)
@@ -206,11 +219,17 @@ void Problem::updateConstraints()
 
             C->constant *= -1.0;
         }
+
+        C->updateProperties();
+        C->takeOwnership(owner);
     }
 
-    env->output->outputTrace(" Standardizing nonlinear constraints");
+    env->output->outputTrace(" Standardizing and updating nonlinear constraints");
     for(auto& C : nonlinearConstraints)
     {
+        if(C->valueLHS > C->valueRHS)
+            std::swap(C->valueRHS, C->valueLHS);
+
         C->variablesInNonlinearExpression.clear();
 
         if(C->valueRHS == SHOT_DBL_MAX && C->valueLHS != SHOT_DBL_MIN)
@@ -249,15 +268,9 @@ void Problem::updateConstraints()
 
             C->constant *= -1.0;
         }
-    }
 
-    this->objectiveFunction->takeOwnership(shared_from_this());
-
-    env->output->outputTrace(" Updating all constraints");
-    for(auto& C : numericConstraints)
-    {
         C->updateProperties();
-        C->takeOwnership(shared_from_this());
+        C->takeOwnership(owner);
     }
 }
 
@@ -276,14 +289,21 @@ void Problem::updateConvexity()
 
     properties.numberOfUserSpecifiedConvexConstraints = 0;
 
-    for(auto& C : numericConstraints)
+    // The convexity of a linear constraint is Linear, so only the quadratic and nonlinear constraints are visited
+    auto updateConstraintConvexity = [&](const auto& C)
     {
         if(assumeConvex && C->properties.convexity != E_Convexity::Linear)
             C->properties.convexity = E_Convexity::Convex;
 
         if(C->properties.userFunctionConvexity != E_Convexity::NotSet && C->properties.convexity == E_Convexity::Convex)
             properties.numberOfUserSpecifiedConvexConstraints++;
-    }
+    };
+
+    for(auto& C : quadraticConstraints)
+        updateConstraintConvexity(C);
+
+    for(auto& C : nonlinearConstraints)
+        updateConstraintConvexity(C);
 
     if(assumeConvex)
     {
@@ -353,37 +373,71 @@ void Problem::updateVariableBounds()
         variableBounds.resize(numVariables);
 
     for(size_t i = 0; i < numVariables; i++)
-    {
-        if(allVariables[i]->properties.type == E_VariableType::Integer && allVariables[i]->lowerBound > -1
-            && allVariables[i]->upperBound < 2 && allVariables[i]->lowerBound != allVariables[i]->upperBound)
-        {
-            allVariables[i]->properties.type = E_VariableType::Binary;
-            allVariables[i]->lowerBound = 0.0;
-            allVariables[i]->upperBound = 1.0;
-        }
+        updateVariableBounds(i);
+}
 
-        variableLowerBounds[i] = allVariables[i]->lowerBound;
-        variableUpperBounds[i] = allVariables[i]->upperBound;
-        variableBounds[i] = Interval(variableLowerBounds[i], variableUpperBounds[i]);
+void Problem::updateVariableBounds(size_t position)
+{
+    auto& V = allVariables[position];
+
+    if(V->properties.type == E_VariableType::Integer && V->lowerBound > -1 && V->upperBound < 2
+        && V->lowerBound != V->upperBound)
+    {
+        V->properties.type = E_VariableType::Binary;
+        V->lowerBound = 0.0;
+        V->upperBound = 1.0;
     }
+
+    variableLowerBounds[position] = V->lowerBound;
+    variableUpperBounds[position] = V->upperBound;
+    variableBounds[position] = Interval(V->lowerBound, V->upperBound);
 }
 
 void Problem::updateVariables()
 {
-    allVariables.sortByIndex();
-    realVariables.sortByIndex();
-    binaryVariables.sortByIndex();
-    integerVariables.sortByIndex();
-    semicontinuousVariables.sortByIndex();
-    semiintegerVariables.sortByIndex();
-    auxiliaryVariables.sortByIndex();
-
     nonlinearVariables.clear();
     nonlinearExpressionVariables.clear();
 
-    // Reset variable properties
-    for(auto& V : allVariables)
+    auto numVariables = allVariables.size();
+
+    if(variableLowerBounds.size() != numVariables)
+        variableLowerBounds.resize(numVariables);
+
+    if(variableUpperBounds.size() != numVariables)
+        variableUpperBounds.resize(numVariables);
+
+    if(variableBounds.size() != numVariables)
+        variableBounds.resize(numVariables);
+
+    // The variables are visited once for everything that does not need the constraints, since a large problem has
+    // too many of them to stay in the cache from one pass to the next. The pass also checks whether the variables are
+    // in the order of their indexes, and whether the variables of each type are in the order they have in all
+    // variables, without reading the variables again: a list of one type is then in the order of the indexes as well.
+    std::array<std::reference_wrapper<Variables>, 5> typedVariables { realVariables, binaryVariables, integerVariables,
+        semicontinuousVariables, semiintegerVariables };
+    std::array<size_t, 5> typedPositions { };
+
+    auto owner = shared_from_this();
+    bool areVariablesSorted = true;
+    int previousIndex = -1;
+
+    for(size_t i = 0; i < numVariables; i++)
     {
+        auto& V = allVariables[i];
+
+        if(V->getIndex() < previousIndex)
+            areVariablesSorted = false;
+
+        previousIndex = V->getIndex();
+
+        for(size_t k = 0; k < typedVariables.size(); k++)
+        {
+            auto& typed = typedVariables[k].get();
+
+            if(typedPositions[k] < typed.size() && typed[typedPositions[k]] == V)
+                typedPositions[k]++;
+        }
+
         V->properties.isNonlinear = false;
         V->properties.inObjectiveFunction = false;
         V->properties.inLinearConstraints = false;
@@ -395,9 +449,26 @@ void Problem::updateVariables()
         V->properties.inLinearTerms = false;
         V->properties.inQuadraticTerms = false;
         V->properties.inNumberOfLinearTerms = 0;
+
+        V->takeOwnership(owner);
+
+        updateVariableBounds(i);
     }
 
-    updateVariableBounds();
+    if(!areVariablesSorted)
+    {
+        // The bound vectors follow the positions of the variables
+        allVariables.sortByIndex();
+        updateVariableBounds();
+    }
+
+    for(size_t k = 0; k < typedVariables.size(); k++)
+    {
+        if(!areVariablesSorted || typedPositions[k] != typedVariables[k].get().size())
+            typedVariables[k].get().sortByIndex();
+    }
+
+    auxiliaryVariables.sortByIndex();
 
     auto linearObjective = std::dynamic_pointer_cast<LinearObjectiveFunction>(objectiveFunction);
     auto quadraticObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(objectiveFunction);
@@ -548,8 +619,7 @@ void Problem::updateVariables()
                     || V->properties.inNonlinearExpression)));
     }
 
-    allVariables.takeOwnership(shared_from_this());
-    auxiliaryVariables.takeOwnership(shared_from_this());
+    auxiliaryVariables.takeOwnership(owner);
 
     variablesUpdated = true;
 }

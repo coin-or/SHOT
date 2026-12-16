@@ -251,7 +251,7 @@ void LinearConstraint::addTermIntervalDerivatives(
 
 bool LinearConstraint::isFulfilled(const VectorDouble& point) { return NumericConstraint::isFulfilled(point); }
 
-void LinearConstraint::takeOwnership(ProblemPtr owner)
+void LinearConstraint::takeOwnership(const ProblemPtr& owner)
 {
     ownerProblem = owner;
     linearTerms.takeOwnership(owner);
@@ -367,7 +367,7 @@ void QuadraticConstraint::addTermIntervalDerivatives(
 
 bool QuadraticConstraint::isFulfilled(const VectorDouble& point) { return NumericConstraint::isFulfilled(point); }
 
-void QuadraticConstraint::takeOwnership(ProblemPtr owner)
+void QuadraticConstraint::takeOwnership(const ProblemPtr& owner)
 {
     LinearConstraint::takeOwnership(owner);
     quadraticTerms.takeOwnership(owner);
@@ -1014,7 +1014,7 @@ void NonlinearConstraint::initializeHessianSparsityPattern()
 
 bool NonlinearConstraint::isFulfilled(const VectorDouble& point) { return NumericConstraint::isFulfilled(point); }
 
-void NonlinearConstraint::takeOwnership(ProblemPtr owner)
+void NonlinearConstraint::takeOwnership(const ProblemPtr& owner)
 {
     QuadraticConstraint::takeOwnership(owner);
     monomialTerms.takeOwnership(owner);

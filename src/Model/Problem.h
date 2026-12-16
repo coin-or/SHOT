@@ -106,7 +106,7 @@ struct SpecialOrderedSet
         weights = w;
     };
 
-    void takeOwnership([[maybe_unused]] ProblemPtr owner) { };
+    void takeOwnership([[maybe_unused]] const ProblemPtr& owner) { };
 };
 
 using SpecialOrderedSetPtr = std::shared_ptr<SpecialOrderedSet>;
@@ -130,6 +130,7 @@ private:
     NonlinearConstraints constraintsWithNonlinearExpressions;
 
     void updateVariableBounds(); // This is called by updateVariables()
+    void updateVariableBounds(size_t position);
     void updateVariables();
     void updateConstraints();
     void updateConvexity();

@@ -144,7 +144,7 @@ bool Variable::isUnbounded()
     return !(lowerBound > minLB && upperBound < maxUB);
 }
 
-void Variable::takeOwnership(ProblemPtr owner) { ownerProblem = owner; }
+void Variable::takeOwnership(const ProblemPtr& owner) { ownerProblem = owner; }
 
 std::ostream& operator<<(std::ostream& stream, VariablePtr var)
 {
