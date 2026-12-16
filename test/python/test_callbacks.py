@@ -2850,13 +2850,27 @@ class TestPresolveCallback:
 
         def callback(ctx):
             if ctx.round == 1:
-                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
                 ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.AllOptima)
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
 
         solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
         assert solver.setProblem(build_presolve_callback_problem(env))
         # Only the fixing that keeps every optimal solution is applied
         assert solver.getPresolvedProblem().allVariables[3].upperBound == 0.0
+
+        # The actions after one that is not applied can depend on it, so they are not applied either
+        solver1 = SHOTpy.Solver()
+        self.configure(solver1)
+        solver1.updateSetting("Presolve.DualReductions", 1)
+
+        def callbackInOtherOrder(ctx):
+            if ctx.round == 1:
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.AllOptima)
+
+        solver1.registerCallback(SHOTpy.CallbackLocation.Presolve, callbackInOtherOrder)
+        assert solver1.setProblem(build_presolve_callback_problem(solver1.getEnvironment()))
+        assert solver1.getPresolvedProblem().allVariables[3].upperBound == 1.0
 
         solver2 = SHOTpy.Solver()
         self.configure(solver2)
@@ -2867,6 +2881,49 @@ class TestPresolveCallback:
         )
         assert solver2.setProblem(build_presolve_callback_problem(solver2.getEnvironment()))
         assert solver2.getPresolvedProblem().allVariables[3].upperBound == 1.0
+
+    def test_bound_guarantee(self, solver, env):
+        """Bounds that hold for every feasible point go to the original problem if they are given before an action
+        that only keeps some optimal solutions, and a bound with such a guarantee does not."""
+        import SHOTpy
+
+        self.configure(solver)
+        solver.updateSetting("Presolve.DualReductions", 2)
+
+        def callback(ctx):
+            if ctx.round == 1:
+                ctx.setVariableBounds(1, -3.0, 2.0)
+                ctx.setVariableBounds(3, 0.0, 0.5, guarantee=SHOTpy.PresolveReductionClass.OneOptimum)
+                ctx.setVariableBounds(0, -3.0, 1.0)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setProblem(build_presolve_callback_problem(env))
+
+        presolved = solver.getPresolvedProblem()
+        original = solver.getOriginalProblem()
+        assert presolved.allVariables[1].upperBound == 2.0 and original.allVariables[1].upperBound == 2.0
+        assert presolved.allVariables[3].upperBound == 0.5 and original.allVariables[3].upperBound == 1.0
+        assert presolved.allVariables[0].upperBound == 1.0 and original.allVariables[0].upperBound > 1.0
+
+    def test_bound_cutting_off_feasible_starting_point(self, solver, env):
+        """A bound that is to hold for every feasible point but cuts off a feasible starting point is wrong, so no
+        action of the callbacks is applied."""
+        import SHOTpy
+
+        self.configure(solver)
+
+        def callback(ctx):
+            if ctx.round == 1:
+                ctx.setVariableBounds(1, -3.0, 2.0)
+                ctx.setVariableBounds(3, 0.6, 1.0)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setStartingPoint([0.0, 0.0, 0.0, 0.5])
+        assert solver.setProblem(build_presolve_callback_problem(env))
+
+        presolved = solver.getPresolvedProblem()
+        assert presolved.allVariables[1].upperBound > 2.0
+        assert presolved.allVariables[3].lowerBound == 0.0
 
     def test_conflicting_fixings_raise(self, solver, env):
         """Two callbacks that each choose one of several optimal solutions, w = 0 and w = 1, give an error instead of

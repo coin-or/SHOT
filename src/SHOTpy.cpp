@@ -4077,9 +4077,11 @@ PYBIND11_MODULE(SHOTpy, m)
             [](const PresolveContext& self) { return (VectorDouble(self.getVariableUpperBounds())); },
             "SHOT's upper bounds of the variables of the problem, inf if there is none")
         .def("setVariableBounds", &PresolveContext::setVariableBounds,
-            "Propose bounds that hold for every feasible point, as in BoundTighteningContext. Raises ValueError if\n"
-            "the bounds are not valid or the intersection is empty",
-            py::arg("variableIndex"), py::arg("lowerBound"), py::arg("upperBound"))
+            "Propose bounds, as in BoundTighteningContext. With the guarantee Equivalent they hold for every\n"
+            "feasible point, with AllOptima or OneOptimum for every or for one optimal solution. Raises ValueError\n"
+            "if the bounds are not valid or the intersection is empty",
+            py::arg("variableIndex"), py::arg("lowerBound"), py::arg("upperBound"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
         .def("fixVariable", &PresolveContext::fixVariable,
             "Fix the variable at a value within its bounds; with the guarantee AllOptima or OneOptimum, the fixing\n"
             "may remove feasible points",
