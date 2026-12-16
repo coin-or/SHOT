@@ -249,7 +249,7 @@ void LinearObjectiveFunction::updateProperties()
     ObjectiveFunction::updateProperties();
 }
 
-void LinearObjectiveFunction::takeOwnership(ProblemPtr owner)
+void LinearObjectiveFunction::takeOwnership(const ProblemPtr& owner)
 {
     ownerProblem = owner;
     linearTerms.takeOwnership(owner);
@@ -429,7 +429,7 @@ void QuadraticObjectiveFunction::updateProperties()
         properties.convexity = properties.userFunctionConvexity;
 }
 
-void QuadraticObjectiveFunction::takeOwnership(ProblemPtr owner)
+void QuadraticObjectiveFunction::takeOwnership(const ProblemPtr& owner)
 {
     LinearObjectiveFunction::takeOwnership(owner);
     quadraticTerms.takeOwnership(owner);
@@ -692,7 +692,7 @@ void NonlinearObjectiveFunction::updateProperties()
     variablesInNonlinearExpression.sortByIndex();
 }
 
-void NonlinearObjectiveFunction::takeOwnership(ProblemPtr owner)
+void NonlinearObjectiveFunction::takeOwnership(const ProblemPtr& owner)
 {
     QuadraticObjectiveFunction::takeOwnership(owner);
     monomialTerms.takeOwnership(owner);

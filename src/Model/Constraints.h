@@ -105,7 +105,7 @@ public:
 
     virtual bool isFulfilled(const VectorDouble& point) = 0;
 
-    virtual void takeOwnership(ProblemPtr owner) = 0;
+    virtual void takeOwnership(const ProblemPtr& owner) = 0;
 
     virtual std::ostream& print(std::ostream&) const = 0;
 
@@ -195,7 +195,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override = 0;
+    void takeOwnership(const ProblemPtr& owner) override = 0;
 
     virtual std::shared_ptr<NumericConstraint> getPointer() = 0;
 
@@ -241,7 +241,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     SparseVariableVector calculateGradient(const VectorDouble& point, bool eraseZeroes) override;
 
@@ -330,7 +330,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     SparseVariableVector calculateGradient(const VectorDouble& point, bool eraseZeroes) override;
 
@@ -491,7 +491,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     std::shared_ptr<NumericConstraint> getPointer() override;
 

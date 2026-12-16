@@ -245,7 +245,7 @@ public:
     virtual ~Variable() = default;
 
     // Virtual, since an auxiliary variable also gives the terms and expression defining it to the owner
-    virtual void takeOwnership(ProblemPtr owner);
+    virtual void takeOwnership(const ProblemPtr& owner);
 };
 
 using VariablePtr = std::shared_ptr<Variable>;
@@ -320,7 +320,7 @@ public:
 
     explicit Variables(std::vector<VariablePtr> variables) : std::vector<VariablePtr>(std::move(variables)) { };
 
-    inline void takeOwnership(ProblemPtr owner)
+    inline void takeOwnership(const ProblemPtr& owner)
     {
         ownerProblem = owner;
 
