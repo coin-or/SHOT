@@ -112,7 +112,7 @@ bool ModelTestTermAndExpressionBounds();
 bool ModelTestMixedTermBoundTightening();
 bool ModelTestSquareBoundTightening();
 bool ModelTestPolishWithoutPrimal();
-bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver);
+bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuadratics = false);
 bool ModelTestUnboundedQCQP();
 bool ModelTestFixedVariableConstantFolding();
 bool ModelTestFixedBinaryVariableBounds();
@@ -5838,7 +5838,7 @@ bool ModelTestMixedTermBoundTightening()
     return passed;
 }
 
-bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
+bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuadratics)
 {
     // Regression test for https://github.com/coin-or/SHOT/issues/133: SHOT incorrectly reported a globally
     // optimal solution for a genuinely unbounded problem:
@@ -5851,6 +5851,11 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
     // unboundedness shows that the problem is unbounded, so SHOT must terminate as unbounded. Otherwise the dual
     // problem is only a relaxation, which proves nothing when it is unbounded, so SHOT must then only not claim that
     // the problem is solved to optimality or infeasible. Feasible primal solutions may be reported in both cases.
+    //
+    // The point found for an unbounded relaxed dual problem must not lie on the cutoff row: as every such point is
+    // feasible, each objective reduction cut then improved the primal bound by only the reduction of the cutoff, and
+    // thousands of reduction cuts were added before the cutoff reached the infinity of the MIP solver. With
+    // linearizeQuadratics, the MIP solver does not get the quadratic constraint even if it supports it.
 
     bool passed = true;
 
@@ -5874,7 +5879,8 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
         break;
     }
 
-    std::cout << "\n=== Testing unbounded nonconvex QCQP (minimize x s.t. x^2 >= 1) with " << solverName << " ===\n\n";
+    std::cout << "\n=== Testing unbounded nonconvex QCQP (minimize x s.t. x^2 >= 1) with " << solverName
+              << (linearizeQuadratics ? " and linearized quadratics" : "") << " ===\n\n";
 
     auto solver = std::make_unique<Solver>();
     auto env = solver->getEnvironment();
@@ -5882,6 +5888,12 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
     solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+
+    if(linearizeQuadratics)
+    {
+        solver->updateSetting(
+            "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+    }
 
     auto problem = std::make_shared<Problem>(env);
     problem->name = "unbounded_qcqp";
@@ -5944,6 +5956,15 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver)
                   << ", termination reason " << static_cast<int>(terminationReason) << ". ***\n";
     }
 
+    int numberOfReductionCuts = env->solutionStatistics.numberOfPrimalReductionsPerformed;
+
+    if(numberOfReductionCuts > 10)
+    {
+        std::cout << "\n*** TEST FAILED: " << numberOfReductionCuts
+                  << " objective reduction cuts were added, each giving a primal solution on the cutoff. ***\n";
+        passed = false;
+    }
+
     if(env->results->hasPrimalSolution())
         std::cout << "  Feasible primal solution reported: primal bound = " << env->results->getPrimalBound() << "\n";
 
@@ -5964,6 +5985,7 @@ bool ModelTestUnboundedQCQP()
 #endif
 #ifdef HAS_GUROBI
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Gurobi) && passed;
+    passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Gurobi, true) && passed;
 #endif
     return passed;
 }
