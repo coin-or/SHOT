@@ -824,6 +824,13 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
             modelUpdated = true;
         }
 
+        // The bounds given to unbounded variables to find a point of an unbounded dual problem in the previous
+        // iteration
+        for(auto& [index, bounds] : variableBoundsToRestore)
+            cplexVars[index].setBounds(bounds.first, bounds.second);
+
+        variableBoundsToRestore.clear();
+
         if(modelUpdated)
         {
             extractModel();
@@ -865,6 +872,54 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
 
         if(isUnboundedExactDualProblem)
             MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
+
+        // To find a point of an unbounded dual problem, the unbounded variables in a linear or quadratic objective are
+        // temporarily bounded, keeping the objective. A point without an objective lies on the cutoff row in the
+        // direction of the ray: if that point is feasible, it improves the primal bound only by the reduction of the
+        // cutoff, so that every reduction cut is followed by another one.
+        if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
+        {
+            auto objectiveClass = env->reformulatedProblem->objectiveFunction->properties.classification;
+
+            if((objectiveClass == E_ObjectiveFunctionClassification::Linear
+                   || objectiveClass == E_ObjectiveFunctionClassification::Quadratic)
+                && (env->reformulatedProblem->objectiveFunction->isUnbounded()
+                    || hasUnboundedObjectiveVariableInSolver()))
+            {
+                for(auto& V : env->reformulatedProblem->allVariables)
+                {
+                    if(!V->properties.inObjectiveFunction)
+                        continue;
+
+                    if(V->isUnbounded() || isVariableUnboundedInSolver(V->getIndex()))
+                    {
+                        // The primal solution only contains the variables of the original problem
+                        double center = (V->getIndex() < (int)env->results->primalSolution.size())
+                            ? env->results->primalSolution[V->getIndex()]
+                            : 0.0;
+
+                        auto originalBounds = getCurrentVariableBounds(V->getIndex());
+                        auto bounds = getTemporaryBoundsForUnboundedVariable(
+                            originalBounds.first, originalBounds.second, center);
+                        cplexVars[V->getIndex()].setBounds(bounds.first, bounds.second);
+                        variableBoundsToRestore.emplace_back(V->getIndex(), originalBounds);
+                    }
+                }
+            }
+
+            if(!variableBoundsToRestore.empty())
+            {
+                cplexInstance.solve();
+                MIPSolutionStatus = getSolutionStatus();
+
+                // The point is only feasible since the problem has been changed
+                if(MIPSolutionStatus == E_ProblemSolutionStatus::Optimal)
+                    MIPSolutionStatus = E_ProblemSolutionStatus::Feasible;
+
+                env->results->getCurrentIteration()->hasInfeasibilityRepairBeenPerformed = true;
+            }
+        }
 
         // Try to solve a feasibility problem to get a valid solution point if unbounded and not when solving the
         // minimax-problem

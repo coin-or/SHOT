@@ -223,13 +223,14 @@ public:
     E_ProblemSolutionStatus resolveWithNumericFocus(E_ProblemSolutionStatus status);
 
 protected:
-    // Restores the objective after a feasibility solve, also before a single-tree solve.
-    void restoreObjectiveCoefficients();
+    // Restores the bounds of the variables bounded to find a point of an unbounded dual problem, also before a
+    // single-tree solve.
+    void restoreTemporaryVariableBounds();
 
 private:
-    // The objective coefficients removed to find a feasible point of an unbounded dual problem. They are restored
-    // before the next solve, since changing the model discards the point found.
-    std::vector<PairIndexValue> objectiveCoefficientsToRestore;
+    // The original bounds of the variables temporarily bounded to find a point of an unbounded dual problem. They are
+    // restored before the next solve, since changing the model discards the point found.
+    std::vector<std::pair<int, PairDouble>> variableBoundsToRestore;
 
     // The partial start is only for the next solve, so that an old one is not tried again when no new one is given
     bool partialMIPStartAdded = false;
