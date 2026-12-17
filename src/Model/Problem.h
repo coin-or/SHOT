@@ -263,7 +263,8 @@ public:
     // Intersects the bounds of the variables of the destination with those of the same variables in this problem,
     // which has the variables of the destination first, e.g., when the destination is the original problem of this
     // presolved or reformulated problem. With copyFlags, a variable of the destination is also marked as tightened if
-    // it is marked so here. Returns the number of variables whose bounds changed in the destination.
+    // it is marked so here, and a bound it gets from here is artificial only if it is so here. Returns the number of
+    // variables whose bounds changed in the destination.
     int copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const;
 
     // As copyTightenedBoundsTo() with the flags, but with the bounds this problem had before presolve first gave it
@@ -410,14 +411,16 @@ public:
     // infeasible, the rest are not applied. The problem is then updated once, as when it was finalized.
     PresolveEditResult applyPresolveEdits(const PresolveEdits& edits);
 
-    // The bounds of the variables, and whether they have been tightened, before presolve first gave the problem bounds
-    // that only hold for some optimal solutions
+    // The bounds of the variables, whether they have been tightened and whether they are artificial, before presolve
+    // first gave the problem bounds that only hold for some optimal solutions
     struct SavedVariableBounds
     {
         double lowerBound;
         double upperBound;
         bool hasLowerBoundBeenTightened;
         bool hasUpperBoundBeenTightened;
+        bool hasArtificialLowerBound;
+        bool hasArtificialUpperBound;
     };
 
     std::optional<std::vector<SavedVariableBounds>> globalBounds;

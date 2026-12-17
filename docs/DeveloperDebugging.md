@@ -352,6 +352,15 @@ in this codebase — add to this list as you find more.
   `sqr(b)/(c - x + d*b)`, would make a binary one. The bounds are therefore
   only rounded past an integer by more than `1e-5`. This made
   `routingdelay_proj` infeasible.
+- Look for `Removing the artificial bounds of variable` in the debug log.
+  Artificial bounds (e.g. `[-1000,1000]` for an unbounded integer variable
+  from AMPL) are removed when a dual solution is at one, and an integer cut
+  for such a variable then has a big-M of about `1e50` (rows `IC*_2`/`IC*_3`
+  in `dualiter*_problem.lp`), which Cbc may report as infeasible. A bound that
+  presolve has tightened from the constraints is no longer artificial, but
+  until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
+  original problem, so the bounds were removed at a valid bound. This gave
+  `Solver_43` with Cbc a wrong primal bound.
 
 ### Unbounded initial relaxations and square bounds
 

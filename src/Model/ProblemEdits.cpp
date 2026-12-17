@@ -1279,7 +1279,8 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         for(auto& V : allVariables)
         {
             globalBounds->push_back({ V->lowerBound, V->upperBound, V->properties.hasLowerBoundBeenTightened,
-                V->properties.hasUpperBoundBeenTightened });
+                V->properties.hasUpperBoundBeenTightened, V->properties.hasArtificialLowerBound,
+                V->properties.hasArtificialUpperBound });
         }
     };
 

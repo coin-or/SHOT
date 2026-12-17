@@ -3327,6 +3327,9 @@ bool TestSupportingHyperplanesForObjectiveAndNonconvexFunctions()
         // Otherwise the hyperplanes are not added while the MIP solution limit is used, and the convex problem can be
         // solved before that with some MIP solvers
         solver->updateSetting("Dual.HyperplaneCuts.Delay", false);
+        // Otherwise, the fixed-integer NLP problem of the convex problem may only be solved in the last iteration,
+        // e.g., with a MIP solver without quadratic support, and the hyperplanes from its solution are then not added
+        solver->updateSetting("Primal.FixedInteger.CallStrategy", static_cast<int>(ES_PrimalNLPStrategy::AlwaysUse));
         solver->updateSetting("Primal.FixedInteger.CreateSupportingHyperplanes", configuration.use);
         solver->updateSetting("Primal.FixedInteger.SupportingHyperplanes.Nonconvex", configuration.useNonconvex);
 
@@ -4892,6 +4895,16 @@ bool TestIntegerBilinearTermArtificialBounds()
     {
         std::cout << "There are " << integerBilinear.size() << " integer and " << continuousBilinear.size()
                   << " continuous bilinear auxiliary variables instead of 1 and 2.\n";
+        passed = false;
+    }
+
+    // Presolve tightens the artificial lower bound of i to -2 from c1, so it is a valid bound in the problem given by
+    // the user, which is not removed when the dual problem has its solutions there
+    auto variableI = env->problem->getVariable(2);
+
+    if(variableI->lowerBound == -2.0 && variableI->properties.hasArtificialLowerBound)
+    {
+        std::cout << "The lower bound -2 of i, tightened by presolve, is still marked as artificial.\n";
         passed = false;
     }
 
