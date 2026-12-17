@@ -24,6 +24,9 @@ public:
     void run() override;
     std::string getType() override;
 
+    // Whether the dual problem was created, which it is not when the time limit was reached before
+    bool isDualProblemCreated() const { return (!isTimeLimitReachedBeforeCreation); }
+
 private:
     std::shared_ptr<TaskCreateMIPProblem> taskCreateMIPProblem;
 

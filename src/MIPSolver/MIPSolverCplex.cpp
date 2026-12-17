@@ -2110,14 +2110,9 @@ int MIPSolverCplex::getNumberOfThreads() { return (getNumberOfThreadsSetting());
 
 std::string MIPSolverCplex::getSolverVersion()
 {
-    std::string version = std::to_string(cplexInstance.getVersionNumber());
-    std::string major = version.substr(0, 2);
-    std::string minor = version.substr(2, 2);
-
-    if(minor.substr(0, 1) == "0")
-        minor = minor.substr(1, 1);
-
-    return (fmt::format("{}.{}", major, minor));
+    // The CPLEX instance is created only when the problem is finalized, so the version is taken from the headers like
+    // for the other MIP solvers; the report also asks for it when the solution process stops before that
+    return (fmt::format("{}.{}", CPX_VERSION_VERSION, CPX_VERSION_RELEASE));
 }
 double MIPSolverCplex::getConstraintUpperBound(int constraintIndex)
 {
