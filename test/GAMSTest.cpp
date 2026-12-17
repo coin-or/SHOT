@@ -33,6 +33,7 @@
 #include "../src/Model/Problem.h"
 
 #include "../src/Tasks/TaskReformulateProblem.h"
+#include "TestSolverCommon.h"
 
 using namespace SHOT;
 
@@ -98,6 +99,7 @@ bool TestGAMSNLPLicenseFailures()
 {
     std::ostringstream warnings;
     auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(warnings));
+    applyTestMIPSolver(*solver);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     solver->updateSetting("Subsolver.GAMS.NLP.Solver", std::string("conopt"));
@@ -202,7 +204,7 @@ bool TestGamsFunctions(std::string filename)
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
     if(!solver->setProblem(filename))
@@ -305,7 +307,7 @@ bool ReadProblemGAMS(std::string filename)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     if(!solver->setProblem(filename))
@@ -320,7 +322,7 @@ bool SolveProblemGAMS(std::string filename, bool requiresSOS = false)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     if(requiresSOS)
@@ -370,7 +372,7 @@ bool TestRootsearchGAMS(const std::string& problemFile)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Debug));
@@ -455,7 +457,7 @@ bool TestGradientGAMS(const std::string& problemFile)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Debug));
@@ -511,7 +513,7 @@ bool TestReformulateProblemGAMS(const std::string& problemFile)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Debug));
@@ -554,7 +556,7 @@ bool SolveProblemWithStartingPointGAMS(std::string filename)
     std::cout << "The following test solves a problem with a provided starting point and verifies\n"
                  "that the starting-point solution is accepted as a primal solution via callback.\n";
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
 
     bool startingPointAccepted = false;
     bool startingPointPosted = false;
@@ -626,7 +628,7 @@ bool TestCallbackGAMS(std::string filename)
     std::cout << "The following test will solve a problem, and terminate as soon as the first primal solution has been "
                  "found.\n";
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     if(!solver->setProblem(filename))
@@ -672,7 +674,7 @@ bool TestCallbackGAMS(std::string filename)
 // among the quadratic constraints where it is counted in none of the classes.
 bool TestConstraintClassesForFixedVariablesGAMS(const std::string& problemFile)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Critical));
 
@@ -723,7 +725,7 @@ bool TestConstraintClassesForFixedVariablesGAMS(const std::string& problemFile)
 bool SolveProblemWithInfeasibleDualProblemAfterSolutionLimitGAMS(const std::string& filename)
 {
 #ifdef HAS_HIGHS
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

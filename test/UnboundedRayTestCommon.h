@@ -15,6 +15,7 @@
 #include "../src/Solver.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
+#include "TestSolverCommon.h"
 
 #include <iostream>
 #include <memory>
@@ -31,7 +32,7 @@ inline bool unboundedRayWithoutFeasiblePoint(SHOT::ES_MIPSolver mipSolver)
     {
         for(auto treeStrategy : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting("Termination.TimeLimit", 10.0);

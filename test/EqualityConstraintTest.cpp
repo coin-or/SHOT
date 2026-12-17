@@ -27,6 +27,7 @@
 #include "../src/Model/Problem.h"
 
 #include "../src/Presolve/PresolveStrategy.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <functional>
@@ -63,7 +64,7 @@ NumericConstraintPtr getConstraint(ProblemPtr problem, const std::string& name)
 
 std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver = ES_MIPSolver::Highs)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

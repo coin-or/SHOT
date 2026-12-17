@@ -24,6 +24,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <iomanip>
@@ -92,7 +93,7 @@ std::optional<std::tuple<int, double, double>> solveWithSeed(ES_MIPSolver mipSol
 {
     const std::string problemFile = "data/instances/MINLP-convex-small/synthes1.osil";
 
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -129,7 +130,7 @@ bool testGradientsAreOrderedOnVariableIndex()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 

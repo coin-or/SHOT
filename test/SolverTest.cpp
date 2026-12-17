@@ -45,6 +45,7 @@
 #include "../src/Iteration.h"
 
 #include "spdlog/sinks/ostream_sink.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <chrono>
@@ -67,7 +68,7 @@ bool ReadProblem(std::string filename)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     if(solver->setProblem(filename))
@@ -86,7 +87,7 @@ bool SolveProblem(std::string filename)
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     if(solver->setProblem(filename))
@@ -132,7 +133,7 @@ bool TestRootsearch(const std::string& problemFile)
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -209,7 +210,7 @@ bool TestGradient(const std::string& problemFile)
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -306,7 +307,7 @@ bool CreateAndSolveProblem()
     // and reuse the problem instance without problems.
 
     // Need to reinitialize the SHOT solver class and update the environment
-    solver = std::make_unique<SHOT::Solver>();
+    solver = createTestSolver();
     env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -365,7 +366,7 @@ bool CreateAndSolveProblem()
     // and reuse the problem instance without problems.
 
     // Need to reinitialize the SHOT solver class and update the environment
-    solver = std::make_unique<SHOT::Solver>();
+    solver = createTestSolver();
     env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -513,7 +514,7 @@ bool TestCallbackExternalHyperplane()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
 
     // Contains the environment variable unique to the created solver instance
     auto env = solver->getEnvironment();
@@ -775,7 +776,7 @@ static ProblemPtr MakeEx1223bProblem(EnvironmentPtr env)
 static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environment>> MakeEx1223bSolver(
     bool forceNonlinear, const std::function<void(SHOT::Solver&)>& beforeSetProblem)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
     solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
@@ -1040,7 +1041,7 @@ bool TestCallbackESHInteriorPoint()
 // that is maximally interior to those constraints (mu < 0 means strictly interior).
 static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environment>> MakeEx1223bInteriorPointSolver()
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
     solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
@@ -1267,7 +1268,7 @@ static std::optional<FirstPrimalSolution> SolveAndGetFirstPrimalSolution(SHOT::S
 
 bool TestAMPLInitialValues()
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
@@ -1317,7 +1318,7 @@ bool TestAMPLInitialValues()
 
 bool TestAMPLInitialValuesOutOfBounds()
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
@@ -1363,7 +1364,7 @@ bool TestDualBoundOfPerspectiveConstraint()
 {
     const double expectedObjective = -1.2071067837918394;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Critical));
@@ -1450,7 +1451,7 @@ bool TestTerminationReasonOfOrdinarySolve()
 // none of them and, in the nl case, is carried along with no variables left in its expression.
 bool TestConstraintClassesForFixedVariables(const std::string& problemFile)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Critical));
 
@@ -1821,6 +1822,7 @@ bool TestCallbackBoundTightening()
     for(bool useAfterCallback : { false, true })
     {
         SHOT::Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         silence(solver);
         solver.updateSetting("Presolve.FeasibilityBased.UseAfterCallback", useAfterCallback);
@@ -2148,7 +2150,7 @@ bool TestAuxiliaryVariablesOfMonomials()
             std::cout << "Binary monomial formulation " << static_cast<int>(formulation)
                       << " and partitioning strategy " << static_cast<int>(partitioning) << '\n';
 
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting("Model.Reformulation.Monomials.Formulation", static_cast<int>(formulation));
@@ -2256,7 +2258,7 @@ static ProblemPtr MakeBinaryProductProblem(EnvironmentPtr env)
 
 bool TestAuxiliaryVariablesOfBinaryProducts()
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting(
@@ -2382,7 +2384,7 @@ bool TestAuxiliaryVariablesOfSharedPartitioning()
     {
         std::cout << "Partitioning strategy " << static_cast<int>(partitioning) << '\n';
 
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(partitioning));
@@ -2482,7 +2484,7 @@ bool TestAuxiliaryVariablesOfDecompositions()
             std::cout << "Decomposition " << static_cast<int>(method) << " with formulation "
                       << static_cast<int>(formulation) << '\n';
 
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting(
@@ -2529,7 +2531,7 @@ bool TestPrimalSolutionSlightlyOutsideBounds()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -2612,7 +2614,7 @@ bool TestPrimalSolutionIntegerProjectionToBounds()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -2681,7 +2683,7 @@ bool TestPrimalSolutionBinaryProjectionToBounds()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -2771,7 +2773,7 @@ bool TestStrategySelectionForLinearAndQuadraticProblems()
                     continue;
                 for(auto tree : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
                 {
-                    auto solver = std::make_unique<SHOT::Solver>();
+                    auto solver = createTestSolver();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
@@ -2857,7 +2859,7 @@ bool TestStrategySelectionForNonconvexQuadraticProblems()
         {
             for(int quadraticStrategy : { -1, 0, 1, 2, 3 }) // Recommended settings, then each explicit strategy
             {
-                auto solver = std::make_unique<Solver>();
+                auto solver = createTestSolver();
                 auto env = solver->getEnvironment();
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Gurobi));
@@ -3046,7 +3048,7 @@ bool TestQuadraticPartitioningSettings()
                           << " and ObjectiveFunction.PartitionQuadraticTerms " << static_cast<int>(objectiveStrategy)
                           << '\n';
 
-                auto solver = std::make_unique<SHOT::Solver>();
+                auto solver = createTestSolver();
                 auto env = solver->getEnvironment();
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting(
@@ -3133,7 +3135,7 @@ bool TestNoFixedIntegerNLPForReformulatedMILP()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 60.0);
@@ -3228,7 +3230,7 @@ bool TestSupportingHyperplanesInFixedIntegerNLPSolutions()
         std::cout << "CreateSupportingHyperplanes " << configuration.use << ", OnlyViolated "
                   << configuration.onlyViolated << " and MaxPerSolution " << configuration.maxPerSolution << '\n';
 
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 60.0);
@@ -3319,10 +3321,11 @@ bool TestSupportingHyperplanesForObjectiveAndNonconvexFunctions()
         std::cout << configuration.problemFile << ": CreateSupportingHyperplanes " << configuration.use
                   << ", Nonconvex " << configuration.useNonconvex << '\n';
 
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-        solver->updateSetting("Termination.TimeLimit", 10.0);
+        // The nonconvex problem is not solved, but the hyperplanes are added in the first fixed-integer NLP solutions
+        solver->updateSetting("Termination.TimeLimit", 3.0);
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
         // Otherwise the hyperplanes are not added while the MIP solution limit is used, and the convex problem can be
         // solved before that with some MIP solvers
@@ -3415,7 +3418,7 @@ bool TestSolutionChangeNorm()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     if(!solver->setProblem("data/tls2.osil"))
@@ -3505,7 +3508,7 @@ bool TestTimeLimitReachedBeforeDualProblem()
 
     for(auto treeStrategy : { ES_TreeStrategy::SingleTree, ES_TreeStrategy::MultiTree })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
@@ -3575,7 +3578,7 @@ bool TestTaskDeactivation()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto taskA = std::make_shared<TaskCountRuns>(env);
@@ -3715,6 +3718,7 @@ bool TestPresolveCallback()
 
     {
         SHOT::Solver solver;
+        applyTestMIPSolver(solver);
         setup(solver);
 
         if(!solver.setProblem(MakePresolveCallbackProblem(solver.getEnvironment())) || !solver.solveProblem()
@@ -3730,6 +3734,7 @@ bool TestPresolveCallback()
     for(int dualReductions : { 1, 2 })
     {
         SHOT::Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         setup(solver);
         solver.updateSetting("Presolve.DualReductions", dualReductions);
@@ -3834,6 +3839,7 @@ bool TestPresolveCallback()
     // A failing callback makes setProblem() throw, and its actions are not applied
     {
         SHOT::Solver solver;
+        applyTestMIPSolver(solver);
         setup(solver);
         bool isThrown = false;
 
@@ -3876,7 +3882,7 @@ bool TestPresolveCallbackBoundGuarantee()
     auto setProblem =
         [](int dualReductions, std::function<void(PresolveContext&)> callback, const VectorDouble& startingPoint = { })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.ProportionalVariables.Use", false);
         solver->updateSetting("Presolve.RedundantConstraints.Use", false);
@@ -4013,7 +4019,7 @@ bool TestTaskConditionalAndGoto()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto taskTrue = std::make_shared<TaskCountRuns>(env);
@@ -4167,7 +4173,7 @@ bool TestStartingPoint()
 static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environment>> MakeUserConvexitySolver(
     bool specifyConvexity, bool assumeConvex)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Model.Convexity.AssumeConvex", assumeConvex);
@@ -4307,7 +4313,7 @@ bool TestUserSpecifiedConvexity()
 static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environment>> MakeUserObjectiveConvexitySolver(
     bool specifyConvexity, bool maximize, ES_ObjectiveEpigraphStrategy epigraphStrategy)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", static_cast<int>(epigraphStrategy));
@@ -4443,7 +4449,7 @@ bool TestAccuratePrimalSolution()
 
     auto makeSolver = []()
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Output.SaveNumberOfSolutions", 2);
@@ -4539,7 +4545,7 @@ bool TestEnvironmentReleased()
 
     std::weak_ptr<Environment> withoutProblem;
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         withoutProblem = solver->getEnvironment();
     }
     expect(withoutProblem.expired(), "The environment of a solver without a problem is not freed");
@@ -4582,7 +4588,7 @@ bool TestReuseOfInteriorPointCuttingPlanes()
 {
     const double expectedObjective = 6.00975909;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Critical));
@@ -4620,7 +4626,7 @@ bool TestPrecisionOfOSrLSolution()
 {
     const double lowerBound = 1.2345678912345e-7;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -4742,13 +4748,13 @@ bool TestEpigraphOfPartitionedObjectiveTerms()
                                           : E_AuxiliaryVariableType::MonomialTermsPartitioning;
 
         // Solved without the epigraph constraint for the reference objective value
-        auto referenceSolver = std::make_unique<Solver>();
+        auto referenceSolver = createTestSolver();
         referenceSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         referenceSolver->updateSetting("Termination.TimeLimit", 30.0);
         referenceSolver->setProblem(MakeObjectiveTermsProblem(referenceSolver->getEnvironment(), signomial));
         referenceSolver->solveProblem();
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -4865,7 +4871,7 @@ bool TestIntegerBilinearTermArtificialBounds()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -4932,29 +4938,43 @@ bool TestIntegerBilinearTermArtificialBounds()
         passed = false;
     }
 
-    // An integer cut for i at a value that is not at a bound needs a big-M from the bounds of i, which is only usable
-    // while i has its artificial upper bound. With some MIP solvers, the dual problem has had a solution there, so the
-    // artificial bounds have already been removed.
-    IntegerCut integerCut;
-    integerCut.variableIndexes = { 2, 3 };
-    integerCut.variableValues = { 0, 3 };
-
-    if(variableI->properties.hasArtificialUpperBound && !env->dualSolver->MIPSolver->createIntegerCut(integerCut))
+    // An integer cut must not use an artificial bound of i, since it would still exclude the values past the bound
+    // after the bound is removed, and after the removal, i has no bounds that give a usable big-M. The lower bound -2
+    // is a valid bound from presolve, at which i is in the cut without a big-M.
+    auto createIntegerCut = [&](int valueOfI)
     {
-        std::cout << "The integer cut for i = 0 and j = 3 was not created with the artificial bounds of i.\n";
-        passed = false;
-    }
+        IntegerCut integerCut;
+        integerCut.variableIndexes = { 2, 3 };
+        integerCut.variableValues = { valueOfI, 3 };
+        return (env->dualSolver->MIPSolver->createIntegerCut(integerCut));
+    };
 
+    auto checkIntegerCuts = [&](const std::string& when)
+    {
+        if(variableI->lowerBound == -2.0 && !createIntegerCut(-2))
+        {
+            std::cout << "The integer cut for i = -2 and j = 3 was not created " << when << ".\n";
+            passed = false;
+        }
+
+        for(int valueOfI : { 0, 1000 })
+        {
+            if(createIntegerCut(valueOfI))
+            {
+                std::cout << "The integer cut for i = " << valueOfI << " and j = 3 was created " << when
+                          << ", with i in [" << env->reformulatedProblem->getVariable(2)->lowerBound << ", "
+                          << env->reformulatedProblem->getVariable(2)->upperBound << "].\n";
+                passed = false;
+            }
+        }
+    };
+
+    // With some MIP solvers, the dual problem has had a solution at the artificial upper bound of i, so it has already
+    // been removed
+    checkIntegerCuts(variableI->properties.hasArtificialUpperBound ? "with the artificial upper bound of i"
+                                                                   : "after the artificial upper bound was removed");
     env->dualSolver->removeArtificialBounds({ variableI });
-
-    if(env->dualSolver->MIPSolver->createIntegerCut(integerCut))
-    {
-        std::cout << "The integer cut for i = 0 and j = 3 was created after the artificial bounds of i were removed, "
-                     "with a big-M from the bounds "
-                  << env->reformulatedProblem->getVariable(2)->lowerBound << " and "
-                  << env->reformulatedProblem->getVariable(2)->upperBound << ".\n";
-        passed = false;
-    }
+    checkIntegerCuts("after the artificial upper bound was removed");
 
     return passed;
 }
@@ -4973,7 +4993,7 @@ bool TestIntegerBilinearDiscretizationValues()
 
     for(auto bounds : { std::pair(-2.0, 2.0), std::pair(3.0, 7.0), std::pair(-7.0, -3.0), std::pair(-125.0, 124.0) })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 10.0);
@@ -5111,7 +5131,7 @@ bool TestTrigonometricIntervalsWithLargeBounds()
     }
 
     // min z s.t. z >= cos(y) + 0.5 * sin(y), whose minimum is -sqrt(1.25)
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -5168,7 +5188,7 @@ bool TestMIPPrimalLinearConstraintValidation()
         // No iteration, an unrepaired iteration (including callbacks during recovery), and a repaired iteration.
         for(int iterationState : { 0, 1, 2 })
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -5267,7 +5287,7 @@ bool TestIntegerCutsAfterFixedNLPCandidateCheck()
         {
             for(bool reject : { false, true })
             {
-                auto solver = std::make_unique<Solver>();
+                auto solver = createTestSolver();
                 auto env = solver->getEnvironment();
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Termination.TimeLimit", 10.0);
@@ -5366,7 +5386,7 @@ bool TestLargeAuxiliaryBounds()
 
     for(auto backend : backends)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
@@ -5479,7 +5499,7 @@ bool TestLargeAuxiliaryBounds()
 
         // Two products share an integer factor. Feasible graph points with products beyond the solver's exact
         // integer range must remain representable on both sides of zero.
-        auto productSolver = std::make_unique<Solver>();
+        auto productSolver = createTestSolver();
         auto productEnv = productSolver->getEnvironment();
         productSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         productSolver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
@@ -5561,7 +5581,7 @@ bool TestLargeAuxiliaryBoundInstances()
         {
             for(auto name : { "st_test3", "st_test4" })
             {
-                auto solver = std::make_unique<Solver>();
+                auto solver = createTestSolver();
                 auto env = solver->getEnvironment();
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
@@ -5613,7 +5633,7 @@ bool TestScaledDualInfeasibilityRecovery()
 #endif
     for(auto backend : backends)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
@@ -5669,7 +5689,7 @@ bool TestBilinearLinearizationWithHugeBounds()
             for(int extraction : { 2, 3 })
                 for(double bound : { 10.0, 1e50 })
                 {
-                    auto solver = std::make_unique<Solver>();
+                    auto solver = createTestSolver();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -5753,7 +5773,7 @@ bool TestBilinearLinearizationWithHugeBounds()
 // minimizing zero
 bool SolveConstrainedNonlinearSystem(const std::string& filename)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -5885,7 +5905,7 @@ bool TestSetProblemFinalizesProblemWithUnnamedVariables()
 
     for(auto backend : backends)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -5961,7 +5981,7 @@ bool TestPrimalSolutionDiscreteVariablesWithinTolerance()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -6076,6 +6096,7 @@ bool TestIterationOutputWithDebugLogLevel()
     {
         std::ostringstream console;
         auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(console));
+        applyTestMIPSolver(*solver);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(consoleLogLevel));
         solver->updateSetting("Output.File.LogLevel", static_cast<int>(fileLogLevel));
         // The rows of the console and the log file are compared within the same solve, which need not finish. The
@@ -6271,7 +6292,7 @@ bool TestPerspectiveCuts()
 
     for(auto& [mipSolver, name] : mipSolvers)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -6496,7 +6517,7 @@ bool TestPerspectiveObjectiveCuts()
 
     for(auto& [mipSolver, name] : mipSolvers)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

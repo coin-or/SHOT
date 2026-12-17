@@ -5,6 +5,7 @@
     "instances": [
         {
             "file": "nlp_001_010.jl.nl",
+            "full": true,
             "objective": -1.3678794486503105,
             "description": "Nonlinear objective only with partial starting values"
         },
@@ -35,11 +36,13 @@
         },
         {
             "file": "nlp_003_014.jl.nl",
+            "full": true,
             "objective": 12.618023354784961,
             "description": "Quadratic objective with nonlinear constraints"
         },
         {
             "file": "nlp_003_015.jl.nl",
+            "full": true,
             "objective": 12.618023354784961,
             "description": "Quadratic objective (as NL format) with nonlinear constraints"
         },
@@ -50,11 +53,13 @@
         },
         {
             "file": "nlp_004_010.jl.nl",
+            "full": true,
             "objective": -4.87215904079771,
             "description": "Nonlinear objective with linear constraints; tests quadratic and absolute value functions"
         },
         {
             "file": "nlp_004_011.jl.nl",
+            "full": true,
             "objective": -4.87215904079771,
             "description": "Nonlinear objective with linear constraints (as NL format)"
         },
@@ -65,11 +70,13 @@
         },
         {
             "file": "nlp_008_010.jl.nl",
+            "full": true,
             "objective": -0.3755859312158738,
             "description": "Dual variable test case"
         },
         {
             "file": "nlp_008_011.jl.nl",
+            "full": true,
             "objective": -0.3755859312158738,
             "description": "Dual variable test case (variant)"
         },
@@ -80,6 +87,7 @@
         },
         {
             "file": "nlp_009_011.jl.nl",
+            "full": true,
             "objective": 0.75,
             "description": "Maximization objective test (variant)"
         },
@@ -350,6 +358,7 @@
         },
         {
             "file": "nlp-mi_001_010.jl.nl",
+            "full": true,
             "objective": -1.3678794411714423,
             "description": "Nonconvex MINLP with integer variables and partial starting values. The objective is the infimum -1/e - 1, which cos(i) approaches over the integers; MINLPTests.jl gives the local optimum -1.35787195018718 at i = 3"
         },
@@ -395,11 +404,13 @@
         },
         {
             "file": "nlp-mi_004_010.jl.nl",
+            "full": true,
             "objective": -4.576881309190901,
             "description": "Nonconvex MINLP with nonlinear objective and linear constraints; tests quadratic and absolute value"
         },
         {
             "file": "nlp-mi_004_011.jl.nl",
+            "full": true,
             "objective": -4.5768813091909015,
             "description": "Nonconvex MINLP with nonlinear objective and linear constraints (as NL)"
         },

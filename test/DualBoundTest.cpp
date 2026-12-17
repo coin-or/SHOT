@@ -40,6 +40,7 @@
 #include "../src/TaskHandler.h"
 #include "../src/DualSolver.h"
 #include "../src/Utilities.h"
+#include "TestSolverCommon.h"
 
 #ifdef HAS_CBC
 #include "../src/MIPSolver/MIPSolverCbc.h"
@@ -76,7 +77,7 @@ enum class ModelKind
 // or a variant that is unbounded or infeasible instead.
 std::shared_ptr<Solver> makeSolver(ES_MIPSolver mipSolver, ModelKind kind, bool minimize)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -394,7 +395,7 @@ bool testDualBoundWithLooseGapTolerance(ES_MIPSolver mipSolver)
     const std::string problemFile = "data/instances/MINLP-convex-small/nvs12.osil";
     const double optimalValue = -481.2;
 
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -1031,7 +1032,7 @@ bool testInfeasibleConvexBoundingProvesInfeasibility(ES_MIPSolver mipSolver)
 // problem. The relaxation strategy then switches the discrete variables off and on again, which must also handle them.
 bool testIntegerCutVariablesSurviveRelaxation(ES_MIPSolver mipSolver)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -1132,7 +1133,7 @@ bool testIntegerCutsExcludeTheirCombination(ES_MIPSolver mipSolver,
     const std::vector<IntegerCutTestVariable>& variables, const std::vector<VectorInteger>& excludedCombinations,
     const VectorDouble& expectedObjectives, bool areAllVariablesBinary)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -1261,7 +1262,7 @@ enum class CutStrategy
 // on the solution path of a MIP solver.
 bool testCutsAreGlobalOnlyForConvexConstraints(CutStrategy strategy, bool violateConvexConstraint)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     std::string description;
@@ -1398,7 +1399,7 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
 {
     const double expectedObjective = -1.2071067837918394;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -1430,7 +1431,7 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
 // are updated with the dual and primal bounds, which for a maximization problem are those of the maximized objective
 bool testUpdatedObjectiveBounds(ES_MIPSolver mipSolver, const std::string& filename, double expectedObjective)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -1461,7 +1462,7 @@ bool testUpdatedObjectiveBounds(ES_MIPSolver mipSolver, const std::string& filen
 // the constraint.
 bool testPointsAreProjectedOntoVariableBounds(ES_MIPSolver mipSolver)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -1514,7 +1515,7 @@ bool testInfeasibilityWithArtificialBounds(ES_MIPSolver mipSolver)
 {
     for(bool upperBound : { false, true })
     {
-        auto solver = std::make_shared<Solver>();
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
         auto env = solver->getEnvironment();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

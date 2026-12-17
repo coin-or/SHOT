@@ -14,6 +14,7 @@
 #include "../src/MIPSolver/MIPSolverCapabilities.h"
 #include "../src/Model/Problem.h"
 #include "../src/Tasks/TaskCreateMIPProblem.h"
+#include "TestSolverCommon.h"
 
 #ifdef HAS_CBC
 #include "../src/MIPSolver/MIPSolverCbc.h"
@@ -110,6 +111,7 @@ bool lookupTest()
         for(bool userBounds : { false, true })
         {
             Solver solver;
+            applyTestMIPSolver(solver);
             configure(solver, backend);
 
             if(userBounds)
@@ -136,6 +138,7 @@ bool lookupTest()
 bool validationTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto problem = makeLinearProblem(solver.getEnvironment());
     MIPSolverCapabilities caps;
 
@@ -197,6 +200,7 @@ bool sosTest()
         for(auto type : { E_SOSType::One, E_SOSType::Two })
         {
             Solver solver;
+            applyTestMIPSolver(solver);
             configure(solver, backend);
             auto problem = std::make_shared<Problem>(solver.getEnvironment());
             Variables variables;
@@ -249,6 +253,7 @@ bool semiTest()
                 for(bool forceNonzero : { false, true })
                 {
                     Solver solver;
+                    applyTestMIPSolver(solver);
                     configure(solver, backend);
                     auto problem = makeLinearProblem(
                         solver.getEnvironment(), type, negative ? -2.5 : 2.5, negative, forceNonzero);
@@ -292,6 +297,7 @@ bool freeVariableParsingTest()
             continue;
 
         Solver solver;
+        applyTestMIPSolver(solver);
         configure(solver, backend);
         solver.updateSetting("Presolve.FeasibilityBased.Use", true);
 
@@ -353,6 +359,7 @@ bool constructionTest()
     for(int failure : { 0, 1, 2 })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         configure(solver, trackingSolver);
         auto env = solver.getEnvironment();
         auto problem = makeLinearProblem(env);
@@ -395,6 +402,7 @@ bool fallbackTest()
         for(bool fromFile : { false, true })
         {
             Solver solver;
+            applyTestMIPSolver(solver);
             configure(solver, unavailable);
             solver.updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::SingleTree));
             solver.updateSetting("Model.Reformulation.Quadratics.Strategy",
@@ -507,6 +515,7 @@ bool auxiliaryObjectiveReplacementTest()
         auto& create = backend.second;
 
         Solver solver;
+        applyTestMIPSolver(solver);
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         auto env = solver.getEnvironment();

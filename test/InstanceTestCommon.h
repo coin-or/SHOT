@@ -55,7 +55,9 @@ enum class E_InstanceResult
 // Folder names making up the "core" instance set: small/fast, always exercised, including under a
 // bare/unfiltered `ctest` run (e.g. CI). Any data/instances/ subfolder NOT listed here defaults to
 // "full" (opt-in only, see FullInstanceTest.cpp) -- this is deliberate so future benchmark folders
-// default to opt-in exercise rather than silently getting no coverage.
+// default to opt-in exercise rather than silently getting no coverage. An instance in a core folder
+// with "full": true in instances.json belongs to the full set, e.g., one that reaches the time limit
+// with some solver combination.
 static const std::vector<std::string> kCoreInstanceFolders
     = { "minlp_tests_jl", "MINLP-convex-small", "ampl_mp", "presolve" };
 
@@ -73,6 +75,8 @@ struct InstanceEntry
     // A strict instance must be solved to its objective, otherwise the test fails instead of only warning. Use it for
     // instances that SHOT has failed on, so that they work as regression tests.
     bool isStrict = false;
+    // Solved only in the full set, also when the folder is in the core set
+    bool isFull = false;
     std::string description;
 };
 
@@ -105,6 +109,9 @@ static std::vector<InstanceEntry> parseInstancesJson(const std::string& director
 
             if(inst.contains("strict"))
                 e.isStrict = inst["strict"].get<bool>();
+
+            if(inst.contains("full"))
+                e.isFull = inst["full"].get<bool>();
 
             if(inst.contains("description"))
                 e.description = inst["description"].get<std::string>();
@@ -308,11 +315,19 @@ static bool runInstanceTests(ES_MIPSolver mipSolver, ES_PrimalNLPSolver nlpSolve
 
         if(scope == InstanceTestScope::Core && !isCore)
             continue;
-        if(scope == InstanceTestScope::Full && isCore)
-            continue;
 
         std::string dir = subdir.path().string();
         auto entries = parseInstancesJson(dir);
+
+        // The full set has the instances of the core folders that are marked as full
+        if(isCore)
+        {
+            bool isFullScope = (scope == InstanceTestScope::Full);
+
+            entries.erase(std::remove_if(entries.begin(), entries.end(),
+                              [&](const InstanceEntry& e) { return e.isFull != isFullScope; }),
+                entries.end());
+        }
 
         if(entries.empty())
             continue;

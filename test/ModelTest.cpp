@@ -30,6 +30,7 @@
 #include "../src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 #include "../src/PrimalSolver.h"
 #include "../src/NLPSolver/NLPSolverSHOT.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <array>
@@ -219,7 +220,7 @@ bool ModelTestDenseNonlinearHessian()
     // dense-Hessian threshold and repeat the evaluation at a different point.
     for(int dimension : { 63, 70 })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         auto problem = std::make_shared<Problem>(env);
         Variables variables;
@@ -274,7 +275,7 @@ bool ModelTestDenseNonlinearHessian()
 
     // The small-support constraint path uses a conservative pattern containing an off-diagonal structural
     // zero. Its gradient and Hessian values must still match the expression.
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto problem = std::make_shared<Problem>(solver->getEnvironment());
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 1.0);
     auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 1.0);
@@ -631,7 +632,7 @@ bool ModelTestVariables()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
 
@@ -658,7 +659,7 @@ bool ModelTestTerms()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
 
@@ -717,7 +718,7 @@ bool ModelTestNonlinearExpressions()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
 
@@ -798,7 +799,7 @@ bool ModelTestObjective()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
 
@@ -860,7 +861,7 @@ bool ModelTestConstraints()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
 
@@ -962,7 +963,7 @@ bool ModelTestCreateProblem()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -1295,7 +1296,7 @@ bool ModelTestCreateProblem2()
     // Nonlinear constraint with only one variable (out of a total of two)
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -1402,7 +1403,7 @@ bool ModelTestCreateProblem3()
     // Two nonlinear constraint with only one variable each
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -1565,7 +1566,7 @@ bool ModelTestConvexity()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -1700,7 +1701,7 @@ bool ModelTestCopy()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -1803,8 +1804,18 @@ bool ModelTestCopy()
     std::cout << "Problem copy created:\n\n";
     std::cout << problemCopyText.str() << '\n';
 
-    if(problemCopyText.str().erase('*') != problemText.str().erase('*'))
+    // The asterisks are removed before the texts are compared
+    auto withoutAsterisks = [](std::string text)
+    {
+        text.erase(std::remove(text.begin(), text.end(), '*'), text.end());
+        return text;
+    };
+
+    if(withoutAsterisks(problemCopyText.str()) != withoutAsterisks(problemText.str()))
+    {
+        std::cout << "The copy of the problem differs from the problem.\n";
         passed = false;
+    }
 
     auto problemRelaxedCopy = problem->createCopy(solver->getEnvironment(), true);
     std::cout << "Relaxed problem copy created:\n\n";
@@ -1825,7 +1836,7 @@ bool ModelTestEx1223b()
     std::cout << "\n=== Testing ex1223b problem creation and solving ===\n\n";
 
     // Initializing the SHOT solver class
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -2031,7 +2042,7 @@ bool ModelTestMeanvarxscWithSolver(ES_MIPSolver mipSolver)
 
     std::cout << "\n=== Testing meanvarxsc problem with " << solverName << " ===\n\n";
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -2295,7 +2306,7 @@ bool ModelTestSOS1WithSolver(ES_MIPSolver mipSolver)
     //           SOS1: {x1, x2, x3}
     // Optimal:  x1 = 0.8, obj = 0.72
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -2439,7 +2450,7 @@ bool ModelTestSOS2WithSolver(ES_MIPSolver mipSolver)
     //           SOS2: {w1, w2, w3}
     // Optimal:  w1 = 0.7, w2 = 0.3, fx = 1.3, obj = 0.0
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -2576,7 +2587,7 @@ bool ModelTestGradientsAndHessians()
     std::cout << "\n=== Testing Gradient and Hessian Calculations ===\n\n";
 
     // Initializing the SHOT solver class
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -3512,7 +3523,7 @@ bool ModelTestSquareRootReformulation()
     // Test that square root of sum of quadratic terms gets reformulated to quadratic constraint
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
     env->problem = problem;
@@ -3736,7 +3747,7 @@ bool ModelTestFinalizeCalledTwice()
 
     std::cout << "Testing that calling finalize() twice warns and the solver still works:\n";
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -3814,7 +3825,7 @@ bool ModelTestFinalizeNoObjective()
 
     std::cout << "Testing that finalize() throws error when no objective function is set:\n";
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -3846,7 +3857,7 @@ bool ModelTestFinalizeNoVariables()
 
     std::cout << "Testing that finalize() throws error when no variables are added:\n";
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -3901,7 +3912,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     const std::function<SHOT::ProblemPtr(const std::shared_ptr<SHOT::Environment>&)>& buildProblem, bool solve,
     ES_MIPSolver mipSolver, const std::function<void(SHOT::Solver&)>& extraSettings = nullptr)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
@@ -5303,7 +5314,7 @@ bool ModelTestTermAndExpressionBounds()
     bool passed = true;
     constexpr double tolerance = 1e-6;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A variable's index is its position in the problem it belongs to, and the sub-tests below evaluate terms
@@ -5768,7 +5779,7 @@ bool ModelTestMixedTermBoundTightening()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<SHOT::Problem>(env);
@@ -5882,7 +5893,7 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuad
     std::cout << "\n=== Testing unbounded nonconvex QCQP (minimize x s.t. x^2 >= 1) with " << solverName
               << (linearizeQuadratics ? " and linearized quadratics" : "") << " ===\n\n";
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -6305,7 +6316,7 @@ bool ModelTestConstantInFunctionValues()
     // 3*x + 7                     at x=2 -> 13,  over x in [1,2] -> [10, 13]
     std::cout << "\nSub-test 1: linear objective constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
 
         auto objective = std::make_shared<SHOT::LinearObjectiveFunction>(SHOT::E_ObjectiveFunctionDirection::Minimize);
@@ -6321,7 +6332,7 @@ bool ModelTestConstantInFunctionValues()
     // 3*x + x^2 + 7               at x=2 -> 17,  over x in [1,2] -> [11, 17]
     std::cout << "\nSub-test 2: quadratic objective constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
 
         auto objective
@@ -6339,7 +6350,7 @@ bool ModelTestConstantInFunctionValues()
     // 3*x + exp(x) + 7            at x=2 -> 13 + e^2,  over x in [1,2] -> [10 + e, 13 + e^2]
     std::cout << "\nSub-test 3: nonlinear objective constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
 
         auto objective
@@ -6366,7 +6377,7 @@ bool ModelTestConstantInFunctionValues()
 
     std::cout << "\nSub-test 4: linear constraint constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
         addDummyObjective(problem, var_x);
 
@@ -6382,7 +6393,7 @@ bool ModelTestConstantInFunctionValues()
 
     std::cout << "\nSub-test 5: quadratic constraint constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
         addDummyObjective(problem, var_x);
 
@@ -6399,7 +6410,7 @@ bool ModelTestConstantInFunctionValues()
 
     std::cout << "\nSub-test 6: nonlinear constraint constant\n";
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto [problem, var_x] = makeProblem(solver->getEnvironment());
         addDummyObjective(problem, var_x);
 
@@ -6422,7 +6433,7 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     const std::function<SHOT::ProblemPtr(const std::shared_ptr<SHOT::Environment>&)>& buildProblem,
     ES_MIPSolver mipSolver)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
@@ -6720,7 +6731,7 @@ bool ModelTestCopyKeepsNonlinearQuadraticConstraints()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -6778,7 +6789,7 @@ bool ModelTestCopyKeepsNonlinearQuadraticConstraints()
     auto source = env->reformulatedProblem;
 
     // Create the copy in the same way as the SHOT NLP solver
-    auto copySolver = std::make_unique<Solver>();
+    auto copySolver = createTestSolver();
     copySolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     auto copy = source->createCopy(copySolver->getEnvironment(), true, false, false);
 
@@ -7075,7 +7086,7 @@ bool ModelTestPerspectiveConvexity()
 
     for(auto mipSolver : mipSolvers)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -7193,7 +7204,7 @@ bool ModelTestInitialPOAConvexRelaxation()
 
     for(auto& C : cases)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto problem = createProblem(solver->getEnvironment(), C.direction);
         auto relaxedProblem = problem->createCopy(solver->getEnvironment(), true, true);
 
@@ -7218,7 +7229,7 @@ bool ModelTestInitialPOAConvexRelaxation()
     }
 
     // The outer approximation generated when solving the minimization problem
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
@@ -7341,7 +7352,7 @@ bool ModelTestSquareBoundTightening()
     {
         for(auto& C : cases)
         {
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
             auto x = std::make_shared<SHOT::Variable>(
@@ -7392,7 +7403,7 @@ bool ModelTestSquareBoundTightening()
 
     // x^2/9 + y^2 <= 1 bounds both variables, while in x^2 + z <= 1 the bound on x^2 comes from the unbounded z, so
     // taking its square root would only give a meaningless bound of magnitude 1e25
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -1e50, 1e50);
@@ -7442,7 +7453,7 @@ bool ModelTestPolishWithoutPrimal()
     // NLP problem from the dual solution, also when the final dual problem gave no solution at all, since the NLP
     // solver may find a feasible point. Previously it was skipped whenever there was no primal solution.
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<SHOT::Problem>(env);
@@ -7591,7 +7602,7 @@ bool ModelTestArtificialIntegerBounds()
 
         for(auto& [mipSolver, solverName] : mipSolvers)
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
 
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -7668,7 +7679,7 @@ bool ModelTestVariableBoundCache()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<Problem>(env);
@@ -7750,7 +7761,7 @@ bool ModelTestMaximizePartitionedSquares()
     {
         std::cout << "\n===== MIP solver: " << solverName << " =====\n";
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
 
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
@@ -7835,7 +7846,7 @@ bool ModelTestLDLFactorizationFillLimit()
 
     for(bool withSquaresOfLeaves : { false, true })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         auto problem = std::make_shared<Problem>(env);
 
@@ -7911,7 +7922,7 @@ bool ModelTestLDLFactorizationScaling()
 
     for(double scale : { 1.0, 1e6 })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         auto problem = std::make_shared<Problem>(env);
 
@@ -8572,11 +8583,11 @@ bool ModelTestBoundTighteningMatchesReference()
     {
         for(int p = 0; p < S.numberOfProblems; p++, seed++)
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             DisableBoundTighteningTimeLimit(env);
 
-            auto referenceSolver = std::make_unique<Solver>();
+            auto referenceSolver = createTestSolver();
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
@@ -8628,11 +8639,11 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
     {
         // Original problem, read without the bound tightening that Solver::setProblem performs
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             DisableBoundTighteningTimeLimit(env);
 
-            auto referenceSolver = std::make_unique<Solver>();
+            auto referenceSolver = createTestSolver();
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
@@ -8674,8 +8685,8 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 return (solver->setProblem(file));
             };
 
-            auto solver = std::make_unique<Solver>();
-            auto referenceSolver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
+            auto referenceSolver = createTestSolver();
 
             if(!createReformulatedProblem(solver.get()) || !createReformulatedProblem(referenceSolver.get()))
             {
@@ -8794,11 +8805,11 @@ bool ModelTestBoundTighteningSkipsUnchangedConstraints()
         return (problem);
     };
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto problem = createProblem(solver->getEnvironment());
     auto result = FeasibilityBasedBoundTightening::run(problem);
 
-    auto referenceSolver = std::make_unique<Solver>();
+    auto referenceSolver = createTestSolver();
     auto referenceProblem = createProblem(referenceSolver->getEnvironment());
     int referencePasses = 0;
 
@@ -8855,7 +8866,7 @@ bool ModelTestBoundTighteningPropagation()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     DisableBoundTighteningTimeLimit(env);
 
@@ -8953,9 +8964,9 @@ bool ModelTestBoundTighteningTimeLimit()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
-    solver->updateSetting("Presolve.FeasibilityBased.TimeLimit", 1.0);
+    solver->updateSetting("Presolve.FeasibilityBased.TimeLimit", 0.2);
 
     auto problem = std::make_shared<Problem>(env);
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
@@ -8975,7 +8986,7 @@ bool ModelTestBoundTighteningTimeLimit()
 
     // Time spent in an earlier use of bound tightening, more than the limit but not more than twice it
     env->timing->startTimer("PresolveFBBTOriginal");
-    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(240));
     env->timing->stopTimer("PresolveFBBTOriginal");
 
     FeasibilityBasedBoundTightening::run(problem);
@@ -9000,7 +9011,7 @@ bool ModelTestConvexityAfterAddedTerm()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -9053,7 +9064,7 @@ bool ModelTestSignomialGradientOfRepeatedVariable()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -9094,7 +9105,7 @@ bool ModelTestBulkTermAdding()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -9315,7 +9326,7 @@ bool ModelTestPowerBounds()
 
     for(auto& C : cases)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
         auto x = std::make_shared<SHOT::Variable>(
@@ -9563,7 +9574,7 @@ bool ModelTestPowerBounds()
     // (x - y)^2 + (y - z)^2 <= 4 are squares of sums without a constant, which are not univariate quadratic
     // expressions. Converting them created a quadratic term without a variable (mhw4d, ex8_1_7, mathopt2).
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
         auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -10.0, 10.0);
@@ -9615,7 +9626,7 @@ bool ModelTestErrorFunctionAndSignPower()
     auto signPower = [](double t, double power) { return (t >= 0 ? std::pow(t, power) : -std::pow(-t, power)); };
     auto sign = [](double t) { return (t > 0 ? 1.0 : (t < 0 ? -1.0 : 0.0)); };
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -5.0, 5.0);
@@ -9836,7 +9847,7 @@ bool ModelTestErrorFunctionAndSignPower()
     // The same functions read from an OSiL file, where the error function is erf and not the distribution function,
     // and a product with a single factor
     {
-        auto fileSolver = std::make_unique<SHOT::Solver>();
+        auto fileSolver = createTestSolver();
         fileSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
         if(!fileSolver->setProblem("data/errorf_signpower.osil"))
@@ -9978,7 +9989,7 @@ bool ModelTestGradientOfConstantExpression()
 
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
     auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.0, 10.0);
@@ -10172,14 +10183,16 @@ bool ModelTestBoundTighteningSoundness()
 
     const int trialsPerExpression = 400;
 
+    // The expressions only need an environment, and creating a solver for each trial took most of the time
+    auto expressionSolver = createTestSolver();
+
     for(auto& [description, build] : expressions)
     {
         int failuresForExpression = 0;
 
         for(int trial = 0; trial < trialsPerExpression; trial++)
         {
-            auto solver = std::make_unique<SHOT::Solver>();
-            auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
+            auto problem = std::make_shared<SHOT::Problem>(expressionSolver->getEnvironment());
 
             auto [xl, xu] = randomBounds();
             auto [yl, yu] = randomBounds();
@@ -10256,7 +10269,7 @@ bool ModelTestBoundTighteningSoundness()
     // A problem found by the checks below: the bound of the other terms of x0^2 contained an infinite value from the
     // signomial term, which gave the bound [0, NaN] for x0^2 and fixed x0 in [-9.8, 0] to zero
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
@@ -10304,7 +10317,7 @@ bool ModelTestBoundTighteningSoundness()
 
     for(int trial = 0; trial < numberOfProblems; trial++)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
@@ -10473,7 +10486,7 @@ bool ModelTestHyperbolicFunctions()
     auto variable = [](SHOT::VariablePtr V) { return (std::make_shared<SHOT::ExpressionVariable>(V)); };
 
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
 
         auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -3.0, 3.0);
@@ -10591,7 +10604,7 @@ bool ModelTestHyperbolicFunctions()
 
     // The OSiL elements
     {
-        auto fileSolver = std::make_unique<SHOT::Solver>();
+        auto fileSolver = createTestSolver();
         fileSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
         if(!fileSolver->setProblem("data/hyperbolic.osil"))
@@ -10618,7 +10631,7 @@ bool ModelTestHyperbolicFunctions()
 
     // The AMPL operators
     {
-        auto fileSolver = std::make_unique<SHOT::Solver>();
+        auto fileSolver = createTestSolver();
         fileSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
         if(!fileSolver->setProblem("data/inversehyperbolic.nl"))
@@ -10782,7 +10795,7 @@ bool ModelTestAbsoluteValueUpperBound()
         {
             auto& P = problems[number];
 
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -10873,7 +10886,7 @@ bool SolveMinimumAndMaximumProblem(const std::string& filename)
 
     for(auto mipSolver : mipSolvers)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -11095,7 +11108,7 @@ bool ModelTestLogAndPowerProductConvexity()
 
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<SHOT::Problem>(env);
 
@@ -11321,7 +11334,7 @@ bool ModelTestLargeQuadraticConvexity()
 
     bool passed = true;
 
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<SHOT::Problem>(env);
 
@@ -11515,7 +11528,7 @@ bool ModelTestStartingPointAndInfiniteObjective()
 #ifdef HAS_IPOPT
     for(bool useStartingPoint : { true, false })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Termination.TimeLimit", 20.0);
@@ -11576,7 +11589,7 @@ bool ModelTestStartingPointAndInfiniteObjective()
 
     for(auto& C : std::vector<DenseCase> { { 70, true, true }, { 70, false, false }, { 3, true, false } })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto problem = createProblem(solver->getEnvironment(), C.numberOfPoints, C.allPairs);
         auto objective = std::dynamic_pointer_cast<SHOT::NonlinearObjectiveFunction>(problem->objectiveFunction);
 
@@ -11610,7 +11623,7 @@ bool ModelTestPolishFromSeveralPoints()
 
     for(int numberOfPoints : { 0, 1, 3, 5 })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -11792,7 +11805,7 @@ bool ModelTestPolishFromSeveralPoints()
 
     for(auto mipSolver : mipSolvers)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -11846,7 +11859,7 @@ bool ModelTestNestedAbsoluteValues()
 
     for(int number = 0; number < (int)cases.size(); number++)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -11949,11 +11962,12 @@ bool ModelTestInteriorPointNotTrusted()
     bool passed = true;
 
 #ifdef HAS_HIGHS
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(SHOT::ES_MIPSolver::Highs));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-    solver->updateSetting("Termination.TimeLimit", 10.0);
+    // The point is from the interior point search, so the dual bound is wrong from the start of the solution process
+    solver->updateSetting("Termination.TimeLimit", 3.0);
     solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(SHOT::ES_PrimalNLPSolver::SHOT));
 
     if(!solver->setProblem("data/instances/MINLP-convex/stockcycle.osil") || !solver->solveProblem())
@@ -11990,7 +12004,7 @@ bool ModelTestMergedMonomialsAndSignomials()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -12198,7 +12212,7 @@ bool ModelTestProductTermDerivatives()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -12319,7 +12333,7 @@ bool ModelTestIntervalEvaluation()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -12477,7 +12491,7 @@ bool ModelTestIntervalDerivatives()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -12762,7 +12776,7 @@ bool ModelTestIntervalDerivativeStatus()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
 
@@ -13024,12 +13038,12 @@ bool ModelTestSHOTFixedNLPResolve()
     bool passed = true;
 
 #ifdef HAS_HIGHS
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-    solver->updateSetting("Primal.FixedInteger.TimeLimit", 1.0);
+    solver->updateSetting("Primal.FixedInteger.TimeLimit", 0.5);
 
     auto problem = std::make_shared<Problem>(env);
 
@@ -13081,7 +13095,7 @@ bool ModelTestSHOTFixedNLPResolve()
     nlpSolver->useCutOff = false;
 
     // The first solve is after the time limit of a solve, counted from when the solver was created
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    std::this_thread::sleep_for(std::chrono::milliseconds(750));
 
     std::vector<std::pair<double, double>> fixings { { 0.0, 8.0 }, { 1.0, 2.0 }, { 0.0, 8.0 } };
 
@@ -13181,7 +13195,7 @@ bool ModelTestReformulatedLinearTermVariables()
 
     {
         // A gradient calculated before the pattern is requested must still give a unique pattern
-        auto env = std::make_unique<Solver>()->getEnvironment();
+        auto env = createTestSolver()->getEnvironment();
         auto problem = buildProblem(env);
         VectorDouble point(problem->allVariables.size(), 1.0);
 
@@ -13192,7 +13206,7 @@ bool ModelTestReformulatedLinearTermVariables()
         }
     }
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
 
@@ -13264,7 +13278,7 @@ bool ModelTestEpigraphObjectiveExpressionCopied()
     //
     // minimize exp(x) + exp(y) + x  s.t.  x + y >= 1
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy",
@@ -13439,7 +13453,7 @@ bool ModelTestBilinearInverseReformulation()
     {
         std::cout << "Strategy " << static_cast<int>(strategy) << ":\n";
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solver->updateSetting("Model.Reformulation.Bilinear.InverseFormulation", static_cast<int>(strategy));
@@ -13508,7 +13522,7 @@ bool ModelTestBilinearInverseReformulation()
         }
 
         // Solving the problem with only the reformulated constraints gives the optimum 4 at (1, 2, 1)
-        auto solveSolver = std::make_unique<Solver>();
+        auto solveSolver = createTestSolver();
         auto solveEnv = solveSolver->getEnvironment();
         solveSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solveSolver->updateSetting("Model.Reformulation.Bilinear.InverseFormulation", static_cast<int>(strategy));
@@ -13550,7 +13564,7 @@ bool ModelTestBilinearConvexEnvelope()
 
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -14080,7 +14094,7 @@ bool ModelTestArgumentExtraction()
 
     auto solve = [&](int level, double& objectiveValue, int& numberOfArguments) -> bool
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -14263,7 +14277,7 @@ bool ModelTestBoundTighteningOutcome()
 
     for(auto& C : cases)
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         auto problem = std::make_shared<SHOT::Problem>(env);
 
@@ -14347,7 +14361,7 @@ bool ModelTestBoundTighteningOutcome()
     // x + y >= 5 with x, y in [0, 2], and a nonlinear constraint, since bound tightening is skipped for MILP problems
     for(bool terminateIfInfeasible : { true, false })
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Presolve.TerminateIfInfeasible", terminateIfInfeasible);
         solver->updateSetting("Termination.IterationLimit", 5);
@@ -14520,7 +14534,7 @@ bool ModelTestKnownSignSimplification()
 
     for(auto& C : cases)
     {
-        auto caseSolver = std::make_unique<Solver>();
+        auto caseSolver = createTestSolver();
         auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
         auto V = makeVariables();
         problem->add(Variables { V[0], V[1], V[2], V[3] });
@@ -14552,7 +14566,7 @@ bool ModelTestKnownSignSimplification()
     }
 
     // Through the solver: two constraints with several terms of each kind that share variables
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -14749,7 +14763,7 @@ bool ModelTestConstantPowerSimplification()
 
     for(auto& C : cases)
     {
-        auto caseSolver = std::make_unique<Solver>();
+        auto caseSolver = createTestSolver();
         auto problem = std::make_shared<Problem>(caseSolver->getEnvironment());
         auto V = makeVariables();
         problem->add(Variables { V[0], V[1] });
@@ -14782,7 +14796,7 @@ bool ModelTestConstantPowerSimplification()
 
     // Through the solver: min -x - y s.t. 2^x + 2^y <= 8 and 3^(x - y) + 3^(y - x) + 0.5^x <= 10, with the optimum
     // x = y = 2, and feasibility-based bound tightening gives x, y <= 3 from the first constraint
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -14969,7 +14983,7 @@ bool ModelTestComplementarityReformulation()
     {
         for(auto& P : problems)
         {
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -15077,7 +15091,7 @@ bool ModelTestProductOfSums()
     // (x - 10)^2 + 1 at x = sqrt(20), y = 0, where the third constraint is not active.
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -15271,7 +15285,7 @@ bool ModelTestUndefinedConstraintValue()
 {
     bool passed = true;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto problem = std::make_shared<Problem>(solver->getEnvironment());
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
     auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
@@ -15401,7 +15415,7 @@ bool ModelTestQuadraticObjectiveDecomposition()
         double squareCoefficient = wellConditioned ? 3.0 : 2.0;
         double optimum = wellConditioned ? 3.5 : 3.0;
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -15532,7 +15546,7 @@ bool ModelTestSecondOrderConeReformulation()
 
     // The detection of the cones, and of some constraints that are not cones
     {
-        auto solver = std::make_unique<SHOT::Solver>();
+        auto solver = createTestSolver();
         auto problem = createProblem(solver->getEnvironment());
 
         for(auto& C : problem->quadraticConstraints)
@@ -15614,7 +15628,7 @@ bool ModelTestSecondOrderConeReformulation()
     {
         for(bool useConeReformulation : { true, false })
         {
-            auto solver = std::make_unique<SHOT::Solver>();
+            auto solver = createTestSolver();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(SHOT::E_LogLevel::Error));
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

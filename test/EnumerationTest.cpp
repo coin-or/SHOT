@@ -23,6 +23,7 @@
 #include "../src/Model/Constraints.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <iostream>
@@ -34,7 +35,7 @@ namespace
 
 std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver = ES_MIPSolver::Highs)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

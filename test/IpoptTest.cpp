@@ -22,6 +22,7 @@
 
 #include "../src/NLPSolver/NLPSolverIpoptRelaxed.h"
 #include "IpIpoptData.hpp"
+#include "TestSolverCommon.h"
 
 #include <array>
 #include <cmath>
@@ -34,7 +35,7 @@ bool IpoptTest1()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -161,7 +162,7 @@ bool IpoptTest2()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -249,7 +250,7 @@ bool IpoptTest2()
 
 bool IpoptTest3()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
     env->problem = problem;
@@ -323,7 +324,7 @@ bool IpoptTest3()
 
 bool IpoptTest4()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
     auto problem = std::make_shared<Problem>(env);
@@ -435,7 +436,7 @@ bool IpoptTest4()
 
 bool IpoptTest5()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     auto problem = std::make_shared<Problem>(env);
