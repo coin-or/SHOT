@@ -239,9 +239,6 @@ bool MIPSolverGurobi::replaceLinearObjective(const std::vector<PairIndexValue>& 
         if(!isProblemDiscrete)
             gurobiModel->set(GRB_IntParam_Method, GRB_METHOD_PRIMAL);
 
-        // The coefficients changed temporarily for an unbounded dual problem are not restored over the new ones
-        objectiveCoefficientsToRestore.clear();
-
         objectiveLinearExpression = GRBLinExpr(constant);
         objectiveQuadraticExpression = GRBQuadExpr(0);
 
@@ -875,14 +872,17 @@ E_ProblemSolutionStatus MIPSolverGurobi::getSolutionStatus()
     return (MIPSolutionStatus);
 }
 
-void MIPSolverGurobi::restoreObjectiveCoefficients()
+void MIPSolverGurobi::restoreTemporaryVariableBounds()
 {
-    for(auto& coefficient : objectiveCoefficientsToRestore)
+    for(auto& [index, bounds] : variableBoundsToRestore)
     {
-        gurobiModel->getVar(coefficient.index).set(GRB_DoubleAttr_Obj, coefficient.value);
+        auto variable = gurobiModel->getVar(index);
+        variable.set(GRB_DoubleAttr_LB, bounds.first);
+        variable.set(GRB_DoubleAttr_UB, bounds.second);
         modelUpdated = true;
     }
-    objectiveCoefficientsToRestore.clear();
+
+    variableBoundsToRestore.clear();
 }
 
 E_ProblemSolutionStatus MIPSolverGurobi::solveLPProblemWithDualSimplex()
@@ -916,7 +916,7 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
 
     try
     {
-        restoreObjectiveCoefficients();
+        restoreTemporaryVariableBounds();
 
         if(modelUpdated)
         {
@@ -955,7 +955,6 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
     else if(MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded && isMainDualMIPSolver()
         && env->results->getNumberOfIterations() > 0)
     {
-        std::vector<PairIndexValue> originalObjectiveCoefficients;
         bool problemUpdated = false;
 
         auto objectiveClass = env->reformulatedProblem->objectiveFunction->properties.classification;
@@ -970,11 +969,22 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
 
                 if(V->isUnbounded() || isVariableUnboundedInSolver(V->getIndex()))
                 {
-                    // Temporarily remove unbounded terms from objective
-                    originalObjectiveCoefficients.emplace_back(
-                        V->getIndex(), gurobiModel->getVar(V->getIndex()).get(GRB_DoubleAttr_Obj));
+                    // Temporarily bound the variable, keeping the objective so that the point found is in the
+                    // direction of improvement. Without the objective, the point lies on the cutoff row: if it is
+                    // feasible, it improves the primal bound only by the reduction of the cutoff, so that every
+                    // reduction cut is followed by another one.
+                    // The primal solution only contains the variables of the original problem
+                    double center = (V->getIndex() < (int)env->results->primalSolution.size())
+                        ? env->results->primalSolution[V->getIndex()]
+                        : 0.0;
 
-                    gurobiModel->getVar(V->getIndex()).set(GRB_DoubleAttr_Obj, 0.0);
+                    auto originalBounds = getCurrentVariableBounds(V->getIndex());
+                    auto bounds
+                        = getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center);
+                    auto variable = gurobiModel->getVar(V->getIndex());
+                    variable.set(GRB_DoubleAttr_LB, bounds.first);
+                    variable.set(GRB_DoubleAttr_UB, bounds.second);
+                    variableBoundsToRestore.emplace_back(V->getIndex(), originalBounds);
                     problemUpdated = true;
                 }
             }
@@ -991,26 +1001,15 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
 
         if(problemUpdated)
         {
-            // The cutoff applies to the objective function value, which no longer contains the removed terms, so it
-            // could cut off all points
-            double cutOff = gurobiModel->get(GRB_DoubleParam_Cutoff);
-
-            if(originalObjectiveCoefficients.size() > 0)
-                gurobiModel->set(GRB_DoubleParam_Cutoff, isMinimizationProblem ? GRB_INFINITY : -GRB_INFINITY);
-
             gurobiModel->update();
             gurobiModel->setCallback(gurobiCallback.get());
             gurobiModel->optimize();
 
             MIPSolutionStatus = getSolutionStatus();
 
-            gurobiModel->set(GRB_DoubleParam_Cutoff, cutOff);
-
-            // The point is only feasible since the objective has been changed
+            // The point is only feasible since the problem has been changed
             if(MIPSolutionStatus == E_ProblemSolutionStatus::Optimal)
                 MIPSolutionStatus = E_ProblemSolutionStatus::Feasible;
-
-            objectiveCoefficientsToRestore = originalObjectiveCoefficients;
 
             if(env->results->iterations.size() > 0) // Might not have iterations if we are using the minimax solver
                 env->results->getCurrentIteration()->hasInfeasibilityRepairBeenPerformed = true;

@@ -224,6 +224,10 @@ protected:
 
     bool objectiveFunctionReplacedWithZero = false;
 
+    // The original bounds of the variables that were temporarily bounded to find a point of an unbounded dual problem,
+    // restored before the next solve
+    std::vector<std::pair<int, PairDouble>> variableBoundsToRestore;
+
     // Extracts the model again after it has been updated, keeping the MIP starts that the extraction removes
     void extractModel();
 

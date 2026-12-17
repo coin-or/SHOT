@@ -103,7 +103,7 @@ E_ProblemSolutionStatus MIPSolverGurobiSingleTree::solveProblem()
 
     try
     {
-        restoreObjectiveCoefficients();
+        restoreTemporaryVariableBounds();
 
         if(!isCallbackInitialized)
         {

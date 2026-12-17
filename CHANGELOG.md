@@ -299,6 +299,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX or Gurobi, an unbounded problem whose dual problem is only a
+  relaxation, e.g., with a nonconvex quadratic constraint that the MIP solver
+  does not get, no longer adds thousands of objective reduction cuts before
+  stopping. The point found for the unbounded dual problem lay on the cutoff,
+  so each cut improved the primal bound only by 0.1 %. As with HiGHS and Cbc,
+  the unbounded objective variables are now temporarily bounded instead
+  ([#421]).
 - SHOTpy writes its log to Python's `sys.stdout` instead of the C stdout, so
   that it is shown in a Jupyter notebook on Windows, and redirecting
   `sys.stdout` also redirects it. Before, e.g., the reason why `setProblem()`
@@ -946,6 +953,7 @@ Changes since SHOT 1.1.
 [#414]: https://github.com/coin-or/SHOT/pull/414
 [#417]: https://github.com/coin-or/SHOT/pull/417
 [#418]: https://github.com/coin-or/SHOT/pull/418
+[#421]: https://github.com/coin-or/SHOT/pull/421
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
