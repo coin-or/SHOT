@@ -360,9 +360,11 @@ in this codebase — add to this list as you find more.
   problem infeasible, so `MIPSolverBase::canCreateIntegerCut` skips the cut
   when a variable that is not at a bound has bounds beyond
   `Model.Variables.Integer.MinimumLowerBound`/`MaximumUpperBound` (debug
-  message `Integer cut not added: ... no usable big-M`). Cuts created
-  before the removal keep their big-M, and with it the artificial bound of
-  the variable for the combinations they exclude. A bound that
+  message `Integer cut not added: ... no usable big-M`). A cut that would
+  use an artificial bound, i.e., with a general integer variable at one or
+  between bounds of which one is artificial, is skipped as well (`it would
+  use an artificial bound`): rows created with it would still exclude the
+  values past the bound after it is removed. A bound that
   presolve has tightened from the constraints is no longer artificial, but
   until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
   original problem, so the bounds were removed at a valid bound. This gave
