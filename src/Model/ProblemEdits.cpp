@@ -1136,9 +1136,30 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
                                                                    : E_PresolveEditStatus::Unchanged);
     };
 
+    auto isWithoutVariables = [](const FunctionParts& F)
+    {
+        return ((!F.linearTerms || F.linearTerms->size() == 0) && (!F.quadraticTerms || F.quadraticTerms->size() == 0)
+            && (!F.monomialTerms || F.monomialTerms->size() == 0)
+            && (!F.signomialTerms || F.signomialTerms->size() == 0)
+            && (!F.nonlinearExpression || !*F.nonlinearExpression));
+    };
+
+    // Whether the constant of a constraint without variables fulfils its sides, with the presolve tolerances since the
+    // constant is rounded
+    auto isConstantFulfilled = [&](const NumericConstraintPtr& constraint)
+    {
+        double value = constraint->constant;
+        double absoluteTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Absolute");
+        double relativeTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Relative");
+        auto margin = [&](double bound)
+        { return (absoluteTolerance + relativeTolerance * std::max(std::abs(bound), std::abs(value))); };
+
+        return (value >= constraint->valueLHS - margin(constraint->valueLHS)
+            && value <= constraint->valueRHS + margin(constraint->valueRHS));
+    };
+
     // A substitution or a folded variable can leave a constraint without variables. It is removed if its constant
-    // fulfils its sides, with the presolve tolerances since the constant is rounded, and shows that the problem is
-    // infeasible otherwise, which is returned.
+    // fulfils its sides, and shows that the problem is infeasible otherwise, which is returned.
     auto removeConstantConstraints = [&](const std::vector<size_t>& functions, const NumericConstraintPtr& skipped)
     {
         bool isContradiction = false;
@@ -1147,21 +1168,10 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         {
             auto& [constraint, F] = indexedFunctions[index];
 
-            if(!constraint || constraint == skipped || !isInProblem(constraint)
-                || (F.linearTerms && F.linearTerms->size() > 0) || (F.quadraticTerms && F.quadraticTerms->size() > 0)
-                || (F.monomialTerms && F.monomialTerms->size() > 0)
-                || (F.signomialTerms && F.signomialTerms->size() > 0)
-                || (F.nonlinearExpression && *F.nonlinearExpression))
+            if(!constraint || constraint == skipped || !isInProblem(constraint) || !isWithoutVariables(F))
                 continue;
 
-            double value = constraint->constant;
-            double absoluteTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Absolute");
-            double relativeTolerance = env->settings->getSetting<double>("Presolve.Tolerance.Relative");
-            auto margin = [&](double bound)
-            { return (absoluteTolerance + relativeTolerance * std::max(std::abs(bound), std::abs(value))); };
-
-            if(value >= constraint->valueLHS - margin(constraint->valueLHS)
-                && value <= constraint->valueRHS + margin(constraint->valueRHS))
+            if(isConstantFulfilled(constraint))
             {
                 removeFromProblem(constraint);
                 result.numberOfRemovedConstraints++;
@@ -2022,6 +2032,43 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
         simplifyNonlinearExpressions(
             shared_from_this(), extractMonomialTerms, extractSignomialTerms, extractQuadraticTerms);
+
+        // An expression of folded variables becomes a constant when it is simplified, which can leave a constraint
+        // without variables, e.g., exp(x) >= 2 with x fixed, that is checked as when the edit is applied
+        std::unordered_set<NumericConstraintPtr> fulfilledConstraints;
+
+        for(auto& C : numericConstraints)
+        {
+            if(C->properties.isPresolveProtected || !isWithoutVariables(getParts(C)))
+                continue;
+
+            if(isConstantFulfilled(C))
+            {
+                fulfilledConstraints.insert(C);
+                result.numberOfRemovedConstraints++;
+            }
+            else if(!result.isInfeasible)
+            {
+                numberOfBoundContradictions++;
+                result.isInfeasible = true;
+            }
+        }
+
+        if(!fulfilledConstraints.empty())
+        {
+            auto isFulfilled = [&fulfilledConstraints](const auto& C) { return (fulfilledConstraints.count(C) > 0); };
+
+            numericConstraints.erase(std::remove_if(numericConstraints.begin(), numericConstraints.end(), isFulfilled),
+                numericConstraints.end());
+            linearConstraints.erase(std::remove_if(linearConstraints.begin(), linearConstraints.end(), isFulfilled),
+                linearConstraints.end());
+            quadraticConstraints.erase(
+                std::remove_if(quadraticConstraints.begin(), quadraticConstraints.end(), isFulfilled),
+                quadraticConstraints.end());
+            nonlinearConstraints.erase(
+                std::remove_if(nonlinearConstraints.begin(), nonlinearConstraints.end(), isFulfilled),
+                nonlinearConstraints.end());
+        }
     }
 
     renumberConstraints();

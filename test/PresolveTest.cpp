@@ -1098,10 +1098,14 @@ bool presolveFoldFixedVariablesTest()
     passed = hasStatuses(result, { S::Rejected }, "negative power of zero") && passed;
 
     // Folding x = 0.5 leaves x^2 <= 1 and 2 * x^2 >= 1 without variables: the first is fulfilled and removed, and the
-    // second is not, which is counted as a contradiction
+    // second is not, which is counted as a contradiction. The same holds for exp(x) + x^2 <= 2 and exp(x) + x^2 >= 2,
+    // whose expressions become constants when they are simplified.
+    for(bool isNonlinear : { false, true })
     {
+        std::string kind = isNonlinear ? "nonlinear" : "quadratic";
+
         auto constant = std::make_shared<Problem>(env);
-        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.5, 0.5);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
         auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
         constant->add(Variables { x, y });
 
@@ -1109,25 +1113,43 @@ bool presolveFoldFixedVariablesTest()
         linearObjective->add(std::make_shared<LinearTerm>(1.0, y));
         constant->add(linearObjective);
 
-        auto fulfilled = std::make_shared<QuadraticConstraint>("fulfilled", SHOT_DBL_MIN, 1.0);
-        fulfilled->add(std::make_shared<QuadraticTerm>(1.0, x, x));
-        constant->add(fulfilled);
+        if(isNonlinear)
+        {
+            for(auto [name, lower, upper] :
+                { std::tuple { "fulfilled", SHOT_DBL_MIN, 2.0 }, std::tuple { "violated", 2.0, SHOT_DBL_MAX } })
+            {
+                auto C = std::make_shared<NonlinearConstraint>(name, lower, upper);
+                C->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+                C->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+                constant->add(C);
+            }
+        }
+        else
+        {
+            auto fulfilled = std::make_shared<QuadraticConstraint>("fulfilled", SHOT_DBL_MIN, 1.0);
+            fulfilled->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+            constant->add(fulfilled);
 
-        auto violated = std::make_shared<QuadraticConstraint>("violated", 1.0, SHOT_DBL_MAX);
-        violated->add(std::make_shared<QuadraticTerm>(2.0, x, x));
-        constant->add(violated);
+            auto violated = std::make_shared<QuadraticConstraint>("violated", 1.0, SHOT_DBL_MAX);
+            violated->add(std::make_shared<QuadraticTerm>(2.0, x, x));
+            constant->add(violated);
+        }
 
         constant->finalize();
 
+        // x is fixed in the copy, since finalizing the problem replaces fixed variables in the expressions
         auto copy = constant->createPresolveCopy();
+        copy->setVariableBounds(0, 0.5, 0.5);
         int contradictionsBefore = copy->numberOfBoundContradictions;
         result = copy->applyPresolveEdits({ PresolveEdit::foldFixedVariable(0) });
-        passed = hasStatuses(result, { S::Infeasible }, "constant constraint") && passed;
+        // The expression is a constant only after the edits, so the contradiction is not one of the folding edit
+        passed = hasStatuses(result, { isNonlinear ? S::Applied : S::Infeasible }, "constant " + kind + " constraint")
+            && passed;
 
         if(!result.isInfeasible || copy->numberOfBoundContradictions != contradictionsBefore + 1
             || getConstraint(copy, "fulfilled") || !getConstraint(copy, "violated"))
         {
-            std::cout << "  The constraint left without variables is not checked.\n";
+            std::cout << "  The " << kind << " constraint left without variables is not checked.\n";
             passed = false;
         }
     }
