@@ -1097,6 +1097,119 @@ bool presolveFoldFixedVariablesTest()
     result = zero->applyPresolveEdits({ PresolveEdit::foldFixedVariable(2) });
     passed = hasStatuses(result, { S::Rejected }, "negative power of zero") && passed;
 
+    // Folding x = 0.5 leaves x^2 <= 1 and 2 * x^2 >= 1 without variables: the first is fulfilled and removed, and the
+    // second is not, which is counted as a contradiction. The same holds for exp(x) + x^2 <= 2 and exp(x) + x^2 >= 2,
+    // whose expressions become constants when they are simplified.
+    for(bool isNonlinear : { false, true })
+    {
+        std::string kind = isNonlinear ? "nonlinear" : "quadratic";
+
+        auto constant = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+        constant->add(Variables { x, y });
+
+        auto linearObjective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        linearObjective->add(std::make_shared<LinearTerm>(1.0, y));
+        constant->add(linearObjective);
+
+        if(isNonlinear)
+        {
+            for(auto [name, lower, upper] :
+                { std::tuple { "fulfilled", SHOT_DBL_MIN, 2.0 }, std::tuple { "violated", 2.0, SHOT_DBL_MAX } })
+            {
+                auto C = std::make_shared<NonlinearConstraint>(name, lower, upper);
+                C->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+                C->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+                constant->add(C);
+            }
+        }
+        else
+        {
+            auto fulfilled = std::make_shared<QuadraticConstraint>("fulfilled", SHOT_DBL_MIN, 1.0);
+            fulfilled->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+            constant->add(fulfilled);
+
+            auto violated = std::make_shared<QuadraticConstraint>("violated", 1.0, SHOT_DBL_MAX);
+            violated->add(std::make_shared<QuadraticTerm>(2.0, x, x));
+            constant->add(violated);
+        }
+
+        constant->finalize();
+
+        // x is fixed in the constantCopy, since finalizing the problem replaces fixed variables in the expressions
+        auto constantCopy = constant->createPresolveCopy();
+        constantCopy->setVariableBounds(0, 0.5, 0.5);
+        int contradictionsBefore = constantCopy->numberOfBoundContradictions;
+        result = constantCopy->applyPresolveEdits({ PresolveEdit::foldFixedVariable(0) });
+        // The expression is a constant only after the edits, so the contradiction is not one of the folding edit
+        passed = hasStatuses(result, { isNonlinear ? S::Applied : S::Infeasible }, "constant " + kind + " constraint")
+            && passed;
+
+        if(!result.isInfeasible || constantCopy->numberOfBoundContradictions != contradictionsBefore + 1
+            || getConstraint(constantCopy, "fulfilled") || !getConstraint(constantCopy, "violated"))
+        {
+            std::cout << "  The " << kind << " constraint left without variables is not checked.\n";
+            passed = false;
+        }
+    }
+
+    // Bound tightening gives z = 0 and then x = 0, so that x^2 >= 1 is left without variables when x is folded, and
+    // presolve shows that the problem is infeasible
+    {
+        auto infeasibleSolver = std::make_unique<Solver>();
+        auto infeasibleEnv = infeasibleSolver->getEnvironment();
+        infeasibleSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto infeasible = std::make_shared<Problem>(infeasibleEnv);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5.0, 5.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Binary, 0.0, 1.0);
+        infeasible->add(Variables { x, y, z });
+
+        auto linearObjective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        linearObjective->add(std::make_shared<LinearTerm>(1.0, x));
+        linearObjective->add(std::make_shared<LinearTerm>(1.0, y));
+        infeasible->add(linearObjective);
+
+        auto linear = [&](const std::string& name, std::vector<std::pair<double, VariablePtr>> terms, double upper)
+        {
+            auto C = std::make_shared<LinearConstraint>(name, SHOT_DBL_MIN, upper);
+
+            for(auto& [coefficient, V] : terms)
+                C->add(std::make_shared<LinearTerm>(coefficient, V));
+
+            infeasible->add(C);
+        };
+
+        linear("upper", { { 1.0, x }, { -2.0, z } }, 0.0);
+        linear("lower", { { -1.0, x }, { -2.0, z } }, 0.0);
+        linear("off", { { 1.0, x }, { 10.0, z } }, 5.0);
+
+        auto square = std::make_shared<QuadraticConstraint>("square", 1.0, SHOT_DBL_MAX);
+        square->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        infeasible->add(square);
+
+        auto ball = std::make_shared<QuadraticConstraint>("ball", SHOT_DBL_MIN, 30.0);
+        ball->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        ball->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+        infeasible->add(ball);
+
+        infeasible->finalize();
+
+        if(!infeasibleSolver->setProblem(infeasible))
+        {
+            std::cout << "  The infeasible problem could not be set.\n";
+            return (false);
+        }
+
+        if(!infeasibleEnv->results->isInfeasibilityProven)
+        {
+            std::cout << "  Presolve does not show that the problem is infeasible after folding.\n";
+            passed = false;
+        }
+    }
+
     return (passed);
 }
 
@@ -1833,7 +1946,8 @@ bool presolveProportionalVariablesTest()
 
         passed = hasStatuses(result, { S::Applied, S::Infeasible }, "contradiction") && passed;
 
-        if(!result.isInfeasible || !getConstraint(copy, "e3"))
+        // The contradiction empties no domain, but is counted with the bound contradictions, which stop presolve
+        if(!result.isInfeasible || !getConstraint(copy, "e3") || copy->numberOfBoundContradictions != 1)
         {
             std::cout << "  The contradiction is not shown.\n";
             passed = false;

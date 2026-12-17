@@ -186,14 +186,9 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
 
     // Big-M tightening and monotonicity fix variables, and substitutions transfer bounds, which count as tightened
     // bounds. A binary variable that can take neither value, or a constraint left without variables that is not
-    // fulfilled, shows that the problem is infeasible.
+    // fulfilled, is counted in the bound contradictions of the problem, which show that it is infeasible.
     auto afterReduction = [presolveRecord](const PresolveEditResult& result)
-    {
-        presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables;
-
-        if(result.isInfeasible)
-            presolveRecord->result.numberOfContradictions++;
-    };
+    { presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables; };
 
     addReduction(
         "ProportionalVariables", &PresolveRecord::useProportionalVariables, [&](const PresolveEditBufferPtr& buffer)
