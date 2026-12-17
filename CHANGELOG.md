@@ -152,6 +152,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `SHOTpy.sum(terms)` gives the sum of an iterable of variables, expressions
   and numbers as one sum, e.g., `SHOTpy.sum(SHOTpy.exp(x) for x in variables)`.
   It is faster than adding the terms with `+` ([#405]).
+- Cuts of convex nonlinear constraints, and of a minimized convex nonlinear
+  objective, whose nonlinear variables are all fixed to a value when a binary
+  variable is off, e.g., by `x <= u*b`, are strengthened to perspective cuts.
+  With `b = 0` such a cut is no longer weakened by the big-M slack of the
+  constraint, so that the dual bound of problems with on/off decisions is
+  tighter, e.g., facility location and process synthesis problems written with
+  big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
+  turns this off ([#417]).
 
 ### Changed
 
@@ -840,6 +848,7 @@ Changes since SHOT 1.1.
 [#410]: https://github.com/coin-or/SHOT/pull/410
 [#411]: https://github.com/coin-or/SHOT/pull/411
 [#414]: https://github.com/coin-or/SHOT/pull/414
+[#417]: https://github.com/coin-or/SHOT/pull/417
 [#418]: https://github.com/coin-or/SHOT/pull/418
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

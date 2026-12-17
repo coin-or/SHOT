@@ -346,6 +346,13 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
 
     if(auto objectiveHP = std::dynamic_pointer_cast<ObjectiveHyperplane>(hyperplane))
     {
+        if(auto perspectiveSwitch = env->dualSolver->perspectiveSwitches.find(-1);
+            perspectiveSwitch != env->dualSolver->perspectiveSwitches.end())
+        {
+            if(auto terms = createPerspectiveHyperplaneTerms(objectiveHP, perspectiveSwitch->second))
+                return (terms);
+        }
+
         constant = objectiveHP->objectiveFunctionValue;
 
         if(env->reformulatedProblem->objectiveFunction->properties.hasNonlinearExpression)
@@ -369,6 +376,15 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
     else if(auto constraintHyperplane = std::dynamic_pointer_cast<ConstraintHyperplane>(hyperplane))
     {
         assert(constraintHyperplane->sourceConstraint != nullptr);
+
+        if(auto perspectiveSwitch
+            = env->dualSolver->perspectiveSwitches.find(constraintHyperplane->sourceConstraint->getIndex());
+            perspectiveSwitch != env->dualSolver->perspectiveSwitches.end())
+        {
+            if(auto terms = createPerspectiveHyperplaneTerms(constraintHyperplane, perspectiveSwitch->second))
+                return (terms);
+        }
+
         auto maxDev
             = constraintHyperplane->sourceConstraint->calculateNumericValue(constraintHyperplane->generatedPoint);
 
@@ -475,6 +491,127 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
     elements.clear();
 
     return (optional);
+}
+
+std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createPerspectiveHyperplaneTerms(
+    const NumericHyperplanePtr& hyperplane, const PerspectiveSwitch& perspectiveSwitch)
+{
+    const auto& point = hyperplane->generatedPoint;
+
+    // The cut is g(x) <= 0 for a constraint g(x) <= rhs with g(x) = its function - rhs, and g(x) - mu <= 0 for the
+    // objective function g(x), where mu is the objective variable of the MIP solver
+    NumericConstraintPtr constraint;
+
+    if(auto constraintHyperplane = std::dynamic_pointer_cast<ConstraintHyperplane>(hyperplane))
+        constraint = constraintHyperplane->sourceConstraint;
+    else if(!std::dynamic_pointer_cast<ObjectiveHyperplane>(hyperplane))
+        return (std::nullopt);
+
+    auto objective = env->reformulatedProblem->objectiveFunction;
+
+    auto calculateValue = [&](const VectorDouble& x)
+    {
+        return (
+            constraint ? constraint->calculateFunctionValue(x) - constraint->valueRHS : objective->calculateValue(x));
+    };
+
+    int binaryIndex = perspectiveSwitch.binary->getIndex();
+
+    // The cut is the tangent in the point itself, lifted by the binary, which is at least as strong as the usual cut
+    // wherever the binary is in [0, 1]. The tangent of the perspective in a fractional point, i.e., in x0 + (x - x0) /
+    // b, where x0 are the off values and b the value of the binary when on, is not used: in a point found by a root
+    // search towards an interior point, that ratio is mostly that of the interior point, and the cut is then weak in
+    // integer points.
+    VectorDouble onPoint = point;
+    VectorDouble offPoint = point;
+
+    for(size_t i = 0; i < perspectiveSwitch.variables.size(); i++)
+    {
+        int variableIndex = perspectiveSwitch.variables[i]->getIndex();
+
+        onPoint[variableIndex] = std::clamp(point.at(variableIndex), perspectiveSwitch.variables[i]->lowerBound,
+            perspectiveSwitch.variables[i]->upperBound);
+        offPoint[variableIndex] = perspectiveSwitch.offValues[i];
+    }
+
+    double onFunctionValue = calculateValue(onPoint);
+    double offFunctionValue = calculateValue(offPoint);
+
+    if(!std::isfinite(onFunctionValue) || !std::isfinite(offFunctionValue))
+        return (std::nullopt);
+
+    auto gradient
+        = constraint ? constraint->calculateGradient(onPoint, true) : objective->calculateGradient(onPoint, true);
+
+    std::map<int, double> elements;
+    double constant = onFunctionValue;
+
+    if(!constraint)
+        elements.emplace(dualAuxiliaryObjectiveVariableIndex, -1.0);
+
+    // The difference between the tangent and the function in the off point, which is at most zero for a convex
+    // function, is the coefficient of the binary: the cut is g(x^) + grad g(x^) (x - x^) + difference * (on - 1) <= 0
+    // with the difference g(x^) - grad g(x^) (x^ - x0) - g(x0) in the variables of the nonlinear part
+    double difference = onFunctionValue - offFunctionValue;
+
+    for(auto const& G : gradient)
+    {
+        if(!std::isfinite(G.second))
+            return (std::nullopt);
+
+        int variableIndex = G.first->getIndex();
+
+        elements[variableIndex] += G.second;
+        constant -= G.second * onPoint.at(variableIndex);
+    }
+
+    for(size_t i = 0; i < perspectiveSwitch.variables.size(); i++)
+    {
+        int variableIndex = perspectiveSwitch.variables[i]->getIndex();
+
+        if(auto element = elements.find(variableIndex); element != elements.end())
+            difference -= element->second * (onPoint.at(variableIndex) - perspectiveSwitch.offValues[i]);
+    }
+
+    // A positive difference, which only rounding can give, would weaken the cut
+    difference = std::min(difference, 0.0);
+
+    // When all the variables of the constraint are switched off, the constraint is a constant in the off point. If it
+    // is negative there, the cut uses zero instead, which is still fulfilled in the off point.
+    if(constraint && perspectiveSwitch.areAllVariablesSwitched)
+    {
+        for(size_t i = 0; i < perspectiveSwitch.linearVariables.size(); i++)
+            offPoint[perspectiveSwitch.linearVariables[i]->getIndex()] = perspectiveSwitch.linearOffValues[i];
+
+        offPoint[binaryIndex] = perspectiveSwitch.isOffWhenOne ? 1.0 : 0.0;
+
+        double offConstraintValue = calculateValue(offPoint);
+
+        if(std::isfinite(offConstraintValue) && offConstraintValue < 0)
+            difference += offConstraintValue;
+    }
+
+    if(difference < 0)
+    {
+        if(perspectiveSwitch.isOffWhenOne)
+        {
+            elements[binaryIndex] -= difference;
+        }
+        else
+        {
+            elements[binaryIndex] += difference;
+            constant -= difference;
+        }
+    }
+
+    if(elements.empty())
+        return (std::nullopt);
+
+    env->output->outputTrace("        Perspective cut generated for "
+        + (constraint ? "constraint " + constraint->name : std::string("the objective function"))
+        + " with binary coefficient " + std::to_string(difference));
+
+    return (std::make_pair(elements, constant));
 }
 
 void MIPSolverBase::fixVariables(VectorInteger variableIndexes, VectorDouble variableValues)

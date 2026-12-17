@@ -21,11 +21,330 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
+#include <tuple>
 
 namespace SHOT
 {
 
 DualSolver::DualSolver(EnvironmentPtr envPtr) { env = envPtr; }
+
+int DualSolver::detectPerspectiveSwitches()
+{
+    perspectiveSwitches.clear();
+
+    auto problem = env->reformulatedProblem;
+
+    // A switch is a binary variable and whether its value one (instead of zero) is the off value
+    using Switch = std::pair<int, bool>;
+
+    // The interval that the linear constraints with two variables imply for a continuous variable x when a binary
+    // variable b is zero or one, by (x, b, value of b)
+    std::map<std::tuple<int, int, int>, std::pair<double, double>> impliedBounds;
+
+    for(auto& C : problem->linearConstraints)
+    {
+        if(C->linearTerms.size() != 2)
+            continue;
+
+        VariablePtr variable;
+        VariablePtr binary;
+        double variableCoefficient = 0.0;
+        double binaryCoefficient = 0.0;
+
+        for(auto& T : C->linearTerms)
+        {
+            if(T->variable->properties.type == E_VariableType::Binary && !binary)
+            {
+                binary = T->variable;
+                binaryCoefficient = T->coefficient;
+            }
+            else if(T->variable->properties.type == E_VariableType::Real)
+            {
+                variable = T->variable;
+                variableCoefficient = T->coefficient;
+            }
+        }
+
+        if(!variable || !binary || variableCoefficient == 0.0)
+            continue;
+
+        for(int binaryValue : { 0, 1 })
+        {
+            // variableCoefficient * x is in [lower, upper] for this value of the binary
+            double lower = (C->valueLHS == SHOT_DBL_MIN) ? SHOT_DBL_MIN
+                                                         : C->valueLHS - C->constant - binaryCoefficient * binaryValue;
+            double upper = (C->valueRHS == SHOT_DBL_MAX) ? SHOT_DBL_MAX
+                                                         : C->valueRHS - C->constant - binaryCoefficient * binaryValue;
+
+            double variableLower = SHOT_DBL_MIN;
+            double variableUpper = SHOT_DBL_MAX;
+
+            if(variableCoefficient > 0)
+            {
+                if(lower != SHOT_DBL_MIN)
+                    variableLower = lower / variableCoefficient;
+
+                if(upper != SHOT_DBL_MAX)
+                    variableUpper = upper / variableCoefficient;
+            }
+            else
+            {
+                if(upper != SHOT_DBL_MAX)
+                    variableLower = upper / variableCoefficient;
+
+                if(lower != SHOT_DBL_MIN)
+                    variableUpper = lower / variableCoefficient;
+            }
+
+            auto key = std::make_tuple(variable->getIndex(), binary->getIndex(), binaryValue);
+            auto bounds = impliedBounds.emplace(key, std::make_pair(variable->lowerBound, variable->upperBound)).first;
+
+            bounds->second.first = std::max(bounds->second.first, variableLower);
+            bounds->second.second = std::min(bounds->second.second, variableUpper);
+        }
+    }
+
+    // The value that each switch fixes a variable to when it is off, by variable index
+    std::map<int, std::map<Switch, double>> offValues;
+
+    for(auto& [key, bounds] : impliedBounds)
+    {
+        auto [variableIndex, binaryIndex, binaryValue] = key;
+
+        if(bounds.second - bounds.first <= 1e-9 * std::max(1.0, std::abs(bounds.first)))
+            offValues[variableIndex][{ binaryIndex, binaryValue == 1 }] = 0.5 * (bounds.first + bounds.second);
+    }
+
+    if(offValues.empty())
+        return (0);
+
+    // The switches that the variables have in common, with the off values of the variables
+    auto getCommonSwitches = [&](const std::vector<VariablePtr>& variables)
+    {
+        std::map<Switch, std::vector<double>> commonSwitches;
+
+        for(size_t i = 0; i < variables.size(); i++)
+        {
+            auto values = offValues.find(variables[i]->getIndex());
+
+            if(variables[i]->properties.type != E_VariableType::Real || values == offValues.end())
+                return (std::map<Switch, std::vector<double>>());
+
+            if(i == 0)
+            {
+                for(auto& [S, value] : values->second)
+                    commonSwitches[S].push_back(value);
+
+                continue;
+            }
+
+            for(auto S = commonSwitches.begin(); S != commonSwitches.end();)
+            {
+                if(auto value = values->second.find(S->first); value != values->second.end())
+                {
+                    S->second.push_back(value->second);
+                    S++;
+                }
+                else
+                {
+                    S = commonSwitches.erase(S);
+                }
+            }
+
+            if(commonSwitches.empty())
+                break;
+        }
+
+        return (commonSwitches);
+    };
+
+    // A variable defined by a linear equality in other variables that a binary switches off is switched off by it as
+    // well, e.g., an auxiliary variable for a linear argument of a nonlinear function
+    bool isSwitchAdded = true;
+
+    for(int pass = 0; pass < 5 && isSwitchAdded; pass++)
+    {
+        isSwitchAdded = false;
+
+        for(auto& C : problem->linearConstraints)
+        {
+            if(C->valueLHS != C->valueRHS || C->linearTerms.size() < 2)
+                continue;
+
+            LinearTermPtr undecidedTerm;
+            std::vector<VariablePtr> switchedVariables;
+            bool isCandidate = true;
+
+            for(auto& T : C->linearTerms)
+            {
+                if(offValues.count(T->variable->getIndex()) > 0)
+                {
+                    switchedVariables.push_back(T->variable);
+                }
+                else if(!undecidedTerm && T->variable->properties.type == E_VariableType::Real)
+                {
+                    undecidedTerm = T;
+                }
+                else
+                {
+                    isCandidate = false;
+                    break;
+                }
+            }
+
+            if(!isCandidate || !undecidedTerm || switchedVariables.empty())
+                continue;
+
+            for(auto& [S, values] : getCommonSwitches(switchedVariables))
+            {
+                // undecidedCoefficient * w = rhs - constant - sum of the other terms in the off values
+                double value = C->valueRHS - C->constant;
+
+                for(size_t i = 0; i < switchedVariables.size(); i++)
+                {
+                    for(auto& T : C->linearTerms)
+                    {
+                        if(T->variable == switchedVariables[i])
+                            value -= T->coefficient * values[i];
+                    }
+                }
+
+                offValues[undecidedTerm->variable->getIndex()][S] = value / undecidedTerm->coefficient;
+                isSwitchAdded = true;
+            }
+        }
+    }
+
+    // The switch of a function whose nonlinear part is in the variables, if they have a common one
+    auto createSwitch = [&](const std::vector<VariablePtr>& variables) -> std::optional<PerspectiveSwitch>
+    {
+        if(variables.empty())
+            return (std::nullopt);
+
+        auto commonSwitches = getCommonSwitches(variables);
+
+        if(commonSwitches.empty())
+            return (std::nullopt);
+
+        auto [binarySwitch, values] = *commonSwitches.begin();
+        auto [binaryIndex, isOffWhenOne] = binarySwitch;
+
+        PerspectiveSwitch perspectiveSwitch;
+        perspectiveSwitch.binary = problem->getVariable(binaryIndex);
+        perspectiveSwitch.isOffWhenOne = isOffWhenOne;
+        perspectiveSwitch.variables = variables;
+        perspectiveSwitch.offValues = values;
+
+        for(auto& V : variables)
+        {
+            auto bounds = impliedBounds.find(std::make_tuple(V->getIndex(), binaryIndex, isOffWhenOne ? 0 : 1));
+
+            if(bounds != impliedBounds.end())
+                perspectiveSwitch.onBounds.push_back(bounds->second);
+            else
+                perspectiveSwitch.onBounds.emplace_back(V->lowerBound, V->upperBound);
+        }
+
+        return (perspectiveSwitch);
+    };
+
+    // The variables of the quadratic and nonlinear parts, in the order they are first found
+    auto getNonlinearVariables = [](const QuadraticTerms& quadraticTerms, const std::vector<Variables>& variableLists)
+    {
+        std::vector<VariablePtr> variables;
+        std::set<int> variableIndexes;
+
+        auto addVariable = [&](const VariablePtr& variable)
+        {
+            if(variableIndexes.insert(variable->getIndex()).second)
+                variables.push_back(variable);
+        };
+
+        for(auto& T : quadraticTerms)
+        {
+            addVariable(T->firstVariable);
+            addVariable(T->secondVariable);
+        }
+
+        for(auto& L : variableLists)
+        {
+            for(auto& V : L)
+                addVariable(V);
+        }
+
+        return (variables);
+    };
+
+    for(auto& C : problem->nonlinearConstraints)
+    {
+        if(C->properties.functionConvexity != E_Convexity::Convex || C->valueLHS != SHOT_DBL_MIN)
+            continue;
+
+        auto variables = getNonlinearVariables(C->quadraticTerms,
+            { C->variablesInMonomialTerms, C->variablesInSignomialTerms, C->variablesInNonlinearExpression });
+
+        auto perspectiveSwitch = createSwitch(variables);
+
+        if(!perspectiveSwitch)
+            continue;
+
+        int binaryIndex = perspectiveSwitch->binary->getIndex();
+        std::pair<int, bool> binarySwitch(binaryIndex, perspectiveSwitch->isOffWhenOne);
+        perspectiveSwitch->areAllVariablesSwitched = true;
+
+        for(auto& T : C->linearTerms)
+        {
+            int variableIndex = T->variable->getIndex();
+
+            if(variableIndex == binaryIndex
+                || std::any_of(variables.begin(), variables.end(),
+                    [&](const VariablePtr& V) { return (V->getIndex() == variableIndex); }))
+            {
+                continue;
+            }
+
+            auto variableOffValues = offValues.find(variableIndex);
+
+            if(variableOffValues == offValues.end() || variableOffValues->second.count(binarySwitch) == 0)
+            {
+                perspectiveSwitch->areAllVariablesSwitched = false;
+                continue;
+            }
+
+            perspectiveSwitch->linearVariables.push_back(T->variable);
+            perspectiveSwitch->linearOffValues.push_back(variableOffValues->second[binarySwitch]);
+        }
+
+        perspectiveSwitches.emplace(C->getIndex(), *perspectiveSwitch);
+    }
+
+    // A convex nonlinear objective function that is minimized, whose cuts bound the objective variable of the MIP
+    // solver, which is not switched off
+    auto objective = problem->objectiveFunction;
+
+    if(objective->properties.isMinimize && objective->properties.convexity == E_Convexity::Convex
+        && objective->properties.classification > E_ObjectiveFunctionClassification::Quadratic)
+    {
+        std::vector<VariablePtr> variables;
+
+        if(auto nonlinearObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objective))
+        {
+            variables = getNonlinearVariables(nonlinearObjective->quadraticTerms,
+                { nonlinearObjective->variablesInMonomialTerms, nonlinearObjective->variablesInSignomialTerms,
+                    nonlinearObjective->variablesInNonlinearExpression });
+        }
+        else if(auto quadraticObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(objective))
+        {
+            variables = getNonlinearVariables(quadraticObjective->quadraticTerms, { });
+        }
+
+        if(auto perspectiveSwitch = createSwitch(variables))
+            perspectiveSwitches.emplace(-1, *perspectiveSwitch);
+    }
+
+    return (static_cast<int>(perspectiveSwitches.size()));
+}
 
 void DualSolver::addDualSolutionCandidate(DualSolution solution)
 {
