@@ -731,6 +731,35 @@ void MIPSolverBase::warnToleranceNotAccepted(const std::string& settingName, con
     toleranceSettingsWarned.insert(settingName);
 }
 
+bool MIPSolverBase::canCreateIntegerCut(const IntegerCut& integerCut)
+{
+    double minimumLowerBound = env->settings->getSetting<double>("Model.Variables.Integer.MinimumLowerBound");
+    double maximumUpperBound = env->settings->getSetting<double>("Model.Variables.Integer.MaximumUpperBound");
+
+    for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
+    {
+        auto VAR = env->reformulatedProblem->getVariable(integerCut.variableIndexes[i]);
+        int variableValue = integerCut.variableValues[i];
+
+        if(variableValue < VAR->lowerBound || variableValue > VAR->upperBound)
+            return (false);
+
+        // A variable at a bound is in the cut without a big-M
+        if(integerCut.areAllVariablesBinary || variableValue == VAR->lowerBound || variableValue == VAR->upperBound)
+            continue;
+
+        if(VAR->lowerBound < minimumLowerBound || VAR->upperBound > maximumUpperBound)
+        {
+            env->output->outputDebug(fmt::format(
+                "        Integer cut not added: variable {} has the bounds [{}, {}], which give no usable big-M.",
+                VAR->name, VAR->lowerBound, VAR->upperBound));
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 bool MIPSolverBase::isDualBoundAvailable(E_ProblemSolutionStatus status, bool isMIP)
 {
     switch(status)

@@ -354,9 +354,15 @@ in this codebase — add to this list as you find more.
   `routingdelay_proj` infeasible.
 - Look for `Removing the artificial bounds of variable` in the debug log.
   Artificial bounds (e.g. `[-1000,1000]` for an unbounded integer variable
-  from AMPL) are removed when a dual solution is at one, and an integer cut
-  for such a variable then has a big-M of about `1e50` (rows `IC*_2`/`IC*_3`
-  in `dualiter*_problem.lp`), which Cbc may report as infeasible. A bound that
+  from AMPL) are removed when a dual solution is at one. An integer cut for
+  such a variable would then have a big-M of about `1e50` (rows `IC*_2`/`IC*_3`
+  in `dualiter*_problem.lp`), with which Cbc and CPLEX reported the dual
+  problem infeasible, so `MIPSolverBase::canCreateIntegerCut` skips the cut
+  when a variable that is not at a bound has bounds beyond
+  `Model.Variables.Integer.MinimumLowerBound`/`MaximumUpperBound` (debug
+  message `Integer cut not added: ... no usable big-M`). Cuts created
+  before the removal keep their big-M, and with it the artificial bound of
+  the variable for the combinations they exclude. A bound that
   presolve has tightened from the constraints is no longer artificial, but
   until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
   original problem, so the bounds were removed at a valid bound. This gave

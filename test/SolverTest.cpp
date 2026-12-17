@@ -4932,6 +4932,30 @@ bool TestIntegerBilinearTermArtificialBounds()
         passed = false;
     }
 
+    // An integer cut for i at a value that is not at a bound needs a big-M from the bounds of i, which is only usable
+    // while i has its artificial upper bound. With some MIP solvers, the dual problem has had a solution there, so the
+    // artificial bounds have already been removed.
+    IntegerCut integerCut;
+    integerCut.variableIndexes = { 2, 3 };
+    integerCut.variableValues = { 0, 3 };
+
+    if(variableI->properties.hasArtificialUpperBound && !env->dualSolver->MIPSolver->createIntegerCut(integerCut))
+    {
+        std::cout << "The integer cut for i = 0 and j = 3 was not created with the artificial bounds of i.\n";
+        passed = false;
+    }
+
+    env->dualSolver->removeArtificialBounds({ variableI });
+
+    if(env->dualSolver->MIPSolver->createIntegerCut(integerCut))
+    {
+        std::cout << "The integer cut for i = 0 and j = 3 was created after the artificial bounds of i were removed, "
+                     "with a big-M from the bounds "
+                  << env->reformulatedProblem->getVariable(2)->lowerBound << " and "
+                  << env->reformulatedProblem->getVariable(2)->upperBound << ".\n";
+        passed = false;
+    }
+
     return passed;
 }
 

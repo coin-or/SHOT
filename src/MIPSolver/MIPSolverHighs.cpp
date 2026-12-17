@@ -1560,15 +1560,8 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
     int numConstraintsBefore = highsInstance.getNumRow();
     int rowIndex = highsInstance.getNumRow();
 
-    // Verify that no integer values are outside of variable bounds
-    for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
-    {
-        auto VAR = env->reformulatedProblem->getVariable(integerCut.variableIndexes[i]);
-        int variableValue = integerCut.variableValues[i];
-
-        if(variableValue < VAR->lowerBound || variableValue > VAR->upperBound)
-            return (false);
-    }
+    if(!canCreateIntegerCut(integerCut))
+        return (false);
 
     try
     {
