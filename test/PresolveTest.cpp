@@ -1137,17 +1137,17 @@ bool presolveFoldFixedVariablesTest()
 
         constant->finalize();
 
-        // x is fixed in the copy, since finalizing the problem replaces fixed variables in the expressions
-        auto copy = constant->createPresolveCopy();
-        copy->setVariableBounds(0, 0.5, 0.5);
-        int contradictionsBefore = copy->numberOfBoundContradictions;
-        result = copy->applyPresolveEdits({ PresolveEdit::foldFixedVariable(0) });
+        // x is fixed in the constantCopy, since finalizing the problem replaces fixed variables in the expressions
+        auto constantCopy = constant->createPresolveCopy();
+        constantCopy->setVariableBounds(0, 0.5, 0.5);
+        int contradictionsBefore = constantCopy->numberOfBoundContradictions;
+        result = constantCopy->applyPresolveEdits({ PresolveEdit::foldFixedVariable(0) });
         // The expression is a constant only after the edits, so the contradiction is not one of the folding edit
         passed = hasStatuses(result, { isNonlinear ? S::Applied : S::Infeasible }, "constant " + kind + " constraint")
             && passed;
 
-        if(!result.isInfeasible || copy->numberOfBoundContradictions != contradictionsBefore + 1
-            || getConstraint(copy, "fulfilled") || !getConstraint(copy, "violated"))
+        if(!result.isInfeasible || constantCopy->numberOfBoundContradictions != contradictionsBefore + 1
+            || getConstraint(constantCopy, "fulfilled") || !getConstraint(constantCopy, "violated"))
         {
             std::cout << "  The " << kind << " constraint left without variables is not checked.\n";
             passed = false;
