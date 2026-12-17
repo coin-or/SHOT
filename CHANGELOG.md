@@ -18,93 +18,48 @@ for how to add entries. Changes in versions before 2.0 are described in the
   instead of 4, which is now `SCIP`. Code that compares the value of the used
   MIP solver with 4 uses the name instead ([#342]).
 - The bound tightening settings are in a group `Presolve` of their own instead
-  of `Model.BoundTightening`, since bound tightening is now the first part of
-  a presolve: `Model.BoundTightening.FeasibilityBased.*` is
-  `Presolve.FeasibilityBased.*`, with `MaxIterations` renamed to
-  `MaxPasses`, and `Model.BoundTightening.InitialPOA.*` is
-  `Presolve.InitialPOA.*`. An old name is not accepted, as for other unknown
-  settings, and the message names the new one ([#375], [#378]).
+  of `Model.BoundTightening`: `Model.BoundTightening.FeasibilityBased.*` is
+  `Presolve.FeasibilityBased.*`, with `MaxIterations` renamed to `MaxPasses`,
+  and `Model.BoundTightening.InitialPOA.*` is `Presolve.InitialPOA.*`. An old
+  name is rejected as an unknown setting, and the message names the new one
+  ([#375], [#378]).
 
 ### Added
 
 - Presolve reduces a copy of the original problem in rounds, up to
-  `Presolve.MaxRounds`, which are repeated while a round changes the problem.
-  The problem given by the user keeps all its constraints, so solutions are
-  still checked against them. Fixed variables are replaced by their values in
-  the nonlinear terms, e.g., `x*y` with `x = 2` becomes `2*y`, and the
-  constraints and the objective function are classified again
-  (`Presolve.FoldFixedVariables.Use`). Constraints and constraint sides that
-  the variable bounds imply are removed, e.g., the lower side of a convex
-  constraint `L <= f(x) <= U`, which then becomes convex
-  (`Presolve.RedundantConstraints.Use`). A structural reduction needs a
-  margin of `Presolve.Tolerance.Absolute + Presolve.Tolerance.Relative *
-  |bound|`, since the interval values are not rounded outwards. An equality
-  is removed if its function stays within this margin of the right-hand side
-  over the bounds, e.g., if all its variables are fixed ([#387]). The
-  presolve report and `PresolveSummary` show what each round changed
-  ([#379], [#407]).
-- Presolve tightens big-M coefficients of binary variables in one-sided
-  nonlinear constraints `g(x) + a*z <= U`, where `z` is only in the linear
-  terms, to what the bounds of `g` allow, e.g., `g + 8*z <= 10` with `g <= 6`
-  becomes `g + 4*z <= 6`; a value of `z` that leaves no room for `g` fixes `z`
-  to the other value (`Presolve.BigM.Use`). The MIP solver cannot do this for
-  nonlinear constraints, since it only sees their linearizations ([#380],
-  [#407]).
-- Presolve substitutes a variable defined by a linear equality with one other
-  variable, `x = a*y + b`, if one of them is in a nonlinear term, e.g.,
-  `x*y` with `x = 2*y + 1` becomes `2*y^2 + y`, and removes the equality
-  (`Presolve.ProportionalVariables.Use`). An integer variable is only
-  substituted with integer `a` and `b`, and `|a|`, also composed along a chain
-  of substitutions, is limited by `Presolve.ProportionalVariables.MaxFactor`.
-  A variable in a monomial or signomial term is not substituted, since the
-  term would become an expression whose convexity SHOT may not show. The
-  solution gets values for the substituted variables from the equalities
-  ([#381], [#407]).
-- Presolve fixes a variable at a bound if moving it there keeps every
-  constraint fulfilled and does not make the objective worse, which the signs
-  of the interval derivatives over the variable bounds show, e.g., `x` in
-  `min x + y` with `x*y <= 4`, `x` in `[1, 3]` and `y` in `[0, 5]` is fixed to
-  1 (`Presolve.Monotonicity.Use`). Fixings that only keep one optimal
-  solution, e.g., of a variable not in the objective, are used with
-  `Presolve.DualReductions` 2, the default, and those that keep every optimal
-  solution with 1. The problem given by the user only gets the bounds from
-  before the first such fixing, which hold for every feasible point
-  ([#382], [#407]).
-- Presolve substitutes a continuous variable defined by a nonlinear equality,
-  e.g., `t = x^2 + y^2`, in the linear terms of the other constraints and the
-  objective, and removes the equality (`Presolve.Substitution.Use`). The
-  variable may only be in linear terms, the values of its definition over the
-  bounds have to be within the bounds of the variable, and no convex
-  constraint or objective may become nonconvex: `t <= 4` gives the convex
-  `x^2 + y^2 <= 4`, but `t >= 1` is kept. `Presolve.Substitution.MaxGrowth`
-  limits the terms and expression nodes added by copying the definition. It
-  is not used when a `BoundTightening` or `HyperplaneSelection` callback is
-  active, since a bound or cut on the variable could not be translated. The
-  solution gets values for the substituted variables from the equalities
-  ([#383], [#407]).
-- Optimality-based bound tightening solves its LP problems in parallel
-  threads with `Presolve.Parallel`, each thread with its own instance of the
-  MIP solver, and `Presolve.Threads` threads (0: the number of hardware
-  threads). The LP problems are solved in batches of one per thread, so an LP
-  problem does not see the bounds tightened in its own batch, but the bounds
-  are the same in every run with the same number of threads. Each instance
-  uses `Dual.MIP.NumberOfThreads` threads, or one if it is 0. The log sinks
-  are thread-safe, and a console sink given to `Solver` gets the messages one
-  at a time ([#385]).
+  `Presolve.MaxRounds`, while the problem given by the user keeps all its
+  constraints and only gets the tightened bounds. After bound tightening, a
+  round
+  - replaces fixed variables by their values and removes constraints,
+    constraint sides and equalities that the variable bounds imply
+    (`Presolve.FoldFixedVariables.Use`, `Presolve.RedundantConstraints.Use`;
+    [#379], [#387]),
+  - tightens big-M coefficients of binary variables in nonlinear constraints
+    (`Presolve.BigM.Use`; [#380]),
+  - substitutes variables defined by a linear equality with one other variable
+    (`Presolve.ProportionalVariables.Use`; [#381]) or by a nonlinear equality
+    (`Presolve.Substitution.Use`; [#383]),
+  - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
+    [#382]).
+
+  Reductions that keep only optimal solutions, instead of every feasible
+  point, are limited by `Presolve.DualReductions`. The solution gets values for
+  the eliminated variables ([#407]).
+- Optimality-based bound tightening solves its LP problems in parallel threads
+  with `Presolve.Parallel` and `Presolve.Threads`, each thread with its own
+  instance of the MIP solver. The bounds only depend on the number of threads
+  ([#385]).
 - A callback at the new location `Presolve` (`PresolveContext`,
-  `SHOTpy.CallbackLocation.Presolve`) is called in each round of the presolve
-  reductions, after SHOT's own reductions, and can reduce the presolved
-  problem: tighten bounds, fix a variable, remove a constraint or one of its
-  sides, add a linear constraint and substitute a variable by an affine
-  function of another. The actions are applied as presolve edits, with the
-  same checks as SHOT's reductions, and a guarantee
-  (`E_PresolveReductionClass`, `SHOTpy.PresolveReductionClass`) says whether
-  an action keeps every feasible point or only every or one optimal solution,
-  which `Presolve.DualReductions` has to allow. A fixing that differs from
-  one made before in the round, e.g., by another callback, or of a
-  semicontinuous or semi-integer variable, is an error. `PresolveStep` has the
-  number of added constraints, and `SHOTpy.ConstraintSide` names the sides of
-  a constraint ([#386]).
+  `SHOTpy.CallbackLocation.Presolve`) can reduce the presolved problem in each
+  round: tighten bounds, fix variables, remove constraints or their sides, add
+  linear constraints and substitute variables. Each action states whether it
+  keeps every feasible point or only optimal solutions, which
+  `Presolve.DualReductions` has to allow ([#386], [#413]).
+- `getPresolvedProblem()` and `getPresolveSummary()`, in C++ and SHOTpy, give
+  the problem after presolve and what each presolve step did. Variables and
+  constraints can be protected from presolve with `setPresolveProtected()`.
+  Callbacks get the values of eliminated variables, and their cuts and bounds
+  on them are translated ([#373], [#376], [#377]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -245,58 +200,19 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tighter, e.g., facility location and process synthesis problems written with
   big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
   turns this off ([#417]).
-- `Solver::getPresolvedProblem()` and `CallbackContext::getPresolvedProblem()`
-  in C++, and `Solver.getPresolvedProblem()` and the callback property
-  `presolvedProblem` in SHOTpy, give the problem after presolve, which is the
-  one that is reformulated, or none when presolve is skipped since a
-  reformulated problem is given. Presolve today only tightens bounds, which it
-  does in the original problem, so this is still the original problem
-  ([#373]).
-- Variables and constraints can be protected from presolve, before
-  `setProblem()`, with `Problem::setVariablePresolveProtected()`,
-  `Variable::setPresolveProtected()` and
-  `NumericConstraint::setPresolveProtected()` in C++, and the same methods in
-  SHOTpy. Presolve never eliminates a protected variable, but still tightens
-  its bounds, and never removes, or changes the terms of, a protected
-  constraint. The callbacks get the values of variables that presolve has
-  eliminated in the points SHOT makes, and hyperplanes and bounds on them are
-  translated to the variables that replaced them; see the "Presolve" section
-  of `docs/Callbacks.md` ([#377]).
-- `Solver::getPresolveSummary()` in C++ and `Solver.getPresolveSummary()` in
-  SHOTpy give the steps of presolve on the original and the reformulated
-  problem, with the variables each step tightened, its passes or LP problems,
-  its time and why it stopped early, and the objective bounds after presolve.
-  The solution statistics have the time of presolve as `presolveTime` ([#376]).
 
 ### Changed
 
-- Presolve changes a copy of the problem, the presolved problem, instead of
-  the problem given by the user, which keeps all its constraints and gets the
-  bounds that presolve tightens. `getPresolvedProblem()`, and the problem of
-  the `BoundTightening` callback for the original problem, is this copy,
-  except when the MIP solver solves the problem directly. Its time is part of
-  the time of presolve, and `PresolveSummary` has it as `copyTime`. Rounds of
-  optimality-based bound tightening after the first are not started once SHOT
-  has been terminated, e.g., by a callback ([#377]).
-- The "Bound tightening" section of the output is a "Presolve" section with a
-  table for the original and the reformulated problem: one row for each step,
-  with the tightened variables, the passes or LP problems and the time. In the
-  timing report, and in the times of an OSrL file, `bound tightening` is
-  `presolve` (`Presolve`, with `PresolveInitialPOA`, `PresolveOBBTOriginal`,
-  `PresolveOBBTReformulated`, `PresolveFBBTOriginal` and
-  `PresolveFBBTReformulated`), and bound tightening after the primal bound has
-  improved is `bound tightening during the solution`
-  (`BoundTighteningDuringSolution`) instead of a part of it ([#376]).
-- The presolve report shows, for the original and the reformulated problem,
-  what each technique changed over all its steps, e.g., `4 variables
-  tightened` or `1 constraint removed`, the techniques that changed nothing,
-  why a technique stopped early, and the objective bounds. The table with one
-  row for each step is shown with `Output.Console.LogLevel=1`. The problem
-  instance report has a **Presolved** column. The initial polyhedral outer
-  approximation is a presolve step (`InitialPOA`) with the linear constraints
-  it added (`numberOfAddedLinearizations`) and the problems it solved
-  (`numberOfDirectionalSolves`). `numberOfTightenedVariables` of a step also
-  counts variables that an earlier step has already tightened ([#391]).
+- Presolve changes a copy of the problem instead of the problem given by the
+  user. The `BoundTightening` callback for the original problem gets this
+  copy, except when the MIP solver solves the problem directly ([#377]).
+- The "Bound tightening" section of the output is a "Presolve" section that
+  shows what each technique changed, with a table of the steps at
+  `Output.Console.LogLevel=1`, and the problem instance report has a
+  **Presolved** column. In the timing report and the times of an OSrL file,
+  `bound tightening` is `presolve` (`Presolve`, `PresolveFBBTOriginal`, ...),
+  and bound tightening during the solution is `BoundTighteningDuringSolution`
+  ([#376], [#391]).
 - The output of bound tightening is one line for each method, with the number
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the
@@ -325,12 +241,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   instead of 22 s. An optimal solution of the scaled problem that is not
   feasible or optimal in the original one is solved further without scaling
   ([#359]).
-- Feasibility-based bound tightening only uses a constraint again in a later
-  pass if the bounds of one of its variables have changed since it was last
-  used, since it would give the same bounds otherwise. The bounds and the
-  number of passes are the same, but a contradiction is only counted once.
-  E.g., five passes over a million constraints take 1.3 s instead of reaching
-  the time limit of 2 s ([#390]).
+- Presolve is faster on large problems: feasibility-based bound tightening
+  only uses a constraint again when the bounds of its variables have changed,
+  and the reductions are applied with fewer passes over the problem ([#388],
+  [#389], [#390], [#392], [#393], [#394], [#412]).
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
@@ -375,22 +289,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   handled as the exponential function everywhere, e.g., by the relaxations.
   Before, the LP relaxation of optimality-based bound tightening left out its
   constraint ([#361]).
-- With `Model.Reformulation.ObjectiveFunction.EpigraphStrategy` set to an
-  objective function, presolve substitutes the variable of an epigraph-shaped
-  objective instead of the reformulation, e.g., `min t` with `t >= f(x)`
-  becomes `min f(x)`. The variable may also be in other terms of the
-  objective, but in no other constraint, and the constraint has to bound it
-  from the side the objective moves it to. Since feasible points with
-  `t > f(x)` are removed, this needs `Presolve.Substitution.Use` and
-  `Presolve.DualReductions` other than 0. The report shows it as a
-  substitution in presolve, and it is no longer counted in
-  `TotalNumberOfReformulations` in the OSrL results ([#384]).
-- Presolve is also performed for a problem that the MIP solver solves
-  directly, e.g., an LP, MILP or MIQCQP problem, with feasibility-based bound
-  tightening and the reductions. Before, it was skipped. The reductions keep
-  such a problem one that the MIP solver solves directly.
-  `Presolve.OptimalityBased.Use` is not recommended for such a problem, also
-  when it is nonconvex, since it mostly costs time there ([#384], [#407]).
+- Presolve substitutes the variable of an epigraph-shaped objective, e.g.,
+  `min t` with `t >= f(x)` becomes `min f(x)`, instead of the reformulation,
+  when `Model.Reformulation.ObjectiveFunction.EpigraphStrategy` is set to an
+  objective function. It is no longer counted in `TotalNumberOfReformulations`
+  ([#384]).
+- Problems that the MIP solver solves directly, e.g., MILP or MIQCQP problems,
+  are also presolved. Before, presolve was skipped for them ([#384], [#407]).
 
 ### Fixed
 
@@ -404,16 +309,6 @@ for how to add entries. Changes in versions before 2.0 are described in the
   so SHOT, SHOTpy and the tests run there without changing `PATH`. Building
   SHOTpy failed since Python does not search `PATH` for the DLLs of an
   extension module ([#414]).
-- Presolve no longer fixes variables by monotonicity when a
-  `HyperplaneSelection` callback is active, since its cuts are constraints
-  that presolve does not know of. If the callback is registered after
-  `setProblem()`, `solveProblem()` presolves the problem again. Before, e.g.,
-  a cut x >= 2 on min x with x fixed at 0 made the problem infeasible
-  ([#384]).
-- Substitution in presolve keeps a bound that another reduction has moved
-  from a removed constraint or variable, e.g., the bound of a variable
-  substituted by a proportional one. Before, the substituted definition could
-  violate it, and the dual bound was wrong ([#384]).
 - A solution reported instead of an incumbent that only fulfils the looser
   primal tolerances ([#265]) also has to be integral to
   `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
@@ -422,9 +317,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   with an objective value better than the optimum ([#380]). Such an
   incumbent is now also replaced, if a solution integral to the tolerance is
   within the gap tolerances of it ([#381]).
-- The time of bound tightening in the timing report included only the time
-  until the first feasibility-based bound tightening had ended, which stopped
-  the timer, and could be less than the time of its own parts ([#376]).
+- The time of bound tightening in the timing report could be less than the
+  time of its own parts, since the first feasibility-based bound tightening
+  stopped the timer ([#376]).
 - A GAMS NLP solver used for the fixed-integer NLP problems keeps the variable
   bounds from SHOT's bound tightening after the first problem, instead of
   falling back to the bounds of the GAMS model ([#332]).
@@ -975,8 +870,8 @@ Changes since SHOT 1.1.
 [#317]: https://github.com/coin-or/SHOT/pull/317
 [#318]: https://github.com/coin-or/SHOT/pull/318
 [#323]: https://github.com/coin-or/SHOT/pull/323
-[#325]: https://github.com/coin-or/SHOT/pull/325
 [#324]: https://github.com/coin-or/SHOT/pull/324
+[#325]: https://github.com/coin-or/SHOT/pull/325
 [#330]: https://github.com/coin-or/SHOT/pull/330
 [#331]: https://github.com/coin-or/SHOT/pull/331
 [#332]: https://github.com/coin-or/SHOT/pull/332
@@ -1010,6 +905,27 @@ Changes since SHOT 1.1.
 [#370]: https://github.com/coin-or/SHOT/pull/370
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
+[#373]: https://github.com/coin-or/SHOT/pull/373
+[#375]: https://github.com/coin-or/SHOT/pull/375
+[#376]: https://github.com/coin-or/SHOT/pull/376
+[#377]: https://github.com/coin-or/SHOT/pull/377
+[#378]: https://github.com/coin-or/SHOT/pull/378
+[#379]: https://github.com/coin-or/SHOT/pull/379
+[#380]: https://github.com/coin-or/SHOT/pull/380
+[#381]: https://github.com/coin-or/SHOT/pull/381
+[#382]: https://github.com/coin-or/SHOT/pull/382
+[#383]: https://github.com/coin-or/SHOT/pull/383
+[#384]: https://github.com/coin-or/SHOT/pull/384
+[#385]: https://github.com/coin-or/SHOT/pull/385
+[#386]: https://github.com/coin-or/SHOT/pull/386
+[#387]: https://github.com/coin-or/SHOT/pull/387
+[#388]: https://github.com/coin-or/SHOT/pull/388
+[#389]: https://github.com/coin-or/SHOT/pull/389
+[#390]: https://github.com/coin-or/SHOT/pull/390
+[#391]: https://github.com/coin-or/SHOT/pull/391
+[#392]: https://github.com/coin-or/SHOT/pull/392
+[#393]: https://github.com/coin-or/SHOT/pull/393
+[#394]: https://github.com/coin-or/SHOT/pull/394
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
@@ -1025,25 +941,11 @@ Changes since SHOT 1.1.
 [#409]: https://github.com/coin-or/SHOT/pull/409
 [#410]: https://github.com/coin-or/SHOT/pull/410
 [#411]: https://github.com/coin-or/SHOT/pull/411
+[#412]: https://github.com/coin-or/SHOT/pull/412
+[#413]: https://github.com/coin-or/SHOT/pull/413
 [#414]: https://github.com/coin-or/SHOT/pull/414
 [#417]: https://github.com/coin-or/SHOT/pull/417
 [#418]: https://github.com/coin-or/SHOT/pull/418
-[#373]: https://github.com/coin-or/SHOT/pull/373
-[#375]: https://github.com/coin-or/SHOT/pull/375
-[#376]: https://github.com/coin-or/SHOT/pull/376
-[#377]: https://github.com/coin-or/SHOT/pull/377
-[#378]: https://github.com/coin-or/SHOT/pull/378
-[#379]: https://github.com/coin-or/SHOT/pull/379
-[#380]: https://github.com/coin-or/SHOT/pull/380
-[#381]: https://github.com/coin-or/SHOT/pull/381
-[#382]: https://github.com/coin-or/SHOT/pull/382
-[#383]: https://github.com/coin-or/SHOT/pull/383
-[#384]: https://github.com/coin-or/SHOT/pull/384
-[#385]: https://github.com/coin-or/SHOT/pull/385
-[#386]: https://github.com/coin-or/SHOT/pull/386
-[#387]: https://github.com/coin-or/SHOT/pull/387
-[#390]: https://github.com/coin-or/SHOT/pull/390
-[#391]: https://github.com/coin-or/SHOT/pull/391
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
