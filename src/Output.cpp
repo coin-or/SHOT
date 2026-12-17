@@ -51,6 +51,10 @@ Output::Output()
 
     // The maximum level of logging to use by all sinks
     logger->set_level(spdlog::level::info);
+
+    // Warnings and errors are written at once, e.g., to the log file, so that the reason why a call failed is there
+    // when it returns, and not only when the solver is destroyed
+    logger->flush_on(spdlog::level::warn);
 }
 
 Output::~Output() = default;
@@ -186,6 +190,7 @@ void Output::setFileSink(std::string filename)
     logger = std::make_shared<spdlog::logger>("multi_sink", sinks.begin(), sinks.end());
 
     logger->set_pattern("%v");
+    logger->flush_on(spdlog::level::warn);
 }
 
 int OutputStream::overflow(int c)

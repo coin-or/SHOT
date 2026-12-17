@@ -91,8 +91,12 @@ static CppADErrorHandlerRegistrar cppad_error_handler_registrar;
 #include "../Tasks/TaskPerformBoundTightening.h"
 #include "../Tasks/TaskReformulateProblem.h"
 
+#include <cstdio>
 #include <map>
 #include <unordered_set>
+
+#include "spdlog/details/null_mutex.h"
+#include "spdlog/sinks/base_sink.h"
 
 #ifdef HAS_STD_FILESYSTEM
 #include <filesystem>
@@ -151,6 +155,85 @@ SHOTPY_REJECT_NONE(SHOT::Environment)
 namespace SHOT
 {
 namespace py = pybind11;
+
+// Writes the console output of SHOT to Python's sys.stdout instead of the C stdout, so that it is shown where the
+// output of Python is. A Jupyter kernel on Windows does not show what is written to the C stdout, e.g., the error that
+// makes setProblem() return False. sys.stdout is looked up for each message, so that redirecting it, e.g., with
+// contextlib.redirect_stdout, also redirects the output of SHOT. The output is written from the threads of the MIP
+// solver while solveProblem() has released the GIL, so the GIL is acquired for each message and serializes the
+// writes. The sink takes no lock of its own, which would deadlock with a thread that holds the GIL, e.g., in a
+// callback, and writes to the log while another thread waits for the GIL with the lock.
+class PythonStdoutSink : public spdlog::sinks::base_sink<spdlog::details::null_mutex>
+{
+protected:
+    void sink_it_(const spdlog::details::log_msg& message) override
+    {
+        spdlog::memory_buf_t formatted;
+        formatter_->format(message, formatted);
+
+        if(isPythonAvailable())
+        {
+            py::gil_scoped_acquire gil;
+
+            try
+            {
+                auto output = py::module_::import("sys").attr("stdout");
+
+                // Without sys.stdout, e.g., in pythonw, the output goes to the C stdout as before
+                if(!output.is_none())
+                {
+                    auto text = py::reinterpret_steal<py::str>(
+                        PyUnicode_DecodeUTF8(formatted.data(), static_cast<Py_ssize_t>(formatted.size()), "replace"));
+
+                    if(!text)
+                        throw py::error_already_set();
+
+                    output.attr("write")(text);
+                    return;
+                }
+            }
+            catch(const std::exception&)
+            {
+                // E.g., a closed sys.stdout; an exception must not leave the logging of SHOT
+            }
+        }
+
+        std::fwrite(formatted.data(), 1, formatted.size(), stdout);
+    }
+
+    void flush_() override
+    {
+        if(isPythonAvailable())
+        {
+            py::gil_scoped_acquire gil;
+
+            try
+            {
+                auto output = py::module_::import("sys").attr("stdout");
+
+                if(!output.is_none())
+                    output.attr("flush")();
+            }
+            catch(const std::exception&)
+            {
+            }
+        }
+
+        std::fflush(stdout);
+    }
+
+private:
+    // A solver can be destroyed, and write its last messages, while the interpreter shuts down, when the GIL can no
+    // longer be acquired
+    static bool isPythonAvailable()
+    {
+#if PY_VERSION_HEX >= 0x030D0000
+        return (Py_IsInitialized() && !Py_IsFinalizing());
+#else
+        return (Py_IsInitialized() && !_Py_IsFinalizing());
+#endif
+    }
+};
 
 // Forward declarations for operator overloads
 NonlinearExpressionPtr wrapInExpression(VariablePtr var);
@@ -3176,9 +3259,15 @@ PYBIND11_MODULE(SHOTpy, m)
 
     // ===== Solver Class =====
     solverClass
-        .def(py::init(),
+        .def(py::init(
+                 []()
+                 {
+                     auto solver = std::make_unique<Solver>();
+                     solver->getEnvironment()->output->setConsoleSink(std::make_shared<PythonStdoutSink>());
+                     return (solver);
+                 }),
             "Create a solver with the default settings. A problem is created for it with Problem(solver), or read\n"
-            "from a file with setProblem(filename)")
+            "from a file with setProblem(filename). The log of the solver is written to sys.stdout")
         .def("getEnvironment", &Solver::getEnvironment,
             "The environment of the solver, which holds its settings, results and problems. A problem is created\n"
             "in it with Problem(solver)")
