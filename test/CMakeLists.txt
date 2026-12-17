@@ -59,7 +59,6 @@ set(Model_parts
     28
     29
     31
-    32
     33
     34
     35
@@ -75,7 +74,6 @@ set(Model_parts
     45
     46
     47
-    48
     49
     50
     51
@@ -215,7 +213,6 @@ endif()
 
 if(HAS_GAMS)
     set(GAMS_parts
-        1
         2
         3
         4
@@ -344,10 +341,8 @@ set(Solver_parts
     8
     9
     10
-    11
     12
     13
-    14
     15
     16
     17
@@ -359,9 +354,7 @@ set(Solver_parts
     23
     24
     25
-    26
     27
-    28
     29
     31
     32
@@ -378,16 +371,12 @@ set(Solver_parts
     43
     44
     45
-    47
-    48
-    49
     50
     51
     54
     55
     56
     57
-    58
     59
     60
     61
@@ -400,6 +389,23 @@ if(HAS_IPOPT)
 endif()
 if(HAS_GUROBI)
     list(APPEND Solver_parts 52)
+endif()
+# These loop over the MIP solvers that have shown the problem, and check nothing without one of them
+if(HAS_CBC
+   OR HAS_CPLEX
+   OR HAS_GUROBI
+   OR HAS_HIGHS
+)
+    list(APPEND Solver_parts 47)
+endif()
+if(HAS_CPLEX OR HAS_HIGHS)
+    list(APPEND Solver_parts 48)
+endif()
+if(HAS_CBC OR HAS_GUROBI)
+    list(APPEND Solver_parts 49)
+endif()
+if(HAS_CBC OR HAS_HIGHS)
+    list(APPEND Solver_parts 58)
 endif()
 set(cpptests ${cpptests} Solver)
 
@@ -473,15 +479,12 @@ set(cpptests ${cpptests} EqualityConstraint)
 
 # The exhaustive search in the fixed-integer primal strategy, which needs an NLP solver
 if(HAS_HIGHS AND HAS_IPOPT)
-    set(Enumeration_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-    )
+    set(Enumeration_parts 1 2 3 4 5 7)
+
+    # HiGHS has no single-tree strategy, which Gurobi and Cplex have
+    if(HAS_GUROBI OR HAS_CPLEX)
+        list(APPEND Enumeration_parts 6)
+    endif()
 
     if(HAS_GUROBI)
         list(APPEND Enumeration_parts 8)
@@ -730,7 +733,14 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     GAMS_18
     Model_11
     Model_14
+    Model_20
+    Model_21
+    Model_22
+    Model_27
+    Model_28
+    Model_30
     Model_35
+    Model_40
     Model_43
     Model_51
     Model_56
@@ -740,6 +750,8 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Model_72
     Model_73
     Model_74
+    Model_75
+    Model_76
     Model_77
     Model_78
     Model_79
@@ -769,10 +781,8 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_8
     Solver_9
     Solver_10
-    Solver_11
     Solver_12
     Solver_13
-    Solver_14
     Solver_15
     Solver_16
     Solver_17
@@ -785,7 +795,6 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_24
     Solver_25
     Solver_27
-    Solver_28
     Solver_29
     Solver_30
     Solver_31

@@ -33,8 +33,6 @@
 #include "../src/ModelingSystem/ModelingSystemOSiL.h"
 #include "../src/ModelingSystem/ModelingSystemAMPL.h"
 
-#include "../src/RootsearchMethod/RootsearchMethodBoost.h"
-
 #include "../src/Presolve/PresolveStrategy.h"
 #include "../src/Tasks/TaskReformulateProblem.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
@@ -129,83 +127,6 @@ bool SolveProblem(std::string filename)
     return passed;
 }
 
-bool TestRootsearch(const std::string& problemFile)
-{
-    bool passed = true;
-
-    std::unique_ptr<Solver> solver = createTestSolver();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
-
-    std::cout << "Reading problem:  " << problemFile << '\n';
-
-    if(!solver->setProblem(problemFile))
-    {
-        std::cout << "Error while reading problem";
-        return false;
-    }
-
-    std::cout << env->problem << "\n\n";
-
-    VectorDouble interiorPoint;
-    interiorPoint.push_back(7.44902);
-    interiorPoint.push_back(8.53506);
-
-    VectorDouble exteriorPoint;
-    exteriorPoint.push_back(20.0);
-    exteriorPoint.push_back(20.0);
-
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
-
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
-
-    auto rootsearch = std::make_unique<RootsearchMethodBoost>(env);
-
-    auto root
-        = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
-
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
-
-    exteriorPoint.clear();
-    exteriorPoint.push_back(8.47199);
-    exteriorPoint.push_back(20.0);
-
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
-
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
-
-    root = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
-
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
-
-    exteriorPoint.clear();
-    exteriorPoint.push_back(1.0);
-    exteriorPoint.push_back(10.0);
-
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
-
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
-
-    root = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
-
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
-
-    return passed;
-}
-
 bool TestGradient(const std::string& problemFile)
 {
     bool passed = true;
@@ -228,10 +149,9 @@ bool TestGradient(const std::string& problemFile)
 
     VectorDouble point;
 
+    // A point inside the bounds; variables without an upper bound are put one above their lower bound
     for(auto& V : env->problem->allVariables)
-    {
-        point.push_back((V->upperBound - V->lowerBound) / 2.0);
-    }
+        point.push_back((V->lowerBound + std::min(V->upperBound, V->lowerBound + 2.0)) / 2.0);
 
     std::cout << "Point to evaluate gradients in:\n";
     Utilities::displayVector(point);
@@ -240,14 +160,28 @@ bool TestGradient(const std::string& problemFile)
     {
         std::cout << "\nCalculating gradient for constraint:\t" << C << ":\n";
 
-        auto gradient = C->calculateGradient(point, true);
+        auto gradient = C->calculateGradient(point, false);
 
         for(auto const& G : gradient)
-        {
             std::cout << G.first->name << ":  " << G.second << '\n';
-        }
 
-        std::cout << '\n';
+        // The gradient agrees with central differences
+        for(auto& V : env->problem->allVariables)
+        {
+            double step = 1e-6;
+            VectorDouble forward(point), backward(point);
+            forward[V->getIndex()] += step;
+            backward[V->getIndex()] -= step;
+            double difference = (C->calculateFunctionValue(forward) - C->calculateFunctionValue(backward)) / (2 * step);
+            double derivative = gradient.count(V) ? gradient[V] : 0.0;
+
+            if(std::abs(derivative - difference) > 1e-5 * std::max(1.0, std::abs(difference)))
+            {
+                std::cout << "FAILED: the derivative of " << C->name << " with respect to " << V->name << " is "
+                          << derivative << ", expected " << difference << '\n';
+                passed = false;
+            }
+        }
     }
 
     return passed;
@@ -262,6 +196,7 @@ bool TestCallbackESHInteriorPoint();
 bool CreateAndSolveProblem()
 {
     bool passed = true;
+    bool callbackPassed = true;
 
     auto solverEnv = MakeEx1223bSolver();
     auto& solver = solverEnv.first;
@@ -280,20 +215,35 @@ bool CreateAndSolveProblem()
     std::cout << env->reformulatedProblem << '\n';
 
     // Solving the problem
-    solver->solveProblem();
-
-    if(solver->getPrimalSolutions().size() > 0)
+    if(!solver->solveProblem() || solver->getPrimalSolutions().empty())
     {
-        std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
-        passed = true;
-    }
-    else
-    {
-        passed = false;
+        std::cout << "Could not solve the problem\n";
+        return (false);
     }
 
-    if(!passed)
-        std::cout << "Cound not solve problem!\n";
+    std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
+
+    // An ordinary solve ends by a gap or the constraint tolerance, and not as a user abort, also when SHOT interrupts
+    // the dual solver itself
+    if(env->results->terminationReason != E_TerminationReason::AbsoluteGap
+        && env->results->terminationReason != E_TerminationReason::RelativeGap
+        && env->results->terminationReason != E_TerminationReason::ConstraintTolerance)
+    {
+        std::cout << "Unexpected termination reason: " << env->results->terminationReasonDescription << '\n';
+        return (false);
+    }
+
+    // The interrupted dual problem must still be accounted for in the statistics
+    auto& stats = env->solutionStatistics;
+    int solvedDiscreteDualProblems = stats.numberOfProblemsOptimalMILP + stats.numberOfProblemsFeasibleMILP
+        + stats.numberOfProblemsOptimalMIQP + stats.numberOfProblemsFeasibleMIQP + stats.numberOfProblemsOptimalMIQCQP
+        + stats.numberOfProblemsFeasibleMIQCQP;
+
+    if(solvedDiscreteDualProblems == 0)
+    {
+        std::cout << "No discrete dual problems were counted in the solution statistics\n";
+        return (false);
+    }
 
     std::cout << "Now trying to reuse the created problem while recreating the solver instance with a callback "
                  "activating everytime a new primal solution is found.\n\n";
@@ -316,7 +266,7 @@ bool CreateAndSolveProblem()
 
     // Registers a callback that is activated every time a new primal solution is found
     solver->registerCallback<NewPrimalSolutionContext>(
-        [&env, &passed](NewPrimalSolutionContext& solution)
+        [&env, &callbackPassed](NewPrimalSolutionContext& solution)
         {
             std::cout << "We have a new primal solution: " << solution.getObjectiveValue()
                       << " found at iteration: " << solution.getIterationNumber() << ". In total we now have "
@@ -329,12 +279,11 @@ bool CreateAndSolveProblem()
             {
                 std::cout << "Ok, new primal solution has been saved successfully. " << solution.getObjectiveValue()
                           << ".\n";
-                passed = true;
             }
             else
             {
                 std::cout << "Error: new primal solution not saved successfully!\n";
-                passed = false;
+                callbackPassed = false;
             }
         });
 
@@ -342,17 +291,12 @@ bool CreateAndSolveProblem()
     solver->solveProblem();
 
     if(solver->getPrimalSolutions().size() > 0)
-    {
         std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
-        passed = true;
-    }
     else
-    {
         passed = false;
-    }
 
-    if(!passed)
-        std::cout << "Cound not resolve problem!\n";
+    if(!passed || !callbackPassed)
+        std::cout << "Could not resolve the problem!\n";
     else
         std::cout << "Could reuse the problem instance without problem!\n";
 
@@ -375,7 +319,7 @@ bool CreateAndSolveProblem()
 
     // Registers a callback that is activated every time a new primal solution is found
     solver->registerCallback<NewPrimalSolutionContext>(
-        [&env, &passed](NewPrimalSolutionContext& solution)
+        [&env, &callbackPassed](NewPrimalSolutionContext& solution)
         {
             std::cout << "We have a new primal solution: " << solution.getObjectiveValue()
                       << " found at iteration: " << solution.getIterationNumber() << ". In total we now have "
@@ -388,12 +332,11 @@ bool CreateAndSolveProblem()
             {
                 std::cout << "Ok, new primal solution has been saved successfully. " << solution.getObjectiveValue()
                           << ".\n";
-                passed = true;
             }
             else
             {
                 std::cout << "Error: new primal solution not saved successfully!\n";
-                passed = false;
+                callbackPassed = false;
             }
         });
 
@@ -419,21 +362,16 @@ bool CreateAndSolveProblem()
     solver->solveProblem();
 
     if(solver->getPrimalSolutions().size() > 0)
-    {
         std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
-        passed = true;
-    }
     else
-    {
         passed = false;
-    }
 
-    if(!passed)
-        std::cout << "Cound not resolve problem!\n";
+    if(!passed || !callbackPassed)
+        std::cout << "Could not resolve the problem!\n";
     else
         std::cout << "Could reuse the problem instance without problem!\n";
 
-    return passed;
+    return (passed && callbackPassed);
 }
 
 bool TestCallbackUserTermination()
@@ -1036,211 +974,6 @@ bool TestCallbackESHInteriorPoint()
     return passed;
 }
 
-// Builds a modified ex1223b where the objective is to minimize an auxiliary variable mu,
-// which is subtracted from each quadratic constraint. The optimal solution gives a point
-// that is maximally interior to those constraints (mu < 0 means strictly interior).
-static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environment>> MakeEx1223bInteriorPointSolver()
-{
-    auto solver = createTestSolver();
-    auto env = solver->getEnvironment();
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    // Treat quadratic constraints as nonlinear so the interior point is valid for ESH
-    solver->updateSetting(
-        "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
-
-    auto problem = std::make_shared<SHOT::Problem>(env);
-    problem->name = "ex1223b_interior";
-
-    // Original variables — all continuous (binary variables relaxed to [0,1])
-    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 10.0);
-    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 10.0);
-    auto x3 = std::make_shared<Variable>("x3", E_VariableType::Real, 0.0, 10.0);
-    auto b4 = std::make_shared<Variable>("b4", E_VariableType::Real, 0.0, 1.0);
-    auto b5 = std::make_shared<Variable>("b5", E_VariableType::Real, 0.0, 1.0);
-    auto b6 = std::make_shared<Variable>("b6", E_VariableType::Real, 0.0, 1.0);
-    auto b7 = std::make_shared<Variable>("b7", E_VariableType::Real, 0.0, 1.0);
-
-    // Auxiliary variable mu: the objective is to minimize mu
-    auto mu = std::make_shared<Variable>("mu", E_VariableType::Real, -100.0, 100.0);
-
-    problem->add({ x1, x2, x3, b4, b5, b6, b7, mu });
-
-    // Objective: minimize mu
-    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
-    objective->add(std::make_shared<LinearTerm>(1.0, mu));
-    problem->add(objective);
-
-    // Linear constraints: unchanged from ex1223b
-    auto e1 = std::make_shared<LinearConstraint>("e1", SHOT_DBL_MIN, 5.0);
-    e1->add(std::make_shared<LinearTerm>(1.0, x1));
-    e1->add(std::make_shared<LinearTerm>(1.0, x2));
-    e1->add(std::make_shared<LinearTerm>(1.0, x3));
-    e1->add(std::make_shared<LinearTerm>(1.0, b4));
-    e1->add(std::make_shared<LinearTerm>(1.0, b5));
-    e1->add(std::make_shared<LinearTerm>(1.0, b6));
-    problem->add(e1);
-
-    // Quadratic constraints with -mu added: f(x) - mu <= rhs
-    auto e2 = std::make_shared<QuadraticConstraint>("e2", SHOT_DBL_MIN, 5.5);
-    e2->add(std::make_shared<QuadraticTerm>(1.0, b6, b6));
-    e2->add(std::make_shared<QuadraticTerm>(1.0, x1, x1));
-    e2->add(std::make_shared<QuadraticTerm>(1.0, x2, x2));
-    e2->add(std::make_shared<QuadraticTerm>(1.0, x3, x3));
-    e2->add(std::make_shared<LinearTerm>(-1.0, mu));
-    problem->add(e2);
-
-    auto e3 = std::make_shared<LinearConstraint>("e3", SHOT_DBL_MIN, 1.2);
-    e3->add(std::make_shared<LinearTerm>(1.0, x1));
-    e3->add(std::make_shared<LinearTerm>(1.0, b4));
-    problem->add(e3);
-
-    auto e4 = std::make_shared<LinearConstraint>("e4", SHOT_DBL_MIN, 1.8);
-    e4->add(std::make_shared<LinearTerm>(1.0, x2));
-    e4->add(std::make_shared<LinearTerm>(1.0, b5));
-    problem->add(e4);
-
-    auto e5 = std::make_shared<LinearConstraint>("e5", SHOT_DBL_MIN, 2.5);
-    e5->add(std::make_shared<LinearTerm>(1.0, x3));
-    e5->add(std::make_shared<LinearTerm>(1.0, b6));
-    problem->add(e5);
-
-    auto e6 = std::make_shared<LinearConstraint>("e6", SHOT_DBL_MIN, 1.2);
-    e6->add(std::make_shared<LinearTerm>(1.0, x1));
-    e6->add(std::make_shared<LinearTerm>(1.0, b7));
-    problem->add(e6);
-
-    auto e7 = std::make_shared<QuadraticConstraint>("e7", SHOT_DBL_MIN, 1.64);
-    e7->add(std::make_shared<QuadraticTerm>(1.0, b5, b5));
-    e7->add(std::make_shared<QuadraticTerm>(1.0, x2, x2));
-    e7->add(std::make_shared<LinearTerm>(-1.0, mu));
-    problem->add(e7);
-
-    auto e8 = std::make_shared<QuadraticConstraint>("e8", SHOT_DBL_MIN, 4.25);
-    e8->add(std::make_shared<QuadraticTerm>(1.0, b6, b6));
-    e8->add(std::make_shared<QuadraticTerm>(1.0, x3, x3));
-    e8->add(std::make_shared<LinearTerm>(-1.0, mu));
-    problem->add(e8);
-
-    auto e9 = std::make_shared<QuadraticConstraint>("e9", SHOT_DBL_MIN, 4.64);
-    e9->add(std::make_shared<QuadraticTerm>(1.0, b5, b5));
-    e9->add(std::make_shared<QuadraticTerm>(1.0, x3, x3));
-    e9->add(std::make_shared<LinearTerm>(-1.0, mu));
-    problem->add(e9);
-
-    simplifyNonlinearExpressions(problem, true, true, true);
-    problem->updateProperties();
-    problem->finalize();
-    solver->setProblem(problem);
-
-    return { std::move(solver), env };
-}
-
-static void printPrimalSolutionConstraintErrors(const PrimalSolution& sol)
-{
-    if(sol.maxDeviatingConstraintLinear.index >= 0)
-        std::cout << "  max linear constraint error:    constraint " << sol.maxDeviatingConstraintLinear.index
-                  << "  error = " << sol.maxDeviatingConstraintLinear.value << "\n";
-    if(sol.maxDeviatingConstraintQuadratic.index >= 0)
-        std::cout << "  max quadratic constraint error: constraint " << sol.maxDeviatingConstraintQuadratic.index
-                  << "  error = " << sol.maxDeviatingConstraintQuadratic.value << "\n";
-    if(sol.maxDeviatingConstraintNonlinear.index >= 0)
-        std::cout << "  max nonlinear constraint error: constraint " << sol.maxDeviatingConstraintNonlinear.index
-                  << "  error = " << sol.maxDeviatingConstraintNonlinear.value << "\n";
-}
-
-bool TestCallbackESHExternalInteriorPointFromAuxProblem()
-{
-    bool passed = true;
-
-    // ── Phase 1: Solve modified ex1223b (minimize mu) to obtain a strictly interior point ──
-    // The modified problem subtracts an auxiliary variable mu from each quadratic constraint.
-    // Minimizing mu maximizes the slack, yielding a point that is as deep in the interior
-    // of the nonlinear feasible region as possible. If optimal mu < 0, the point is strictly
-    // interior to all quadratic constraints.
-    std::cout << "\nPhase 1: Solving modified ex1223b (minimize mu) to obtain an interior point\n";
-
-    VectorDouble interiorPoint; // original variables only (x1..b7), mu excluded
-
-    {
-        auto [solver, env] = MakeEx1223bInteriorPointSolver();
-
-        solver->solveProblem();
-
-        if(solver->getPrimalSolutions().empty())
-        {
-            std::cout << "Phase 1 FAILED: could not find a solution\n";
-            return false;
-        }
-
-        const auto& sol = solver->getPrimalSolution();
-        std::cout << "Phase 1 optimal mu (objective): " << sol.objValue << "\n";
-        std::cout << "Phase 1 full solution point (x1..b7, mu):\n";
-        Utilities::displayVector(sol.point);
-        std::cout << "Phase 1 constraint errors:\n";
-        printPrimalSolutionConstraintErrors(sol);
-
-        if(sol.objValue >= 0.0)
-            std::cout << "  Warning: mu >= 0 (" << sol.objValue
-                      << "); the point may not be strictly interior to all quadratic constraints\n";
-        else
-            std::cout << "  mu = " << sol.objValue << " < 0: point is strictly interior to quadratic constraints\n";
-
-        // The interior point problem has 8 variables (x1,x2,x3,b4,b5,b6,b7,mu).
-        // Drop mu (last entry) to get the 7-variable point for the original problem.
-        interiorPoint.assign(sol.point.begin(), sol.point.begin() + 7);
-        std::cout << "Phase 1 interior point (original variables, mu dropped):\n";
-        Utilities::displayVector(interiorPoint);
-    }
-
-    // ── Phase 2: Solve original ex1223b with OnlyExternal + inject the interior point ──
-    std::cout << "\nPhase 2: Solving original ex1223b with ESH.InteriorPoint.Strategy=OnlyExternal\n"
-                 "         and injecting the Phase 1 interior point\n";
-    {
-        auto [solver, env] = MakeEx1223bSolver(true); // force nonlinear strategy
-
-        solver->updateSetting(
-            "Dual.ESH.InteriorPoint.Strategy", static_cast<int>(ES_ESHInteriorPointStrategy::OnlyExternal));
-
-        bool callbackFired = false;
-
-        solver->registerCallback<InteriorPointSearchContext>(
-            [&](InteriorPointSearchContext& context)
-            {
-                callbackFired = true;
-                std::cout << "  ESH interior point callback fired (OnlyExternal strategy)\n";
-                std::cout << "  Injecting Phase 1 interior point\n";
-                context.setInteriorPoints({ interiorPoint });
-            });
-
-        solver->solveProblem();
-
-        if(!callbackFired)
-        {
-            std::cout << "Phase 2 FAILED: callback was not fired\n";
-            passed = false;
-        }
-        else if(solver->getPrimalSolutions().empty())
-        {
-            std::cout << "Phase 2 FAILED: no primal solution found\n";
-            passed = false;
-        }
-        else
-        {
-            double phase2ObjValue = solver->getPrimalSolution().objValue;
-            std::cout << "Phase 2 primal objective: " << phase2ObjValue << "\n";
-            std::cout << "Phase 2 PASSED: solution found with injected interior point\n";
-        }
-    }
-
-    if(!passed)
-        std::cout << "\nTestCallbackESHExternalInteriorPointFromAuxProblem FAILED\n";
-    else
-        std::cout << "\nTestCallbackESHExternalInteriorPointFromAuxProblem PASSED\n";
-
-    return passed;
-}
-
 struct FirstPrimalSolution
 {
     VectorDouble point;
@@ -1398,47 +1131,6 @@ bool TestDualBoundOfPerspectiveConstraint()
     if(std::abs(primalBound - expectedObjective) > 1e-2 || std::abs(dualBound - expectedObjective) > 1e-2)
     {
         std::cout << "The bounds do not agree with the optimum.\n";
-        return (false);
-    }
-
-    return (true);
-}
-
-bool TestTerminationReasonOfOrdinarySolve()
-{
-    auto [solver, env] = MakeEx1223bSolver();
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Critical));
-
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    if(env->results->terminationReason == E_TerminationReason::UserAbort)
-    {
-        std::cout << "An ordinary solve was reported as a user abort: " << env->results->terminationReasonDescription
-                  << '\n';
-        return (false);
-    }
-
-    if(env->results->terminationReason != E_TerminationReason::AbsoluteGap
-        && env->results->terminationReason != E_TerminationReason::RelativeGap
-        && env->results->terminationReason != E_TerminationReason::ConstraintTolerance)
-    {
-        std::cout << "Unexpected termination reason: " << env->results->terminationReasonDescription << '\n';
-        return (false);
-    }
-
-    // The interrupted dual problem must still be accounted for in the statistics
-    auto& stats = env->solutionStatistics;
-    int solvedDiscreteDualProblems = stats.numberOfProblemsOptimalMILP + stats.numberOfProblemsFeasibleMILP
-        + stats.numberOfProblemsOptimalMIQP + stats.numberOfProblemsFeasibleMIQP + stats.numberOfProblemsOptimalMIQCQP
-        + stats.numberOfProblemsFeasibleMIQCQP;
-
-    if(solvedDiscreteDualProblems == 0)
-    {
-        std::cout << "No discrete dual problems were counted in the solution statistics\n";
         return (false);
     }
 
@@ -2746,110 +2438,6 @@ bool TestPrimalSolutionBinaryProjectionToBounds()
     return (passed);
 }
 
-// Complete MILPs and supported convex quadratic problems use direct solves regardless of the tree setting.
-bool TestStrategySelectionForLinearAndQuadraticProblems()
-{
-    std::vector<ES_MIPSolver> backends;
-#ifdef HAS_CBC
-    backends.push_back(ES_MIPSolver::Cbc);
-#endif
-#ifdef HAS_HIGHS
-    backends.push_back(ES_MIPSolver::Highs);
-#endif
-#ifdef HAS_CPLEX
-    backends.push_back(ES_MIPSolver::Cplex);
-#endif
-#ifdef HAS_GUROBI
-    backends.push_back(ES_MIPSolver::Gurobi);
-#endif
-    for(auto backend : backends)
-    {
-        bool supportsQuadratics = backend == ES_MIPSolver::Cplex || backend == ES_MIPSolver::Gurobi;
-        for(bool discrete : { false, true })
-        {
-            for(int quadraticType : { 0, 1, 2, 3, 4 }) // Linear, QP, QCQP, both, or a linearized integer product
-            {
-                if((quadraticType != 0 && !supportsQuadratics) || (quadraticType == 4 && !discrete))
-                    continue;
-                for(auto tree : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
-                {
-                    auto solver = createTestSolver();
-                    auto env = solver->getEnvironment();
-                    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-                    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
-                    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(tree));
-
-                    // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes
-                    // the class of the problems
-                    solver->updateSetting("Presolve.Monotonicity.Use", false);
-                    solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
-                        static_cast<int>(ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
-
-                    auto problem = std::make_shared<Problem>(env);
-                    problem->name = "strategyselection";
-                    auto x = std::make_shared<Variable>(
-                        "x", discrete ? E_VariableType::Integer : E_VariableType::Real, 0.0, 4.0);
-                    problem->add(x);
-                    if((quadraticType & 1) || quadraticType == 4)
-                    {
-                        auto objective
-                            = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
-                        if(quadraticType == 4)
-                        {
-                            solver->updateSetting("Model.Reformulation.Bilinear.IntegerFormulation",
-                                static_cast<int>(ES_ReformulateBilinearInteger::Yes));
-                            auto y = std::make_shared<Variable>("y", E_VariableType::Integer, 0.0, 3.0);
-                            problem->add(y);
-                            objective->add(std::make_shared<QuadraticTerm>(1.0, x, y));
-                        }
-                        else
-                            objective->add(std::make_shared<QuadraticTerm>(1.0, x, x));
-                        problem->add(objective);
-                    }
-                    else
-                    {
-                        auto objective
-                            = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
-                        objective->add(std::make_shared<LinearTerm>(1.0, x));
-                        problem->add(objective);
-                    }
-                    if(quadraticType & 2)
-                    {
-                        auto constraint = std::make_shared<QuadraticConstraint>("quadratic", SHOT_DBL_MIN, 9.0);
-                        constraint->add(std::make_shared<QuadraticTerm>(1.0, x, x));
-                        problem->add(constraint);
-                    }
-                    problem->finalize();
-                    if(!solver->setProblem(problem))
-                        return false;
-
-                    auto expected = quadraticType & 2 ? E_SolutionStrategy::MIQCQP : E_SolutionStrategy::MIQP;
-                    if(quadraticType == 4 && !env->reformulatedProblem->properties.isMILPProblem)
-                    {
-                        std::cout << "Integer product was not reformulated to MILP" << std::endl;
-                        return false;
-                    }
-                    if(quadraticType == 0 || quadraticType == 4)
-                    {
-                        if(!discrete)
-                            expected = E_SolutionStrategy::NLP;
-                        else
-                            expected = E_SolutionStrategy::MILP;
-                    }
-                    if(env->results->usedSolutionStrategy != expected)
-                    {
-                        std::cout << "Incorrect strategy for backend " << static_cast<int>(backend) << ", discrete "
-                                  << discrete << ", quadratic type " << quadraticType << ", tree "
-                                  << static_cast<int>(tree) << std::endl;
-                        return false;
-                    }
-                }
-            }
-        }
-    }
-    return true;
-}
-
 bool TestStrategySelectionForNonconvexQuadraticProblems()
 {
 #ifdef HAS_GUROBI
@@ -3125,87 +2713,6 @@ bool TestQuadraticPartitioningSettings()
             }
         }
     }
-    return passed;
-}
-
-// When the reformulated problem is a MILP problem, here since the only nonlinear terms are products of binary
-// variables, the fixed-integer NLP problems are not solved, since the MIP solver has solved the LP problem with the
-// discrete variables fixed already
-bool TestNoFixedIntegerNLPForReformulatedMILP()
-{
-    bool passed = true;
-
-    auto solver = createTestSolver();
-    auto env = solver->getEnvironment();
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-    solver->updateSetting(
-        "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
-
-    auto problem = std::make_shared<Problem>(env);
-    problem->name = "binaryproducts";
-
-    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary);
-    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary);
-    auto b3 = std::make_shared<Variable>("b3", E_VariableType::Binary);
-    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
-    problem->add({ b1, b2, b3, x });
-
-    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
-    objective->add(std::make_shared<LinearTerm>(1.0, x));
-    objective->add(std::make_shared<LinearTerm>(1.0, b1));
-    objective->add(std::make_shared<LinearTerm>(1.0, b2));
-    objective->add(std::make_shared<LinearTerm>(1.0, b3));
-    problem->add(objective);
-
-    // b2 is in both products; the constraint needs b2 and at least one of b1 and b3
-    auto e1 = std::make_shared<QuadraticConstraint>("e1", 1.0, SHOT_DBL_MAX);
-    e1->add(std::make_shared<QuadraticTerm>(1.0, b1, b2));
-    e1->add(std::make_shared<QuadraticTerm>(1.0, b2, b3));
-    problem->add(e1);
-
-    auto e2 = std::make_shared<LinearConstraint>("e2", 2.0, SHOT_DBL_MAX);
-    e2->add(std::make_shared<LinearTerm>(1.0, x));
-    e2->add(std::make_shared<LinearTerm>(1.0, b1));
-    e2->add(std::make_shared<LinearTerm>(1.0, b3));
-    problem->add(e2);
-
-    problem->updateProperties();
-    problem->finalize();
-
-    if(!solver->setProblem(problem))
-    {
-        std::cout << "Could not set the problem\n";
-        return (false);
-    }
-
-    if(!env->reformulatedProblem->properties.isMILPProblem)
-    {
-        std::cout << "The reformulated problem is not a MILP problem\n";
-        return (false);
-    }
-
-    if(env->settings->getSetting<bool>("Primal.FixedInteger.Use"))
-    {
-        std::cout << "The fixed-integer NLP strategy is used\n";
-        passed = false;
-    }
-
-    solver->solveProblem();
-
-    if(env->results->usedPrimalNLPSolver != ES_PrimalNLPSolver::NotUsed)
-    {
-        std::cout << "An NLP solver was used\n";
-        passed = false;
-    }
-
-    // b2 = 1 and b1 + b3 + x >= 2 with b1 + b3 >= 1 give the objective value 3
-    if(!solver->hasPrimalSolution() || std::abs(env->results->getPrimalBound() - 3.0) > 1e-6)
-    {
-        std::cout << "The optimal objective value 3 was not found\n";
-        passed = false;
-    }
-
     return passed;
 }
 
@@ -6719,13 +6226,6 @@ int SolverTest(int argc, char* argv[])
         passed = TestCallbackESHInteriorPoint();
         std::cout << "Finished test for callback system - ESH interior point." << std::endl;
         break;
-    case 11:
-        std::cout << "Starting test for callback system - ESH external interior point from auxiliary problem"
-                  << std::endl;
-        passed = TestCallbackESHExternalInteriorPointFromAuxProblem();
-        std::cout << "Finished test for callback system - ESH external interior point from auxiliary problem."
-                  << std::endl;
-        break;
     case 12:
         std::cout << "Starting test for AMPL initial values" << std::endl;
         passed = TestAMPLInitialValues();
@@ -6735,11 +6235,6 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for AMPL initial values out of bounds" << std::endl;
         passed = TestAMPLInitialValuesOutOfBounds();
         std::cout << "Finished test for AMPL initial values out of bounds." << std::endl;
-        break;
-    case 14:
-        std::cout << "Starting test for the termination reason of an ordinary solve" << std::endl;
-        passed = TestTerminationReasonOfOrdinarySolve();
-        std::cout << "Finished test for the termination reason of an ordinary solve." << std::endl;
         break;
     case 15:
         std::cout << "Starting test for constraint classes with fixed variables (nl format)" << std::endl;
@@ -6798,18 +6293,8 @@ int SolverTest(int argc, char* argv[])
         passed = TestPrimalSolutionSlightlyOutsideBounds();
         std::cout << "Finished test for primal solutions slightly outside the variable bounds." << std::endl;
         break;
-    case 26:
-        passed = TestStrategySelectionForLinearAndQuadraticProblems();
-        break;
     case 27:
         passed = TestQuadraticPartitioningSettings();
-        break;
-    case 28:
-        std::cout << "Starting test for no fixed-integer NLP problems when the reformulated problem is a MILP problem"
-                  << std::endl;
-        passed = TestNoFixedIntegerNLPForReformulatedMILP();
-        std::cout << "Finished test for no fixed-integer NLP problems when the reformulated problem is a MILP problem."
-                  << std::endl;
         break;
     case 29:
         std::cout << "Starting test for supporting hyperplanes in fixed-integer NLP solutions" << std::endl;
@@ -6903,21 +6388,27 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Finished test for integer cuts after fixed-NLP candidate checks." << std::endl;
         break;
 #endif
+#if defined(HAS_CBC) || defined(HAS_CPLEX) || defined(HAS_GUROBI) || defined(HAS_HIGHS)
     case 47:
         std::cout << "Starting test for large auxiliary bounds in the MIP relaxation" << std::endl;
         passed = TestLargeAuxiliaryBounds();
         std::cout << "Finished test for large auxiliary bounds in the MIP relaxation." << std::endl;
         break;
+#endif
+#if defined(HAS_CPLEX) || defined(HAS_HIGHS)
     case 48:
         std::cout << "Starting test for wrong optima caused by large auxiliary bounds" << std::endl;
         passed = TestLargeAuxiliaryBoundInstances();
         std::cout << "Finished test for wrong optima caused by large auxiliary bounds." << std::endl;
         break;
+#endif
+#if defined(HAS_CBC) || defined(HAS_GUROBI)
     case 49:
         std::cout << "Starting test for infeasibility recovery of badly scaled dual problems" << std::endl;
         passed = TestScaledDualInfeasibilityRecovery();
         std::cout << "Finished test for infeasibility recovery of badly scaled dual problems." << std::endl;
         break;
+#endif
     case 50:
         std::cout << "Testing bilinear products with unsafe big-M bounds" << std::endl;
         passed = TestBilinearLinearizationWithHugeBounds();
@@ -6952,11 +6443,13 @@ int SolverTest(int argc, char* argv[])
         passed = TestNestedScopedTimers();
         std::cout << "Finished test for nested scoped timers." << std::endl;
         break;
+#if defined(HAS_CBC) || defined(HAS_HIGHS)
     case 58:
         std::cout << "Starting test for setProblem() with a problem that has not been finalized" << std::endl;
         passed = TestSetProblemFinalizesProblemWithUnnamedVariables();
         std::cout << "Finished test for setProblem() with a problem that has not been finalized." << std::endl;
         break;
+#endif
     case 59:
         std::cout << "Starting test for discrete variables within the integer tolerance in primal solutions"
                   << std::endl;

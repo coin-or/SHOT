@@ -28,6 +28,7 @@
 
 #include "spdlog/sinks/ostream_sink.h"
 
+#include <array>
 #include <sstream>
 
 #include "../src/Model/Problem.h"
@@ -303,21 +304,6 @@ bool SolveMinimumAndMaximumProblem(const std::string& filename);
 bool SolveConstrainedNonlinearSystem(const std::string& filename);
 bool SolveProblemWithInfeasibleDualProblemAfterSolutionLimitGAMS(const std::string& filename);
 
-bool ReadProblemGAMS(std::string filename)
-{
-    bool passed = true;
-
-    auto solver = createTestSolver();
-    auto env = solver->getEnvironment();
-
-    if(!solver->setProblem(filename))
-    {
-        return (false);
-    }
-
-    return passed;
-}
-
 bool SolveProblemGAMS(std::string filename, bool requiresSOS = false)
 {
     bool passed = true;
@@ -398,57 +384,58 @@ bool TestRootsearchGAMS(const std::string& problemFile)
         std::cout << env->problem << "\n\n";
     }
 
-    VectorDouble interiorPoint;
-    interiorPoint.push_back(7.44902);
-    interiorPoint.push_back(8.53506);
+    // The objective variable is reformulated out, so the points are given in x1 and x2
+    if(env->problem->properties.numberOfVariables != 2)
+    {
+        std::cout << "FAILED: expected 2 variables, got " << env->problem->properties.numberOfVariables << '\n';
+        return false;
+    }
 
-    VectorDouble exteriorPoint;
-    exteriorPoint.push_back(20.0);
-    exteriorPoint.push_back(20.0);
-
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
-
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
-
+    // The interior point fulfills both nonlinear constraints, and each exterior point violates at least one of them
+    VectorDouble interiorPoint { 7.44902, 8.53506 };
+    auto& constraints = env->problem->nonlinearConstraints;
     auto rootsearch = std::make_unique<RootsearchMethodBoost>(env);
 
-    auto root
-        = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
+    for(auto& exteriorPoint :
+        { VectorDouble { 20.0, 20.0 }, VectorDouble { 8.47199, 20.0 }, VectorDouble { 1.0, 10.0 } })
+    {
+        std::cout << "Interior point:\n";
+        Utilities::displayVector(interiorPoint);
 
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
+        std::cout << "Exterior point:\n";
+        Utilities::displayVector(exteriorPoint);
 
-    exteriorPoint.clear();
-    exteriorPoint.push_back(8.47199);
-    exteriorPoint.push_back(20.0);
+        auto root = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 1e-12, constraints, false);
 
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
+        std::cout << "Root found:\n";
+        Utilities::displayVector(root.first, root.second);
 
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
+        // The first point fulfills the constraints and the second does not, and both are on the boundary within the
+        // tolerance of the root search
+        double insideValue = env->problem->getMaxNumericConstraintValue(root.first, constraints).normalizedValue;
+        double outsideValue = env->problem->getMaxNumericConstraintValue(root.second, constraints).normalizedValue;
 
-    root = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
+        if(insideValue > 0.0 || insideValue < -1e-6 || outsideValue < insideValue || outsideValue > 1e-6)
+        {
+            std::cout << "FAILED: the root search did not end on the boundary, the maximum constraint values are "
+                      << insideValue << " and " << outsideValue << '\n';
+            passed = false;
+        }
 
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
-
-    exteriorPoint.clear();
-    exteriorPoint.push_back(1.0);
-    exteriorPoint.push_back(10.0);
-
-    std::cout << "Interior point:\n";
-    Utilities::displayVector(interiorPoint);
-
-    std::cout << "Exterior point:\n";
-    Utilities::displayVector(exteriorPoint);
-
-    root = rootsearch->findZero(interiorPoint, exteriorPoint, 100, 10e-13, env->problem->nonlinearConstraints, false);
-
-    std::cout << "Root found:\n";
-    Utilities::displayVector(root.first, root.second);
+        // Both points are on the line segment between the interior and the exterior point
+        for(auto& point : { root.first, root.second })
+        {
+            for(size_t i = 0; i < point.size(); i++)
+            {
+                if(point[i] < std::min(interiorPoint[i], exteriorPoint[i]) - 1e-9
+                    || point[i] > std::max(interiorPoint[i], exteriorPoint[i]) + 1e-9)
+                {
+                    std::cout << "FAILED: the root is not on the line segment\n";
+                    passed = false;
+                }
+            }
+        }
+    }
 
     return passed;
 }
@@ -481,29 +468,71 @@ bool TestGradientGAMS(const std::string& problemFile)
         std::cout << problem << "\n\n";
     }
 
+    // A point inside the bounds; variables without an upper bound are put one above their lower bound
     VectorDouble point;
 
     for(auto& V : problem->allVariables)
-    {
-        point.push_back((V->upperBound - V->lowerBound) / 2.0);
-    }
+        point.push_back((V->lowerBound + std::min(V->upperBound, V->lowerBound + 2.0)) / 2.0);
 
     std::cout << "Point to evaluate gradients in:\n";
     Utilities::displayVector(point);
 
+    bool foundE6 = false;
+
     for(auto& C : problem->numericConstraints)
     {
-
         std::cout << "\nCalculating gradient for constraint:\t" << C << ":\n";
 
-        auto gradient = C->calculateGradient(point, true);
+        auto gradient = C->calculateGradient(point, false);
+
+        for(auto const& G : gradient)
+            std::cout << G.first->name << ":  " << G.second << '\n';
+
+        // The gradient agrees with central differences
+        for(auto& V : problem->allVariables)
+        {
+            double step = 1e-6;
+            VectorDouble forward(point), backward(point);
+            forward[V->getIndex()] += step;
+            backward[V->getIndex()] -= step;
+            double difference = (C->calculateFunctionValue(forward) - C->calculateFunctionValue(backward)) / (2 * step);
+            double derivative = gradient.count(V) ? gradient[V] : 0.0;
+
+            if(std::abs(derivative - difference) > 1e-5 * std::max(1.0, std::abs(difference)))
+            {
+                std::cout << "FAILED: the derivative of " << C->name << " with respect to " << V->name << " is "
+                          << derivative << ", expected " << difference << '\n';
+                passed = false;
+            }
+        }
+
+        if(C->name != "e6")
+            continue;
+
+        // e6: 40/x7 - x5 <= 0 with x7 = (1 + 3) / 2 = 2 has the gradient -1 in x5 and -40/x7^2 = -10 in x7
+        foundE6 = true;
+        double dx5 = 0.0, dx7 = 0.0;
 
         for(auto const& G : gradient)
         {
-            std::cout << G.first->name << ":  " << G.second << '\n';
+            if(G.first->name == "x5")
+                dx5 = G.second;
+            else if(G.first->name == "x7")
+                dx7 = G.second;
         }
 
-        std::cout << '\n';
+        if(std::abs(dx5 + 1.0) > 1e-9 || std::abs(dx7 + 10.0) > 1e-9)
+        {
+            std::cout << "FAILED: the gradient of e6 is " << dx5 << " in x5 and " << dx7
+                      << " in x7, expected -1 and -10\n";
+            passed = false;
+        }
+    }
+
+    if(!foundE6)
+    {
+        std::cout << "FAILED: the constraint e6 was not found\n";
+        passed = false;
     }
 
     return passed;
@@ -545,6 +574,56 @@ bool TestReformulateProblemGAMS(const std::string& problemFile)
     taskReformulate->run();
 
     std::cout << env->reformulatedProblem << std::endl;
+
+    auto reformulated = env->reformulatedProblem;
+
+    if(!reformulated || !reformulated->properties.isReformulated
+        || reformulated->properties.numberOfVariables - reformulated->properties.numberOfAuxiliaryVariables
+            != problem->properties.numberOfVariables)
+    {
+        std::cout << "FAILED: the reformulated problem does not have the variables of the original one\n";
+        return false;
+    }
+
+    // x1, x2, x3, b4, b5, b6: a feasible point, with linear constraints active, and an infeasible one
+    std::array<std::string, 6> names { "x1", "x2", "x3", "b4", "b5", "b6" };
+    std::vector<std::pair<std::array<double, 6>, bool>> points
+        = { { { 1.0, 1.0, 0.3, 1.0, 0.0, 0.0 }, true }, { { 1.0, 0.5, 0.5, 1.0, 0.0, 0.0 }, false } };
+
+    for(auto& [values, isFeasible] : points)
+    {
+        VectorDouble point(problem->properties.numberOfVariables, 0.0);
+
+        for(auto& V : problem->allVariables)
+        {
+            for(size_t i = 0; i < names.size(); i++)
+            {
+                if(V->name == names[i])
+                    point[V->getIndex()] = values[i];
+            }
+        }
+
+        VectorDouble augmented = point;
+        reformulated->augmentAuxiliaryVariableValues(augmented);
+
+        double originalObjective = problem->objectiveFunction->calculateValue(point);
+        double reformulatedObjective = reformulated->objectiveFunction->calculateValue(augmented);
+
+        if(std::abs(originalObjective - reformulatedObjective) > 1e-8 * std::max(1.0, std::abs(originalObjective)))
+        {
+            std::cout << "FAILED: the objective value is " << reformulatedObjective
+                      << " in the reformulated problem and " << originalObjective << " in the original one\n";
+            passed = false;
+        }
+
+        if(problem->areNumericConstraintsFulfilled(point, 1e-9) != isFeasible
+            || reformulated->areNumericConstraintsFulfilled(augmented, 1e-9) != isFeasible)
+        {
+            std::cout << "FAILED: the point is not " << (isFeasible ? "feasible" : "infeasible")
+                      << " in both the original and the reformulated problem\n";
+            passed = false;
+        }
+    }
 
     return passed;
 }
@@ -760,7 +839,7 @@ bool SolveProblemWithInfeasibleDualProblemAfterSolutionLimitGAMS(const std::stri
 
 int GAMSTest(int argc, char* argv[])
 {
-    int defaultchoice = 1;
+    int defaultchoice = 2;
 
     int choice = defaultchoice;
 
@@ -777,11 +856,6 @@ int GAMSTest(int argc, char* argv[])
 
     switch(choice)
     {
-    case 1:
-        std::cout << "Starting test to read GAMS files:" << std::endl;
-        passed = ReadProblemGAMS("data/tls2.gms");
-        std::cout << "Finished test to read GAMS files." << std::endl;
-        break;
     case 2:
         std::cout << "Starting test to solve a MINLP problem in GAMS syntax:" << std::endl;
         passed = SolveProblemGAMS("data/tls2.gms");

@@ -332,9 +332,22 @@ bool testDirectReformulatedMILP(ES_MIPSolver backend)
                 return false;
             }
 
+            // The MIP solver has already solved the LP problem that remains with the discrete variables fixed
+            if(solver->getSetting<bool>("Primal.FixedInteger.Use"))
+            {
+                std::cout << "The fixed-integer NLP strategy is used for a reformulated MILP problem\n";
+                return false;
+            }
+
             if(!solver->solveProblem() || !solver->hasPrimalSolution())
             {
                 std::cout << "Direct reformulated MILP solve failed\n";
+                return false;
+            }
+
+            if(env->results->usedPrimalNLPSolver != ES_PrimalNLPSolver::NotUsed)
+            {
+                std::cout << "An NLP solver was used for a reformulated MILP problem\n";
                 return false;
             }
 

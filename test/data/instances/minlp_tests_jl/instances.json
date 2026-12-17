@@ -82,6 +82,7 @@
         },
         {
             "file": "nlp_009_010.jl.nl",
+            "full": true,
             "objective": 0.75,
             "description": "Maximization objective test"
         },

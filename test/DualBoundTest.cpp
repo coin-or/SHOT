@@ -869,6 +869,10 @@ std::vector<ES_MIPSolver> compiledSolvers()
     return solvers;
 }
 
+// The tests of the bookkeeping of the dual and primal solvers and of the results never solve a MIP problem. The MIP
+// solver is only created when the problem is set, so these tests are run with one MIP solver
+ES_MIPSolver anyCompiledSolver() { return compiledSolvers().front(); }
+
 }
 
 // After cuts of nonconvex constraints, the dual problem is no longer a relaxation. A dual bound from convex bounding is
@@ -1610,8 +1614,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 4:
         std::cout << "Starting test that duplicate hyperplanes are detected:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDuplicateHyperplanesAreDetected(mipSolver) && passed;
+        passed = testDuplicateHyperplanesAreDetected(anyCompiledSolver());
         std::cout << "Finished test that duplicate hyperplanes are detected.\n";
         break;
     case 5:
@@ -1622,38 +1625,32 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 6:
         std::cout << "Starting test that a dual bound past the primal bound is not accepted:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDualBoundCandidatePastPrimalBound(mipSolver) && passed;
+        passed = testDualBoundCandidatePastPrimalBound(anyCompiledSolver());
         std::cout << "Finished test that a dual bound past the primal bound is not accepted.\n";
         break;
     case 7:
         std::cout << "Starting test that points differing in variables of small magnitude are kept apart:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testHyperplanesDifferingInSmallVariables(mipSolver) && passed;
+        passed = testHyperplanesDifferingInSmallVariables(anyCompiledSolver());
         std::cout << "Finished test that points differing in variables of small magnitude are kept apart.\n";
         break;
     case 8:
         std::cout << "Starting test that a dual bound past the primal bound is not used:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDualBoundPastPrimalBoundIsNotUsed(mipSolver) && passed;
+        passed = testDualBoundPastPrimalBoundIsNotUsed(anyCompiledSolver());
         std::cout << "Finished test that a dual bound past the primal bound is not used.\n";
         break;
     case 9:
         std::cout << "Starting test that the global dual bound is capped by the primal bound:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testGlobalDualBoundIsCappedByThePrimalBound(mipSolver) && passed;
+        passed = testGlobalDualBoundIsCappedByThePrimalBound(anyCompiledSolver());
         std::cout << "Finished test that the global dual bound is capped by the primal bound.\n";
         break;
     case 10:
         std::cout << "Starting test that integer cuts differing in variables of small magnitude are kept apart:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testIntegerCutsDifferingInSmallVariables(mipSolver) && passed;
+        passed = testIntegerCutsDifferingInSmallVariables(anyCompiledSolver());
         std::cout << "Finished test that integer cuts differing in variables of small magnitude are kept apart.\n";
         break;
     case 11:
         std::cout << "Starting test that a bound from convex bounding keeps the dual problem non-global:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testConvexBoundingBoundKeepsDualProblemNonGlobal(mipSolver) && passed;
+        passed = testConvexBoundingBoundKeepsDualProblemNonGlobal(anyCompiledSolver());
         std::cout << "Finished test that a bound from convex bounding keeps the dual problem non-global.\n";
         break;
     case 12:
@@ -1670,8 +1667,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 14:
         std::cout << "Starting test that a primal bound past a global dual bound is reported:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testPrimalBoundPassingGlobalDualBoundIsReported(mipSolver) && passed;
+        passed = testPrimalBoundPassingGlobalDualBoundIsReported(anyCompiledSolver());
         std::cout << "Finished test that a primal bound past a global dual bound is reported.\n";
         break;
     case 15:
@@ -1704,8 +1700,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 18:
         std::cout << "Starting test that fixed integer candidates round the values of discrete variables:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testFixedNLPCandidatesRoundDiscreteValues(mipSolver) && passed;
+        passed = testFixedNLPCandidatesRoundDiscreteValues(anyCompiledSolver());
         std::cout << "Finished test that fixed integer candidates round the values of discrete variables.\n";
         break;
     case 19:
