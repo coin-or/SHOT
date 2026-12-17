@@ -6078,16 +6078,19 @@ bool TestIterationOutputWithDebugLogLevel()
         auto solver = std::make_unique<Solver>(std::make_shared<spdlog::sinks::ostream_sink_mt>(console));
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(consoleLogLevel));
         solver->updateSetting("Output.File.LogLevel", static_cast<int>(fileLogLevel));
+        // The rows of the console and the log file are compared within the same solve, which need not finish. The
+        // iteration limit ends it, with hidden iterations with every MIP solver; with a time limit, a solve slowed
+        // down by other tests could end before any iteration is hidden, which only happens within 2 s of a shown one.
         solver->updateSetting("Termination.IterationLimit", 15);
-        solver->updateSetting("Termination.TimeLimit", 10.0);
+        solver->updateSetting("Termination.TimeLimit", 30.0);
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
 
         std::remove(logFile.c_str());
         solver->setLogFile(logFile);
 
-        if(!solver->setProblem("data/fo7.osil"))
+        if(!solver->setProblem("data/tls2.osil"))
         {
-            std::cout << "  FAIL: Could not load fo7.osil." << std::endl;
+            std::cout << "  FAIL: Could not load tls2.osil." << std::endl;
             passed = false;
             return std::make_pair(VectorString(), VectorString());
         }
