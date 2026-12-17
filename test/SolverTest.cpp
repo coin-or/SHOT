@@ -3219,6 +3219,9 @@ bool TestSupportingHyperplanesInFixedIntegerNLPSolutions()
         solver->updateSetting("Primal.FixedInteger.CreateSupportingHyperplanes", configuration.use);
         solver->updateSetting("Primal.FixedInteger.SupportingHyperplanes.OnlyViolated", configuration.onlyViolated);
         solver->updateSetting("Primal.FixedInteger.SupportingHyperplanes.MaxPerSolution", configuration.maxPerSolution);
+        // The hyperplanes are added in the next iteration, also after a MIP problem stopped by the solution limit,
+        // since the next optimal MIP solution can otherwise close the gap while they are still on the waiting list
+        solver->updateSetting("Dual.HyperplaneCuts.Delay", false);
 
         if(!solver->setProblem("data/synthes1.osil"))
         {
