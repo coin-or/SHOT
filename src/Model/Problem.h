@@ -275,7 +275,8 @@ public:
     // Whether presolve has given this problem bounds that only hold for some optimal solutions
     inline bool hasNonGlobalBounds() const { return (globalBounds.has_value()); }
 
-    // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
+    // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied,
+    // and of presolve edits that left a constraint that cannot be fulfilled
     int numberOfBoundContradictions = 0;
 
     std::shared_ptr<std::vector<std::pair<NumericConstraintPtr, Variables>>> getConstraintsJacobianSparsityPattern();
