@@ -35,21 +35,25 @@
 
 #include "../src/RootsearchMethod/RootsearchMethodBoost.h"
 
-#include "../src/Tasks/TaskPerformBoundTightening.h"
+#include "../src/Presolve/PresolveStrategy.h"
 #include "../src/Tasks/TaskReformulateProblem.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../src/Tasks/TaskCalculateSolutionChangeNorm.h"
+#include "../src/Tasks/TaskConditional.h"
+#include "../src/Tasks/TaskGoto.h"
 #include "../src/Tasks/TaskSequential.h"
 #include "../src/Iteration.h"
 
 #include "spdlog/sinks/ostream_sink.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <regex>
 #include <set>
@@ -1682,10 +1686,12 @@ bool TestCallbackBoundTightening()
                         isReformulated.push_back(context.isReformulatedProblem());
                         upperBounds.push_back(context.getVariableUpperBounds());
 
+                        // The first call tightens the presolved problem, a copy of the original problem
                         auto expected = context.isReformulatedProblem() ? context.getReformulatedProblem()
-                                                                        : context.getOriginalProblem();
+                                                                        : context.getPresolvedProblem();
 
                         if(!expected || context.getProblem() != expected
+                            || context.getProblem() == context.getOriginalProblem()
                             || (!context.isReformulatedProblem() && context.getReformulatedProblem())
                             || (int)context.getVariableLowerBounds().size() != expected->properties.numberOfVariables)
                             problemsMatch = false;
@@ -1716,7 +1722,7 @@ bool TestCallbackBoundTightening()
             [&](SHOT::Solver& setupSolver)
             {
                 silence(setupSolver);
-                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
                 setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
@@ -1792,7 +1798,7 @@ bool TestCallbackBoundTightening()
             [&](SHOT::Solver& setupSolver)
             {
                 silence(setupSolver);
-                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
                 setupSolver.registerCallback<BoundTighteningContext>(
                     [&](BoundTighteningContext& context)
                     {
@@ -1817,12 +1823,12 @@ bool TestCallbackBoundTightening()
         SHOT::Solver solver;
         auto env = solver.getEnvironment();
         silence(solver);
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.UseAfterCallback", useAfterCallback);
+        solver.updateSetting("Presolve.FeasibilityBased.UseAfterCallback", useAfterCallback);
         solver.registerCallback<BoundTighteningContext>(
             [](BoundTighteningContext& context) { context.setVariableBounds(3, 1.0, 1.0); });
 
         env->problem = MakeEx1223bProblem(env);
-        TaskPerformBoundTightening(env, env->problem).run();
+        PresolveStrategy(env, env->problem).run();
 
         double expectedUpperBound = useAfterCallback ? 0.2 : 1.2;
 
@@ -2527,8 +2533,10 @@ bool TestPrimalSolutionSlightlyOutsideBounds()
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
-    // The bound tightening would give a the upper bound 3.9 from e1, after which a would be projected as well
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    // The bound tightening would give a the upper bound 3.9 from e1, after which a would be projected as well, and so
+    // would substituting x = 0.5 * a, which moves the bounds of x to a
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.ProportionalVariables.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "boundrelaxation";
@@ -2607,7 +2615,7 @@ bool TestPrimalSolutionIntegerProjectionToBounds()
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "integerprojection";
@@ -2676,7 +2684,7 @@ bool TestPrimalSolutionBinaryProjectionToBounds()
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "binaryprojection";
@@ -2768,6 +2776,10 @@ bool TestStrategySelectionForLinearAndQuadraticProblems()
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                     solver->updateSetting("Dual.TreeStrategy", static_cast<int>(tree));
+
+                    // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes
+                    // the class of the problems
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
                         static_cast<int>(ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained));
 
@@ -2853,6 +2865,11 @@ bool TestStrategySelectionForNonconvexQuadraticProblems()
                 solver->updateSetting("Primal.FixedInteger.Use", false);
                 solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                 solver->updateSetting("Termination.TimeLimit", 10.0);
+
+                // Otherwise, the variables of the nonconvex quadratic terms are fixed where the objective is monotone
+                // in them, and the problem is no longer nonconvex
+                solver->updateSetting("Presolve.Monotonicity.Use", false);
+
                 if(quadraticStrategy >= 0)
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy", quadraticStrategy);
 
@@ -3621,6 +3638,433 @@ bool TestTaskDeactivation()
     return (passed);
 }
 
+// A conditional task without a task for the outcome of its condition does nothing, and a goto task given a task
+// handler of its own moves that handler, e.g., for the rounds of a presolve, without keeping it alive
+// min x + 2y + z + w s.t. exp(x) + y^2 <= 5, the redundant x + y <= 10 and -100 <= x - y <= 100, and z = x, with w only
+// in the objective. A Presolve callback removes the redundant constraint and side, substitutes z, adds a valid cut,
+// tightens a bound and fixes w with a guarantee that only keeps one optimal solution.
+static ProblemPtr MakePresolveCallbackProblem(const EnvironmentPtr& env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -3.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -3.0, 3.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -10.0, 10.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
+    problem->add(Variables { x, y, z, w });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(2.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    objective->add(std::make_shared<LinearTerm>(1.0, w));
+    problem->add(objective);
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 5.0);
+    c1->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c1->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<LinearConstraint>("c2", SHOT_DBL_MIN, 10.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, x));
+    c2->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(c2);
+
+    auto c3 = std::make_shared<LinearConstraint>("c3", 0.0, 0.0);
+    c3->add(std::make_shared<LinearTerm>(1.0, z));
+    c3->add(std::make_shared<LinearTerm>(-1.0, x));
+    problem->add(c3);
+
+    auto c4 = std::make_shared<LinearConstraint>("c4", -100.0, 100.0);
+    c4->add(std::make_shared<LinearTerm>(1.0, x));
+    c4->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(c4);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+bool TestPresolveCallback()
+{
+    bool passed = true;
+
+    auto findConstraint = [](const ProblemPtr& problem, const std::string& name) -> NumericConstraintPtr
+    {
+        for(auto& C : problem->numericConstraints)
+        {
+            if(C->name == name)
+                return (C);
+        }
+
+        return (nullptr);
+    };
+
+    auto setup = [](SHOT::Solver& solver)
+    {
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver.updateSetting("Presolve.ProportionalVariables.Use", false);
+        solver.updateSetting("Presolve.RedundantConstraints.Use", false);
+        solver.updateSetting("Presolve.Monotonicity.Use", false);
+    };
+
+    std::optional<double> objectiveWithoutCallback;
+
+    {
+        SHOT::Solver solver;
+        setup(solver);
+
+        if(!solver.setProblem(MakePresolveCallbackProblem(solver.getEnvironment())) || !solver.solveProblem()
+            || !solver.hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved without a callback.\n";
+            return (false);
+        }
+
+        objectiveWithoutCallback = solver.getPrimalBound();
+    }
+
+    for(int dualReductions : { 1, 2 })
+    {
+        SHOT::Solver solver;
+        auto env = solver.getEnvironment();
+        setup(solver);
+        solver.updateSetting("Presolve.DualReductions", dualReductions);
+
+        std::vector<int> rounds;
+        bool isInvalidRejected = false;
+
+        solver.registerCallback<PresolveContext>(
+            [&](PresolveContext& context)
+            {
+                rounds.push_back(context.getRound());
+
+                if(context.getRound() != 1)
+                    return;
+
+                auto problem = context.getProblem();
+                int c2 = -1;
+                int c4 = -1;
+
+                for(auto& C : problem->numericConstraints)
+                {
+                    if(C->name == "c2")
+                        c2 = C->getIndex();
+                    else if(C->name == "c4")
+                        c4 = C->getIndex();
+                }
+
+                context.removeConstraint(c2);
+                context.removeConstraintSide(c4, E_ConstraintSide::Lower);
+                context.substituteVariable(2, 0, 1.0, 0.0);
+                context.addLinearConstraint({ 0, 1 }, { 1.0, 1.0 }, -6.0, std::numeric_limits<double>::infinity());
+                context.setVariableBounds(1, -3.0, 2.0);
+                context.fixVariable(3, 0.0, E_PresolveReductionClass::OneOptimum);
+
+                try
+                {
+                    context.fixVariable(0, 100.0);
+                }
+                catch(const std::invalid_argument&)
+                {
+                    isInvalidRejected = true;
+                }
+            });
+
+        if(!solver.setProblem(MakePresolveCallbackProblem(env)))
+        {
+            std::cout << "  The problem could not be set with a callback.\n";
+            return (false);
+        }
+
+        auto presolved = solver.getPresolvedProblem();
+        auto c4 = findConstraint(presolved, "c4");
+        bool isAdded = std::any_of(presolved->numericConstraints.begin(), presolved->numericConstraints.end(),
+            [](const NumericConstraintPtr& C) { return (C->name.rfind("callback_1", 0) == 0); });
+        bool isFixed = presolved->allVariables[3]->upperBound == 0.0;
+
+        if(rounds.size() < 2 || rounds[0] != 1 || rounds[1] != 2 || !isInvalidRejected
+            || findConstraint(presolved, "c2") || !c4 || c4->valueLHS > SHOT_DBL_MIN || !isAdded
+            || !presolved->isEliminated(2) || presolved->allVariables[1]->upperBound != 2.0
+            || isFixed != (dualReductions == 2) || solver.getOriginalProblem()->allVariables[1]->upperBound != 2.0)
+        {
+            std::cout << fmt::format("  The callback was called in {} rounds, and the presolved problem with "
+                                     "Presolve.DualReductions = {} is not as expected:\n",
+                rounds.size(), dualReductions);
+            std::cout << *presolved << '\n';
+            passed = false;
+        }
+
+        bool hasStep = false;
+
+        // The removed constraints are c2 and c3, which defines the substituted variable
+        for(auto& step : solver.getPresolveSummary().originalProblem.steps)
+        {
+            if(step.type == E_PresolveStepType::Callback && step.round == 1 && step.numberOfAddedConstraints == 1
+                && step.numberOfRemovedConstraints == 2 && step.numberOfRemovedConstraintSides == 1
+                && step.numberOfSubstitutedVariables == 1)
+                hasStep = true;
+        }
+
+        if(!hasStep)
+        {
+            std::cout << "  The presolve summary has no step of the callback with its changes.\n";
+            passed = false;
+        }
+
+        if(!solver.solveProblem() || !solver.hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved with a callback.\n";
+            return (false);
+        }
+
+        auto point = solver.getPrimalSolution().point;
+
+        if(std::abs(solver.getPrimalBound() - *objectiveWithoutCallback) > 1e-4 || std::abs(point[2] - point[0]) > 1e-8)
+        {
+            std::cout << fmt::format("  The objective value is {} with the callback and {} without, and z - x = {}.\n",
+                solver.getPrimalBound(), *objectiveWithoutCallback, point[2] - point[0]);
+            passed = false;
+        }
+    }
+
+    // A failing callback makes setProblem() throw, and its actions are not applied
+    {
+        SHOT::Solver solver;
+        setup(solver);
+        bool isThrown = false;
+
+        solver.registerCallback<PresolveContext>(
+            [](PresolveContext& context)
+            {
+                context.fixVariable(3, 0.0);
+                throw std::runtime_error("failing presolve callback");
+            });
+
+        try
+        {
+            solver.setProblem(MakePresolveCallbackProblem(solver.getEnvironment()));
+        }
+        catch(const std::runtime_error& error)
+        {
+            isThrown = std::string(error.what()) == "failing presolve callback";
+        }
+
+        if(!isThrown || solver.getEnvironment()->presolvedProblem->allVariables[3]->upperBound != 1.0)
+        {
+            std::cout << "  A failing Presolve callback did not make setProblem() throw, or its action was applied.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+// The guarantee of the bounds of a Presolve callback decides whether they go to the original problem: bounds that hold
+// for every feasible point do, unless they are given after an action that only keeps some optimal solutions, since they
+// can depend on it. An action that Presolve.DualReductions does not allow is not applied, nor are the actions after it.
+// An action that is to keep every feasible point but cuts off a feasible starting point makes SHOT apply no action.
+bool TestPresolveCallbackBoundGuarantee()
+{
+    bool passed = true;
+
+    // Feasibility-based bound tightening gives x <= ln(5) and y <= sqrt(5 - exp(-3)) from c1, so the bounds of the
+    // callbacks below are tighter
+    auto setProblem =
+        [](int dualReductions, std::function<void(PresolveContext&)> callback, const VectorDouble& startingPoint = { })
+    {
+        auto solver = std::make_unique<SHOT::Solver>();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.ProportionalVariables.Use", false);
+        solver->updateSetting("Presolve.RedundantConstraints.Use", false);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+        solver->updateSetting("Presolve.DualReductions", dualReductions);
+
+        solver->registerCallback<PresolveContext>(
+            [callback](PresolveContext& context)
+            {
+                if(context.getRound() == 1)
+                    callback(context);
+            });
+
+        if(!startingPoint.empty())
+            solver->setStartingPoint(startingPoint);
+
+        if(!solver->setProblem(MakePresolveCallbackProblem(solver->getEnvironment())))
+            solver.reset();
+
+        return (solver);
+    };
+
+    auto upperBound = [](const ProblemPtr& problem, int index) { return (problem->allVariables[index]->upperBound); };
+    auto lowerBound = [](const ProblemPtr& problem, int index) { return (problem->allVariables[index]->lowerBound); };
+
+    // An equivalent bound on y before a fixing of w that keeps one optimal solution, and one on x after it
+    auto boundsAroundFixing = [](PresolveContext& context)
+    {
+        context.setVariableBounds(1, -3.0, 2.0);
+        context.fixVariable(3, 0.0, E_PresolveReductionClass::OneOptimum);
+        context.setVariableBounds(0, -3.0, 1.0);
+    };
+
+    for(int dualReductions : { 1, 2 })
+    {
+        auto solver = setProblem(dualReductions, boundsAroundFixing);
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto original = solver->getOriginalProblem();
+        bool isFixingApplied = (dualReductions == 2);
+
+        if(upperBound(presolved, 1) != 2.0 || upperBound(original, 1) != 2.0)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the bound on y given before the fixing is "
+                                     "{} in the presolved and {} in the original problem instead of 2.\n",
+                dualReductions, upperBound(presolved, 1), upperBound(original, 1));
+            passed = false;
+        }
+
+        if((upperBound(presolved, 3) == 0.0) != isFixingApplied || (upperBound(presolved, 0) == 1.0) != isFixingApplied)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the fixing of w and the bound on x after it "
+                                     "give the upper bounds {} and {} in the presolved problem.\n",
+                dualReductions, upperBound(presolved, 3), upperBound(presolved, 0));
+            passed = false;
+        }
+
+        if(upperBound(original, 3) != 1.0 || upperBound(original, 0) <= 1.0)
+        {
+            std::cout << fmt::format("  With Presolve.DualReductions = {}, the fixing of w or the bound on x after it "
+                                     "went to the original problem, with the upper bounds {} and {}.\n",
+                dualReductions, upperBound(original, 3), upperBound(original, 0));
+            passed = false;
+        }
+    }
+
+    // A bound that only keeps one optimal solution, which a larger y never is
+    for(int dualReductions : { 1, 2 })
+    {
+        auto solver = setProblem(dualReductions, [](PresolveContext& context)
+            { context.setVariableBounds(1, -3.0, 1.5, E_PresolveReductionClass::OneOptimum); });
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        if((upperBound(solver->getPresolvedProblem(), 1) == 1.5) != (dualReductions == 2)
+            || upperBound(solver->getOriginalProblem(), 1) <= 1.5)
+        {
+            std::cout << fmt::format(
+                "  With Presolve.DualReductions = {}, a bound on y that keeps one optimal solution "
+                "gives the upper bound {} in the presolved and {} in the original problem.\n",
+                dualReductions, upperBound(solver->getPresolvedProblem(), 1),
+                upperBound(solver->getOriginalProblem(), 1));
+            passed = false;
+        }
+    }
+
+    // A bound w >= 0.6 that is to hold for every feasible point cuts off the feasible starting point with w = 0.5, so
+    // no action is applied. With an infeasible starting point, where y^2 + exp(x) > 5, the actions are applied.
+    auto boundsCuttingOffPoint = [](PresolveContext& context)
+    {
+        context.setVariableBounds(1, -3.0, 2.0);
+        context.setVariableBounds(3, 0.6, 1.0);
+    };
+
+    for(bool isFeasible : { true, false })
+    {
+        auto solver = setProblem(2, boundsCuttingOffPoint,
+            isFeasible ? VectorDouble { 0.0, 0.0, 0.0, 0.5 } : VectorDouble { 0.0, 3.0, 0.0, 0.5 });
+
+        if(!solver)
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        bool isApplied = (upperBound(presolved, 1) == 2.0 && lowerBound(presolved, 3) == 0.6);
+        bool isNotApplied = (upperBound(presolved, 1) > 2.0 && lowerBound(presolved, 3) == 0.0);
+
+        if(isFeasible ? !isNotApplied : !isApplied)
+        {
+            std::cout << fmt::format(
+                "  With a {} starting point, the bounds of the callback give y <= {} and w >= {} in "
+                "the presolved problem.\n",
+                isFeasible ? "feasible" : "infeasible", upperBound(presolved, 1), lowerBound(presolved, 3));
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+bool TestTaskConditionalAndGoto()
+{
+    bool passed = true;
+
+    auto solver = std::make_unique<SHOT::Solver>();
+    auto env = solver->getEnvironment();
+
+    auto taskTrue = std::make_shared<TaskCountRuns>(env);
+    bool condition = false;
+
+    auto conditional = std::make_shared<TaskConditional>(env, [&condition] { return (condition); }, taskTrue, nullptr);
+    conditional->run();
+    condition = true;
+    conditional->run();
+
+    // The task for a false condition was not set at all
+    auto conditionalWithoutFalseTask = std::make_shared<TaskConditional>(env);
+    conditionalWithoutFalseTask->setCondition([] { return (false); });
+    conditionalWithoutFalseTask->setTaskIfTrue(taskTrue);
+    conditionalWithoutFalseTask->run();
+
+    if(taskTrue->numberOfRuns != 1)
+    {
+        std::cout << fmt::format("The conditional task ran its task {} times, expected once\n", taskTrue->numberOfRuns);
+        passed = false;
+    }
+
+    // A loop over A that runs it three times, followed by C, in a task handler that is not env->tasks
+    auto handler = std::make_shared<TaskHandler>(env);
+    auto taskA = std::make_shared<TaskCountRuns>(env);
+    auto taskC = std::make_shared<TaskCountRuns>(env);
+
+    handler->addTask(taskA, "A");
+    handler->addTask(
+        std::make_shared<TaskConditional>(
+            env, [taskA] { return (taskA->numberOfRuns < 3); }, std::make_shared<TaskGoto>(env, "A", handler), nullptr),
+        "Loop");
+    handler->addTask(taskC, "C");
+    handler->run();
+
+    if(taskA->numberOfRuns != 3 || taskC->numberOfRuns != 1)
+    {
+        std::cout << fmt::format("The loop with a goto task ran A {} times and C {} times, expected 3 and 1\n",
+            taskA->numberOfRuns, taskC->numberOfRuns);
+        passed = false;
+    }
+
+    std::weak_ptr<TaskHandler> weakHandler = handler;
+    handler.reset();
+
+    if(!weakHandler.expired())
+    {
+        std::cout << "The goto task kept its task handler alive\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 // A starting point given with Solver::setStartingPoint() is checked when it is set and is the first primal
 // solution when the problem is solved. The point given last is used. A point given before setProblem() is kept for
 // the problem, whose size setProblem() checks, and a point given after it is removed by a later setProblem().
@@ -4310,6 +4754,11 @@ bool TestEpigraphOfPartitionedObjectiveTerms()
         solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
             static_cast<int>(ES_PartitionNonlinearSums::Always));
 
+        // The linear constraint fixes the variables of the monomial terms, which folding them would make linear, and
+        // the objective is monotone in some of them, which would fix them
+        solver->updateSetting("Presolve.FoldFixedVariables.Use", false);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+
         if(!solver->setProblem(MakeObjectiveTermsProblem(env, signomial)))
         {
             std::cout << "The problem could not be set.\n";
@@ -4421,7 +4870,10 @@ bool TestIntegerBilinearTermArtificialBounds()
         static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
     solver->updateSetting(
         "Model.Reformulation.Bilinear.IntegerFormulation", static_cast<int>(ES_ReformulateBilinearInteger::Yes));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+    // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
 
     if(!solver->setProblem(MakeIntegerBilinearArtificialBoundsProblem(env)))
     {
@@ -4489,7 +4941,10 @@ bool TestIntegerBilinearDiscretizationValues()
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+        // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
         solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
             static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
         solver->updateSetting(
@@ -4679,7 +5134,7 @@ bool TestMIPPrimalLinearConstraintValidation()
             auto solver = std::make_unique<Solver>();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-            solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+            solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
             auto problem = std::make_shared<Problem>(env);
             problem->name = "mipprimalvalidation";
@@ -4780,8 +5235,12 @@ bool TestIntegerCutsAfterFixedNLPCandidateCheck()
                 solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver->updateSetting("Termination.TimeLimit", 10.0);
                 solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+                solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+                // Otherwise, the variables are fixed where the constraints and the objective are monotone in them, and
+                // no integer cut is needed
+                solver->updateSetting("Presolve.Monotonicity.Use", false);
+                solver->updateSetting("Presolve.InitialPOA.Use", false);
                 solver->updateSetting("Model.Reformulation.Quadratics.Strategy",
                     static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
                 solver->updateSetting("Dual.HyperplaneCuts.UseIntegerCuts", true);
@@ -4878,8 +5337,8 @@ bool TestLargeAuxiliaryBounds()
         solver->updateSetting("Termination.TimeLimit", 10.0);
         solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
         solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
         solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 1);
         solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
         solver->updateSetting("Subsolver.SHOT.UseFBBT", false);
@@ -4990,8 +5449,8 @@ bool TestLargeAuxiliaryBounds()
         productSolver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         productSolver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
         productSolver->updateSetting("Termination.TimeLimit", 5.0);
-        productSolver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        productSolver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        productSolver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        productSolver->updateSetting("Presolve.InitialPOA.Use", false);
         productSolver->updateSetting("Model.Reformulation.Quadratics.Strategy", 0);
         productSolver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy", 2);
         productSolver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
@@ -5071,7 +5530,7 @@ bool TestLargeAuxiliaryBoundInstances()
                 solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
                 solver->updateSetting("Termination.TimeLimit", 10.0);
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", useFBBT);
+                solver->updateSetting("Presolve.FeasibilityBased.Use", useFBBT);
                 solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 2);
                 if(std::string(name) == "st_test3")
                     solver->updateSetting("Model.Reformulation.Quadratics.Strategy", 1);
@@ -5121,7 +5580,7 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", 15.0);
 
@@ -5176,7 +5635,10 @@ bool TestBilinearLinearizationWithHugeBounds()
                     auto solver = std::make_unique<Solver>();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-                    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+                    // Otherwise, the variables of the bilinear terms are fixed where the objective is monotone in them
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy", extraction);
                     solver->updateSetting("Model.Convexity.AssumeConvex", assumeConvex);
                     solver->updateSetting("Model.Reformulation.ObjectiveFunction.EpigraphStrategy", 0);
@@ -5465,7 +5927,7 @@ bool TestPrimalSolutionDiscreteVariablesWithinTolerance()
     auto solver = std::make_unique<SHOT::Solver>();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
     auto problem = std::make_shared<SHOT::Problem>(env);
     problem->name = "integertolerance";
@@ -6446,6 +6908,21 @@ int SolverTest(int argc, char* argv[])
         passed = TestPerspectiveCuts();
         passed = TestPerspectiveObjectiveCuts() && passed;
         std::cout << "Finished test for perspective cuts." << std::endl;
+        break;
+    case 61:
+        std::cout << "Starting test for conditional and goto tasks" << std::endl;
+        passed = TestTaskConditionalAndGoto();
+        std::cout << "Finished test for conditional and goto tasks." << std::endl;
+        break;
+    case 62:
+        std::cout << "Starting test for the Presolve callback" << std::endl;
+        passed = TestPresolveCallback();
+        std::cout << "Finished test for the Presolve callback." << std::endl;
+        break;
+    case 63:
+        std::cout << "Starting test for the guarantee of the bounds of a Presolve callback" << std::endl;
+        passed = TestPresolveCallbackBoundGuarantee();
+        std::cout << "Finished test for the guarantee of the bounds of a Presolve callback." << std::endl;
         break;
     default:
         passed = false;

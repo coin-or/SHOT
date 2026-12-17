@@ -14,6 +14,8 @@
 #include "Enums.h"
 #include "Structs.h"
 
+#include "Model/PresolveEdit.h"
+
 #include <atomic>
 #include <cstdint>
 #include <exception>
@@ -47,11 +49,12 @@ enum class E_CallbackLocation : std::uint64_t
     TerminationCheck = 1ull << 5, ///< When SHOT checks whether to terminate
     HyperplaneSelection = 1ull << 6, ///< When SHOT selects the hyperplanes to add to the dual problem
     BoundsUpdated = 1ull << 7, ///< After a primal, current dual, or global dual bound has changed
-    BoundTightening = 1ull << 8 ///< After the bound tightening of the original and of the reformulated problem
+    BoundTightening = 1ull << 8, ///< After the bound tightening of the original and of the reformulated problem
+    Presolve = 1ull << 9 ///< In each round of the presolve reductions, after SHOT's own reductions
 };
 
 /// All the locations, for registering a callback that is called everywhere
-constexpr E_CallbackLocation AllCallbackLocations = static_cast<E_CallbackLocation>((1ull << 9) - 1);
+constexpr E_CallbackLocation AllCallbackLocations = static_cast<E_CallbackLocation>((1ull << 10) - 1);
 
 constexpr E_CallbackLocation operator|(E_CallbackLocation first, E_CallbackLocation second)
 {
@@ -89,8 +92,8 @@ public:
  * Values that are not available are reported as infinite: the dual bound before the first dual problem has been
  * solved, the primal bound before a primal solution has been found, and the gaps while either bound is missing.
  *
- * The problems returned by getOriginalProblem() and getReformulatedProblem() can be used to evaluate functions, but
- * must not be modified.
+ * The problems returned by getOriginalProblem(), getPresolvedProblem() and getReformulatedProblem() can be used to
+ * evaluate functions, but must not be modified.
  *
  * SHOT creates the contexts with std::make_shared, so that a context kept by the Python interface after the callback
  * has returned is still an object, whose methods throw CallbackContextExpired.
@@ -135,6 +138,12 @@ public:
     SolutionStatistics getSolutionStatistics() const;
 
     ProblemPtr getOriginalProblem() const;
+
+    /// The problem after presolve, which is reformulated: a copy of the original problem, which presolve changes and
+    /// whose bounds it tightens. Empty before presolve has started, and when it is skipped since a reformulated problem
+    /// was given.
+    ProblemPtr getPresolvedProblem() const;
+
     ProblemPtr getReformulatedProblem() const;
 
     bool hasPrimalSolution() const;
@@ -189,6 +198,7 @@ private:
 
     EnvironmentPtr env;
     ProblemPtr originalProblem;
+    ProblemPtr presolvedProblem;
     ProblemPtr reformulatedProblem;
 
     bool minimization = true;
@@ -435,6 +445,113 @@ private:
     VectorDouble variableUpperBounds;
     VectorDouble proposedVariableLowerBounds;
     VectorDouble proposedVariableUpperBounds;
+};
+
+/**
+ * @brief Called in each round of the presolve reductions of the original problem, after SHOT's own reductions; the
+ * presolved problem can be reduced
+ *
+ * The actions are applied as presolve edits after the callbacks have returned, with the same checks as SHOT's own
+ * reductions, e.g., a protected variable or constraint is not changed. An applied action counts as a change in the
+ * round, so another round follows, up to Presolve.MaxRounds. The user is responsible for the validity of the actions,
+ * as for the bounds of BoundTightening: the guarantee of an action says which solutions it keeps. A bound or a fixing
+ * that keeps every feasible point, E_PresolveReductionClass::Equivalent, holds for the problem the callback sees.
+ * Actions whose guarantee Presolve.DualReductions does not allow are not applied, nor are the actions made after them,
+ * which can depend on them. Bounds that hold for every feasible point also go to the original problem, except those
+ * made after an action of another guarantee, also one of SHOT's own reductions, since the problem the callback sees,
+ * and so the bounds, can then depend on it. If the starting point is feasible in the original problem and a bound, a
+ * fixing or a linear constraint with the guarantee Equivalent cuts it off, no action of the callbacks in the round is
+ * applied.
+ */
+class DllExport PresolveContext : public CallbackContext
+{
+public:
+    static constexpr E_CallbackLocation Location = E_CallbackLocation::Presolve;
+
+    PresolveContext(EnvironmentPtr envPtr, ProblemPtr problem, int round);
+
+    /// The presolved problem, a copy of the original problem with the same variables, whose constraints presolve can
+    /// change, remove or add to. The indexes of its constraints change between rounds.
+    ProblemPtr getProblem() const;
+
+    /// The round of the reductions, from 1
+    int getRound() const;
+
+    /// SHOT's bounds of the variables of the problem
+    const VectorDouble& getVariableLowerBounds() const;
+    const VectorDouble& getVariableUpperBounds() const;
+
+    /// Proposes bounds for the variable, as for BoundTightening: they are intersected with SHOT's bounds and those
+    /// proposed before, and the bounds of a discrete variable are rounded inward. With the guarantee Equivalent they
+    /// hold for every feasible point, and with AllOptima or OneOptimum for every or for one optimal solution, e.g.,
+    /// bounds that larger values never improve the objective for. Throws std::invalid_argument if the bounds are NaN,
+    /// if lowerBound > upperBound, or if they do not intersect.
+    void setVariableBounds(int variableIndex, double lowerBound, double upperBound,
+        E_PresolveReductionClass guarantee = E_PresolveReductionClass::Equivalent);
+
+    /// Fixes the variable at the value within its bounds, which is an integer for a discrete variable. With the
+    /// guarantee AllOptima or OneOptimum, the fixing may remove feasible points, e.g., a variable that only makes the
+    /// objective worse when it moves away from a bound. Throws std::invalid_argument for a semicontinuous or
+    /// semi-integer variable, and if the value differs from an earlier fixing or is outside the bounds proposed by the
+    /// callbacks, e.g., when two callbacks choose different optimal solutions.
+    void fixVariable(
+        int variableIndex, double value, E_PresolveReductionClass guarantee = E_PresolveReductionClass::Equivalent);
+
+    /// Removes the constraint with the index in getProblem(), which the other constraints and the bounds imply
+    void removeConstraint(int constraintIndex);
+
+    /// Removes the side of the constraint with the index in getProblem(), which the other constraints and the bounds
+    /// imply; the constraint is removed if it has no other side
+    void removeConstraintSide(int constraintIndex, E_ConstraintSide side);
+
+    /// Adds the linear constraint lowerBound <= sum of coefficients[i] * x[variableIndexes[i]] <= upperBound, with an
+    /// infinite value for a missing side. With the guarantee Equivalent it holds for every feasible point, e.g., an
+    /// implied cut; with AllOptima or OneOptimum only for every or for one optimal solution, e.g., a symmetry-breaking
+    /// constraint.
+    void addLinearConstraint(const std::vector<int>& variableIndexes, const VectorDouble& coefficients,
+        double lowerBound, double upperBound,
+        E_PresolveReductionClass guarantee = E_PresolveReductionClass::Equivalent);
+
+    /// Replaces the variable by factor * x[representativeIndex] + offset in all constraints and the objective, which
+    /// the constraints imply for every feasible point. Its value in a solution is computed from the representative.
+    void substituteVariable(int variableIndex, int representativeIndex, double factor, double offset);
+
+    /// The edits of the actions: first the bounds with the guarantee Equivalent proposed before any action with
+    /// another guarantee, which hold for every feasible point, and then the other actions in the order they were
+    /// made, since they can depend on an action that only keeps some optimal solutions
+    PresolveEdits getEdits() const;
+
+    void discardActions() override;
+
+protected:
+    void releaseData() override;
+
+private:
+    ProblemPtr presolvedProblem;
+    int round;
+    VectorDouble variableLowerBounds;
+    VectorDouble variableUpperBounds;
+    VectorDouble proposedVariableLowerBounds;
+    VectorDouble proposedVariableUpperBounds;
+
+    // The bounds with the guarantee Equivalent proposed before any action with another guarantee, which are applied
+    // first
+    VectorDouble firstVariableLowerBounds;
+    VectorDouble firstVariableUpperBounds;
+
+    // Whether an action with another guarantee than Equivalent has been made, after which bounds are edits in the order
+    // of the actions
+    bool hasNonEquivalentAction = false;
+
+    // The values the callbacks have fixed the variables to, NaN if not fixed
+    VectorDouble fixedValues;
+
+    PresolveEdits edits;
+
+    void checkVariableIndex(int variableIndex) const;
+    void checkNotSemiVariable(int variableIndex) const;
+    void checkConstraintIndex(int constraintIndex) const;
+    void checkGuarantee(E_PresolveReductionClass guarantee) const;
 };
 
 /// Called when SHOT checks whether to terminate; no actions except terminate()

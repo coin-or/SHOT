@@ -19,6 +19,8 @@
 #include "../Timing.h"
 #include "../Utilities.h"
 
+#include "../Model/Problem.h"
+
 #include "../NLPSolver/NLPSolverCuttingPlaneMinimax.h"
 
 #include <cmath>
@@ -281,6 +283,14 @@ void TaskFindInteriorPoint::run()
 
 void TaskFindInteriorPoint::finalizeInteriorPoints()
 {
+    // A variable eliminated by presolve is an unused column of the problems that give the interior points, whose value
+    // is given by the variable that replaced it. The points of the callbacks are used as given.
+    if(env->presolvedProblem && env->presolvedProblem->hasEliminatedVariables())
+    {
+        for(auto& IP : env->dualSolver->interiorPts)
+            env->presolvedProblem->recoverEliminatedVariables(IP->point);
+    }
+
     // Give the callbacks a chance to supply points even when the internal search found none.
     if(env->callbacks->isActive(E_CallbackLocation::InteriorPointSearch))
     {

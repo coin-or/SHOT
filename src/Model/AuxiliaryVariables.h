@@ -63,7 +63,7 @@ public:
     double calculate(const VectorDouble& point) const;
     Interval calculate(const IntervalVector& intervalVector) const;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 };
 
 using AuxiliaryVariablePtr = std::shared_ptr<AuxiliaryVariable>;
@@ -96,7 +96,7 @@ public:
     explicit AuxiliaryVariables(std::vector<AuxiliaryVariablePtr> variables)
         : std::vector<AuxiliaryVariablePtr>(std::move(variables)) { };
 
-    inline void takeOwnership(ProblemPtr owner)
+    inline void takeOwnership(const ProblemPtr& owner)
     {
         ownerProblem = owner;
 
@@ -106,10 +106,14 @@ public:
         }
     }
 
+    // The variables are usually in the order of their indexes already, and checking this is faster than sorting
     inline void sortByIndex()
     {
-        std::sort(this->begin(), this->end(), [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
-            { return (variableOne->getIndex() < variableTwo->getIndex()); });
+        auto isBefore = [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
+        { return (variableOne->getIndex() < variableTwo->getIndex()); };
+
+        if(!std::is_sorted(this->begin(), this->end(), isBefore))
+            std::sort(this->begin(), this->end(), isBefore);
     }
 };
 

@@ -29,6 +29,9 @@ public:
 
     void outputProblemInstanceReport();
 
+    void outputPresolveReport(const PresolveProblemSummary& summary, const ProblemPtr& problem);
+    void outputPresolveReport(const std::vector<PresolveStep>& steps, bool isReformulatedProblem);
+
     void outputInteriorPointPreReport();
 
     void outputPreReport();
@@ -53,6 +56,8 @@ public:
     bool firstIterationHeaderPrinted = false;
 
 private:
+    void outputPresolveDetails(const std::vector<PresolveStep>& steps, bool isReformulatedProblem, bool debug);
+
     EnvironmentPtr env;
 
     double lastDualObjectiveValue = SHOT_DBL_MIN;

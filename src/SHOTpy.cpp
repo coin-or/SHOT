@@ -88,7 +88,6 @@ static CppADErrorHandlerRegistrar cppad_error_handler_registrar;
 #include "SolutionStrategy/SolutionStrategyMIQCQP.h"
 #include "SolutionStrategy/SolutionStrategyNLP.h"
 
-#include "../Tasks/TaskPerformBoundTightening.h"
 #include "../Tasks/TaskReformulateProblem.h"
 
 #include <cstdio>
@@ -944,6 +943,25 @@ PYBIND11_MODULE(SHOTpy, m)
     py::class_<Solver> solverClass(m, "Solver");
     py::class_<PrimalSolution> primalSolutionClass(m, "PrimalSolution");
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
+    py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
+    py::enum_<E_PresolveStepType> presolveStepTypeEnum(m, "PresolveStepType");
+
+    py::enum_<E_PresolveReductionClass>(
+        m, "PresolveReductionClass", "Which solutions a presolve reduction keeps, and so where its results may be used")
+        .value("Equivalent", E_PresolveReductionClass::Equivalent, "Every feasible point")
+        .value("AllOptima", E_PresolveReductionClass::AllOptima, "Every optimal solution")
+        .value("OneOptimum", E_PresolveReductionClass::OneOptimum, "At least one optimal solution")
+        .value("Cutoff", E_PresolveReductionClass::Cutoff, "The points better than an objective cutoff");
+
+    py::enum_<E_ConstraintSide>(m, "ConstraintSide", "A side of a constraint L <= f(x) <= U")
+        .value("Lower", E_ConstraintSide::Lower, "L <= f(x)")
+        .value("Upper", E_ConstraintSide::Upper, "f(x) <= U");
+    py::class_<PresolveStep> presolveStepClass(
+        m, "PresolveStep", "One step of presolve, e.g., a round of optimality-based bound tightening, and what it did");
+    py::class_<PresolveProblemSummary> presolveProblemSummaryClass(
+        m, "PresolveProblemSummary", "What presolve did to one problem, the original or the reformulated one");
+    py::class_<PresolveSummary> presolveSummaryClass(
+        m, "PresolveSummary", "What presolve did, first to the original problem and then to the reformulated problem");
     py::enum_<E_CallbackLocation> callbackLocation(m, "CallbackLocation");
     py::class_<CallbackContext, std::shared_ptr<CallbackContext>> callbackContextClass(m, "CallbackContext",
         "The state of the solver and the actions available to a callback. Values that are not available yet, e.g.,\n"
@@ -1277,6 +1295,10 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("SingleTree", ES_TreeStrategy::SingleTree);
 
     // ===== Variable Class =====
+    variableClass.def("setPresolveProtected", &Variable::setPresolveProtected, py::arg("isProtected") = true,
+        "Presolve never eliminates the variable, e.g., one whose value a callback uses in the reformulated problem,\n"
+        "but still tightens its bounds");
+
     variableClass
         .def(py::init(
                  [](std::string name, E_VariableType type, double lowerBound, double upperBound)
@@ -1454,7 +1476,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("inQuadraticConstraints", &VariableProperties::inQuadraticConstraints,
             "Whether the variable is in a quadratic constraint")
         .def_readonly("inNonlinearConstraints", &VariableProperties::inNonlinearConstraints,
-            "Whether the variable is in a nonlinear constraint");
+            "Whether the variable is in a nonlinear constraint")
+        .def_readonly("isPresolveProtected", &VariableProperties::isPresolveProtected,
+            "Whether presolve never eliminates the variable, set with setPresolveProtected()");
 
     // ===== NonlinearExpression Base Class =====
     // The expression is flattened before the recursive passes over it, since a sum built with + is as deep as its
@@ -2216,7 +2240,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("hasMonomialTerms", &ConstraintProperties::hasMonomialTerms, "Whether it has monomial terms")
         .def_readonly("hasSignomialTerms", &ConstraintProperties::hasSignomialTerms, "Whether it has signomial terms")
         .def_readonly("hasNonlinearExpression", &ConstraintProperties::hasNonlinearExpression,
-            "Whether it has a nonlinear expression");
+            "Whether it has a nonlinear expression")
+        .def_readonly("isPresolveProtected", &ConstraintProperties::isPresolveProtected,
+            "Whether presolve keeps the constraint as it is, set with setPresolveProtected()");
 
     // ===== NumericConstraint Base Class =====
     py::class_<NumericConstraint, std::shared_ptr<NumericConstraint>>(m, "NumericConstraint")
@@ -2229,6 +2255,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readwrite("valueRHS", &NumericConstraint::valueRHS,
             "The upper bound U of the constraint L <= f(x) <= U, SHOT_DBL_MAX if there is none")
         .def_readwrite("constant", &NumericConstraint::constant, "The constant term of f(x)")
+        .def("setPresolveProtected", &NumericConstraint::setPresolveProtected, py::arg("isProtected") = true,
+            "Presolve never removes the constraint or one of its sides, or changes its terms, e.g., for a constraint\n"
+            "whose value a callback uses")
         .def_readonly("properties", &NumericConstraint::properties,
             "Properties of the constraint, e.g., its convexity, which finalize() calculates")
         .def(
@@ -3104,6 +3133,11 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("updateProperties", &Problem::updateProperties, "Update problem properties")
         // Getters
         .def("getVariable", &Problem::getVariable, py::arg("index"), "The variable with the index")
+        .def("setVariablePresolveProtected", &Problem::setVariablePresolveProtected, py::arg("index"),
+            py::arg("isProtected") = true,
+            "Presolve never eliminates the variable with the index, e.g., one whose value a callback uses in the\n"
+            "reformulated problem, but still tightens its bounds. Raises IndexError for an index that is not one of\n"
+            "a variable")
         .def(
             "getConstraint", [](Problem& self, int index)
             { return std::dynamic_pointer_cast<NumericConstraint>(self.getConstraint(index)); }, py::arg("index"),
@@ -3273,6 +3307,10 @@ PYBIND11_MODULE(SHOTpy, m)
             "in it with Problem(solver)")
         .def("getOriginalProblem", &Solver::getOriginalProblem,
             "The problem given to setProblem(), or None before it has been set")
+        .def("getPresolvedProblem", &Solver::getPresolvedProblem,
+            "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
+            "is skipped since a reformulated problem is given. It is a copy of the original problem, which presolve\n"
+            "changes and whose bounds it tightens")
         .def("getReformulatedProblem", &Solver::getReformulatedProblem,
             "The problem that SHOT solves, created from the original problem by setProblem(), e.g., with\n"
             "auxiliary variables for nonlinear terms, or None before the problem has been set")
@@ -3335,6 +3373,9 @@ PYBIND11_MODULE(SHOTpy, m)
 
         .def("getSolutionStatistics", &Solver::getSolutionStatistics,
             "Statistics of the solution process, e.g., the number of iterations and of solved subproblems")
+        .def("getPresolveSummary", &Solver::getPresolveSummary,
+            "What presolve did to the original and the reformulated problem, as a PresolveSummary. A problem has\n"
+            "isPerformed False if presolve was not run on it, e.g., since a reformulated problem was given")
         .def("getSettingsAsMarkup", &Solver::getSettingsAsMarkup,
             "All the settings, with descriptions, valid values and defaults, as Markdown")
 
@@ -3491,6 +3532,7 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("HyperplaneSelection", E_CallbackLocation::HyperplaneSelection)
         .value("BoundsUpdated", E_CallbackLocation::BoundsUpdated)
         .value("BoundTightening", E_CallbackLocation::BoundTightening)
+        .value("Presolve", E_CallbackLocation::Presolve)
         .def(
             "__or__", [](E_CallbackLocation first, E_CallbackLocation second)
             { return (static_cast<std::uint64_t>(first) | static_cast<std::uint64_t>(second)); }, py::is_operator())
@@ -3629,6 +3671,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of LP problems solved in the search for an interior point")
         .def_readwrite("numberOfProblemsFixedNLP", &SolutionStatistics::numberOfProblemsFixedNLP,
             "The number of NLP problems with fixed integer variables solved to find primal solutions")
+        .def_readwrite("presolveTime", &SolutionStatistics::presolveTime,
+            "The time of presolve, of the original and the reformulated problem, before the solution process")
         .def_readwrite("hasFixedIntegerEnumerationBeenRun", &SolutionStatistics::hasFixedIntegerEnumerationBeenRun,
             "Whether NLP problems have been solved for all combinations of the discrete variables")
         .def_readwrite("hasFixedIntegerEnumerationFallbackBeenRun",
@@ -3719,6 +3763,97 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("getNumberOfTotalDualProblems", &SolutionStatistics::getNumberOfTotalDualProblems,
             "The total number of dual problems solved");
 
+    // ===== Presolve summary =====
+    // Read-only copies, since changing the summary changes nothing in the solver
+    boundTighteningOutcomeEnum.value("Unchanged", E_BoundTighteningOutcome::Unchanged)
+        .value("Reduced", E_BoundTighteningOutcome::Reduced)
+        .value("Interrupted", E_BoundTighteningOutcome::Interrupted)
+        .value("Infeasible", E_BoundTighteningOutcome::Infeasible);
+
+    presolveStepTypeEnum.value("FeasibilityBased", E_PresolveStepType::FeasibilityBased)
+        .value("OptimalityBased", E_PresolveStepType::OptimalityBased)
+        .value("Callback", E_PresolveStepType::Callback)
+        .value("FoldFixedVariables", E_PresolveStepType::FoldFixedVariables)
+        .value("RedundantConstraints", E_PresolveStepType::RedundantConstraints)
+        .value("BigM", E_PresolveStepType::BigM)
+        .value("ProportionalVariables", E_PresolveStepType::ProportionalVariables)
+        .value("Monotonicity", E_PresolveStepType::Monotonicity)
+        .value("Substitution", E_PresolveStepType::Substitution)
+        .value("InitialPOA", E_PresolveStepType::InitialPOA);
+
+    presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
+        .def_readonly("description", &PresolveStep::description,
+            "The name of the step in the output, e.g., 'Feasibility-based after optimality-based'")
+        .def_readonly("numberOfTightenedVariables", &PresolveStep::numberOfTightenedVariables,
+            "The number of variables whose bounds were tightened")
+        .def_readonly("numberOfPasses", &PresolveStep::numberOfPasses,
+            "The passes over the constraints of feasibility-based bound tightening, or the LP problems solved in\n"
+            "optimality-based bound tightening")
+        .def_readonly("numberOfContradictions", &PresolveStep::numberOfContradictions,
+            "The number of bounds that would have emptied the domain of a variable, which were not applied")
+        .def_readonly("stopReason", &PresolveStep::stopReason,
+            "Why the step stopped before it was completed, e.g., 'time limit', or empty if it was completed")
+        .def_readonly("objectiveCutoff", &PresolveStep::objectiveCutoff,
+            "The objective cutoff of optimality-based bound tightening, in the sense of the original problem,\n"
+            "or None if none was used")
+        .def_readonly("numberOfFoldedVariables", &PresolveStep::numberOfFoldedVariables,
+            "The number of fixed variables replaced by their values in the nonlinear terms")
+        .def_readonly("numberOfRemovedConstraints", &PresolveStep::numberOfRemovedConstraints,
+            "The number of constraints removed since the bounds of the variables imply them")
+        .def_readonly("numberOfRemovedConstraintSides", &PresolveStep::numberOfRemovedConstraintSides,
+            "The number of constraint sides removed since the bounds of the variables imply them, from constraints "
+            "that\n"
+            "keep their other side")
+        .def_readonly("numberOfTightenedCoefficients", &PresolveStep::numberOfTightenedCoefficients,
+            "The number of big-M coefficients of binary variables tightened, together with the side of their "
+            "constraint")
+        .def_readonly("numberOfSubstitutedVariables", &PresolveStep::numberOfSubstitutedVariables,
+            "The number of variables eliminated by substituting them with another variable")
+        .def_readonly("numberOfAddedConstraints", &PresolveStep::numberOfAddedConstraints,
+            "The number of constraints added, e.g., by a Presolve callback")
+        .def_readonly("numberOfAddedLinearizations", &PresolveStep::numberOfAddedLinearizations,
+            "The number of linear constraints added by the initial polyhedral outer approximation")
+        .def_readonly("numberOfDirectionalSolves", &PresolveStep::numberOfDirectionalSolves,
+            "The number of problems minimizing or maximizing a variable solved by the initial polyhedral outer\n"
+            "approximation after the problem with the objective function")
+        .def_readonly("round", &PresolveStep::round,
+            "The round of the reductions the step is in, or 0 for the bound tightening before them")
+        .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
+
+    presolveProblemSummaryClass
+        .def_readonly("isPerformed", &PresolveProblemSummary::isPerformed, "Whether presolve was run on the problem")
+        .def_readonly("steps", &PresolveProblemSummary::steps, "The steps run, in order, as a list of PresolveStep")
+        .def_readonly("numberOfTightenedVariables", &PresolveProblemSummary::numberOfTightenedVariables,
+            "The number of variables whose bounds were tightened, counting a variable once for each step that\n"
+            "tightened it")
+        .def_readonly("numberOfContradictions", &PresolveProblemSummary::numberOfContradictions,
+            "The number of bounds that would have emptied the domain of a variable, which were not applied")
+        .def_readonly("outcome", &PresolveProblemSummary::outcome, "The outcome of the bound tightening")
+        .def_readonly("numberOfFoldedVariables", &PresolveProblemSummary::numberOfFoldedVariables,
+            "The number of fixed variables replaced by their values in the nonlinear terms, in all rounds")
+        .def_readonly("numberOfRemovedConstraints", &PresolveProblemSummary::numberOfRemovedConstraints,
+            "The number of constraints removed since the bounds of the variables imply them, in all rounds")
+        .def_readonly("numberOfRemovedConstraintSides", &PresolveProblemSummary::numberOfRemovedConstraintSides,
+            "The number of constraint sides removed since the bounds of the variables imply them, in all rounds")
+        .def_readonly("numberOfTightenedCoefficients", &PresolveProblemSummary::numberOfTightenedCoefficients,
+            "The number of big-M coefficients of binary variables tightened, in all rounds")
+        .def_readonly("numberOfSubstitutedVariables", &PresolveProblemSummary::numberOfSubstitutedVariables,
+            "The number of variables eliminated by substituting them with another variable, in all rounds")
+        .def_readonly("numberOfRounds", &PresolveProblemSummary::numberOfRounds,
+            "The number of rounds of the reductions, 0 if they were not performed")
+        .def_readonly("objectiveLowerBound", &PresolveProblemSummary::objectiveLowerBound,
+            "The lower bound of the objective function after presolve, in the sense of the problem, or None")
+        .def_readonly("objectiveUpperBound", &PresolveProblemSummary::objectiveUpperBound,
+            "The upper bound of the objective function after presolve, in the sense of the problem, or None")
+        .def_readonly("time", &PresolveProblemSummary::time,
+            "The time of presolve of the problem in seconds, for the original problem including the time to copy it");
+
+    presolveSummaryClass.def_readonly("originalProblem", &PresolveSummary::originalProblem, "A PresolveProblemSummary")
+        .def_readonly("reformulatedProblem", &PresolveSummary::reformulatedProblem, "A PresolveProblemSummary")
+        .def_readonly("copyTime", &PresolveSummary::copyTime,
+            "The time in seconds to copy the problem into the presolved problem, which presolve changes. The time of "
+            "the original problem includes it.");
+
     // -------------------------------------------------------------------------
     // Supporting types for callbacks
     // -------------------------------------------------------------------------
@@ -3786,6 +3921,10 @@ PYBIND11_MODULE(SHOTpy, m)
             "A copy of the statistics of the solution process")
         .def_property_readonly(
             "originalProblem", &CallbackContext::getOriginalProblem, "The problem given to the solver")
+        .def_property_readonly("presolvedProblem", &CallbackContext::getPresolvedProblem,
+            "The problem after presolve, which is reformulated, or None before presolve has started or when it\n"
+            "is skipped since a reformulated problem is given; a copy of the original problem, which presolve\n"
+            "changes and whose bounds it tightens")
         .def_property_readonly("reformulatedProblem", &CallbackContext::getReformulatedProblem,
             "The problem that SHOT solves, created from the original one by the reformulation")
         .def_property_readonly(
@@ -3920,6 +4059,51 @@ PYBIND11_MODULE(SHOTpy, m)
             py::overload_cast<const VectorDouble&, const VectorDouble&>(&BoundTighteningContext::setVariableBounds),
             "Propose bounds for all variables of the problem, as setVariableBounds() for each variable",
             py::arg("lowerBounds"), py::arg("upperBounds"));
+
+    py::class_<PresolveContext, CallbackContext, std::shared_ptr<PresolveContext>>(m, "PresolveContext",
+        "Called in each round of the presolve reductions of the original problem, after SHOT's own reductions. The\n"
+        "actions are applied as presolve edits after the callbacks have returned; the user is responsible for their\n"
+        "validity, and the guarantee says which solutions an action keeps")
+        .def_property_readonly("problem", &PresolveContext::getProblem,
+            "The presolved problem, a copy of the original problem with the same variables; the indexes of its\n"
+            "constraints change between rounds")
+        .def_property_readonly("round", &PresolveContext::getRound, "The round of the reductions, from 1")
+        .def_property_readonly(
+            "variableLowerBounds",
+            [](const PresolveContext& self) { return (VectorDouble(self.getVariableLowerBounds())); },
+            "SHOT's lower bounds of the variables of the problem, -inf if there is none")
+        .def_property_readonly(
+            "variableUpperBounds",
+            [](const PresolveContext& self) { return (VectorDouble(self.getVariableUpperBounds())); },
+            "SHOT's upper bounds of the variables of the problem, inf if there is none")
+        .def("setVariableBounds", &PresolveContext::setVariableBounds,
+            "Propose bounds, as in BoundTighteningContext. With the guarantee Equivalent they hold for every\n"
+            "feasible point, with AllOptima or OneOptimum for every or for one optimal solution. Raises ValueError\n"
+            "if the bounds are not valid or the intersection is empty",
+            py::arg("variableIndex"), py::arg("lowerBound"), py::arg("upperBound"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
+        .def("fixVariable", &PresolveContext::fixVariable,
+            "Fix the variable at a value within its bounds; with the guarantee AllOptima or OneOptimum, the fixing\n"
+            "may remove feasible points",
+            py::arg("variableIndex"), py::arg("value"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
+        .def("removeConstraint", &PresolveContext::removeConstraint,
+            "Remove the constraint with the index in problem, which the other constraints and the bounds imply",
+            py::arg("constraintIndex"))
+        .def("removeConstraintSide", &PresolveContext::removeConstraintSide,
+            "Remove a side of the constraint with the index in problem, which the other constraints and the bounds\n"
+            "imply",
+            py::arg("constraintIndex"), py::arg("side"))
+        .def("addLinearConstraint", &PresolveContext::addLinearConstraint,
+            "Add the linear constraint lowerBound <= sum of coefficients[i] * x[variableIndexes[i]] <= upperBound,\n"
+            "with an infinite value for a missing side. With the guarantee Equivalent it holds for every feasible\n"
+            "point, with AllOptima or OneOptimum for every or for one optimal solution",
+            py::arg("variableIndexes"), py::arg("coefficients"), py::arg("lowerBound"), py::arg("upperBound"),
+            py::arg_v("guarantee", E_PresolveReductionClass::Equivalent, "PresolveReductionClass.Equivalent"))
+        .def("substituteVariable", &PresolveContext::substituteVariable,
+            "Replace the variable by factor * x[representativeIndex] + offset in all constraints and the objective,\n"
+            "which the constraints imply for every feasible point",
+            py::arg("variableIndex"), py::arg("representativeIndex"), py::arg("factor"), py::arg("offset"));
 
     py::class_<TerminationCheckContext, CallbackContext, std::shared_ptr<TerminationCheckContext>>(
         m, "TerminationCheckContext");

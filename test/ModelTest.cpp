@@ -22,6 +22,7 @@
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
 #include "../src/Model/Problem.h"
+#include "../src/Presolve/FeasibilityBasedBoundTightening.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Tasks/TaskReformulateProblem.h"
@@ -104,6 +105,7 @@ bool ModelTestUndefinedConstraintValue();
 bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
 bool ModelTestSecondOrderConeReformulation();
+bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -610,6 +612,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 89:
         passed = ModelTestLogAndPowerProductConvexity();
+        break;
+    case 90:
+        passed = ModelTestBoundTighteningSkipsUnchangedConstraints();
         break;
     default:
         passed = false;
@@ -3920,6 +3925,10 @@ static std::pair<std::unique_ptr<SHOT::Solver>, std::shared_ptr<SHOT::Environmen
     solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms",
         static_cast<int>(ES_PartitionNonlinearSums::Never));
 
+    // The objective of a problem without constraints is often monotone over the bounds, which would fix the variables
+    // and leave no objective terms to reformulate
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
+
     if(extraSettings)
         extraSettings(*solver);
 
@@ -4451,6 +4460,18 @@ bool ModelTestObjectiveEpigraphStrategy()
     return passed;
 }
 
+// Whether presolve has substituted the variable of an epigraph-shaped objective by its defining constraint
+static bool IsObjectiveVariableSubstituted(const std::shared_ptr<SHOT::Environment>& env, int variableIndex)
+{
+    return (env->presolvedProblem && env->presolvedProblem->isEliminated(variableIndex));
+}
+
+// Presolve is not used, and nothing substituted, e.g., when the MIP solver solves a quadratic problem directly
+static bool IsPresolveUsed(const std::shared_ptr<SHOT::Environment>& env)
+{
+    return (env->presolvedProblem && env->presolvedProblem != env->problem);
+}
+
 // Verifies the "anti-epigraph" direction: a linear objective that is a thin wrapper around an epigraph-style
 // defining constraint (single objective variable, appearing linearly in exactly one nonlinear/quadratic
 // constraint) should be folded back into a direct nonlinear/quadratic objective function, with the defining
@@ -4502,10 +4523,10 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout
-                        << "  FAILED: anti-epigraph fold did not happen (antiEpigraphObjectiveVariable not set).\n";
+                        << "  FAILED: anti-epigraph fold did not happen (the objective variable is not substituted).\n";
                     passed = false;
                 }
 
@@ -4542,7 +4563,7 @@ bool ModelTestAntiEpigraphReformulation()
 
                 auto [solver, env] = SolveWithEpigraphStrategy(strategy, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=" << strategyName
                               << ".\n";
@@ -4607,7 +4628,7 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold did not happen for the quadratic case.\n";
                     passed = false;
@@ -4630,7 +4651,7 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::Unchanged, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 1))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=Unchanged.\n";
                     passed = false;
@@ -4692,10 +4713,10 @@ bool ModelTestAntiEpigraphReformulation()
                 auto [solver, env] = SolveWithEpigraphStrategy(
                     ES_ObjectiveEpigraphStrategy::ObjectiveFunction, buildProblem, /*solve*/ true, mipSolver);
 
-                if(!env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(!IsObjectiveVariableSubstituted(env, 3))
                 {
                     std::cout << "  FAILED: anti-epigraph fold did not happen for the mixed-term case "
-                                 "(antiEpigraphObjectiveVariable not set).\n";
+                                 "(the objective variable is not substituted).\n";
                     passed = false;
                 }
 
@@ -4732,7 +4753,7 @@ bool ModelTestAntiEpigraphReformulation()
 
                 auto [solver, env] = SolveWithEpigraphStrategy(strategy, buildProblem, /*solve*/ true, mipSolver);
 
-                if(env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                if(IsObjectiveVariableSubstituted(env, 3))
                 {
                     std::cout << "  FAILED: anti-epigraph fold happened despite EpigraphStrategy=" << strategyName
                               << " for the mixed-term case.\n";
@@ -5732,8 +5753,8 @@ bool ModelTestTermAndExpressionBounds()
 
 // Verifies bound tightening on a single constraint that combines all five term categories at once -- linear,
 // quadratic, monomial, signomial, and a general nonlinear expression -- exercising the actual production bound
-// tightening pass (Problem::doFBBT()) rather than the individual term/expression classes in isolation, the way
-// the tests above do.
+// tightening pass (FeasibilityBasedBoundTightening::run()) rather than the individual term/expression classes in
+// isolation, the way the tests above do.
 //
 // The constraint is total - 3*a - b^2 - c*d - e^3*f^2 - exp(g) = 0, i.e. total = 3*a + b^2 + c*d + e^3*f^2 +
 // exp(g), with each variable's own domain chosen so every term's contribution is independently hand-computable:
@@ -5780,7 +5801,7 @@ bool ModelTestMixedTermBoundTightening()
     problem->add(constraint);
 
     problem->finalize();
-    problem->doFBBT();
+    FeasibilityBasedBoundTightening::run(problem);
 
     double expectedLower = -21.0;
     double expectedUpper = 6.0 + 9.0 + 8.0 + 4.0 + std::exp(1.0);
@@ -7180,12 +7201,12 @@ bool ModelTestInitialPOAConvexRelaxation()
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
     solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
+    solver->updateSetting("Presolve.InitialPOA.Use", true);
 
     // Feasibility-based bound tightening shrinks the bounds of x and y until exp(x) + y = 5 at the corners of the
     // variable bounds, so the outer approximation problems end in points already fulfilling the convex constraint and
     // need no cuts for it
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
 
     if(!solver->setProblem(createProblem(env, E_ObjectiveFunctionDirection::Minimize)))
     {
@@ -7195,11 +7216,14 @@ bool ModelTestInitialPOAConvexRelaxation()
 
     int convexCuts = 0;
     int otherCuts = 0;
+    int allCuts = 0;
 
     for(auto& C : env->reformulatedProblem->linearConstraints)
     {
         if(C->name.rfind("initPOA_", 0) != 0)
             continue;
+
+        allCuts++;
 
         if(C->name.rfind("initPOA_c_convex_", 0) == 0)
         {
@@ -7234,6 +7258,32 @@ bool ModelTestInitialPOAConvexRelaxation()
     if(otherCuts > 0)
     {
         std::cout << "  FAILED: cuts were generated for other than the convex constraint.\n";
+        passed = false;
+    }
+
+    // The outer approximation is a step of the presolve of the reformulated problem only, which counts the cuts
+    auto summary = solver->getPresolveSummary();
+
+    auto isInitialPOA = [](const PresolveStep& S) { return (S.type == E_PresolveStepType::InitialPOA); };
+
+    if(std::any_of(summary.originalProblem.steps.begin(), summary.originalProblem.steps.end(), isInitialPOA))
+    {
+        std::cout << "  FAILED: the initial POA is a step of the presolve of the original problem.\n";
+        passed = false;
+    }
+
+    auto step = std::find_if(
+        summary.reformulatedProblem.steps.begin(), summary.reformulatedProblem.steps.end(), isInitialPOA);
+
+    if(step == summary.reformulatedProblem.steps.end())
+    {
+        std::cout << "  FAILED: the initial POA is not a step of the presolve of the reformulated problem.\n";
+        passed = false;
+    }
+    else if(step->numberOfAddedLinearizations != allCuts)
+    {
+        std::cout << "  FAILED: the initial POA step reports " << step->numberOfAddedLinearizations
+                  << " linearizations, but " << allCuts << " were added.\n";
         passed = false;
     }
 
@@ -7291,7 +7341,7 @@ bool ModelTestSquareBoundTightening()
 
             problem->add(constraint);
             problem->finalize();
-            problem->doFBBT();
+            FeasibilityBasedBoundTightening::run(problem);
 
             std::string description = C.description + (useExpression ? " (expression)" : " (quadratic term)");
 
@@ -7341,7 +7391,7 @@ bool ModelTestSquareBoundTightening()
     problem->add(unboundedPartner);
 
     problem->finalize();
-    problem->doFBBT();
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x^2/9 + y^2 <= 1: x in [" << x->lowerBound << ", " << x->upperBound << "], y in [" << y->lowerBound
               << ", " << y->upperBound << "] (expected [-3, 3] and [-1, 1])\n";
@@ -7925,10 +7975,10 @@ bool ModelTestLDLFactorizationScaling()
 }
 
 // Feasibility-based bound tightening implemented directly, by summing the bounds of all the other terms in a constraint
-// for each term, as it was before Problem::doFBBT kept these sums in a segment tree. It is a reference for that faster
-// implementation, which must tighten the same bounds. The time limit checks are left out, so it is compared with a run
-// of Problem::doFBBT that does not reach its time limit, and the bounds of the original problem are updated after each
-// constraint instead of once at the end.
+// for each term, as it was before FeasibilityBasedBoundTightening::run() kept these sums in a segment tree. It is a
+// reference for that faster implementation, which must tighten the same bounds. The time limit checks are left out, so
+// it is compared with a run of FeasibilityBasedBoundTightening::run() that does not reach its time limit, and the
+// bounds of the original problem are updated after each constraint instead of once at the end.
 namespace BoundTighteningReference
 {
 bool tightenConstraint(ProblemPtr problem, NumericConstraintPtr constraint)
@@ -8221,9 +8271,8 @@ void tighten(ProblemPtr problem)
 {
     auto env = problem->env;
 
-    int numberOfIterations = env->settings->getSetting<int>("Model.BoundTightening.FeasibilityBased.MaxIterations");
-    bool useNonlinearBoundTightening
-        = env->settings->getSetting<bool>("Model.BoundTightening.FeasibilityBased.UseNonlinear");
+    int numberOfIterations = env->settings->getSetting<int>("Presolve.FeasibilityBased.MaxPasses");
+    bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseNonlinear");
 
     for(int i = 0; i < numberOfIterations; i++)
     {
@@ -8250,7 +8299,7 @@ void tighten(ProblemPtr problem)
 // Bound tightening must not stop on its time limit when compared with the reference, which has none
 void DisableBoundTighteningTimeLimit(EnvironmentPtr env)
 {
-    env->settings->updateSetting("Model.BoundTightening.FeasibilityBased.TimeLimit", 1e9);
+    env->settings->updateSetting("Presolve.FeasibilityBased.TimeLimit", 1e9);
 }
 
 bool AreBoundsEqual(double first, double second)
@@ -8514,7 +8563,7 @@ bool ModelTestBoundTighteningMatchesReference()
             auto referenceProblem = CreateRandomBoundTighteningProblem(
                 referenceEnv, seed, S.numberOfVariables, S.numberOfConstraints, S.maxNumberOfTerms);
 
-            problem->doFBBT();
+            FeasibilityBasedBoundTightening::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             numberOfProblems++;
@@ -8577,7 +8626,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 continue;
             }
 
-            problem->doFBBT();
+            FeasibilityBasedBoundTightening::run(problem);
             BoundTighteningReference::tighten(referenceProblem);
 
             int tightened = CountTightenedVariables(problem->allVariables);
@@ -8594,8 +8643,12 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             {
                 auto env = solver->getEnvironment();
                 DisableBoundTighteningTimeLimit(env);
-                solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-                solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+                solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+                solver->updateSetting("Presolve.InitialPOA.Use", false);
+
+                // The reference copies the bounds to the original problem, which SHOT only does when the bounds of the
+                // presolved problem hold for all solutions
+                solver->updateSetting("Presolve.DualReductions", static_cast<int>(ES_PresolveDualReductions::None));
                 return (solver->setProblem(file));
             };
 
@@ -8612,7 +8665,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             auto env = solver->getEnvironment();
             auto referenceEnv = referenceSolver->getEnvironment();
 
-            env->reformulatedProblem->doFBBT();
+            FeasibilityBasedBoundTightening::run(env->reformulatedProblem);
             BoundTighteningReference::tighten(referenceEnv->reformulatedProblem);
 
             int tightened = CountTightenedVariables(env->reformulatedProblem->allVariables);
@@ -8632,6 +8685,140 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
     if(numberOfTightenedVariables == 0)
     {
         std::cout << "  FAILED: no bounds were tightened in the instances.\n";
+        passed = false;
+    }
+
+    return passed;
+}
+
+bool ModelTestBoundTighteningSkipsUnchangedConstraints()
+{
+    // A chain of equalities x_i - x_(i-1) = 0, listed from its end, so that the bound x_0 in [0, 1] only moves one link
+    // further in each pass, two quadratic constraints that share their variables, and many constraints that no pass
+    // tightens. Later passes only use the constraints whose variables have changed since they were last used, which
+    // must give the bounds and the number of passes of using all the constraints in each pass.
+
+    bool passed = true;
+
+    const int chainLength = 30;
+    const int numberOfOtherConstraints = 2000;
+    const int maxPasses = 100;
+
+    auto createProblem = [&](EnvironmentPtr env)
+    {
+        DisableBoundTighteningTimeLimit(env);
+        env->settings->updateSetting("Presolve.FeasibilityBased.MaxPasses", maxPasses);
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "chain";
+
+        Variables chain;
+
+        for(int i = 0; i < chainLength; i++)
+        {
+            chain.push_back(std::make_shared<Variable>(
+                "x" + std::to_string(i), E_VariableType::Real, i == 0 ? 0.0 : -100.0, i == 0 ? 1.0 : 100.0));
+        }
+
+        problem->add(chain);
+
+        auto w = std::make_shared<Variable>("w", E_VariableType::Real, -5.0, 5.0);
+        auto v = std::make_shared<Variable>("v", E_VariableType::Real, -5.0, 5.0);
+        problem->add(Variables { w, v });
+
+        Variables others;
+
+        for(int k = 0; k < numberOfOtherConstraints; k++)
+        {
+            others.push_back(std::make_shared<Variable>("y" + std::to_string(k), E_VariableType::Real, 0.0, 10.0));
+            others.push_back(std::make_shared<Variable>("z" + std::to_string(k), E_VariableType::Real, 0.0, 10.0));
+        }
+
+        problem->add(others);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, chain[chainLength - 1]));
+        problem->add(objective);
+
+        for(int i = chainLength - 1; i >= 1; i--)
+        {
+            auto constraint = std::make_shared<LinearConstraint>("c" + std::to_string(i), 0.0, 0.0);
+            constraint->add(std::make_shared<LinearTerm>(1.0, chain[i]));
+            constraint->add(std::make_shared<LinearTerm>(-1.0, chain[i - 1]));
+            problem->add(constraint);
+        }
+
+        // x_3^2 + w^2 <= 2 and w^2 + v^2 <= 1 tighten w and v, and are used again when x_3 is tightened
+        auto q1 = std::make_shared<QuadraticConstraint>("q1", SHOT_DBL_MIN, 2.0);
+        q1->add(std::make_shared<QuadraticTerm>(1.0, chain[3], chain[3]));
+        q1->add(std::make_shared<QuadraticTerm>(1.0, w, w));
+        problem->add(q1);
+
+        auto q2 = std::make_shared<QuadraticConstraint>("q2", SHOT_DBL_MIN, 1.0);
+        q2->add(std::make_shared<QuadraticTerm>(1.0, w, w));
+        q2->add(std::make_shared<QuadraticTerm>(1.0, v, v));
+        problem->add(q2);
+
+        // y_k + z_k <= 15 holds for all the bounds
+        for(int k = 0; k < numberOfOtherConstraints; k++)
+        {
+            auto constraint = std::make_shared<LinearConstraint>("o" + std::to_string(k), SHOT_DBL_MIN, 15.0);
+            constraint->add(std::make_shared<LinearTerm>(1.0, others[2 * k]));
+            constraint->add(std::make_shared<LinearTerm>(1.0, others[2 * k + 1]));
+            problem->add(constraint);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    auto solver = std::make_unique<Solver>();
+    auto problem = createProblem(solver->getEnvironment());
+    auto result = FeasibilityBasedBoundTightening::run(problem);
+
+    auto referenceSolver = std::make_unique<Solver>();
+    auto referenceProblem = createProblem(referenceSolver->getEnvironment());
+    int referencePasses = 0;
+
+    for(int i = 0; i < maxPasses; i++)
+    {
+        bool boundsUpdated = false;
+        referencePasses++;
+
+        for(auto& C : referenceProblem->linearConstraints)
+            boundsUpdated = BoundTighteningReference::tightenConstraint(referenceProblem, C) || boundsUpdated;
+
+        for(auto& C : referenceProblem->quadraticConstraints)
+            boundsUpdated = BoundTighteningReference::tightenConstraint(referenceProblem, C) || boundsUpdated;
+
+        if(!boundsUpdated)
+            break;
+    }
+
+    if(!AreVariableBoundsEqual(problem->allVariables, referenceProblem->allVariables, problem->name))
+        passed = false;
+
+    if(result.numberOfPasses != referencePasses)
+    {
+        std::cout << "  FAILED: " << result.numberOfPasses << " passes, but the reference needs " << referencePasses
+                  << ".\n";
+        passed = false;
+    }
+
+    // The chain needs a pass for each link, and one that tightens nothing
+    if(referencePasses != chainLength)
+    {
+        std::cout << "  FAILED: the reference needs " << referencePasses << " passes instead of " << chainLength
+                  << ".\n";
+        passed = false;
+    }
+
+    auto& last = problem->allVariables[chainLength - 1];
+
+    if(last->lowerBound != 0.0 || last->upperBound != 1.0)
+    {
+        std::cout << "  FAILED: the end of the chain has the bounds [" << last->lowerBound << ", " << last->upperBound
+                  << "] instead of [0, 1].\n";
         passed = false;
     }
 
@@ -8671,7 +8858,7 @@ bool ModelTestBoundTighteningPropagation()
     problem->add(second);
 
     problem->finalize();
-    problem->doFBBT();
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -8737,16 +8924,16 @@ bool ModelTestProductBoundTighteningResult()
 
 bool ModelTestBoundTighteningTimeLimit()
 {
-    // The bound tightening timer accumulates over all uses of bound tightening, e.g. on the original and then on the
-    // reformulated problem, so the time limit is relative to its value when bound tightening starts. The time already
-    // spent was compared with the remaining time, which stopped the tightening of the terms immediately once more time
-    // than the limit had been spent before.
+    // The timers of bound tightening accumulate over all its uses, e.g., over the rounds of optimality-based bound
+    // tightening, so the time limit is measured from when the tightening starts. The time already spent was compared
+    // with the remaining time, which stopped the tightening of the terms immediately once more time than the limit
+    // had been spent before.
 
     bool passed = true;
 
     auto solver = std::make_unique<Solver>();
     auto env = solver->getEnvironment();
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.TimeLimit", 1.0);
+    solver->updateSetting("Presolve.FeasibilityBased.TimeLimit", 1.0);
 
     auto problem = std::make_shared<Problem>(env);
     auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
@@ -8765,11 +8952,11 @@ bool ModelTestBoundTighteningTimeLimit()
     problem->finalize();
 
     // Time spent in an earlier use of bound tightening, more than the limit but not more than twice it
-    env->timing->startTimer("BoundTightening");
+    env->timing->startTimer("PresolveFBBTOriginal");
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));
-    env->timing->stopTimer("BoundTightening");
+    env->timing->stopTimer("PresolveFBBTOriginal");
 
-    problem->doFBBT();
+    FeasibilityBasedBoundTightening::run(problem);
 
     std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], y: [" << y->lowerBound << ", "
               << y->upperBound << "]\n";
@@ -9832,8 +10019,9 @@ bool ModelTestBoundTighteningSoundness()
     // Bound tightening must not cut off a point that satisfies the bound it propagates. For random bounds of the
     // variables, a random point within them and a bound containing the value of the expression in the point, the point
     // must still be within the tightened bounds. This is checked for every expression type that tightens bounds, and
-    // for whole problems through Problem::finalize() and doFBBT(), which also covers the linear, quadratic, monomial
-    // and signomial terms. A failing case is printed with its seed so that it can be reproduced.
+    // for whole problems through Problem::finalize() and FeasibilityBasedBoundTightening::run(), which also covers the
+    // linear, quadratic, monomial and signomial terms. A failing case is printed with its seed so that it can be
+    // reproduced.
 
     bool passed = true;
     int numberOfFailures = 0;
@@ -10073,7 +10261,7 @@ bool ModelTestBoundTighteningSoundness()
         SHOT::VectorDouble point { -4.023261309660358, 0.8133053136499558, 0.00043907802990085146, 0.3938096487783019 };
 
         problem->finalize();
-        problem->doFBBT();
+        FeasibilityBasedBoundTightening::run(problem);
         numberOfChecks++;
 
         for(size_t i = 0; i < variables.size(); i++)
@@ -10204,7 +10392,7 @@ bool ModelTestBoundTighteningSoundness()
         try
         {
             problem->finalize();
-            problem->doFBBT();
+            FeasibilityBasedBoundTightening::run(problem);
 
             for(size_t i = 0; i < variables.size(); i++)
             {
@@ -13589,7 +13777,8 @@ bool ModelTestAntiEpigraphEligibility()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-5);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-5);
-                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionQuadraticTerms",
                                     static_cast<int>(partitioning));
                                 setupSolver.updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
@@ -13602,12 +13791,10 @@ bool ModelTestAntiEpigraphEligibility()
                             continue;
                         }
 
-                        bool antiepigraphApplied
-                            = static_cast<bool>(env->reformulatedProblem->antiEpigraphObjectiveVariable);
+                        bool antiepigraphApplied = IsObjectiveVariableSubstituted(env, 2);
 
                         if((kind != "safe" && antiepigraphApplied)
-                            || (kind == "safe" && partitioning == ES_PartitionNonlinearSums::Never
-                                && !antiepigraphApplied))
+                            || (kind == "safe" && IsPresolveUsed(env) && !antiepigraphApplied))
                         {
                             std::cout << "  FAILED (" << description
                                       << "): unexpected antiepigraph reformulation: " << antiepigraphApplied << ".\n";
@@ -13748,7 +13935,8 @@ bool ModelTestAntiEpigraphReconstruction()
                                 setupSolver.updateSetting("Termination.TimeLimit", 5.0);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
                                 setupSolver.updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
-                                setupSolver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.FeasibilityBased.Use", false);
+                                setupSolver.updateSetting("Presolve.RedundantConstraints.Use", false);
                                 setupSolver.updateSetting("Primal.FixedInteger.Use", useNLP);
                                 setupSolver.updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                                 setupSolver.updateSetting("Primal.FixedInteger.SourceProblem", 1);
@@ -13760,7 +13948,8 @@ bool ModelTestAntiEpigraphReconstruction()
                                         : 1);
                             });
 
-                        if(!env->reformulatedProblem || !env->reformulatedProblem->antiEpigraphObjectiveVariable)
+                        if(!env->reformulatedProblem
+                            || (IsPresolveUsed(env) && !IsObjectiveVariableSubstituted(env, 2)))
                         {
                             std::cout << "  FAILED (" << description << "): no antiepigraph reformulation.\n";
                             passed = false;
@@ -13769,14 +13958,19 @@ bool ModelTestAntiEpigraphReconstruction()
 
                         bool graphPassed = true;
 
-                        for(const auto& [x, y] :
-                            std::vector<std::pair<double, double>> { { 0.0, 0.0 }, { 0.25, 1.0 }, { -0.5, -1.0 } })
+                        // The substituted variable is recovered from its definition
+                        std::vector<std::pair<double, double>> graphPoints;
+
+                        if(IsPresolveUsed(env))
+                            graphPoints = { { 0.0, 0.0 }, { 0.25, 1.0 }, { -0.5, -1.0 } };
+
+                        for(const auto& [x, y] : graphPoints)
                         {
                             const double value = nonlinear
                                 ? std::exp(x) + std::exp(-x) + std::exp(x + y) + std::exp(-x - y) + 5.0
                                 : x * x + x * y + y * y + 4.0;
                             VectorDouble point { x, y, -17.0 };
-                            env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+                            env->presolvedProblem->recoverEliminatedVariables(point);
 
                             if(std::abs(point[2] - variableSign * value) > 1e-9
                                 || !env->problem->areNumericConstraintsFulfilled(point, 1e-8)
@@ -13786,18 +13980,6 @@ bool ModelTestAntiEpigraphReconstruction()
                             {
                                 std::cout << "  FAILED (" << description << "): reconstructed t=" << point[2]
                                           << ", expected " << variableSign * value << ".\n";
-                                graphPassed = false;
-                            }
-
-                            // A MIP relaxation can underestimate the nonlinear value. Reconstruction must use the
-                            // value of this solution, rather than replacing it by an exact function evaluation.
-                            const double relaxationValue
-                                = std::abs(coefficient) * (value - 0.5) + objectiveSign * constant;
-                            env->reformulatedProblem->updateAntiEpigraphObjectiveVariableValue(point, relaxationValue);
-
-                            if(std::abs(point[2] - variableSign * (value - 0.5)) > 1e-9)
-                            {
-                                std::cout << "  FAILED (" << description << "): MIP objective value not preserved.\n";
                                 graphPassed = false;
                             }
                         }
@@ -14026,7 +14208,7 @@ bool ModelTestArgumentExtraction()
 
 // Verifies the outcome of FBBT: unchanged, reduced, and infeasible when a bound would empty the domain of a continuous
 // or an integer variable. Such a bound is not applied and the problem keeps its bounds. The solver then terminates
-// without iterations, unless Model.BoundTightening.TerminateIfInfeasible is off.
+// without iterations, unless Presolve.TerminateIfInfeasible is off.
 bool ModelTestBoundTighteningOutcome()
 {
     bool passed = true;
@@ -14077,7 +14259,7 @@ bool ModelTestBoundTighteningOutcome()
         problem->add(row);
 
         problem->finalize();
-        auto result = problem->doFBBT();
+        auto result = FeasibilityBasedBoundTightening::run(problem);
 
         std::cout << "\nSub-test: " << C.name << ": outcome " << static_cast<int>(result.getOutcome()) << ", "
                   << result.numberOfTightenedVariables << " tightened, " << result.numberOfContradictions
@@ -14094,6 +14276,18 @@ bool ModelTestBoundTighteningOutcome()
         {
             std::cout << "  FAILED: expected x and y in [" << C.lowerBound << ", " << C.expectedUpperBound << "].\n";
             passed = false;
+        }
+
+        if(C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Reduced)
+        {
+            row->valueRHS = 0.5;
+            auto next = FeasibilityBasedBoundTightening::run(problem);
+
+            if(next.numberOfTightenedVariables != 2 || next.hasNewlyTightenedVariable)
+            {
+                std::cout << "  FAILED: further tightening of x and y should count both variables in this step.\n";
+                passed = false;
+            }
         }
 
         bool isContradiction = C.expectedOutcome == SHOT::E_BoundTighteningOutcome::Infeasible;
@@ -14133,7 +14327,7 @@ bool ModelTestBoundTighteningOutcome()
     {
         auto solver = std::make_unique<SHOT::Solver>();
         auto env = solver->getEnvironment();
-        solver->updateSetting("Model.BoundTightening.TerminateIfInfeasible", terminateIfInfeasible);
+        solver->updateSetting("Presolve.TerminateIfInfeasible", terminateIfInfeasible);
         solver->updateSetting("Termination.IterationLimit", 5);
         auto problem = std::make_shared<SHOT::Problem>(env);
 
@@ -15404,6 +15598,10 @@ bool ModelTestSecondOrderConeReformulation()
             solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
             solver->updateSetting("Termination.TimeLimit", 30.0);
             solver->updateSetting("Model.Reformulation.Quadratics.SecondOrderCones", useConeReformulation);
+
+            // Presolve fixes y to 1 and would otherwise fold it, so that the rotated cone becomes a convex quadratic
+            // constraint that is not reformulated
+            solver->updateSetting("Presolve.FoldFixedVariables.Use", false);
 
             // The quadratic constraints would otherwise be given to MIP solvers that support nonconvex ones
             solver->updateSetting("Model.Reformulation.Quadratics.Strategy",

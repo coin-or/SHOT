@@ -234,11 +234,12 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Model/Variables.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Terms.h"
     "${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h"
-    "${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Constraints.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Problem.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h"
     "${PROJECT_SOURCE_DIR}/src/Report.h"
     "${PROJECT_SOURCE_DIR}/src/Iteration.h"
     "${PROJECT_SOURCE_DIR}/src/Timing.h"
@@ -277,8 +278,27 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectHyperplanesObjectiveFunction.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFindInteriorPoint.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
-    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h"
-    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/FeasibilityBasedBoundTightening.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFeasibilityBasedBoundTightening.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskAddPrimalReductionCut.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSolveIteration.h"
@@ -896,7 +916,9 @@ add_library(
     SHOTModel
     ${SHOT_INTERNAL_LIBRARY_TYPE}
     ${PROJECT_SOURCE_DIR}/src/Model/Problem.h
+    ${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h
     ${PROJECT_SOURCE_DIR}/src/Model/Problem.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/ProblemEdits.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.h
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h
@@ -913,8 +935,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/Variables.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.h
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.cpp
-    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.cpp
-    ${PROJECT_SOURCE_DIR}/src/Model/OBBTRelaxation.h
+    ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.cpp
 )
@@ -1142,14 +1164,50 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeIteration.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskInitializeRootsearch.h
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.cpp
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformBoundTightening.h
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.cpp
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOBBT.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFeasibilityBasedBoundTightening.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFeasibilityBasedBoundTightening.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialPOA.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveApplyEdits.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveInitialize.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPushBoundsToDualProblem.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/FeasibilityBasedBoundTightening.cpp
+    ${PROJECT_SOURCE_DIR}/src/Presolve/FeasibilityBasedBoundTightening.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.cpp
+    ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.h
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.cpp
-    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOBBT.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrintIterationReport.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskReformulateProblem.cpp

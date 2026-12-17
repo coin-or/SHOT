@@ -57,6 +57,9 @@ struct VariableProperties
     bool hasArtificialLowerBound = false;
     bool hasArtificialUpperBound = false;
 
+    // Whether presolve keeps the variable in the problem, i.e., never eliminates it. Its bounds are still tightened.
+    bool isPresolveProtected = false;
+
     int nonlinearVariableIndex = -1;
 };
 
@@ -233,12 +236,16 @@ public:
 
     bool tightenBounds(const Interval bound);
 
+    // Presolve never eliminates a protected variable, e.g., one whose value a callback uses in the reformulated
+    // problem, but still tightens its bounds
+    inline void setPresolveProtected(bool isProtected = true) { properties.isPresolveProtected = isProtected; }
+
     bool isUnbounded();
 
     virtual ~Variable() = default;
 
     // Virtual, since an auxiliary variable also gives the terms and expression defining it to the owner
-    virtual void takeOwnership(ProblemPtr owner);
+    virtual void takeOwnership(const ProblemPtr& owner);
 };
 
 using VariablePtr = std::shared_ptr<Variable>;
@@ -298,6 +305,7 @@ public:
     using std::vector<VariablePtr>::clear;
     using std::vector<VariablePtr>::end;
     using std::vector<VariablePtr>::erase;
+    using std::vector<VariablePtr>::insert;
     using std::vector<VariablePtr>::push_back;
     using std::vector<VariablePtr>::reserve;
     using std::vector<VariablePtr>::resize;
@@ -312,7 +320,7 @@ public:
 
     explicit Variables(std::vector<VariablePtr> variables) : std::vector<VariablePtr>(std::move(variables)) { };
 
-    inline void takeOwnership(ProblemPtr owner)
+    inline void takeOwnership(const ProblemPtr& owner)
     {
         ownerProblem = owner;
 
@@ -322,10 +330,14 @@ public:
         }
     }
 
+    // The variables are usually in the order of their indexes already, and checking this is faster than sorting
     inline void sortByIndex()
     {
-        std::sort(this->begin(), this->end(), [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
-            { return (variableOne->getIndex() < variableTwo->getIndex()); });
+        auto isBefore = [](const VariablePtr& variableOne, const VariablePtr& variableTwo)
+        { return (variableOne->getIndex() < variableTwo->getIndex()); };
+
+        if(!std::is_sorted(this->begin(), this->end(), isBefore))
+            std::sort(this->begin(), this->end(), isBefore);
     }
 };
 

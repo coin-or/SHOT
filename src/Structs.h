@@ -144,6 +144,13 @@ struct BoundTighteningResult
     // Whether a time limit stopped the tightening before it converged or reached its iteration limit
     bool isInterrupted = false;
 
+    // Feasibility-based tightening starts another reduction round when it reaches a previously untightened variable.
+    bool hasNewlyTightenedVariable = false;
+
+    // The passes over the constraints of feasibility-based bound tightening and their time
+    int numberOfPasses = 0;
+    double time = 0.0;
+
     E_BoundTighteningOutcome getOutcome() const
     {
         if(numberOfContradictions > 0)
@@ -158,11 +165,102 @@ struct BoundTighteningResult
 
     BoundTighteningResult& operator+=(const BoundTighteningResult& other)
     {
+        hasNewlyTightenedVariable = hasNewlyTightenedVariable || other.hasNewlyTightenedVariable;
         numberOfTightenedVariables += other.numberOfTightenedVariables;
         numberOfContradictions += other.numberOfContradictions;
         isInterrupted = isInterrupted || other.isInterrupted;
+        numberOfPasses += other.numberOfPasses;
+        time += other.time;
         return (*this);
     }
+};
+
+// One step of presolve, e.g., a round of optimality-based bound tightening, and what it did
+struct PresolveStep
+{
+    E_PresolveStepType type = E_PresolveStepType::FeasibilityBased;
+
+    // E.g., "feasibility-based after optimality-based"
+    std::string description;
+
+    int numberOfTightenedVariables = 0;
+
+    // The passes over the constraints of feasibility-based bound tightening, or the LP problems solved in
+    // optimality-based bound tightening
+    int numberOfPasses = 0;
+
+    // Bounds that would have emptied the domain of a variable, which were not applied
+    int numberOfContradictions = 0;
+
+    // The fixed variables replaced by their values in the nonlinear terms, and the constraints and constraint sides
+    // removed since the bounds of the variables imply them
+    int numberOfFoldedVariables = 0;
+    int numberOfRemovedConstraints = 0;
+    int numberOfRemovedConstraintSides = 0;
+
+    // The big-M coefficients of binary variables tightened, together with the side of their constraint
+    int numberOfTightenedCoefficients = 0;
+
+    // The variables eliminated by substituting them with another variable
+    int numberOfSubstitutedVariables = 0;
+
+    // The constraints added, e.g., by a Presolve callback
+    int numberOfAddedConstraints = 0;
+    // The linear constraints added by the initial polyhedral outer approximation, and the problems minimizing or
+    // maximizing a variable it solved after the problem with the objective function
+    int numberOfAddedLinearizations = 0;
+    int numberOfDirectionalSolves = 0;
+
+    // The round of the reductions the step is in, or 0 for the bound tightening before them
+    int round = 0;
+
+    // Why the step stopped before it was completed, e.g., "time limit", or empty if it was completed
+    std::string stopReason;
+
+    // The objective cutoff used by optimality-based bound tightening, in the sense of the original problem
+    std::optional<double> objectiveCutoff;
+
+    double time = 0.0;
+};
+
+// What presolve did to one problem, the original or the reformulated one
+struct PresolveProblemSummary
+{
+    // Whether presolve was run on the problem
+    bool isPerformed = false;
+
+    std::vector<PresolveStep> steps;
+
+    // The variables whose bounds were tightened, counting a variable tightened by several steps once for each step
+    int numberOfTightenedVariables = 0;
+
+    int numberOfContradictions = 0;
+    E_BoundTighteningOutcome outcome = E_BoundTighteningOutcome::Unchanged;
+
+    // The totals of the reductions, and the number of rounds they were performed in
+    int numberOfFoldedVariables = 0;
+    int numberOfRemovedConstraints = 0;
+    int numberOfRemovedConstraintSides = 0;
+    int numberOfTightenedCoefficients = 0;
+    int numberOfSubstitutedVariables = 0;
+    int numberOfRounds = 0;
+
+    // The bounds of the objective function after presolve, in the sense of the problem, if presolve has given them
+    std::optional<double> objectiveLowerBound;
+    std::optional<double> objectiveUpperBound;
+
+    // The time of presolve, for the original problem including the time to copy it into the presolved problem
+    double time = 0.0;
+};
+
+// What presolve did, first to the original problem and then to the reformulated problem
+struct PresolveSummary
+{
+    PresolveProblemSummary originalProblem;
+    PresolveProblemSummary reformulatedProblem;
+
+    // The time to copy the problem given by the user into the presolved problem, which presolve changes
+    double copyTime = 0.0;
 };
 
 struct SolutionPoint
@@ -314,6 +412,9 @@ struct SolutionStatistics
     int numberOfProblemsMinimaxLP = 0;
 
     int numberOfProblemsFixedNLP = 0;
+
+    // The time of presolve, of the original and the reformulated problem, before the solution process
+    double presolveTime = 0.0;
 
     // The exhaustive search of the combinations of the discrete variables in the fixed-integer strategy. A combination
     // is feasible if a solution was returned for its NLP problem, infeasible if the NLP problem was returned as

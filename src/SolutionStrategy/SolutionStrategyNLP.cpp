@@ -19,7 +19,7 @@
 #include "../Tasks/TaskConditional.h"
 
 #include "../Tasks/TaskInitializeIteration.h"
-#include "../Tasks/TaskPerformIncumbentOBBT.h"
+#include "../Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.h"
 #include "../Tasks/TaskTerminate.h"
 
 #include "../Tasks/TaskInitializeDualSolver.h"
@@ -302,9 +302,9 @@ SolutionStrategyNLP::SolutionStrategyNLP(EnvironmentPtr envPtr)
 
     env->tasks->addTask(tInitializeIteration, "InitIter2");
 
-    if(TaskPerformIncumbentOBBT::isUsed(env))
+    if(TaskPerformIncumbentOptimalityBasedBoundTightening::isUsed(env))
     {
-        auto tPerformIncumbentOBBT = std::make_shared<TaskPerformIncumbentOBBT>(env);
+        auto tPerformIncumbentOBBT = std::make_shared<TaskPerformIncumbentOptimalityBasedBoundTightening>(env);
         env->tasks->addTask(tPerformIncumbentOBBT, "PerformIncumbentOBBT");
     }
 

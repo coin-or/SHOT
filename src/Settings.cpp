@@ -20,6 +20,36 @@
 
 namespace SHOT
 {
+
+std::string getRenamedSettingName(const std::string& category, const std::string& name)
+{
+    // The settings renamed since the last release, by their old names. Remove the table one or two releases later.
+    static const std::map<std::string, std::string> renamedSettings = {
+        { "Model.BoundTightening.FeasibilityBased.MaxIterations", "Presolve.FeasibilityBased.MaxPasses" },
+        { "Model.BoundTightening.FeasibilityBased.TimeLimit", "Presolve.FeasibilityBased.TimeLimit" },
+        { "Model.BoundTightening.FeasibilityBased.Use", "Presolve.FeasibilityBased.Use" },
+        { "Model.BoundTightening.FeasibilityBased.UseAfterCallback", "Presolve.FeasibilityBased.UseAfterCallback" },
+        { "Model.BoundTightening.FeasibilityBased.UseNonlinear", "Presolve.FeasibilityBased.UseNonlinear" },
+        { "Model.BoundTightening.InitialPOA.ConstraintTolerance", "Presolve.InitialPOA.ConstraintTolerance" },
+        { "Model.BoundTightening.InitialPOA.CutStrategy", "Presolve.InitialPOA.CutStrategy" },
+        { "Model.BoundTightening.InitialPOA.DirectionalSolves", "Presolve.InitialPOA.DirectionalSolves" },
+        { "Model.BoundTightening.InitialPOA.IterationLimit", "Presolve.InitialPOA.IterationLimit" },
+        { "Model.BoundTightening.InitialPOA.ObjectiveConstraintTolerance",
+            "Presolve.InitialPOA.ObjectiveConstraintTolerance" },
+        { "Model.BoundTightening.InitialPOA.ObjectiveGapAbsolute", "Presolve.InitialPOA.ObjectiveGapAbsolute" },
+        { "Model.BoundTightening.InitialPOA.ObjectiveGapRelative", "Presolve.InitialPOA.ObjectiveGapRelative" },
+        { "Model.BoundTightening.InitialPOA.StagnationConstraintTolerance",
+            "Presolve.InitialPOA.StagnationConstraintTolerance" },
+        { "Model.BoundTightening.InitialPOA.StagnationIterationLimit", "Presolve.InitialPOA.StagnationIterationLimit" },
+        { "Model.BoundTightening.InitialPOA.TimeLimit", "Presolve.InitialPOA.TimeLimit" },
+        { "Model.BoundTightening.InitialPOA.Use", "Presolve.InitialPOA.Use" },
+    };
+
+    auto renamed = renamedSettings.find(category + "." + name);
+
+    return (renamed == renamedSettings.end() ? "" : renamed->second);
+}
+
 Settings::Settings(OutputPtr outputPtr) : output(outputPtr) { }
 
 Settings::~Settings() { }
@@ -121,7 +151,8 @@ void Settings::updateSetting(std::string name, std::string category, T value, E_
 
     if(type == settingTypes.end())
     {
-        output->outputError("Cannot update setting " + category + "." + name + " since it has not been defined.");
+        output->outputError("Cannot update setting " + category + "." + name + " since it has not been defined."
+            + getSettingRenameHint(category, name));
 
         throw SettingKeyNotFoundException(name, category);
     }
@@ -434,6 +465,7 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
     {
         std::string problem;
         VectorString solvers;
+        bool isSolvedByMIPSolver = false;
 
         for(auto& C : V.conditions)
         {
@@ -460,6 +492,9 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
             case E_SettingCondition::Continuous:
                 problem += problem.empty() ? "Continuous" : " continuous";
                 break;
+            case E_SettingCondition::SolvedByMIPSolver:
+                isSolvedByMIPSolver = true;
+                break;
             }
         }
 
@@ -467,6 +502,9 @@ std::string Settings::getConditionalValuesMarkup(const PairString& key)
 
         for(size_t i = 0; i < solvers.size(); i++)
             label += (i == 0 ? " with " : " and ") + solvers[i];
+
+        if(isSolvedByMIPSolver)
+            label += " when the MIP solver solves the problem directly";
 
         std::string value;
 
@@ -1077,8 +1115,8 @@ bool Settings::readSettingsFromOSoL(std::string osol)
 
             if(settingTypes.find(key) == settingTypes.end())
             {
-                output->outputError(
-                    "  Cannot update setting <" + category + "," + name + "> since it has not been defined.");
+                output->outputError("  Cannot update setting <" + category + "," + name
+                    + "> since it has not been defined." + getSettingRenameHint(category, name));
 
                 return (false);
             }
@@ -1182,8 +1220,8 @@ bool Settings::readSettingsFromString(std::string options)
 
         if(settingTypes.find(keyPair) == settingTypes.end())
         {
-            output->outputError(
-                "  Cannot update setting <" + name + "," + category + "> since it has not been defined.");
+            output->outputError("  Cannot update setting <" + name + "," + category + "> since it has not been defined."
+                + getSettingRenameHint(category, name));
 
             return (false);
         }

@@ -45,10 +45,17 @@ private:
     // The conditions of the conditional setting values that hold for the problem and the selected MIP solver
     std::set<E_SettingCondition> getSettingConditions(ProblemPtr problem);
 
+    // Whether the MIP solver solves the problem directly, i.e., it is linear, or quadratic with quadratic functions
+    // that the MIP solver supports and that the quadratic strategy keeps
+    bool isSolvedByMIPSolver(ProblemPtr problem);
+
     // Sets the reformulation settings given by Model.Convexity.AssumeConvex and the MIP solver
     void setReformulationSettings();
 
-    void setConvexityBasedSettingsPreBoundTightening();
+    // Sets env->presolvedProblem to a copy of the problem, which presolve changes
+    void createPresolvedProblem();
+
+    void setConvexityBasedSettingsPrePresolve();
     void setConvexityBasedSettingsPreReformulation();
     void setConvexityBasedSettings();
 
@@ -63,6 +70,10 @@ private:
     bool isProblemInitialized = false;
     bool isProblemSolved = false;
     bool isSolving = false;
+
+    // Whether a HyperplaneSelection callback was active when presolve ran, since presolve only makes the reductions
+    // that assume that the constraints of the problem are all its constraints without one
+    bool isPresolvedWithHyperplaneCallback = false;
 
     // Given to the primal solver when solveProblem() is called, see setStartingPoint()
     VectorDouble startingPoint;
@@ -108,6 +119,12 @@ public:
     };
 
     ProblemPtr getOriginalProblem() { return (env->problem); };
+
+    // The problem after presolve, which is reformulated, or empty if presolve has not started or was skipped since a
+    // reformulated problem was given. It is a copy of the original problem, which presolve changes and whose bounds it
+    // tightens.
+    ProblemPtr getPresolvedProblem() { return (env->isPresolved ? env->presolvedProblem : nullptr); };
+
     ProblemPtr getReformulatedProblem() { return (env->reformulatedProblem); };
 
     /**
@@ -245,6 +262,10 @@ public:
     std::vector<PrimalSolution> getPrimalSolutions();
 
     SolutionStatistics getSolutionStatistics() { return env->solutionStatistics; };
+
+    // What presolve did to the original and the reformulated problem; a problem has isPerformed false if presolve was
+    // not run on it, e.g., since a reformulated problem was given
+    PresolveSummary getPresolveSummary() { return env->presolveSummary; };
 
     E_TerminationReason getTerminationReason();
     E_ModelReturnStatus getModelReturnStatus();

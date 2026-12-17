@@ -88,7 +88,7 @@ public:
     std::shared_ptr<Variables> gradientSparsityPattern;
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> hessianSparsityPattern;
 
-    virtual void takeOwnership(ProblemPtr owner) = 0;
+    virtual void takeOwnership(const ProblemPtr& owner) = 0;
 
     virtual void updateProperties();
 
@@ -182,7 +182,7 @@ public:
     void add(LinearTermPtr term);
     void updateProperties() override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     double calculateValue(const VectorDouble& point) override;
     Interval calculateValue(const IntervalVector& intervalVector) override;
@@ -273,7 +273,7 @@ public:
     Interval calculateValue(const IntervalVector& intervalVector) override;
     void addTermIntervalDerivatives(IntervalDerivatives& derivatives, const IntervalVector& box, int order) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     SparseVariableVector calculateGradient(const VectorDouble& point, bool eraseZeroes) override;
     SparseVariableMatrix calculateHessian(const VectorDouble& point, bool eraseZeroes) override;
@@ -413,7 +413,7 @@ public:
 
     void updateProperties() override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     double calculateValue(const VectorDouble& point) override;
     Interval calculateValue(const IntervalVector& intervalVector) override;

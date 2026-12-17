@@ -28,6 +28,19 @@ public:
     ResultsPtr results;
     SettingsPtr settings;
     ProblemPtr problem;
+
+    // The problem after presolve, which the reformulation starts from. It is a copy of the problem, which presolve
+    // changes, so that the problem given by the user keeps all its constraints; the bounds presolve tightens are also
+    // copied to it. It is the problem itself when presolve is skipped since a reformulated problem is given, so that
+    // the code paths stay the same.
+    ProblemPtr presolvedProblem;
+
+    // Whether presolve has started for the current problem, i.e., whether presolvedProblem is shown to the user
+    bool isPresolved = false;
+
+    // What presolve did to the original and the reformulated problem
+    PresolveSummary presolveSummary;
+
     ProblemPtr reformulatedProblem;
     ModelingSystemPtr modelingSystem;
     DualSolverPtr dualSolver;

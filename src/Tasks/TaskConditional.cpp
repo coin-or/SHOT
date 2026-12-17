@@ -17,12 +17,8 @@ TaskConditional::TaskConditional(EnvironmentPtr envPtr) : TaskBase(envPtr) { }
 
 TaskConditional::TaskConditional(
     EnvironmentPtr envPtr, std::function<bool()> conditionFunct, TaskPtr taskTrue, TaskPtr taskFalse)
-    : TaskBase(envPtr)
+    : TaskBase(envPtr), condition(conditionFunct), taskIfTrue(taskTrue), taskIfFalse(taskFalse)
 {
-    condition = conditionFunct;
-    taskIfTrue = taskTrue;
-    taskIfFalse = taskFalse;
-    taskFalseIsSet = true;
 }
 
 TaskConditional::~TaskConditional() = default;
@@ -31,11 +27,7 @@ void TaskConditional::setCondition(std::function<bool()> conditionFunct) { condi
 
 void TaskConditional::setTaskIfTrue(TaskPtr task) { taskIfTrue = task; }
 
-void TaskConditional::setTaskIfFalse(TaskPtr task)
-{
-    taskIfFalse = task;
-    taskFalseIsSet = true;
-}
+void TaskConditional::setTaskIfFalse(TaskPtr task) { taskIfFalse = task; }
 
 void TaskConditional::run()
 {
@@ -46,15 +38,10 @@ void TaskConditional::run()
         tmpCondition = condition();
     }
 
-    if(tmpCondition)
-    {
-        taskIfTrue->run();
-    }
-    else
-    {
-        if(taskFalseIsSet == true)
-            taskIfFalse->run();
-    }
+    auto& task = tmpCondition ? taskIfTrue : taskIfFalse;
+
+    if(task)
+        task->run();
 }
 std::string TaskConditional::getType()
 {

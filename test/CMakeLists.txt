@@ -117,6 +117,7 @@ set(Model_parts
     87
     88
     89
+    90
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
@@ -336,7 +337,7 @@ set(DualBound_parts
 )
 set(cpptests ${cpptests} DualBound)
 
-set(OBBT_parts
+set(OptimalityBasedBoundTightening_parts
     1
     2
     3
@@ -354,8 +355,31 @@ set(OBBT_parts
     15
     16
     17
+    18
+    19
+    20
 )
-set(cpptests ${cpptests} OBBT)
+set(cpptests ${cpptests} OptimalityBasedBoundTightening)
+
+set(Presolve_parts
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+    8
+    9
+    10
+    11
+    12
+    13
+    14
+    15
+    16
+)
+set(cpptests ${cpptests} Presolve)
 
 set(Determinism_parts 1 2 3)
 set(cpptests ${cpptests} Determinism)
@@ -417,6 +441,9 @@ set(Solver_parts
     58
     59
     60
+    61
+    62
+    63
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)

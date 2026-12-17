@@ -79,6 +79,9 @@ struct ConstraintProperties
     bool hasSignomialTerms = false;
     bool hasNonlinearExpression = false;
     bool hasNonalgebraicPart = false; // E.g. for external functions
+
+    // Whether presolve keeps the constraint as it is, i.e., never removes it or one of its sides, or changes its terms
+    bool isPresolveProtected = false;
 };
 
 class Constraint
@@ -102,7 +105,7 @@ public:
 
     virtual bool isFulfilled(const VectorDouble& point) = 0;
 
-    virtual void takeOwnership(ProblemPtr owner) = 0;
+    virtual void takeOwnership(const ProblemPtr& owner) = 0;
 
     virtual std::ostream& print(std::ostream&) const = 0;
 
@@ -148,6 +151,10 @@ public:
     double valueRHS = SHOT_DBL_MAX;
     double constant = 0.0;
 
+    // Presolve never removes a protected constraint or one of its sides, or changes its terms, e.g., for a constraint
+    // whose value a callback uses
+    inline void setPresolveProtected(bool isProtected = true) { properties.isPresolveProtected = isProtected; }
+
     std::shared_ptr<Variables> gradientSparsityPattern;
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> hessianSparsityPattern;
 
@@ -188,7 +195,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override = 0;
+    void takeOwnership(const ProblemPtr& owner) override = 0;
 
     virtual std::shared_ptr<NumericConstraint> getPointer() = 0;
 
@@ -234,7 +241,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     SparseVariableVector calculateGradient(const VectorDouble& point, bool eraseZeroes) override;
 
@@ -323,7 +330,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     SparseVariableVector calculateGradient(const VectorDouble& point, bool eraseZeroes) override;
 
@@ -484,7 +491,7 @@ public:
 
     bool isFulfilled(const VectorDouble& point) override;
 
-    void takeOwnership(ProblemPtr owner) override;
+    void takeOwnership(const ProblemPtr& owner) override;
 
     std::shared_ptr<NumericConstraint> getPointer() override;
 

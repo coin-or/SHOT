@@ -91,7 +91,7 @@ public:
 
     virtual Interval getBounds();
 
-    virtual void takeOwnership(ProblemPtr owner) = 0;
+    virtual void takeOwnership(const ProblemPtr& owner) = 0;
 
     virtual E_Convexity getConvexity() const = 0;
 
@@ -124,7 +124,7 @@ public:
         return value;
     }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         assert(ownerProblem.expired() || (ownerProblem.lock().get() == owner.get()));
 
@@ -256,7 +256,7 @@ public:
         return bounds;
     }
 
-    inline void takeOwnership(ProblemPtr owner)
+    inline void takeOwnership(const ProblemPtr& owner)
     {
         ownerProblem = owner;
 
@@ -453,7 +453,7 @@ public:
         return value;
     }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         assert(ownerProblem.expired() || (ownerProblem.lock().get() == owner.get()));
         assert(firstVariable->ownerProblem.expired() || (firstVariable->ownerProblem.lock().get() == owner.get()));
@@ -841,7 +841,7 @@ public:
         return value;
     }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         assert(ownerProblem.expired() || (ownerProblem.lock().get() == owner.get()));
 
@@ -1338,7 +1338,7 @@ public:
         return value;
     }
 
-    inline void takeOwnership(ProblemPtr owner) override
+    inline void takeOwnership(const ProblemPtr& owner) override
     {
         assert(ownerProblem.expired() || (ownerProblem.lock().get() == owner.get()));
 

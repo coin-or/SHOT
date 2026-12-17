@@ -22,12 +22,13 @@ namespace SHOT
 // Optimality-based bound tightening: the variables are minimized and maximized over an LP relaxation of the problem,
 // which has its linear constraints and McCormick envelopes of its quadratic constraints. The relaxation is solved by an
 // auxiliary instance of the MIP solver, whose objective function is replaced for each solve.
-class TaskPerformOBBT : public TaskBase
+class TaskPerformOptimalityBasedBoundTightening : public TaskBase
 {
 public:
     // The objective value of the starting point, if it is feasible, can be the cutoff of the relaxation
-    TaskPerformOBBT(EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
-    ~TaskPerformOBBT() override;
+    TaskPerformOptimalityBasedBoundTightening(
+        EnvironmentPtr envPtr, ProblemPtr source, VectorDouble startingPoint = { });
+    ~TaskPerformOptimalityBasedBoundTightening() override;
     void run() override;
     std::string getType() override;
 
@@ -55,8 +56,15 @@ public:
     // problems, e.g., during the solution process, where a primal reduction cut can move that one past the primal bound
     std::optional<double> givenCutoff;
 
-    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
-    bool isSummaryShown = true;
+    // The timer that counts the time, or the presolve timer of the problem if empty
+    std::string timer;
+
+    // The LP problems solved, and why the tightening stopped before all variables were done, or empty if they were
+    int numberOfSolves = 0;
+    std::string stopReason;
+
+    // The objective cutoff of the relaxation, in the sense of the original problem, if one was used
+    std::optional<double> objectiveCutoff;
 
 private:
     ProblemPtr sourceProblem;

@@ -33,7 +33,9 @@
 #include "SolutionStrategy/SolutionStrategyMIQCQP.h"
 #include "SolutionStrategy/SolutionStrategyNLP.h"
 
-#include "Tasks/TaskPerformBoundTightening.h"
+#include "Presolve/PresolveStrategy.h"
+#include "Tasks/TaskPresolveInitialize.h"
+
 #include "Tasks/TaskReformulateProblem.h"
 
 #include <map>
@@ -95,12 +97,13 @@ void Solver::createTimers()
     env->timing->createTimer("ProblemReformulation", "- problem reformulation");
     env->timing->createTimer("ProblemReformulationEigenDecomp", "  - eigenvalue decomposition");
     env->timing->createTimer("ProblemReformulationLDLDecomp", "  - LDL decomposition");
-    env->timing->createTimer("BoundTightening", "- bound tightening");
-    env->timing->createTimer("BoundTighteningPOA", "  - initial outer approximation");
-    env->timing->createTimer("BoundTighteningOBBT", "  - optimality based (original problem)");
-    env->timing->createTimer("BoundTighteningOBBTReformulated", "  - optimality based (reformulated problem)");
-    env->timing->createTimer("BoundTighteningFBBTOriginal", "  - feasibility based (original problem)");
-    env->timing->createTimer("BoundTighteningFBBTReformulated", "  - feasibility based (reformulated problem)");
+    env->timing->createTimer("Presolve", "- presolve");
+    env->timing->createTimer("PresolveInitialPOA", "  - initial POA (reformulated problem)");
+    env->timing->createTimer("PresolveOBBTOriginal", "  - optimality-based (original problem)");
+    env->timing->createTimer("PresolveOBBTReformulated", "  - optimality-based (reformulated problem)");
+    env->timing->createTimer("PresolveFBBTOriginal", "  - feasibility-based (original problem)");
+    env->timing->createTimer("PresolveFBBTReformulated", "  - feasibility-based (reformulated problem)");
+    env->timing->createTimer("BoundTighteningDuringSolution", "- bound tightening during the solution");
 }
 
 Solver::Solver()
@@ -169,6 +172,7 @@ Solver::~Solver()
     env->results.reset();
     env->callbacks.reset();
     env->reformulatedProblem.reset();
+    env->presolvedProblem.reset();
     env->problem.reset();
 }
 
@@ -252,6 +256,11 @@ void Solver::updateLogLevels()
 bool Solver::setProblem(std::string fileName)
 {
     startingPoint.clear();
+
+    // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
+    env->presolvedProblem.reset();
+    env->isPresolved = false;
+    env->presolveSummary = PresolveSummary();
 
     // The solution time starts here and not when the solver was created, since the time in between is spent in the
     // caller's code, e.g., waiting between the cells of a notebook, and would count against the time limit
@@ -389,13 +398,13 @@ bool Solver::setProblem(std::string fileName)
             env->problem->name = problemName.string();
 
 #ifdef SIMPLE_OUTPUT_CHARS
-        env->output->outputInfo(
-            "- Bound tightening "
-            "----------------------------------------------------------------------------------------------------");
+        env->output->outputInfo("- Presolve "
+                                "------------------------------------------------------"
+                                "------------------------------------------------------");
 #else
-        env->output->outputInfo(
-            "- Bound tightening "
-            "───────────────────────────────────────────────────────────────────────────────────────────────────╴");
+        env->output->outputInfo("- Presolve "
+                                "──────────────────────────────────────────────────────"
+                                "─────────────────────────────────────────────────────╴");
 #endif
 
         if(env->settings->getSetting<bool>("Dual.MIP.CutOff.UseInitialValue")
@@ -414,11 +423,12 @@ bool Solver::setProblem(std::string fileName)
         if(!initializeStartingPoint())
             return (false);
 
-        setConvexityBasedSettingsPreBoundTightening();
+        setConvexityBasedSettingsPrePresolve();
+        createPresolvedProblem();
 
-        auto taskPerformBoundTightening
-            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
-        taskPerformBoundTightening->run();
+        env->isPresolved = true;
+        isPresolvedWithHyperplaneCallback = env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
+        PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
@@ -483,6 +493,11 @@ bool Solver::setProblem(
 {
     startingPoint.clear();
 
+    // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
+    env->presolvedProblem.reset();
+    env->isPresolved = false;
+    env->presolveSummary = PresolveSummary();
+
     // The solution time starts here for a problem built through the API, e.g. in Python, since the time since the
     // solver was created is spent in the caller's code, or waiting between the cells of a notebook, and would count
     // against the time limit. A caller that read the problem itself, as the GAMS entry point does, has timed that as
@@ -540,24 +555,28 @@ bool Solver::setProblem(
         env->dualSolver->cutOffToUse = env->results->getPrimalBound();
     }
 
-    // Bound tightening is performed here as well as in the overload that reads the problem from a file, so that
-    // a problem provided directly through the API (e.g. from the Python interface or the GAMS entry point) is
-    // treated the same way. It is controlled by Model.BoundTightening.FeasibilityBased.Use like everywhere else.
+    // Presolve is performed here as well as in the overload that reads the problem from a file, so that a problem
+    // provided directly through the API (e.g. from the Python interface or the GAMS entry point) is treated the same
+    // way. Its steps are controlled by the Presolve settings like everywhere else.
     //
     // It is skipped when the caller supplies its own reformulated problem: no reformulation is performed in that
-    // case either, and the nested solver created by NLPSolverSHOT -- which the bound tightening task itself
-    // creates when Model.BoundTightening.InitialPOA.Use is active -- passes its problem that way, so it would
-    // otherwise recurse indefinitely.
+    // case either, and the nested solver created by NLPSolverSHOT -- which the initial outer approximation in the
+    // presolve of the reformulated problem creates when Presolve.InitialPOA.Use is active -- passes its problem that
+    // way, so it would otherwise recurse indefinitely.
     if(!initializeStartingPoint())
         return (false);
 
+    // Without presolve, the problem given is also the presolved problem, so that the code paths stay the same
+    env->presolvedProblem = env->problem;
+
     if(!reformulatedProblem)
     {
-        setConvexityBasedSettingsPreBoundTightening();
+        setConvexityBasedSettingsPrePresolve();
+        createPresolvedProblem();
 
-        auto taskPerformBoundTightening
-            = std::make_unique<TaskPerformBoundTightening>(env, env->problem, startingPoint);
-        taskPerformBoundTightening->run();
+        env->isPresolved = true;
+        isPresolvedWithHyperplaneCallback = env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
+        PresolveStrategy(env, env->presolvedProblem, startingPoint).run();
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
@@ -874,6 +893,28 @@ bool Solver::solveProblem()
 
     // Verify settings in case they were changed after setProblem() was called
     verifySettings();
+
+    // A HyperplaneSelection callback registered after setProblem() adds constraints that presolve did not know of, so
+    // its fixings by monotonicity and its substitutions may not hold for them. The problem is then presolved again.
+    if(env->isPresolved && !isPresolvedWithHyperplaneCallback
+        && env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection)
+        && (env->presolvedProblem->hasNonGlobalBounds() || env->presolvedProblem->hasEliminatedVariables()))
+    {
+        env->output->outputInfo(
+            " The problem is presolved again, since a hyperplane selection callback was registered after it was set.");
+
+        env->tasks->clearTasks();
+        env->dualSolver->isSingleTree = false;
+        pendingStartingPoint = startingPoint;
+
+        bool isSet = setProblem(env->problem, nullptr, env->modelingSystem);
+
+        // setProblem() pauses the timer at its end
+        env->timing->startTimer("Total");
+
+        if(!isSet)
+            return (false);
+    }
 
     // Cut callbacks can be registered or removed after setProblem(). They need a tree strategy to add their
     // restrictions during the search, whereas a complete MILP can be solved directly without them.
@@ -1297,24 +1338,92 @@ std::set<E_SettingCondition> Solver::getSettingConditions(ProblemPtr problem)
         break;
     }
 
+    if(isSolvedByMIPSolver(problem))
+        conditions.insert(E_SettingCondition::SolvedByMIPSolver);
+
     return (conditions);
 }
 
-void Solver::setConvexityBasedSettingsPreBoundTightening()
+bool Solver::isSolvedByMIPSolver(ProblemPtr problem)
 {
-    // The bound tightening settings use the original problem, since bound tightening is performed before the
-    // reformulation
+    const auto& properties = problem->properties;
+
+    if(properties.isLPProblem || properties.isMILPProblem)
+        return (!env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection));
+
+    if(!(properties.isQPProblem || properties.isMIQPProblem || properties.isQCQPProblem || properties.isMIQCQPProblem))
+        return (false);
+
+    auto capabilities
+        = getMIPSolverCapabilities(static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver")));
+
+    if(!capabilities)
+        return (false);
+
+    // The quadratic strategy decides which quadratic functions are kept. Its default is not used, since the recommended
+    // value, set before the reformulation, keeps the quadratic functions that the MIP solver supports.
+    if(env->settings->getSettingPriority("Model.Reformulation.Quadratics.Strategy") > E_SettingPriority::Default)
+    {
+        auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
+            env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
+
+        if(quadraticStrategy == ES_QuadraticProblemStrategy::Nonlinear)
+            return (false);
+
+        if(quadraticStrategy < ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained)
+        {
+            capabilities->convexQuadraticConstraints = false;
+            capabilities->nonconvexQuadraticConstraints = false;
+        }
+        else if(quadraticStrategy < ES_QuadraticProblemStrategy::NonconvexQuadraticallyConstrained)
+        {
+            capabilities->nonconvexQuadraticConstraints = false;
+        }
+    }
+
+    // A quadratic objective made an epigraph is a quadratic constraint, which the MIP solver has to support as such
+    if(env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.EpigraphStrategy")
+        == static_cast<int>(ES_ObjectiveEpigraphStrategy::EpigraphConstraint))
+    {
+        capabilities->convexQuadraticObjective = capabilities->convexQuadraticConstraints;
+        capabilities->nonconvexQuadraticObjective = capabilities->nonconvexQuadraticConstraints;
+        capabilities->nonconvexObjectiveExcludesQuadraticConstraints = false;
+    }
+
+    return (supportsQuadraticModel(*capabilities, *problem));
+}
+
+void Solver::createPresolvedProblem()
+{
+    // Presolve changes a copy, so that the problem given by the user keeps all its constraints, also when the MIP
+    // solver solves the problem directly
+
+    // Read before the timer starts, so that all the time it runs is in the time of the copy
+    double startTime = env->timing->getElapsedTime("Presolve");
+    ScopedTimer presolveTimer(env->timing, "Presolve");
+
+    env->presolvedProblem = env->problem->createPresolveCopy();
+
+    presolveTimer.stop();
+    env->presolveSummary.copyTime = env->timing->getElapsedTime("Presolve") - startTime;
+    env->output->outputDebug(
+        fmt::format("  The presolved problem was copied in {:.3f} s.", env->presolveSummary.copyTime));
+}
+
+void Solver::setConvexityBasedSettingsPrePresolve()
+{
+    // The presolve settings use the original problem, since presolve is performed before the reformulation
     if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
         env->settings->applyConditionalValues(
-            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.BoundTightening", true);
+            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Presolve", true);
 }
 
 void Solver::setConvexityBasedSettingsPreReformulation()
 {
-    // The reformulation settings use the original problem, since they decide the reformulation
+    // The reformulation settings use the presolved problem, since it is the one that is reformulated
     if(env->settings->getSetting<bool>("Strategy.UseRecommendedSettings"))
-        env->settings->applyConditionalValues(
-            getSettingConditions(env->problem), E_SettingPriority::RecommendedInternal, "Model.Reformulation", true);
+        env->settings->applyConditionalValues(getSettingConditions(env->presolvedProblem),
+            E_SettingPriority::RecommendedInternal, "Model.Reformulation", true);
 }
 
 void Solver::setConvexityBasedSettings()

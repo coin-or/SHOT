@@ -17,9 +17,49 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `ES_MIPSolver::NotUsed`, and `SHOTpy.MIPSolver.NotUsed`, has the value 5
   instead of 4, which is now `SCIP`. Code that compares the value of the used
   MIP solver with 4 uses the name instead ([#342]).
+- The bound tightening settings are in a group `Presolve` of their own instead
+  of `Model.BoundTightening`: `Model.BoundTightening.FeasibilityBased.*` is
+  `Presolve.FeasibilityBased.*`, with `MaxIterations` renamed to `MaxPasses`,
+  and `Model.BoundTightening.InitialPOA.*` is `Presolve.InitialPOA.*`. An old
+  name is rejected as an unknown setting, and the message names the new one
+  ([#375], [#378]).
 
 ### Added
 
+- Presolve reduces a copy of the original problem in rounds, up to
+  `Presolve.MaxRounds`, while the problem given by the user keeps all its
+  constraints and only gets the tightened bounds. After bound tightening, a
+  round
+  - replaces fixed variables by their values and removes constraints,
+    constraint sides and equalities that the variable bounds imply
+    (`Presolve.FoldFixedVariables.Use`, `Presolve.RedundantConstraints.Use`;
+    [#379], [#387]),
+  - tightens big-M coefficients of binary variables in nonlinear constraints
+    (`Presolve.BigM.Use`; [#380]),
+  - substitutes variables defined by a linear equality with one other variable
+    (`Presolve.ProportionalVariables.Use`; [#381]) or by a nonlinear equality
+    (`Presolve.Substitution.Use`; [#383]),
+  - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
+    [#382]).
+
+  Reductions that keep only optimal solutions, instead of every feasible
+  point, are limited by `Presolve.DualReductions`. The solution gets values for
+  the eliminated variables ([#407]).
+- Optimality-based bound tightening solves its LP problems in parallel threads
+  with `Presolve.Parallel` and `Presolve.Threads`, each thread with its own
+  instance of the MIP solver. The bounds only depend on the number of threads
+  ([#385]).
+- A callback at the new location `Presolve` (`PresolveContext`,
+  `SHOTpy.CallbackLocation.Presolve`) can reduce the presolved problem in each
+  round: tighten bounds, fix variables, remove constraints or their sides, add
+  linear constraints and substitute variables. Each action states whether it
+  keeps every feasible point or only optimal solutions, which
+  `Presolve.DualReductions` has to allow ([#386], [#413]).
+- `getPresolvedProblem()` and `getPresolveSummary()`, in C++ and SHOTpy, give
+  the problem after presolve and what each presolve step did. Variables and
+  constraints can be protected from presolve with `setPresolveProtected()`.
+  Callbacks get the values of eliminated variables, and their cuts and bounds
+  on them are translated ([#373], [#376], [#377]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/CONOPT license
   for CONOPT, and otherwise the CONOPT license environment variables ([#330]).
 - SHOT as a GAMS solver from the GAMS distribution uses a GAMS/GUROBI license
@@ -55,11 +95,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   objective function of a finalized MIP solver problem with a linear one,
   without rebuilding the problem, in all MIP solver interfaces ([#350]).
 - Optimality-based bound tightening of the original problem, turned on with
-  `Model.BoundTightening.OptimalityBased.Use` (on by default for nonconvex
+  `Presolve.OptimalityBased.Use` (on by default for nonconvex
   problems, [#364]): the variables in nonlinear terms are minimized and
   maximized over an LP relaxation with the linear constraints and McCormick
   envelopes of the quadratic constraints, solved by the MIP solver. The
-  settings in `Model.BoundTightening.OptimalityBased` limit the time and the
+  settings in `Presolve.OptimalityBased` limit the time and the
   variables.
   Each bound is computed from the dual solution of the LP problem
   (Neumaier–Shcherbina), so it stays valid when the LP problem is not solved
@@ -106,32 +146,32 @@ for how to add entries. Changes in versions before 2.0 are described in the
   model. The objective function is relaxed as a constraint. This removes
   points that cannot improve on the cutoff, so the bounds hold for every
   solution at least as good. It can be turned off with
-  `Model.BoundTightening.OptimalityBased.UseObjectiveCutoff` ([#362]).
+  `Presolve.OptimalityBased.UseObjectiveCutoff` ([#362]).
 - Optimality-based bound tightening skips the LP problem of a bound when the
   solution of an earlier LP problem is within the minimal improvement of the
   bound, since the LP problem cannot tighten it then (filtering). The points
   are only used while they are within the tightened bounds. It can be turned
-  off with `Model.BoundTightening.OptimalityBased.Filtering` ([#363]).
+  off with `Presolve.OptimalityBased.Filtering` ([#363]).
 - Optimality-based bound tightening can be performed in several rounds, each
   with a relaxation whose envelopes are over the bounds tightened by the
-  previous round (`Model.BoundTightening.OptimalityBased.MaxRounds`). A round
+  previous round (`Presolve.OptimalityBased.MaxRounds`). A round
   follows one that tightened a bound and was not stopped, e.g., by the time
   limit, which is for all rounds together ([#363]).
 - Optimality-based bound tightening can also tighten the auxiliary variables
   of the reformulated problem, e.g., those of extracted arguments of nonlinear
   functions, whose bounds are otherwise only from feasibility-based bound
   tightening. It is turned on with
-  `Model.BoundTightening.OptimalityBased.ReformulatedProblem` (off by default)
+  `Presolve.OptimalityBased.ReformulatedProblem` (off by default)
   and has its own time limit. Its time is shown separately in the timing
   statistics ([#364]).
 - Optimality-based bound tightening of the original problem can be performed
   again during the solution process, with the primal bound as cutoff, when it
-  has improved by `Model.BoundTightening.OptimalityBased.Incumbent.MinImprovement`
+  has improved by `Presolve.OptimalityBased.Incumbent.MinImprovement`
   relative to the primal bound since the last time, at most
-  `Model.BoundTightening.OptimalityBased.Incumbent.MaxRuns` times. The tightened
+  `Presolve.OptimalityBased.Incumbent.MaxRuns` times. The tightened
   bounds are propagated to the reformulated problem and given to the dual
   problem in the MIP solver. It is turned on with
-  `Model.BoundTightening.OptimalityBased.Incumbent.Use` (off by default), and it
+  `Presolve.OptimalityBased.Incumbent.Use` (off by default), and it
   is not used with the single-tree strategy. Each run is shown as an `OBBT` row
   in the iteration output ([#365]).
 - The reformulation replaces complementarity constraints, `x*y = 0` or a sum
@@ -163,6 +203,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- Presolve changes a copy of the problem instead of the problem given by the
+  user. The `BoundTightening` callback for the original problem gets this
+  copy, except when the MIP solver solves the problem directly ([#377]).
+- The "Bound tightening" section of the output is a "Presolve" section that
+  shows what each technique changed, with a table of the steps at
+  `Output.Console.LogLevel=1`, and the problem instance report has a
+  **Presolved** column. In the timing report and the times of an OSrL file,
+  `bound tightening` is `presolve` (`Presolve`, `PresolveFBBTOriginal`, ...),
+  and bound tightening during the solution is `BoundTighteningDuringSolution`
+  ([#376], [#391]).
 - The output of bound tightening is one line for each method, with the number
   of tightened variables and the number of passes of feasibility-based or LP
   problems of optimality-based bound tightening. The times and the size of the
@@ -191,6 +241,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   instead of 22 s. An optimal solution of the scaled problem that is not
   feasible or optimal in the original one is solved further without scaling
   ([#359]).
+- Presolve is faster on large problems: feasibility-based bound tightening
+  only uses a constraint again when the bounds of its variables have changed,
+  and the reductions are applied with fewer passes over the problem ([#388],
+  [#389], [#390], [#392], [#393], [#394], [#412]).
 - `Primal.FixedInteger.NumberOfThreads` also limits the threads of the macOS
   Accelerate framework used by the NLP solvers ([#331]).
 - SHOT compiles faster: the third-party and standard headers are precompiled
@@ -205,7 +259,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - SHOT terminates with an infeasible problem when bound tightening gives a
   bound that would empty the domain of a variable, e.g., from constraints that
   cannot be satisfied within the variable bounds. This can be turned off with
-  `Model.BoundTightening.TerminateIfInfeasible`. Such a bound, also from a
+  `Presolve.TerminateIfInfeasible`. Such a bound, also from a
   `BoundTightening` callback, is not applied; before, one of its sides could
   still be applied ([#348]).
 - The reformulation rewrites functions whose argument has a known sign
@@ -235,6 +289,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   handled as the exponential function everywhere, e.g., by the relaxations.
   Before, the LP relaxation of optimality-based bound tightening left out its
   constraint ([#361]).
+- Presolve substitutes the variable of an epigraph-shaped objective, e.g.,
+  `min t` with `t >= f(x)` becomes `min f(x)`, instead of the reformulation,
+  when `Model.Reformulation.ObjectiveFunction.EpigraphStrategy` is set to an
+  objective function. It is no longer counted in `TotalNumberOfReformulations`
+  ([#384]).
+- Problems that the MIP solver solves directly, e.g., MILP or MIQCQP problems,
+  are also presolved. Before, presolve was skipped for them ([#384], [#407]).
 
 ### Fixed
 
@@ -248,6 +309,17 @@ for how to add entries. Changes in versions before 2.0 are described in the
   so SHOT, SHOTpy and the tests run there without changing `PATH`. Building
   SHOTpy failed since Python does not search `PATH` for the DLLs of an
   extension module ([#414]).
+- A solution reported instead of an incumbent that only fulfils the looser
+  primal tolerances ([#265]) also has to be integral to
+  `Termination.ConstraintTolerance`, unless its integers were rounded. Before,
+  a point with a binary variable of, e.g., 1e-6, within
+  `Primal.Tolerance.Integer`, could relax a big-M constraint and be reported
+  with an objective value better than the optimum ([#380]). Such an
+  incumbent is now also replaced, if a solution integral to the tolerance is
+  within the gap tolerances of it ([#381]).
+- The time of bound tightening in the timing report could be less than the
+  time of its own parts, since the first feasibility-based bound tightening
+  stopped the timer ([#376]).
 - A GAMS NLP solver used for the fixed-integer NLP problems keeps the variable
   bounds from SHOT's bound tightening after the first problem, instead of
   falling back to the bounds of the GAMS model ([#332]).
@@ -798,8 +870,8 @@ Changes since SHOT 1.1.
 [#317]: https://github.com/coin-or/SHOT/pull/317
 [#318]: https://github.com/coin-or/SHOT/pull/318
 [#323]: https://github.com/coin-or/SHOT/pull/323
-[#325]: https://github.com/coin-or/SHOT/pull/325
 [#324]: https://github.com/coin-or/SHOT/pull/324
+[#325]: https://github.com/coin-or/SHOT/pull/325
 [#330]: https://github.com/coin-or/SHOT/pull/330
 [#331]: https://github.com/coin-or/SHOT/pull/331
 [#332]: https://github.com/coin-or/SHOT/pull/332
@@ -833,6 +905,27 @@ Changes since SHOT 1.1.
 [#370]: https://github.com/coin-or/SHOT/pull/370
 [#371]: https://github.com/coin-or/SHOT/pull/371
 [#372]: https://github.com/coin-or/SHOT/pull/372
+[#373]: https://github.com/coin-or/SHOT/pull/373
+[#375]: https://github.com/coin-or/SHOT/pull/375
+[#376]: https://github.com/coin-or/SHOT/pull/376
+[#377]: https://github.com/coin-or/SHOT/pull/377
+[#378]: https://github.com/coin-or/SHOT/pull/378
+[#379]: https://github.com/coin-or/SHOT/pull/379
+[#380]: https://github.com/coin-or/SHOT/pull/380
+[#381]: https://github.com/coin-or/SHOT/pull/381
+[#382]: https://github.com/coin-or/SHOT/pull/382
+[#383]: https://github.com/coin-or/SHOT/pull/383
+[#384]: https://github.com/coin-or/SHOT/pull/384
+[#385]: https://github.com/coin-or/SHOT/pull/385
+[#386]: https://github.com/coin-or/SHOT/pull/386
+[#387]: https://github.com/coin-or/SHOT/pull/387
+[#388]: https://github.com/coin-or/SHOT/pull/388
+[#389]: https://github.com/coin-or/SHOT/pull/389
+[#390]: https://github.com/coin-or/SHOT/pull/390
+[#391]: https://github.com/coin-or/SHOT/pull/391
+[#392]: https://github.com/coin-or/SHOT/pull/392
+[#393]: https://github.com/coin-or/SHOT/pull/393
+[#394]: https://github.com/coin-or/SHOT/pull/394
 [#395]: https://github.com/coin-or/SHOT/pull/395
 [#396]: https://github.com/coin-or/SHOT/pull/396
 [#397]: https://github.com/coin-or/SHOT/pull/397
@@ -843,10 +936,13 @@ Changes since SHOT 1.1.
 [#404]: https://github.com/coin-or/SHOT/pull/404
 [#405]: https://github.com/coin-or/SHOT/pull/405
 [#406]: https://github.com/coin-or/SHOT/pull/406
+[#407]: https://github.com/coin-or/SHOT/pull/407
 [#408]: https://github.com/coin-or/SHOT/pull/408
 [#409]: https://github.com/coin-or/SHOT/pull/409
 [#410]: https://github.com/coin-or/SHOT/pull/410
 [#411]: https://github.com/coin-or/SHOT/pull/411
+[#412]: https://github.com/coin-or/SHOT/pull/412
+[#413]: https://github.com/coin-or/SHOT/pull/413
 [#414]: https://github.com/coin-or/SHOT/pull/414
 [#417]: https://github.com/coin-or/SHOT/pull/417
 [#418]: https://github.com/coin-or/SHOT/pull/418

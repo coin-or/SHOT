@@ -12,6 +12,7 @@ class for the location, which has the state of the solver and the actions availa
   - CallbackLocation.HyperplaneSelection    HyperplaneSelectionContext
   - CallbackLocation.BoundsUpdated          BoundsUpdatedContext
   - CallbackLocation.BoundTightening        BoundTighteningContext
+  - CallbackLocation.Presolve               PresolveContext
 """
 
 import pytest
@@ -223,6 +224,7 @@ class TestCallbackLocationEnum:
         "HyperplaneSelection",
         "BoundsUpdated",
         "BoundTightening",
+        "Presolve",
     ]
 
     def test_location_values(self):
@@ -282,6 +284,7 @@ class TestContextClasses:
             "absoluteGap",
             "solutionStatistics",
             "originalProblem",
+            "presolvedProblem",
             "reformulatedProblem",
             "hasPrimalSolution",
             "primalSolution",
@@ -325,6 +328,18 @@ class TestContextClasses:
                 "setVariableBounds",
                 "proposedVariableLowerBounds",
                 "proposedVariableUpperBounds",
+            ],
+            "PresolveContext": [
+                "problem",
+                "round",
+                "variableLowerBounds",
+                "variableUpperBounds",
+                "setVariableBounds",
+                "fixVariable",
+                "removeConstraint",
+                "removeConstraintSide",
+                "addLinearConstraint",
+                "substituteVariable",
             ],
         }
         for name, attrs in expected.items():
@@ -1304,6 +1319,10 @@ class TestDirectMIQCQPCallbacks:
         solver.updateSetting("Output.Console.LogLevel", 6)
         solver.updateSetting("Dual.MIP.Solver", backend)
         solver.updateSetting("Model.Reformulation.Quadratics.Strategy", 2)
+
+        # Otherwise, presolve fixes x and y at 0 when minimizing, since the objective and the constraint increase with
+        # them, and the problem is no longer an MIQCQP problem
+        solver.updateSetting("Presolve.Monotonicity.Use", False)
         problem = SHOTpy.Problem(solver.getEnvironment())
         x = SHOTpy.Variable("x", SHOTpy.VariableType.Integer, 0.0, 2.0)
         y = SHOTpy.Variable("y", SHOTpy.VariableType.Integer, 0.0, 2.0)
@@ -1922,11 +1941,90 @@ class TestBoundTighteningCallback:
         assert calls[1][0] is True and calls[1][1] is False and calls[1][2] >= 7
         assert calls[0][3] == pytest.approx(1.2) and calls[1][3] == pytest.approx(1.2)
 
+    def test_presolved_problem_is_the_original_problem(self, solver, env):
+        """Presolve only tightens bounds, which it does in the original problem, so it is the presolved problem."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        calls = []
+
+        def callback(ctx):
+            calls.append(
+                (
+                    [V.name for V in ctx.originalProblem.allVariables],
+                    [V.name for V in ctx.presolvedProblem.allVariables],
+                    ctx.presolvedProblem.allVariables[0].upperBound,
+                )
+            )
+
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundTightening, callback)
+        solver.setProblem(build_ex1223b(env))
+
+        assert len(calls) == 2
+        for originalNames, presolvedNames, upperBound in calls:
+            assert presolvedNames == originalNames
+            assert upperBound == pytest.approx(1.2)
+
+        presolvedNames = [V.name for V in solver.getPresolvedProblem().allVariables]
+        assert presolvedNames == [V.name for V in solver.getOriginalProblem().allVariables]
+        assert solver.getPresolvedProblem().allVariables[0].upperBound == pytest.approx(1.2)
+
+    def test_presolved_problem_is_empty_when_presolve_does_not_run(self, solver, env):
+        """The presolved problem of an earlier problem is not shown after another problem could not be set, and there is
+        none when presolve is skipped since a reformulated problem is given."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        assert solver.getPresolvedProblem() is None
+
+        assert solver.setProblem(build_ex1223b(env))
+        assert solver.getPresolvedProblem() is not None
+
+        # A problem without an objective function cannot be set
+        withoutObjective = SHOTpy.Problem(env)
+        withoutObjective.addVariable(SHOTpy.Variable("x", SHOTpy.VariableType.Real, 0.0, 1.0))
+        assert not solver.setProblem(withoutObjective)
+        assert solver.getOriginalProblem().allVariables[0].name == "x"
+        assert solver.getPresolvedProblem() is None
+
+        presolvedProblems = []
+        solver.registerCallback(
+            SHOTpy.CallbackLocation.BoundTightening, lambda ctx: presolvedProblems.append(ctx.presolvedProblem)
+        )
+
+        # Without the reformulation the quadratic constraints are passed on to the MIP solver, which not all support,
+        # so only that presolve is skipped is checked
+        problem = build_ex1223b(env)
+        solver.setProblem(problem, problem)
+        assert solver.getPresolvedProblem() is None
+        assert presolvedProblems == []
+
+        assert solver.setProblem(build_ex1223b(env))
+        assert solver.getPresolvedProblem() is not None
+        assert len(presolvedProblems) == 2 and all(P is not None for P in presolvedProblems)
+
+    def test_callback_after_terminate_in_presolve(self, solver, env):
+        """terminate() in the call for the original problem does not stop presolve: the callback is also called for the
+        reformulated problem, where the termination is pending."""
+        import SHOTpy
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        calls = []
+
+        def callback(ctx):
+            calls.append((ctx.isReformulatedProblem, ctx.isTerminationPending))
+            if not ctx.isReformulatedProblem:
+                ctx.terminate()
+
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundTightening, callback)
+        assert solver.setProblem(build_ex1223b(env))
+        assert calls == [(False, False), (True, True)]
+
     def test_only_bounds_from_callback_without_bound_tightening(self, solver, env):
         import SHOTpy
 
         solver.updateSetting("Output.Console.LogLevel", 6)
-        solver.updateSetting("Model.BoundTightening.FeasibilityBased.Use", False)
+        solver.updateSetting("Presolve.FeasibilityBased.Use", False)
         seen = {}
 
         def callback(ctx):
@@ -2440,6 +2538,52 @@ def test_linear_tree_hyperplane_callback(backend, available, tree):
     assert bounds[-1] == pytest.approx(2.0)
 
 
+@pytest.mark.parametrize("register_before_set", [True, False])
+@pytest.mark.parametrize(
+    "backend,available",
+    [(2, "HAS_CBC"), (3, "HAS_HIGHS"), (0, "HAS_CPLEX"), (1, "HAS_GUROBI")],
+)
+def test_hyperplane_callback_with_default_presolve(backend, available, register_before_set):
+    """Presolve must not fix a variable by monotonicity that a cut of a hyperplane callback restricts, whether the
+    callback is registered before or after setProblem()."""
+    import SHOTpy
+
+    if not getattr(SHOTpy, available):
+        pytest.skip(f"SHOT is not built with {available[4:]}")
+    solver = SHOTpy.Solver()
+    solver.updateSetting("Output.Console.LogLevel", 6)
+    solver.updateSetting("Dual.MIP.Solver", backend)
+    problem = SHOTpy.Problem(solver)
+    x = problem.addVariable("x", SHOTpy.VariableType.Integer, 0, 4)
+    y = problem.addVariable("y", SHOTpy.VariableType.Integer, 0, 4)
+    problem.setObjective(x + y, SHOTpy.ObjectiveDirection.Minimize)
+    problem.finalize()
+
+    def cut(ctx):
+        # x + y >= 3, which presolve does not know of
+        hp = SHOTpy.ExternalHyperplane()
+        hp.variableIndexes = [0, 1]
+        hp.variableCoefficients = [-1.0, -1.0]
+        hp.rhsValue = -3.0
+        hp.isGlobal = True
+        ctx.addHyperplane(hp)
+
+    def review(ctx):
+        if ctx.point[0] + ctx.point[1] < 3.0 - 1e-6:
+            ctx.rejectCandidate()
+
+    if register_before_set:
+        solver.registerCallback(SHOTpy.CallbackLocation.HyperplaneSelection, cut)
+        solver.registerCallback(SHOTpy.CallbackLocation.PrimalCandidateCheck, review)
+    assert solver.setProblem(problem)
+    if not register_before_set:
+        solver.registerCallback(SHOTpy.CallbackLocation.HyperplaneSelection, cut)
+        solver.registerCallback(SHOTpy.CallbackLocation.PrimalCandidateCheck, review)
+    assert solver.solveProblem()
+    assert solver.getPrimalSolutions(), "no primal solution, so presolve fixed x and y at 0"
+    assert solver.getPrimalSolution().objValue == pytest.approx(3.0)
+
+
 @pytest.mark.parametrize(
     "backend,available,tree",
     [
@@ -2606,3 +2750,237 @@ def test_milp_hyperplanes_before_first_solve_and_gap_checks(backend, available):
     )  # A closed gap must not skip the final cut callback.
     assert solver.getSolutionStatistics().numberOfIterations == 1
     assert solver.getPrimalSolution().objValue == pytest.approx(2.0)
+
+
+def build_presolve_callback_problem(env):
+    """min x + 2y + z + w s.t. exp(x) + y^2 <= 5, the redundant x + y <= 10 and -100 <= x - y <= 100, and z = x, with w
+    only in the objective (SolverTest case 57)."""
+    import SHOTpy
+
+    problem = SHOTpy.Problem(env)
+    x = SHOTpy.Variable("x", SHOTpy.VariableType.Real, -3.0, 3.0)
+    y = SHOTpy.Variable("y", SHOTpy.VariableType.Real, -3.0, 3.0)
+    z = SHOTpy.Variable("z", SHOTpy.VariableType.Real, -10.0, 10.0)
+    w = SHOTpy.Variable("w", SHOTpy.VariableType.Real, 0.0, 1.0)
+    for v in [x, y, z, w]:
+        problem.addVariable(v)
+
+    def linear(terms):
+        result = SHOTpy.LinearTerms()
+        for coefficient, variable in terms:
+            result.add(SHOTpy.LinearTerm(coefficient, variable))
+        return result
+
+    problem.setObjective(
+        SHOTpy.LinearObjectiveFunction(
+            SHOTpy.ObjectiveDirection.Minimize, linear([(1.0, x), (2.0, y), (1.0, z), (1.0, w)]), 0.0
+        )
+    )
+    problem.addConstraint(SHOTpy.NonlinearConstraint("c1", SHOTpy.exp(x) + y**2, SHOTpy.SHOT_DBL_MIN, 5.0))
+    problem.addConstraint(SHOTpy.LinearConstraint("c2", linear([(1.0, x), (1.0, y)]), SHOTpy.SHOT_DBL_MIN, 10.0))
+    problem.addConstraint(SHOTpy.LinearConstraint("c3", linear([(1.0, z), (-1.0, x)]), 0.0, 0.0))
+    problem.addConstraint(SHOTpy.LinearConstraint("c4", linear([(1.0, x), (-1.0, y)]), -100.0, 100.0))
+    problem.finalize()
+    return problem
+
+
+class TestPresolveCallback:
+    """The Presolve callback is called in each round of the reductions of the original problem, and its actions are
+    applied to the presolved problem."""
+
+    @staticmethod
+    def configure(solver):
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        solver.updateSetting("Presolve.ProportionalVariables.Use", False)
+        solver.updateSetting("Presolve.RedundantConstraints.Use", False)
+        solver.updateSetting("Presolve.Monotonicity.Use", False)
+
+    def test_actions_are_applied(self, solver, env):
+        import SHOTpy
+
+        self.configure(solver)
+        rounds = []
+        errors = []
+
+        def callback(ctx):
+            assert isinstance(ctx, SHOTpy.PresolveContext)
+            rounds.append(ctx.round)
+            if ctx.round != 1:
+                return
+            index = {C.name: i for i, C in enumerate(ctx.problem.numericConstraints)}
+            ctx.removeConstraint(index["c2"])
+            ctx.removeConstraintSide(index["c4"], SHOTpy.ConstraintSide.Lower)
+            ctx.substituteVariable(2, 0, 1.0, 0.0)
+            ctx.addLinearConstraint([0, 1], [1.0, 1.0], -6.0, math.inf)
+            ctx.setVariableBounds(1, -3.0, 2.0)
+            ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
+            with pytest.raises(ValueError):
+                ctx.fixVariable(0, 100.0)
+            with pytest.raises(ValueError):
+                ctx.addLinearConstraint([0], [1.0, 2.0], 0.0, 1.0)
+            errors.append(False)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setProblem(build_presolve_callback_problem(env))
+
+        assert rounds[:2] == [1, 2] and errors == [False]
+        presolved = solver.getPresolvedProblem()
+        names = [C.name for C in presolved.numericConstraints]
+        assert "c2" not in names
+        assert any(name.startswith("callback_1") for name in names)
+        assert presolved.allVariables[1].upperBound == 2.0
+        assert presolved.allVariables[3].upperBound == 0.0
+
+        steps = [
+            S
+            for S in solver.getPresolveSummary().originalProblem.steps
+            if S.type == SHOTpy.PresolveStepType.Callback and S.round == 1
+        ]
+        assert len(steps) == 1 and steps[0].numberOfAddedConstraints == 1
+
+        assert solver.solveProblem()
+        point = solver.getPrimalSolution().point
+        assert point[2] == pytest.approx(point[0])
+
+    def test_guarantee_needs_dual_reductions(self, solver, env):
+        import SHOTpy
+
+        self.configure(solver)
+        solver.updateSetting("Presolve.DualReductions", 1)
+
+        def callback(ctx):
+            if ctx.round == 1:
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.AllOptima)
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setProblem(build_presolve_callback_problem(env))
+        # Only the fixing that keeps every optimal solution is applied
+        assert solver.getPresolvedProblem().allVariables[3].upperBound == 0.0
+
+        # The actions after one that is not applied can depend on it, so they are not applied either
+        solver1 = SHOTpy.Solver()
+        self.configure(solver1)
+        solver1.updateSetting("Presolve.DualReductions", 1)
+
+        def callbackInOtherOrder(ctx):
+            if ctx.round == 1:
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.OneOptimum)
+                ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.AllOptima)
+
+        solver1.registerCallback(SHOTpy.CallbackLocation.Presolve, callbackInOtherOrder)
+        assert solver1.setProblem(build_presolve_callback_problem(solver1.getEnvironment()))
+        assert solver1.getPresolvedProblem().allVariables[3].upperBound == 1.0
+
+        solver2 = SHOTpy.Solver()
+        self.configure(solver2)
+        solver2.updateSetting("Presolve.DualReductions", 0)
+        solver2.registerCallback(
+            SHOTpy.CallbackLocation.Presolve,
+            lambda ctx: ctx.fixVariable(3, 0.0, SHOTpy.PresolveReductionClass.AllOptima) if ctx.round == 1 else None,
+        )
+        assert solver2.setProblem(build_presolve_callback_problem(solver2.getEnvironment()))
+        assert solver2.getPresolvedProblem().allVariables[3].upperBound == 1.0
+
+    def test_bound_guarantee(self, solver, env):
+        """Bounds that hold for every feasible point go to the original problem if they are given before an action
+        that only keeps some optimal solutions, and a bound with such a guarantee does not."""
+        import SHOTpy
+
+        self.configure(solver)
+        solver.updateSetting("Presolve.DualReductions", 2)
+
+        def callback(ctx):
+            if ctx.round == 1:
+                ctx.setVariableBounds(1, -3.0, 2.0)
+                ctx.setVariableBounds(3, 0.0, 0.5, guarantee=SHOTpy.PresolveReductionClass.OneOptimum)
+                ctx.setVariableBounds(0, -3.0, 1.0)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setProblem(build_presolve_callback_problem(env))
+
+        presolved = solver.getPresolvedProblem()
+        original = solver.getOriginalProblem()
+        assert presolved.allVariables[1].upperBound == 2.0 and original.allVariables[1].upperBound == 2.0
+        assert presolved.allVariables[3].upperBound == 0.5 and original.allVariables[3].upperBound == 1.0
+        assert presolved.allVariables[0].upperBound == 1.0 and original.allVariables[0].upperBound > 1.0
+
+    def test_bound_cutting_off_feasible_starting_point(self, solver, env):
+        """A bound that is to hold for every feasible point but cuts off a feasible starting point is wrong, so no
+        action of the callbacks is applied."""
+        import SHOTpy
+
+        self.configure(solver)
+
+        def callback(ctx):
+            if ctx.round == 1:
+                ctx.setVariableBounds(1, -3.0, 2.0)
+                ctx.setVariableBounds(3, 0.6, 1.0)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setStartingPoint([0.0, 0.0, 0.0, 0.5])
+        assert solver.setProblem(build_presolve_callback_problem(env))
+
+        presolved = solver.getPresolvedProblem()
+        assert presolved.allVariables[1].upperBound > 2.0
+        assert presolved.allVariables[3].lowerBound == 0.0
+
+    def test_conflicting_fixings_raise(self, solver, env):
+        """Two callbacks that each choose one of several optimal solutions, w = 0 and w = 1, give an error instead of
+        an infeasible problem."""
+        import SHOTpy
+
+        self.configure(solver)
+
+        def fix(value):
+            def callback(ctx):
+                if ctx.round == 1:
+                    ctx.fixVariable(3, value, SHOTpy.PresolveReductionClass.OneOptimum)
+
+            return callback
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, fix(0.0))
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, fix(1.0))
+        with pytest.raises(ValueError):
+            solver.setProblem(build_presolve_callback_problem(env))
+
+    def test_semicontinuous_variable_cannot_be_fixed(self, solver, env):
+        import SHOTpy
+
+        self.configure(solver)
+        problem = SHOTpy.Problem(env)
+        x = SHOTpy.Variable("x", SHOTpy.VariableType.Real, -3.0, 3.0)
+        s = SHOTpy.Variable("s", SHOTpy.VariableType.Semicontinuous, 0.0, 5.0, 2.0)
+        problem.addVariable(x)
+        problem.addVariable(s)
+        terms = SHOTpy.LinearTerms()
+        terms.add(SHOTpy.LinearTerm(1.0, x))
+        terms.add(SHOTpy.LinearTerm(1.0, s))
+        problem.setObjective(SHOTpy.LinearObjectiveFunction(SHOTpy.ObjectiveDirection.Minimize, terms, 0.0))
+        problem.addConstraint(SHOTpy.NonlinearConstraint("c1", SHOTpy.exp(x), SHOTpy.SHOT_DBL_MIN, 5.0))
+        problem.finalize()
+        rejected = []
+
+        def callback(ctx):
+            if ctx.round != 1:
+                return
+            for value in (0.0, 1.0, 2.0):
+                with pytest.raises(ValueError):
+                    ctx.fixVariable(1, value)
+                rejected.append(value)
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        assert solver.setProblem(problem)
+        assert rejected == [0.0, 1.0, 2.0]
+
+    def test_failing_callback_raises_in_set_problem(self, solver, env):
+        import SHOTpy
+
+        self.configure(solver)
+
+        def callback(ctx):
+            raise KeyError("presolve")
+
+        solver.registerCallback(SHOTpy.CallbackLocation.Presolve, callback)
+        with pytest.raises(KeyError):
+            solver.setProblem(build_presolve_callback_problem(env))

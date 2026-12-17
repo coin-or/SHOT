@@ -67,6 +67,9 @@ private:
 
     // Whether the point fulfills the linear, quadratic and nonlinear constraints to the primal tolerances
     bool areConstraintsFulfilled(const VectorDouble& point);
+
+    // Gives the variables eliminated by presolve their values in a point that SHOT has made
+    void recoverEliminatedVariables(VectorDouble& point, E_PrimalSolutionSource source) const;
 };
 
 } // namespace SHOT

@@ -13,15 +13,18 @@
 
 #include "../Structs.h"
 #include "../Environment.h"
+#include "../Timer.h"
 
 #include "Variables.h"
 #include "AuxiliaryVariables.h"
 #include "ObjectiveFunction.h"
 #include "Constraints.h"
+#include "PresolveEdit.h"
 
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "CppAD.h"
@@ -103,7 +106,7 @@ struct SpecialOrderedSet
         weights = w;
     };
 
-    void takeOwnership([[maybe_unused]] ProblemPtr owner) { };
+    void takeOwnership([[maybe_unused]] const ProblemPtr& owner) { };
 };
 
 using SpecialOrderedSetPtr = std::shared_ptr<SpecialOrderedSet>;
@@ -112,6 +115,9 @@ using SpecialOrderedSets = std::vector<SpecialOrderedSetPtr>;
 class DllExport Problem : public std::enable_shared_from_this<Problem>
 {
 private:
+    // Whether each variable, by its index, is in eliminatedVariables
+    std::vector<char> eliminatedVariableFlags;
+
     bool variablesUpdated = false;
     bool constraintsUpdated = false;
     bool objectiveUpdated = false;
@@ -124,6 +130,7 @@ private:
     NonlinearConstraints constraintsWithNonlinearExpressions;
 
     void updateVariableBounds(); // This is called by updateVariables()
+    void updateVariableBounds(size_t position);
     void updateVariables();
     void updateConstraints();
     void updateConvexity();
@@ -133,7 +140,14 @@ private:
     // constraint already assigns it, but a reformulation may have removed one from the middle of the list.
     void renumberConstraints();
 
+    // Replaces the quadratic and nonlinear constraints that presolve has left without quadratic, monomial and
+    // signomial terms and nonlinear expression by linear constraints
+    void convertConstraintsWithoutNonlinearTerms();
+
     bool verifyOwnership();
+
+    ProblemPtr createCopy(
+        EnvironmentPtr destinationEnv, bool integerRelaxed, bool convexityRelaxed, bool copyAuxiliary, bool isExact);
 
 public:
     EnvironmentPtr env;
@@ -158,11 +172,6 @@ public:
 
     AuxiliaryVariables auxiliaryVariables;
     AuxiliaryVariablePtr auxiliaryObjectiveVariable; // This is not the same as one created in the dual problem
-
-    VariablePtr antiEpigraphObjectiveVariable; // This is the objective variable used before anti epigraph formulation
-    // The antiepigraph objective is coefficient * variable + constant, in the reformulated objective direction.
-    double antiEpigraphObjectiveCoefficient = 1.0;
-    double antiEpigraphObjectiveConstant = 0.0;
 
     VectorDouble variableLowerBounds;
     VectorDouble variableUpperBounds;
@@ -247,8 +256,24 @@ public:
     void updateVariableBoundVectors(const Variable& variable);
 
     // Intersects the bounds of the original problem's variables with those of the same variables in this reformulated
-    // problem, which come first in it. Returns the number of variables whose bounds changed in the original problem.
+    // problem, which come first in it, in the presolved problem and in the problem given by the user. Returns the
+    // number of variables whose bounds changed in the problem given by the user.
     int copyTightenedBoundsToOriginalProblem();
+
+    // Intersects the bounds of the variables of the destination with those of the same variables in this problem,
+    // which has the variables of the destination first, e.g., when the destination is the original problem of this
+    // presolved or reformulated problem. With copyFlags, a variable of the destination is also marked as tightened if
+    // it is marked so here. Returns the number of variables whose bounds changed in the destination.
+    int copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const;
+
+    // As copyTightenedBoundsTo() with the flags, but with the bounds this problem had before presolve first gave it
+    // bounds that only hold for some optimal solutions, e.g., a variable fixed at a bound where an optimal solution
+    // has it. The bounds tightened after that can also follow from such bounds, so only the earlier ones hold for
+    // every feasible point of the destination.
+    int copyGlobalBoundsTo(ProblemPtr destination) const;
+
+    // Whether presolve has given this problem bounds that only hold for some optimal solutions
+    inline bool hasNonGlobalBounds() const { return (globalBounds.has_value()); }
 
     // The number of bounds that would have emptied the domain of a variable in this problem, which were not applied
     int numberOfBoundContradictions = 0;
@@ -332,22 +357,73 @@ public:
 
     void saveProblemToFile(std::string filename);
 
-    // The description names the tightening in the output, e.g., when it propagates bounds from another method
-    // The summary is shown on the info log, or on the debug log, e.g., during the solution process
-    BoundTighteningResult doFBBT(const std::string& description = "Feasibility-based", bool isSummaryShown = true);
-    // The bounds are tightened until the BoundTightening timer reaches timeEnd
-    bool doFBBTOnConstraint(NumericConstraintPtr constraint, double timeEnd);
+    // Propagates the bounds of the variables through the constraint, which is one step of feasibility-based bound
+    // tightening (FeasibilityBasedBoundTightening::run() in Presolve/FeasibilityBasedBoundTightening.h). The bounds are
+    // tightened until the stopwatch of FeasibilityBasedBoundTightening::run() reaches timeEnd. It is a timer of its
+    // own, since a timer shared with the caller would be stopped when the tightening ends.
+    bool doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd);
 
     void augmentAuxiliaryVariableValues(VectorDouble& point);
-
-    // Updates the original objective variable's value in point.
-    // objectiveValue uses the reformulated objective direction.
-    void updateAntiEpigraphObjectiveVariableValue(VectorDouble& point, double objectiveValue);
 
     friend std::ostream& operator<<(std::ostream& stream, const Problem& problem);
 
     ProblemPtr createCopy(EnvironmentPtr destinationEnv, bool integerRelaxed = false, bool convexityRelaxed = false,
         bool copyAuxiliary = false);
+
+    // An exact copy in the same environment, which presolve changes instead of the problem given by the user. Unlike
+    // createCopy(), it keeps the bounds as they are instead of limiting them with Model.Variables.*, and keeps the
+    // flags of the variables, e.g., whether a bound is artificial or has been tightened.
+    ProblemPtr createPresolveCopy();
+
+    // The variables eliminated by presolve, in the order of elimination. An eliminated variable keeps its index, but no
+    // constraint or the objective uses it. Added with addEliminatedVariable(), which also keeps isEliminated() fast.
+    std::vector<PresolveSubstitution> eliminatedVariables;
+
+    void addEliminatedVariable(const PresolveSubstitution& substitution);
+
+    bool isEliminated(int variableIndex) const;
+
+    inline bool hasEliminatedVariables() const { return (!eliminatedVariables.empty()); }
+
+    // Presolve never eliminates a protected variable, but still tightens its bounds. Throws std::out_of_range for an
+    // index that is not one of a variable.
+    void setVariablePresolveProtected(int variableIndex, bool isProtected = true);
+
+    // Gives the eliminated variables of a point, whose first values are those of the variables of this problem, their
+    // values from the variables that replaced them, in the reverse order of elimination
+    void recoverEliminatedVariables(VectorDouble& point) const;
+
+    // The bounds on the variable that replaced an eliminated variable, given bounds on the eliminated one, i.e., the
+    // index of the representative and its bounds; for a variable that is not eliminated, or one eliminated by a
+    // nonlinear definition, the variable and the bounds
+    std::tuple<int, double, double> translateVariableBounds(
+        int variableIndex, double lowerBound, double upperBound) const;
+
+    // Replaces the variables eliminated by an affine substitution in a linear function sum(coefficients[i] *
+    // x[indexes[i]]) + constant with the variables that replaced them, which keeps it linear. A variable eliminated by
+    // a nonlinear definition is kept. Merges the coefficients of the same variable.
+    void translateLinearFunction(std::vector<int>& indexes, VectorDouble& coefficients, double& constant) const;
+
+    // Checks the edits in the order given and applies those whose preconditions hold, e.g., that a constraint has not
+    // been removed or a variable not eliminated by an earlier edit. After an edit that shows that the problem is
+    // infeasible, the rest are not applied. The problem is then updated once, as when it was finalized.
+    PresolveEditResult applyPresolveEdits(const PresolveEdits& edits);
+
+    // The bounds of the variables, and whether they have been tightened, before presolve first gave the problem bounds
+    // that only hold for some optimal solutions
+    struct SavedVariableBounds
+    {
+        double lowerBound;
+        double upperBound;
+        bool hasLowerBoundBeenTightened;
+        bool hasUpperBoundBeenTightened;
+    };
+
+    std::optional<std::vector<SavedVariableBounds>> globalBounds;
+
+    // A hash of the bounds and the structure of the problem, i.e., the constraints, their sides and the number of
+    // terms, to check that a presolve task that computes edits has not changed the problem itself
+    size_t getStateHash() const;
 
     // Creates the constraint f(x) <= U (upper side) or -f(x) <= -L (lower side) from the constraint L <= f(x) <= U.
     // The source constraint, which can belong to another problem with the same variables, is not changed. The created

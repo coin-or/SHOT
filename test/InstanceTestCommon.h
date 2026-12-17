@@ -56,7 +56,8 @@ enum class E_InstanceResult
 // bare/unfiltered `ctest` run (e.g. CI). Any data/instances/ subfolder NOT listed here defaults to
 // "full" (opt-in only, see FullInstanceTest.cpp) -- this is deliberate so future benchmark folders
 // default to opt-in exercise rather than silently getting no coverage.
-static const std::vector<std::string> kCoreInstanceFolders = { "minlp_tests_jl", "MINLP-convex-small", "ampl_mp" };
+static const std::vector<std::string> kCoreInstanceFolders
+    = { "minlp_tests_jl", "MINLP-convex-small", "ampl_mp", "presolve" };
 
 enum class InstanceTestScope
 {

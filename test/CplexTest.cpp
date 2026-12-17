@@ -645,11 +645,15 @@ bool CplexQuadraticObjectiveAndConstraintsTest()
                     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
                     solver->updateSetting(
                         "Model.Reformulation.Quadratics.Strategy", static_cast<int>(quadraticStrategy));
-                    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
                     // The allowance of optimality-based bounds lets the relaxation give a point that violates the
                     // constraints within their tolerance and is better than the optimum by more than the tolerance
                     // of the test
-                    solver->updateSetting("Model.BoundTightening.OptimalityBased.Use", false);
+                    solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+                    // Otherwise, a variable is fixed where the objective is monotone in it, which changes the terms
+                    // that are routed
+                    solver->updateSetting("Presolve.Monotonicity.Use", false);
                     solver->updateSetting("Primal.FixedInteger.Use", false);
                     solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                     solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-8);
@@ -747,7 +751,7 @@ bool CplexDirectNonconvexQPTest()
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
                     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-                    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+                    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
                     solver->updateSetting("Primal.FixedInteger.Use", false);
                     solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
                     solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-8);
@@ -831,6 +835,10 @@ bool CplexRelaxationConversionTest()
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    // Otherwise, the bounds that presolve tightens are also bounds of the problem, whose LP relaxation then has the
+    // optimum of the MIP problem
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
     auto env = solver->getEnvironment();
 
     auto problem = std::make_shared<Problem>(env);
@@ -942,7 +950,7 @@ bool CplexInfeasibilityRecoverySettingsTest()
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         auto env = solver->getEnvironment();
         auto problem = std::make_shared<Problem>(env);
         auto x = std::make_shared<Variable>("x", E_VariableType::Integer, 0.0, 1.0);

@@ -71,7 +71,7 @@
 #include "../Tasks/TaskUpdateExternalDualBound.h"
 
 #include "../Tasks/TaskPerformConvexBounding.h"
-#include "../Tasks/TaskPerformIncumbentOBBT.h"
+#include "../Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.h"
 
 #include "../Output.h"
 #include "../Model/Problem.h"
@@ -365,9 +365,9 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
     env->tasks->addTask(tInitializeIteration, "InitIter2");
 
     // Before the dual problem is reinitialized, so that it gets the tightened bounds
-    if(TaskPerformIncumbentOBBT::isUsed(env))
+    if(TaskPerformIncumbentOptimalityBasedBoundTightening::isUsed(env))
     {
-        auto tPerformIncumbentOBBT = std::make_shared<TaskPerformIncumbentOBBT>(env);
+        auto tPerformIncumbentOBBT = std::make_shared<TaskPerformIncumbentOptimalityBasedBoundTightening>(env);
         env->tasks->addTask(tPerformIncumbentOBBT, "PerformIncumbentOBBT");
     }
 

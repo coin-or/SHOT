@@ -14,7 +14,7 @@
 
 namespace SHOT
 {
-void AuxiliaryVariable::takeOwnership(ProblemPtr owner)
+void AuxiliaryVariable::takeOwnership(const ProblemPtr& owner)
 {
     Variable::takeOwnership(owner);
 
@@ -208,10 +208,6 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
 
     case E_AuxiliaryVariableType::AbsoluteValueSign:
         auxtype << "abs. value sign";
-        break;
-
-    case E_AuxiliaryVariableType::AntiEpigraph:
-        auxtype << "anti epigraph ref.";
         break;
 
     case E_AuxiliaryVariableType::EigenvalueDecomposition:

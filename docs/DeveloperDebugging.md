@@ -101,8 +101,11 @@ introduced, or reproduce a failure in isolation instead of debugging a full
 - **Core vs. full instance tests**: the `test/data/instances/` subfolders are
   split into two CTest groups (see `kCoreInstanceFolders` in
   `test/InstanceTestCommon.h`). **Core** (`Instance_1`..`Instance_6`) scans
-  only `minlp_tests_jl` and `MINLP-convex-small` — small, fast, and always
-  run, including under a bare `ctest` (which is what CI does). **Full**
+  only `minlp_tests_jl`, `MINLP-convex-small`, `ampl_mp` and `presolve` —
+  small, fast, and always run, including under a bare `ctest` (which is what
+  CI does). `presolve` has one instance for each presolve reduction that
+  applies with the default settings; when adding a reduction, add a small
+  instance where it applies there, with `"strict": true`. **Full**
   (`FullInstance_1`..`FullInstance_6`) scans every other
   `test/data/instances/` subfolder (currently `MINLP-convex`,
   `MINLP-nonconvex`, `MIQCQP-convex`) using the identical solver-combination
@@ -283,11 +286,11 @@ in this codebase — add to this list as you find more.
   consider a constructor flag to scope the fix to the role that's actually
   broken, the way `TaskAddPrimalReductionCut`'s `isFinalAttempt` does.
 
-### Nested/recursive solves (`NLPSolverSHOT`, `TaskPerformBoundTightening`)
+### Nested/recursive solves (`NLPSolverSHOT`, `TaskPresolveInitialPOA`)
 
 - Some code paths construct an entire second `Solver` internally
   (`NLPSolverSHOT` for the SHOT-as-NLP primal heuristic,
-  `TaskPerformBoundTightening`'s `POASolver`). These deliberately call
+  `TaskPresolveInitialPOA`'s `POASolver`). These deliberately call
   `Problem::createCopy(..., copyAuxiliary=false)` and pass the *same*
   problem object as both `problem` and `reformulatedProblem` to
   `setProblem()`, which skips `TaskReformulateProblem` — this is
@@ -332,8 +335,8 @@ in this codebase — add to this list as you find more.
   settings, the infeasibility is wrong.
 - If the first dual problem is already infeasible, before any cut, suspect
   the bound tightening: rerun with
-  `Model.BoundTightening.FeasibilityBased.Use=false`, and with
-  `Model.BoundTightening.FeasibilityBased.UseNonlinear=false` to see if the
+  `Presolve.FeasibilityBased.Use=false`, and with
+  `Presolve.FeasibilityBased.UseNonlinear=false` to see if the
   nonlinear constraints are the cause.
 - To find the invalid bound, take a feasible point (`primal_solpt*.txt` from a
   run without the bound tightening) and compare it with the bounds in the
@@ -367,7 +370,7 @@ in this codebase — add to this list as you find more.
   bound the unbounded objective variables
   (`MIPSolverBase::getTemporaryBoundsForUnboundedVariable`) and solve again to
   get a point to generate cuts in. Run with
-  `Model.BoundTightening.FeasibilityBased.Use=false` to exercise this path, and
+  `Presolve.FeasibilityBased.Use=false` to exercise this path, and
   look for `dualiter*_unbounded.lp` in the debug directory (Cbc). LP solvers
   treat values from `1e20` as infinite, so larger temporary bounds do not help,
   and cuts for square terms generated at points far away are badly scaled.
@@ -473,7 +476,7 @@ in this codebase — add to this list as you find more.
   with `f(x)` marginally below `U` gives the cut for `L <= f(x)`, which cuts
   off feasible points. Do not pass a constraint of the original problem
   with both bounds as the source of a hyperplane; the initial outer
-  approximation (`TaskPerformBoundTightening::createPOA()`) uses the
+  approximation (`TaskPresolveInitialPOA::createPOA()`) uses the
   constraints of the convex relaxation, which has the convex side only.
 - An NLP problem for the original problem can have as many equality
   constraints as free variables, e.g. with complementarity constraints or

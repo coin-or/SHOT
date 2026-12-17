@@ -22,7 +22,8 @@
 
 #include "../Model/QuadraticTermsMatrixData.h"
 #include "../Model/Simplifications.h"
-#include "TaskPerformBoundTightening.h"
+
+#include "../Presolve/PresolveStrategy.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -403,7 +404,8 @@ static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool rev
     return (copiedTerm);
 }
 
-TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint) : TaskBase(envPtr)
+TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint)
+    : TaskBase(envPtr), sourceProblem(env->presolvedProblem)
 {
     env->timing->startTimer("ProblemReformulation");
 
@@ -439,7 +441,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
 
     // Some backends solve nonconvex quadratic objectives globally only with linear constraints. Keep the exact
     // objective and handle the convex constraints with cuts instead, unless the objective is made an epigraph.
-    const auto& objective = env->problem->objectiveFunction->properties;
+    const auto& objective = sourceProblem->objectiveFunction->properties;
 
     if(capabilities->nonconvexObjectiveExcludesQuadraticConstraints
         && (useConvexQuadraticObjective || useNonconvexQuadraticObjective)
@@ -480,17 +482,17 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
         = env->settings->getSetting<bool>("Model.Reformulation.NonlinearExpressions.ExtractQuadraticArguments")
         && useNonconvexQuadraticConstraints;
 
-    auxVariableCounter = env->problem->properties.numberOfVariables;
-    auxConstraintCounter = env->problem->properties.numberOfNumericConstraints;
+    auxVariableCounter = sourceProblem->properties.numberOfVariables;
+    auxConstraintCounter = sourceProblem->properties.numberOfNumericConstraints;
 
     reformulatedProblem = std::make_shared<Problem>(env);
-    reformulatedProblem->name = env->problem->name + " (reformulated)";
+    reformulatedProblem->name = sourceProblem->name + " (reformulated)";
 
-    reformulatedProblem->variableLowerBounds = env->problem->variableLowerBounds;
-    reformulatedProblem->variableUpperBounds = env->problem->variableUpperBounds;
+    reformulatedProblem->variableLowerBounds = sourceProblem->variableLowerBounds;
+    reformulatedProblem->variableUpperBounds = sourceProblem->variableUpperBounds;
 
     // Copying variables
-    for(auto& V : env->problem->allVariables)
+    for(auto& V : sourceProblem->allVariables)
     {
         auto variable
             = std::make_shared<Variable>(V->name, V->properties.type, V->lowerBound, V->upperBound, V->semiBound);
@@ -505,7 +507,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     reformulateConstraints();
 
     // Copying special ordered sets
-    for(auto& S : env->problem->specialOrderedSets)
+    for(auto& S : sourceProblem->specialOrderedSets)
     {
         auto SOS = std::make_shared<SpecialOrderedSet>();
         SOS->type = S->type;
@@ -537,7 +539,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     }
 
     reformulatedProblem->properties.isReformulated = true;
-    reformulatedProblem->properties.numberOfAddedLinearizations = env->problem->properties.numberOfAddedLinearizations;
+    reformulatedProblem->properties.numberOfAddedLinearizations = sourceProblem->properties.numberOfAddedLinearizations;
 
     // The lower sides of the auxiliary equality constraints are the last constraints of the problem
     for(auto& C : deferredConstraints)
@@ -600,9 +602,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     }
 
     // The starting point of the original problem gives the objective cutoff of optimality-based bound tightening
-    auto taskPerformBoundTightening
-        = std::make_unique<TaskPerformBoundTightening>(env, reformulatedProblem, std::move(startingPoint));
-    taskPerformBoundTightening->run();
+    PresolveStrategy(env, reformulatedProblem, std::move(startingPoint)).run();
 
     env->timing->stopTimer("ProblemReformulation");
 }
@@ -617,339 +617,32 @@ std::string TaskReformulateProblem::getType()
     return (type);
 }
 
-// Antiepigraph reformulation is safe only when the defining inequality is tight at an optimum and the objective
-// variable's value always satisfies its domain. Inspect the original row: partitioning or splitting a ranged row
-// can change which constraint contains the variable in the reformulated problem.
-static bool canApplyAntiEpigraphReformulation(const ProblemPtr& problem, const LinearObjectiveFunctionPtr& objective)
-{
-    const auto variable = objective->linearTerms.front()->variable;
-    const double objectiveCoefficient = objective->linearTerms.front()->coefficient;
-
-    if(variable->properties.type != E_VariableType::Real || !std::isfinite(objectiveCoefficient)
-        || objectiveCoefficient == 0.0)
-        return false;
-
-    for(const auto& sos : problem->specialOrderedSets)
-    {
-        if(std::find(sos->variables.begin(), sos->variables.end(), variable) != sos->variables.end())
-            return false;
-    }
-
-    for(const auto& constraint : problem->numericConstraints)
-    {
-        auto definition = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
-
-        if(!definition)
-            continue;
-
-        for(const auto& term : definition->linearTerms)
-        {
-            if(term->variable != variable)
-                continue;
-
-            const bool upperSide = definition->valueLHS == SHOT_DBL_MIN && definition->valueRHS != SHOT_DBL_MAX;
-            const bool lowerSide = definition->valueRHS == SHOT_DBL_MAX && definition->valueLHS != SHOT_DBL_MIN;
-
-            if((!upperSide && !lowerSide) || !std::isfinite(term->coefficient) || term->coefficient == 0.0
-                || definition->properties.hasNonalgebraicPart)
-                return false;
-
-            const bool improvesDownwards
-                = (objectiveCoefficient > 0.0) == (objective->direction == E_ObjectiveFunctionDirection::Minimize);
-            const bool definesLowerBound = upperSide ? term->coefficient < 0.0 : term->coefficient > 0.0;
-
-            if(improvesDownwards != definesLowerBound)
-                return false;
-
-            try
-            {
-                IntervalVector box;
-                box.reserve(problem->allVariables.size());
-
-                for(const auto& v : problem->allVariables)
-                    box.push_back(v == variable ? Interval(0.0) : v->getBound());
-
-                // An unbounded term or an interval-domain error gives the full interval, not a finite proof.
-                const Interval remainder = definition->calculateFunctionValue(box);
-
-                if(remainder.l() == SHOT_DBL_MIN || remainder.u() == SHOT_DBL_MAX)
-                    return false;
-
-                const double side = upperSide ? definition->valueRHS : definition->valueLHS;
-                const Interval values = (Interval(side) - remainder) / Interval(term->coefficient);
-
-                return std::isfinite(values.l()) && std::isfinite(values.u()) && variable->lowerBound <= values.l()
-                    && variable->upperBound >= values.u();
-            }
-
-            catch(IntervalError&)
-            {
-                // Keep the constraint if interval arithmetic cannot prove the variable bounds redundant.
-                return false;
-            }
-        }
-    }
-
-    return false;
-}
-
 void TaskReformulateProblem::reformulateObjectiveFunction()
 {
     auto epigraphStrategy = static_cast<ES_ObjectiveEpigraphStrategy>(
         env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.EpigraphStrategy"));
 
-    if(env->problem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Linear)
+    if(sourceProblem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Linear)
     {
         // Linear objective function
-        auto sourceObjective = std::dynamic_pointer_cast<LinearObjectiveFunction>(env->problem->objectiveFunction);
-
-        // Let's check if we can do an anti-epigraph reformulation. Only performed when the direct-objective-
-        // function form is explicitly requested: Unchanged leaves an epigraph-shaped objective as given, and
-        // EpigraphConstraint is exactly what this reformulation would undo.
-        if(epigraphStrategy == ES_ObjectiveEpigraphStrategy::ObjectiveFunction
-            && sourceObjective->linearTerms.size() == 1)
-        {
-            auto originalObjectiveVariable = sourceObjective->linearTerms.at(0)->variable;
-            double originalObjectiveCoefficient = sourceObjective->linearTerms.at(0)->coefficient;
-
-            if(originalObjectiveVariable->properties.inNumberOfLinearTerms == 2 // Objective function and constraint
-                && (originalObjectiveVariable->properties.inQuadraticConstraints
-                    || originalObjectiveVariable->properties
-                        .inNonlinearConstraints) // In quadratic or nonlinear constraint
-                && (!originalObjectiveVariable->properties.inQuadraticTerms // Not in quadratic terms
-                    && !originalObjectiveVariable->properties.inNonlinearExpression // Not in nonlinear expressions
-                    && !originalObjectiveVariable->properties.inMonomialTerms // Not in monomial terms
-                    && !originalObjectiveVariable->properties.inSignomialTerms) // Not in signomial terms
-                && canApplyAntiEpigraphReformulation(env->problem, sourceObjective))
-            {
-                // Now know the objective variable is present in a nonlinear or quadratic constraint and only in one
-                // unique linear term. Need to find the constraint
-
-                ConstraintPtr epigraphConstraint;
-                LinearTermPtr epigraphConstraintTerm;
-
-                for(auto const& C : reformulatedProblem->quadraticConstraints)
-                {
-                    for(auto const& LT : C->linearTerms)
-                    {
-                        if(LT->variable == reformulatedProblem->getVariable(originalObjectiveVariable->getIndex()))
-                        {
-                            epigraphConstraint = C;
-                            epigraphConstraintTerm = LT;
-                            break;
-                        }
-                    }
-
-                    if(epigraphConstraint)
-                        break;
-                }
-
-                if(!epigraphConstraint)
-                {
-                    for(auto const& C : reformulatedProblem->nonlinearConstraints)
-                    {
-                        for(auto const& LT : C->linearTerms)
-                        {
-                            if(LT->variable == reformulatedProblem->getVariable(originalObjectiveVariable->getIndex()))
-                            {
-                                epigraphConstraint = C;
-                                epigraphConstraintTerm = LT;
-                                break;
-                            }
-                        }
-
-                        if(epigraphConstraint)
-                            break;
-                    }
-                }
-
-                // Reformulated one-sided rows use an upper bound. Keep any other shape unchanged.
-                auto definition = std::dynamic_pointer_cast<LinearConstraint>(epigraphConstraint);
-
-                if(definition && epigraphConstraintTerm && definition->valueLHS == SHOT_DBL_MIN
-                    && definition->valueRHS != SHOT_DBL_MAX && std::isfinite(definition->valueRHS))
-                {
-                    const double objectiveSign
-                        = sourceObjective->direction == E_ObjectiveFunctionDirection::Maximize ? -1.0 : 1.0;
-                    double epigraphFactor
-                        = -objectiveSign * originalObjectiveCoefficient / epigraphConstraintTerm->coefficient;
-
-                    ObjectiveFunctionPtr destinationObjective;
-
-                    if(std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint))
-                    {
-                        destinationObjective = std::make_shared<NonlinearObjectiveFunction>();
-                    }
-                    else
-                    {
-                        destinationObjective = std::make_shared<QuadraticObjectiveFunction>();
-                    }
-
-                    for(auto& QT : std::dynamic_pointer_cast<QuadraticConstraint>(epigraphConstraint)->quadraticTerms)
-                    {
-                        VariablePtr firstVariable = QT->firstVariable;
-                        VariablePtr secondVariable = QT->secondVariable;
-
-                        bool firstVariableFixed = firstVariable->lowerBound == firstVariable->upperBound;
-                        bool secondVariableFixed = secondVariable->lowerBound == secondVariable->upperBound;
-
-                        if(firstVariableFixed && secondVariableFixed)
-                        {
-                            (std::static_pointer_cast<LinearObjectiveFunction>(destinationObjective))->constant
-                                += epigraphFactor * QT->coefficient * firstVariable->lowerBound
-                                * secondVariable->lowerBound;
-                        }
-                        else if(firstVariableFixed)
-                        {
-                            (std::static_pointer_cast<LinearObjectiveFunction>(destinationObjective))
-                                ->add(std::make_shared<LinearTerm>(
-                                    epigraphFactor * QT->coefficient * firstVariable->lowerBound, secondVariable));
-                        }
-                        else if(secondVariableFixed)
-                        {
-                            (std::static_pointer_cast<LinearObjectiveFunction>(destinationObjective))
-                                ->add(std::make_shared<LinearTerm>(
-                                    epigraphFactor * QT->coefficient * secondVariable->lowerBound, firstVariable));
-                        }
-                        else
-                        {
-                            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(destinationObjective)
-                                ->add(std::make_shared<QuadraticTerm>(
-                                    epigraphFactor * QT->coefficient, firstVariable, secondVariable));
-                        }
-                    }
-
-                    if(std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint))
-                    {
-                        for(auto& MT :
-                            std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint)->monomialTerms)
-                        {
-                            double coefficient = MT->coefficient;
-                            Variables variables;
-
-                            for(auto& V : MT->variables)
-                            {
-                                if(V->lowerBound == V->upperBound)
-                                    coefficient *= V->lowerBound;
-                                else
-                                    variables.push_back(V);
-                            }
-
-                            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(destinationObjective)
-                                ->add(std::make_shared<MonomialTerm>(epigraphFactor * coefficient, variables));
-                        }
-
-                        for(auto& ST :
-                            std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint)->signomialTerms)
-                        {
-                            double coefficient = ST->coefficient;
-                            SignomialElements elements;
-
-                            for(auto& E : ST->elements)
-                                if(E->variable->lowerBound == E->variable->upperBound)
-                                    coefficient *= std::pow(E->variable->lowerBound, E->power);
-                                else
-                                    elements.push_back(std::make_shared<SignomialElement>(E->variable, E->power));
-
-                            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(destinationObjective)
-                                ->add(std::make_shared<SignomialTerm>(epigraphFactor * coefficient, elements));
-                        }
-
-                        if(std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint)->nonlinearExpression)
-                        {
-                            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(destinationObjective)
-                                ->add(simplify(std::make_shared<ExpressionProduct>(
-                                    std::make_shared<ExpressionConstant>(epigraphFactor),
-                                    copyNonlinearExpression(
-                                        std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint)
-                                            ->nonlinearExpression.get(),
-                                        reformulatedProblem))));
-                        }
-                    }
-
-                    for(auto& LT : std::dynamic_pointer_cast<LinearConstraint>(epigraphConstraint)->linearTerms)
-                    {
-                        if(auto variable = LT->variable; variable != epigraphConstraintTerm->variable)
-                        {
-                            if(variable->lowerBound == variable->upperBound)
-                            {
-                                std::dynamic_pointer_cast<LinearObjectiveFunction>(destinationObjective)->constant
-                                    += epigraphFactor * LT->coefficient * variable->lowerBound;
-                            }
-                            else
-                            {
-                                std::dynamic_pointer_cast<LinearObjectiveFunction>(destinationObjective)
-                                    ->add(std::make_shared<LinearTerm>(epigraphFactor * LT->coefficient, variable));
-                            }
-                        }
-                    }
-
-                    destinationObjective->ownerProblem = reformulatedProblem;
-                    destinationObjective->direction = E_ObjectiveFunctionDirection::Minimize;
-
-                    // The constant already contains the terms of the fixed variables added above
-                    destinationObjective->constant += objectiveSign * sourceObjective->constant
-                        + epigraphFactor
-                            * (std::dynamic_pointer_cast<LinearConstraint>(epigraphConstraint)->constant
-                                - std::dynamic_pointer_cast<LinearConstraint>(epigraphConstraint)->valueRHS);
-
-                    // Remove constraint
-                    if(std::dynamic_pointer_cast<QuadraticConstraint>(epigraphConstraint))
-                    {
-                        reformulatedProblem->quadraticConstraints.erase(
-                            std::remove(reformulatedProblem->quadraticConstraints.begin(),
-                                reformulatedProblem->quadraticConstraints.end(),
-                                std::dynamic_pointer_cast<QuadraticConstraint>(epigraphConstraint)),
-                            reformulatedProblem->quadraticConstraints.end());
-
-                        reformulatedProblem->numericConstraints.erase(
-                            std::remove(reformulatedProblem->numericConstraints.begin(),
-                                reformulatedProblem->numericConstraints.end(), epigraphConstraint),
-                            reformulatedProblem->numericConstraints.end());
-                    }
-
-                    if(std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint))
-                    {
-                        reformulatedProblem->nonlinearConstraints.erase(
-                            std::remove(reformulatedProblem->nonlinearConstraints.begin(),
-                                reformulatedProblem->nonlinearConstraints.end(),
-                                std::dynamic_pointer_cast<NonlinearConstraint>(epigraphConstraint)),
-                            reformulatedProblem->nonlinearConstraints.end());
-
-                        reformulatedProblem->numericConstraints.erase(
-                            std::remove(reformulatedProblem->numericConstraints.begin(),
-                                reformulatedProblem->numericConstraints.end(), epigraphConstraint),
-                            reformulatedProblem->numericConstraints.end());
-                    }
-
-                    reformulatedProblem->antiEpigraphObjectiveVariable = epigraphConstraintTerm->variable;
-                    reformulatedProblem->antiEpigraphObjectiveCoefficient
-                        = objectiveSign * originalObjectiveCoefficient;
-                    reformulatedProblem->antiEpigraphObjectiveConstant = objectiveSign * sourceObjective->constant;
-
-                    reformulatedProblem->add(std::move(destinationObjective));
-
-                    return;
-                }
-            }
-        }
+        auto sourceObjective = std::dynamic_pointer_cast<LinearObjectiveFunction>(sourceProblem->objectiveFunction);
 
         auto destinationObjective = std::make_shared<LinearObjectiveFunction>();
         destinationObjective->ownerProblem = reformulatedProblem;
 
         copyLinearTermsToObjectiveFunction(sourceObjective->linearTerms, destinationObjective);
 
-        destinationObjective->direction = env->problem->objectiveFunction->direction;
+        destinationObjective->direction = sourceProblem->objectiveFunction->direction;
 
         // The constant already contains the terms of the fixed variables, which were added when copying the terms
-        destinationObjective->constant += env->problem->objectiveFunction->constant;
+        destinationObjective->constant += sourceProblem->objectiveFunction->constant;
 
         reformulatedProblem->add(std::move(destinationObjective));
 
         return;
     }
 
-    if(env->problem->objectiveFunction->properties.classification >= E_ObjectiveFunctionClassification::Quadratic
+    if(sourceProblem->objectiveFunction->properties.classification >= E_ObjectiveFunctionClassification::Quadratic
         && epigraphStrategy == ES_ObjectiveEpigraphStrategy::EpigraphConstraint)
     {
         // Rewrite objective as objective constraint, aka epigraph
@@ -958,38 +651,38 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     }
 
     bool isFunctionConvexityUserSpecified
-        = env->problem->objectiveFunction->properties.userFunctionConvexity != E_Convexity::NotSet;
+        = sourceProblem->objectiveFunction->properties.userFunctionConvexity != E_Convexity::NotSet;
 
     // The eigenvalues are not calculated when the convexity is specified by the user, but a MIP solver that only
     // supports convex quadratic objective functions must not be given another one
     bool isQuadraticObjectiveSupported = true;
 
     if(isFunctionConvexityUserSpecified
-        && env->problem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Quadratic
+        && sourceProblem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Quadratic
         && !useNonconvexQuadraticObjective)
     {
-        auto convexity = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction)
+        auto convexity = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction)
                              ->quadraticTerms.getConvexity();
 
         isQuadraticObjectiveSupported = convexity
-            == (env->problem->objectiveFunction->properties.isMinimize ? E_Convexity::Convex : E_Convexity::Concave);
+            == (sourceProblem->objectiveFunction->properties.isMinimize ? E_Convexity::Convex : E_Convexity::Concave);
     }
 
-    const auto& objectiveProperties = env->problem->objectiveFunction->properties;
+    const auto& objectiveProperties = sourceProblem->objectiveFunction->properties;
     bool isObjectiveConvex = objectiveProperties.convexity == E_Convexity::Linear
         || objectiveProperties.convexity
             == (objectiveProperties.isMinimize ? E_Convexity::Convex : E_Convexity::Concave);
 
     if(((isObjectiveConvex && useConvexQuadraticObjective) || useNonconvexQuadraticObjective)
-        && env->problem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Quadratic
+        && sourceProblem->objectiveFunction->properties.classification == E_ObjectiveFunctionClassification::Quadratic
         && isQuadraticObjectiveSupported
         && !requiresIntegerBilinearReformulation(
-            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction)->quadraticTerms))
+            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction)->quadraticTerms))
     {
         // Quadratic objective function
         auto destinationObjective = std::make_shared<QuadraticObjectiveFunction>();
         destinationObjective->ownerProblem = reformulatedProblem;
-        auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction);
+        auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction);
 
         copyLinearTermsToObjectiveFunction(sourceObjective->linearTerms, destinationObjective);
 
@@ -1054,12 +747,12 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
             copyQuadraticTermsToObjectiveFunction(sourceObjective->quadraticTerms, destinationObjective);
         }
 
-        destinationObjective->direction = env->problem->objectiveFunction->direction;
+        destinationObjective->direction = sourceProblem->objectiveFunction->direction;
 
         // The constant already contains the terms of the fixed variables, which were added when copying the terms
-        destinationObjective->constant += env->problem->objectiveFunction->constant;
+        destinationObjective->constant += sourceProblem->objectiveFunction->constant;
 
-        destinationObjective->setFunctionConvexity(env->problem->objectiveFunction->properties.userFunctionConvexity);
+        destinationObjective->setFunctionConvexity(sourceProblem->objectiveFunction->properties.userFunctionConvexity);
 
         reformulatedProblem->add(std::move(destinationObjective));
 
@@ -1086,17 +779,17 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     SignomialTerms destinationSignomialTerms;
     destinationSignomialTerms.takeOwnership(reformulatedProblem);
 
-    bool isSignReversed = env->problem->objectiveFunction->properties.isMaximize;
+    bool isSignReversed = sourceProblem->objectiveFunction->properties.isMaximize;
 
     // The constant from quadratic terms with fixed variables, with its sign already reversed if needed
     double quadraticConstant = 0.0;
 
-    if(env->problem->objectiveFunction->properties.hasLinearTerms)
+    if(sourceProblem->objectiveFunction->properties.hasLinearTerms)
         copyOriginalLinearTerms = true;
 
-    if(env->problem->objectiveFunction->properties.hasQuadraticTerms)
+    if(sourceProblem->objectiveFunction->properties.hasQuadraticTerms)
     {
-        auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction);
+        auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction);
 
         auto [tmpLinearTerms, tmpQuadraticTerms, tmpConstant]
             = reformulateAndPartitionQuadraticSum(sourceObjective->quadraticTerms, isSignReversed,
@@ -1109,9 +802,9 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         quadraticConstant = tmpConstant;
     }
 
-    if(env->problem->objectiveFunction->properties.hasMonomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasMonomialTerms)
     {
-        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction);
 
         // The binary monomials are reformulated as in the constraints, and the remaining ones partitioned or kept
         MonomialTerms remainingMonomialTerms;
@@ -1152,9 +845,9 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         }
     }
 
-    if(env->problem->objectiveFunction->properties.hasSignomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasSignomialTerms)
     {
-        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction);
 
         if(static_cast<ES_PartitionNonlinearSums>(
                env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms"))
@@ -1196,9 +889,9 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     // extracted arguments, are moved out of it, before the rest is partitioned or kept in the objective function
     NonlinearExpressionPtr destinationNonlinearExpression;
 
-    if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
+    if(sourceProblem->objectiveFunction->properties.hasNonlinearExpression)
     {
-        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+        auto sourceObjective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction);
 
         auto objectivePartitionQuadraticTermsStrategy = static_cast<ES_PartitionNonlinearSums>(
             env->settings->getSetting<int>("Model.Reformulation.ObjectiveFunction.PartitionQuadraticTerms"));
@@ -1269,14 +962,14 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
     objective->ownerProblem = reformulatedProblem;
 
     objective->constant
-        = isSignReversed ? -env->problem->objectiveFunction->constant : env->problem->objectiveFunction->constant;
+        = isSignReversed ? -sourceProblem->objectiveFunction->constant : sourceProblem->objectiveFunction->constant;
     objective->constant += quadraticConstant;
     objective->direction
-        = isSignReversed ? E_ObjectiveFunctionDirection::Minimize : env->problem->objectiveFunction->direction;
+        = isSignReversed ? E_ObjectiveFunctionDirection::Minimize : sourceProblem->objectiveFunction->direction;
 
     if(copyOriginalLinearTerms)
         copyLinearTermsToObjectiveFunction(
-            std::dynamic_pointer_cast<LinearObjectiveFunction>(env->problem->objectiveFunction)->linearTerms,
+            std::dynamic_pointer_cast<LinearObjectiveFunction>(sourceProblem->objectiveFunction)->linearTerms,
             std::dynamic_pointer_cast<LinearObjectiveFunction>(objective), isSignReversed);
 
     if(destinationLinearTerms.size() > 0)
@@ -1316,14 +1009,14 @@ void TaskReformulateProblem::createEpigraphConstraint()
 
     try
     {
-        objectiveBound = env->problem->objectiveFunction->getBounds();
+        objectiveBound = sourceProblem->objectiveFunction->getBounds();
     }
     catch(IntervalError&)
     {
         objectiveBound = Interval(-objVarBound, objVarBound);
     }
 
-    bool isSignReversed = env->problem->objectiveFunction->properties.isMaximize;
+    bool isSignReversed = sourceProblem->objectiveFunction->properties.isMaximize;
 
     // shot_objvar represents the objective value in the reformulated (always-minimize) sense, i.e. -f(x) when
     // the original problem is Maximize. objectiveBound is f(x)'s own interval, so it must be negated and
@@ -1338,11 +1031,11 @@ void TaskReformulateProblem::createEpigraphConstraint()
     env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::NonlinearObjectiveFunction);
 
     // The terms are added all at once, since adding them one by one searches the terms added so far for every term
-    if(env->problem->objectiveFunction->properties.hasLinearTerms)
+    if(sourceProblem->objectiveFunction->properties.hasLinearTerms)
     {
         LinearTerms linearTerms;
 
-        for(auto& T : std::dynamic_pointer_cast<LinearObjectiveFunction>(env->problem->objectiveFunction)->linearTerms)
+        for(auto& T : std::dynamic_pointer_cast<LinearObjectiveFunction>(sourceProblem->objectiveFunction)->linearTerms)
         {
             linearTerms.push_back(std::make_shared<LinearTerm>(
                 T->coefficient, reformulatedProblem->getVariable(T->variable->getIndex())));
@@ -1351,12 +1044,12 @@ void TaskReformulateProblem::createEpigraphConstraint()
         objectiveVariable->linearTerms.add(linearTerms);
     }
 
-    if(env->problem->objectiveFunction->properties.hasQuadraticTerms)
+    if(sourceProblem->objectiveFunction->properties.hasQuadraticTerms)
     {
         QuadraticTerms quadraticTerms;
 
         for(auto& T :
-            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction)->quadraticTerms)
+            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction)->quadraticTerms)
         {
             quadraticTerms.push_back(std::make_shared<QuadraticTerm>(T->coefficient,
                 reformulatedProblem->getVariable(T->firstVariable->getIndex()),
@@ -1366,34 +1059,34 @@ void TaskReformulateProblem::createEpigraphConstraint()
         objectiveVariable->quadraticTerms.add(quadraticTerms);
     }
 
-    if(env->problem->objectiveFunction->properties.hasMonomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasMonomialTerms)
     {
         for(auto& T :
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)->monomialTerms)
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->monomialTerms)
         {
             objectiveVariable->monomialTerms.add(std::make_shared<MonomialTerm>(T.get(), reformulatedProblem));
         }
     }
 
-    if(env->problem->objectiveFunction->properties.hasSignomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasSignomialTerms)
     {
         for(auto& T :
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)->signomialTerms)
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->signomialTerms)
         {
             objectiveVariable->signomialTerms.add(std::make_shared<SignomialTerm>(T.get(), reformulatedProblem));
         }
     }
 
-    if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
+    if(sourceProblem->objectiveFunction->properties.hasNonlinearExpression)
     {
         // Copied, since the expression belongs to the original problem
         objectiveVariable->nonlinearExpression = copyNonlinearExpression(
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)
                 ->nonlinearExpression.get(),
             reformulatedProblem);
     }
 
-    double signfactor = (env->problem->objectiveFunction->properties.isMinimize) ? 1.0 : -1.0;
+    double signfactor = (sourceProblem->objectiveFunction->properties.isMinimize) ? 1.0 : -1.0;
 
     // Adding new linear objective function
     auto objective = std::make_shared<LinearObjectiveFunction>();
@@ -1404,44 +1097,44 @@ void TaskReformulateProblem::createEpigraphConstraint()
 
     // Adding the auxiliary objective constraint
     auto constraint = std::make_shared<NonlinearConstraint>(
-        "shot_objconstr", SHOT_DBL_MIN, -1.0 * signfactor * env->problem->objectiveFunction->constant);
+        "shot_objconstr", SHOT_DBL_MIN, -1.0 * signfactor * sourceProblem->objectiveFunction->constant);
 
-    if(env->problem->objectiveFunction->properties.hasLinearTerms)
+    if(sourceProblem->objectiveFunction->properties.hasLinearTerms)
     {
         copyLinearTermsToConstraint(
-            std::dynamic_pointer_cast<LinearObjectiveFunction>(env->problem->objectiveFunction)->linearTerms,
+            std::dynamic_pointer_cast<LinearObjectiveFunction>(sourceProblem->objectiveFunction)->linearTerms,
             constraint, isSignReversed);
     }
 
-    if(env->problem->objectiveFunction->properties.hasQuadraticTerms)
+    if(sourceProblem->objectiveFunction->properties.hasQuadraticTerms)
     {
         copyQuadraticTermsToConstraint(
-            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction)->quadraticTerms,
+            std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction)->quadraticTerms,
             constraint, isSignReversed);
     }
 
-    if(env->problem->objectiveFunction->properties.hasMonomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasMonomialTerms)
     {
         copyMonomialTermsToConstraint(
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)->monomialTerms,
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->monomialTerms,
             constraint, isSignReversed);
     }
 
-    if(env->problem->objectiveFunction->properties.hasSignomialTerms)
+    if(sourceProblem->objectiveFunction->properties.hasSignomialTerms)
     {
         copySignomialTermsToConstraint(
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)->signomialTerms,
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->signomialTerms,
             constraint, isSignReversed);
     }
 
     // The constraint is not reformulated if the convexity of the objective function has been specified by the user,
     // as a constraint with a specified convexity
-    auto userConvexity = env->problem->objectiveFunction->properties.userFunctionConvexity;
+    auto userConvexity = sourceProblem->objectiveFunction->properties.userFunctionConvexity;
 
-    if(env->problem->objectiveFunction->properties.hasNonlinearExpression)
+    if(sourceProblem->objectiveFunction->properties.hasNonlinearExpression)
     {
         auto expression = simplify(simplifyKnownSigns(copyNonlinearExpression(
-            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction)
+            std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)
                 ->nonlinearExpression.get(),
             reformulatedProblem)));
 
@@ -1498,7 +1191,7 @@ void TaskReformulateProblem::reformulateConstraints()
 
     std::set<std::string> usedNames;
 
-    for(auto& C : env->problem->numericConstraints)
+    for(auto& C : sourceProblem->numericConstraints)
         usedNames.insert(C->name);
 
     auto addLowerSides = [&]()
@@ -1510,9 +1203,9 @@ void TaskReformulateProblem::reformulateConstraints()
     };
 
     int firstLinearizationIndex
-        = (int)env->problem->numericConstraints.size() - env->problem->properties.numberOfAddedLinearizations;
+        = (int)sourceProblem->numericConstraints.size() - sourceProblem->properties.numberOfAddedLinearizations;
 
-    for(auto& C : env->problem->numericConstraints)
+    for(auto& C : sourceProblem->numericConstraints)
     {
         if(C->getIndex() == firstLinearizationIndex)
             addLowerSides();
@@ -1558,7 +1251,7 @@ void TaskReformulateProblem::reformulateConstraints()
             lowerSides.push_back(C);
 
             reformulatedConstraints
-                = reformulateConstraint(env->problem->createConstraintSide(C, E_ConstraintSide::Upper));
+                = reformulateConstraint(sourceProblem->createConstraintSide(C, E_ConstraintSide::Upper));
         }
 
         for(auto& RC : reformulatedConstraints)
@@ -1660,9 +1353,9 @@ bool TaskReformulateProblem::hasComplementarityBounds(const VariablePtr& variabl
 
     // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the original
     // problem have the same indexes
-    if(variable->getIndex() < env->problem->properties.numberOfVariables)
+    if(variable->getIndex() < sourceProblem->properties.numberOfVariables)
     {
-        auto originalVariable = env->problem->getVariable(variable->getIndex());
+        auto originalVariable = sourceProblem->getVariable(variable->getIndex());
 
         if((originalVariable->properties.hasArtificialLowerBound && variable->lowerBound != 0.0)
             || (originalVariable->properties.hasArtificialUpperBound && variable->upperBound != 0.0))
@@ -1720,7 +1413,7 @@ void TaskReformulateProblem::addComplementaritySOS1(const VariablePtr& first, co
 
 void TaskReformulateProblem::reformulateLowerSide(const NumericConstraintPtr& C, std::set<std::string>& usedNames)
 {
-    auto lowerSide = env->problem->createConstraintSide(C, E_ConstraintSide::Lower);
+    auto lowerSide = sourceProblem->createConstraintSide(C, E_ConstraintSide::Lower);
 
     // The name must be unique, since constraints are matched by name when hyperplanes are reused in another problem
     lowerSide->name = C->name + "_rf";
@@ -2317,8 +2010,8 @@ NumericConstraints TaskReformulateProblem::reformulateConstraint(NumericConstrai
 
 void TaskReformulateProblem::copyObjectiveFunctionWithUserSpecifiedConvexity()
 {
-    auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(env->problem->objectiveFunction);
-    auto sourceNonlinear = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(env->problem->objectiveFunction);
+    auto sourceObjective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(sourceProblem->objectiveFunction);
+    auto sourceNonlinear = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction);
 
     // The reformulated objective function is minimized, as in reformulateObjectiveFunction()
     bool isSignReversed = sourceObjective->properties.isMaximize;
@@ -3586,7 +3279,7 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
 
     auxConstraint->add(componentTerms);
 
-    auto bounds = auxConstraint->linearTerms.calculate(env->problem->getVariableBounds());
+    auto bounds = auxConstraint->linearTerms.calculate(sourceProblem->getVariableBounds());
 
     auto auxQuadVariable = std::make_shared<AuxiliaryVariable>(
         name + "_" + std::to_string(auxVariableCounter), E_VariableType::Real, bounds.l(), bounds.u());
@@ -4027,10 +3720,10 @@ NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
     auto hasArtificialBound = [&](int index)
     {
         // An auxiliary variable of the reformulated problem, e.g., of the epigraph, has no artificial bounds
-        if(index >= static_cast<int>(env->problem->allVariables.size()))
+        if(index >= static_cast<int>(sourceProblem->allVariables.size()))
             return (false);
 
-        auto& properties = env->problem->getVariable(index)->properties;
+        auto& properties = sourceProblem->getVariable(index)->properties;
         return (properties.hasArtificialLowerBound || properties.hasArtificialUpperBound);
     };
 
@@ -5001,9 +4694,9 @@ bool TaskReformulateProblem::isDiscretizableInBilinearTerm(const VariablePtr& va
 
     // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the original
     // problem have the same indexes
-    if(variable->getIndex() < env->problem->properties.numberOfVariables)
+    if(variable->getIndex() < sourceProblem->properties.numberOfVariables)
     {
-        auto originalVariable = env->problem->getVariable(variable->getIndex());
+        auto originalVariable = sourceProblem->getVariable(variable->getIndex());
 
         if(originalVariable->properties.hasArtificialLowerBound || originalVariable->properties.hasArtificialUpperBound)
             return (false);

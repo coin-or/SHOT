@@ -83,6 +83,10 @@ std::shared_ptr<Solver> makeSolver(ES_MIPSolver mipSolver, ModelKind kind, bool 
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
+    // Otherwise, presolve shows that the infeasible variant is infeasible, before the dual problem is solved
+    if(kind == ModelKind::Infeasible)
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
     double unbounded = (kind == ModelKind::Unbounded) ? 1e50 : 3.0;
 
     auto problem = std::make_shared<Problem>(env);
@@ -1135,6 +1139,9 @@ bool testIntegerCutsExcludeTheirCombination(ES_MIPSolver mipSolver,
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
+    // Otherwise, presolve fixes the variables at their lower bounds, since the objective increases with them
+    solver->updateSetting("Presolve.Monotonicity.Use", false);
+
     auto problem = std::make_shared<Problem>(env);
     auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
 
@@ -1277,8 +1284,10 @@ bool testCutsAreGlobalOnlyForConvexConstraints(CutStrategy strategy, bool violat
     solver->updateSetting("Dual.ESH.Rootsearch.UseMaxFunction", strategy == CutStrategy::ESHMaxFunction);
     solver->updateSetting(
         "Model.Reformulation.Constraint.PartitionNonlinearTerms", static_cast<int>(ES_PartitionNonlinearSums::Never));
-    // Bound tightening on the nonconvex constraints would move the solution points below outside the variable bounds
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
+    // Bound tightening on the nonconvex constraints would move the solution points below outside the variable bounds,
+    // and the bounds from optimality-based bound tightening make the convex constraint redundant
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.RedundantConstraints.Use", false);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
     // Maximize x + y with x, y in [0, 3] subject to the convex exp(x) + exp(y) <= 4 and the nonconvex x * exp(y) <= 0.5
@@ -1395,8 +1404,8 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
-    solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-    solver->updateSetting("Model.BoundTightening.InitialPOA.Use", true);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", true);
 
     if(!solver->setProblem("data/instances/minlp_tests_jl/nlp-cvx_204_010.jl.nl") || !solver->solveProblem())
     {
@@ -1510,8 +1519,8 @@ bool testInfeasibilityWithArtificialBounds(ES_MIPSolver mipSolver)
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-        solver->updateSetting("Model.BoundTightening.FeasibilityBased.Use", false);
-        solver->updateSetting("Model.BoundTightening.InitialPOA.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
         solver->updateSetting("Termination.TimeLimit", 5.0);
 
         // The feasible point is beyond an artificial integer bound, and no incumbent or cutoff is available.
