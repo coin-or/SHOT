@@ -18,6 +18,7 @@
 #include "../Utilities.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace SHOT
@@ -93,6 +94,35 @@ bool MIPSolverBase::getDiscreteVariableStatus()
         return (false);
 
     return (discreteVariablesActivated);
+}
+
+PairDouble MIPSolverBase::getTemporaryBoundsForUnboundedVariable(double lowerBound, double upperBound, double center)
+{
+    const double initialDistance = 1e4;
+    const double growthFactor = 100.0;
+    const double maxBound = 1e15;
+
+    // All variables bounded in the same iteration get the same distance
+    int iteration = (env->results->iterations.size() > 0) ? env->results->getCurrentIteration()->iterationNumber : -1;
+
+    if(iteration != temporaryBoundsIteration)
+    {
+        if(iteration >= 0 && iteration == temporaryBoundsIteration + 1)
+            temporaryBoundsConsecutiveIterations++;
+        else
+            temporaryBoundsConsecutiveIterations = 0;
+
+        temporaryBoundsIteration = iteration;
+    }
+
+    double distance = initialDistance * std::pow(growthFactor, std::min(temporaryBoundsConsecutiveIterations, 10));
+
+    center = std::min(std::max(center, lowerBound), upperBound);
+
+    double lower = std::max(std::min(center, 0.0) - distance, std::min(center, -maxBound));
+    double upper = std::min(std::max(center, 0.0) + distance, std::max(center, maxBound));
+
+    return (PairDouble(std::max(lowerBound, lower), std::min(upperBound, upper)));
 }
 
 bool MIPSolverBase::hasSemiVariables() const

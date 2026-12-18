@@ -114,7 +114,8 @@ bool ModelTestTermAndExpressionBounds();
 bool ModelTestMixedTermBoundTightening();
 bool ModelTestSquareBoundTightening();
 bool ModelTestPolishWithoutPrimal();
-bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuadratics = false);
+bool ModelTestUnboundedQCQPWithSolver(
+    ES_MIPSolver mipSolver, bool linearizeQuadratics = false, bool withoutPrimalNLP = false);
 bool ModelTestUnboundedQCQP();
 bool ModelTestFixedVariableConstantFolding();
 bool ModelTestFixedBinaryVariableBounds();
@@ -5745,7 +5746,7 @@ bool ModelTestMixedTermBoundTightening()
     return passed;
 }
 
-bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuadratics)
+bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuadratics, bool withoutPrimalNLP)
 {
     // Regression test for https://github.com/coin-or/SHOT/issues/133: SHOT incorrectly reported a globally
     // optimal solution for a genuinely unbounded problem:
@@ -5763,6 +5764,11 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuad
     // feasible, each objective reduction cut then improved the primal bound by only the reduction of the cutoff, and
     // thousands of reduction cuts were added before the cutoff reached the infinity of the MIP solver. With
     // linearizeQuadratics, the MIP solver does not get the quadratic constraint even if it supports it.
+    //
+    // The point found for an unbounded relaxed dual problem must also not move only a fixed distance in each
+    // iteration: then every point improved the primal bound, and a reduction cut followed each of them. An NLP
+    // solver ends this when it finds a huge feasible point, but whether it does depends on its iteration limit and
+    // platform, so withoutPrimalNLP disables the fixed-integer NLP problems and the polishing of the solution.
 
     bool passed = true;
 
@@ -5787,7 +5793,8 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuad
     }
 
     std::cout << "\n=== Testing unbounded nonconvex QCQP (minimize x s.t. x^2 >= 1) with " << solverName
-              << (linearizeQuadratics ? " and linearized quadratics" : "") << " ===\n\n";
+              << (linearizeQuadratics ? " and linearized quadratics" : "")
+              << (withoutPrimalNLP ? " and without primal NLP problems" : "") << " ===\n\n";
 
     auto solver = createTestSolver();
     auto env = solver->getEnvironment();
@@ -5800,6 +5807,12 @@ bool ModelTestUnboundedQCQPWithSolver(ES_MIPSolver mipSolver, bool linearizeQuad
     {
         solver->updateSetting(
             "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+    }
+
+    if(withoutPrimalNLP)
+    {
+        solver->updateSetting("Primal.FixedInteger.Use", false);
+        solver->updateSetting("Primal.PolishSolution.NumberOfPoints", 0);
     }
 
     auto problem = std::make_shared<Problem>(env);
@@ -5883,16 +5896,20 @@ bool ModelTestUnboundedQCQP()
     bool passed = true;
 #ifdef HAS_CBC
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Cbc) && passed;
+    passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Cbc, false, true) && passed;
 #endif
 #ifdef HAS_HIGHS
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Highs) && passed;
+    passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Highs, false, true) && passed;
 #endif
 #ifdef HAS_CPLEX
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Cplex) && passed;
+    passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Cplex, false, true) && passed;
 #endif
 #ifdef HAS_GUROBI
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Gurobi) && passed;
     passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Gurobi, true) && passed;
+    passed = ModelTestUnboundedQCQPWithSolver(ES_MIPSolver::Gurobi, true, true) && passed;
 #endif
     return passed;
 }

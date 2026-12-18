@@ -324,6 +324,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   so each cut improved the primal bound only by 0.1 %. As with HiGHS and Cbc,
   the unbounded objective variables are now temporarily bounded instead
   ([#421]).
+- Such a problem could still add up to a thousand objective reduction cuts
+  with any MIP solver when the NLP solver did not find a feasible point far
+  out. The temporary bounds lay at a fixed distance around the best solution,
+  so each iteration improved the primal bound by only that distance. The
+  distance now grows by a factor of 100 in each consecutive iteration with an
+  unbounded dual problem, up to bounds of 1e15.
 - SHOTpy writes its log to Python's `sys.stdout` instead of the C stdout, so
   that it is shown in a Jupyter notebook on Windows, and redirecting
   `sys.stdout` also redirects it. Before, e.g., the reason why `setProblem()`
