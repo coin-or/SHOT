@@ -45,10 +45,13 @@ bool IpoptTest1()
     // Creating variables
 
     /*
-     * min_x f(x) = -(x2-2)^2
+     * max f(x) = -(x2-2)^2
      *  s.t.
      *       0 = x1^2 + x2 - 1
      *       -1 <= x1 <= 1
+     *
+     * The maximum is inside the bounds, since Ipopt 3.11 stops at a maximum on a bound with an infinite dual
+     * infeasibility, without a solution
      */
 
     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -1.0, 1.0);
@@ -69,7 +72,7 @@ bool IpoptTest1()
         expressionVariable_y, std::make_shared<ExpressionNegate>(exprConstant1));
     SHOT::NonlinearExpressionPtr exprSquared1 = std::make_shared<SHOT::ExpressionSquare>(exprMinus);
 
-    objectiveFunction->add(exprSquared1);
+    objectiveFunction->add(std::make_shared<ExpressionNegate>(exprSquared1));
     problem->add(objectiveFunction);
 
     SHOT::NonlinearExpressionPtr exprSquared2 = std::make_shared<SHOT::ExpressionSquare>(expressionVariable_x);
@@ -118,11 +121,11 @@ bool IpoptTest1()
 
     SHOT::VectorDouble point { 2.0, 3.0 };
 
-    // The gradient of (y - 2)^2 is 2(y - 2) = 2 in y, and that of x^2 + y is (2x, 1) = (4, 1)
+    // The gradient of -(y - 2)^2 is -2(y - 2) = -2 in y, and that of x^2 + y is (2x, 1) = (4, 1)
     auto objectiveGradient = problem->objectiveFunction->calculateGradient(point, true);
     auto constraintGradient = problem->numericConstraints.at(0)->calculateGradient(point, true);
 
-    if(objectiveGradient.size() != 1 || std::abs(objectiveGradient[var_y] - 2.0) > 1e-10
+    if(objectiveGradient.size() != 1 || std::abs(objectiveGradient[var_y] + 2.0) > 1e-10
         || constraintGradient.size() != 2 || std::abs(constraintGradient[var_x] - 4.0) > 1e-10
         || std::abs(constraintGradient[var_y] - 1.0) > 1e-10)
     {
@@ -138,12 +141,12 @@ bool IpoptTest1()
     std::cout << "\nThe objective value is: " << NLPSolver->getObjectiveValue() << "\n\nThe solution vector is:\n\n";
     Utilities::displayVector(solution);
 
-    // On x^2 + y = 1, the objective is (x^2 + 1)^2, with the maximum 4 at x = -1 or x = 1, where y = 0
-    if(status != E_NLPSolutionStatus::Optimal || solution.size() != 2 || std::abs(std::abs(solution[0]) - 1.0) > 1e-6
-        || std::abs(solution[1]) > 1e-6 || std::abs(NLPSolver->getObjectiveValue() - 4.0) > 1e-6
-        || std::abs(problem->objectiveFunction->calculateValue(solution) - 4.0) > 1e-6)
+    // On x^2 + y = 1, the objective is -(x^2 + 1)^2, with the maximum -1 at x = 0, where y = 1
+    if(status != E_NLPSolutionStatus::Optimal || solution.size() != 2 || std::abs(solution[0]) > 1e-6
+        || std::abs(solution[1] - 1.0) > 1e-6 || std::abs(NLPSolver->getObjectiveValue() + 1.0) > 1e-6
+        || std::abs(problem->objectiveFunction->calculateValue(solution) + 1.0) > 1e-6)
     {
-        std::cout << "  FAILED: the maximum 4 in (+-1, 0) was not found.\n";
+        std::cout << "  FAILED: the maximum -1 in (0, 1) was not found.\n";
         passed = false;
     }
 

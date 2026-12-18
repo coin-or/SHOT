@@ -2608,9 +2608,13 @@ bool presolveDefinitionSubstitutionTest()
         auto solution = solver->getPrimalSolution();
         auto& point = solution.point;
 
-        // The substituted variables have the values of their definitions in the solution
-        if(point.size() < 8 || std::abs(point[3] - (point[0] * point[0] + point[1] * point[1])) > 1e-6
-            || std::abs(point[7] - std::exp(point[0])) > 1e-6)
+        // The substituted variables have the values of their definitions in the solution. Without substitution, the
+        // definitions are nonlinear equalities, which a primal solution fulfils within the tolerance of SHOT when no
+        // NLP solver polishes it, e.g., when the NLP solver fails or none is compiled in
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+        if(point.size() < 8 || std::abs(point[3] - (point[0] * point[0] + point[1] * point[1])) > tolerance
+            || std::abs(point[7] - std::exp(point[0])) > tolerance)
         {
             std::cout << "  The solution does not fulfil the definitions (" << run << ").\n";
             passed = false;
@@ -2844,8 +2848,9 @@ bool presolveEpigraphSubstitutionTest()
         auto solution = solver->getPrimalSolution();
         auto& point = solution.point;
 
-        // The tolerance of SHOT for a nonlinear constraint, when no NLP solver polishes the solution
-        double tolerance = hasExternalNLPSolver() ? 1e-6 : 1e-5;
+        // The tolerance of SHOT for a nonlinear constraint, when no NLP solver polishes the solution, e.g., when the
+        // NLP solver fails or none is compiled in
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
 
         if(!problem->areNumericConstraintsFulfilled(point, tolerance)
             || !problem->areVariableBoundsFulfilled(point, tolerance))
