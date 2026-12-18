@@ -534,6 +534,28 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.BigM.Use", true,
         "Tighten the big-M coefficients of binary variables in nonlinear constraints of the presolved problem");
 
+    // Presolve: probing
+
+    env->settings->createSettingGroup("Presolve", "Probing", "Probing",
+        "Binary variables are fixed to 0 and to 1 in two trial boxes, whose bounds are propagated through the "
+        "constraints, also the nonlinear ones. A value whose box shows a contradiction fixes the variable to the "
+        "other value, e.g., z = 0 in -2 * z <= x <= 2 * z with x^2 >= 1, and otherwise the variables get the bounds "
+        "of the union of the two boxes.");
+
+    env->settings->createSetting("Presolve.Probing.MaxRowVisits", 1000,
+        "Maximal number of constraints propagated for each value of a probed binary variable", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Presolve.Probing.MaxVariables", 1000,
+        "Maximal number of binary variables probed in a round, those sharing constraints with the most nonlinear "
+        "terms first (0: no limit)",
+        0, SHOT_INT_MAX);
+
+    env->settings->createSetting(
+        "Presolve.Probing.TimeLimit", 2.0, "Time limit for probing in all presolve rounds", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Presolve.Probing.Use", false,
+        "Probe the binary variables that share constraints with variables in nonlinear terms in the presolved problem");
+
     // Presolve: substitution
 
     env->settings->createSettingGroup("Presolve", "Substitution", "Substitution",

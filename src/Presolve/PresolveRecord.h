@@ -48,6 +48,7 @@ struct PresolveRecord
     bool useFoldFixedVariables = false;
     bool useRedundantConstraints = false;
     bool useBigM = false;
+    bool useProbing = false;
     bool useProportionalVariables = false;
     bool useMonotonicity = false;
     bool useSubstitution = false;
@@ -68,7 +69,7 @@ struct PresolveRecord
 
     bool useReductions() const
     {
-        return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProportionalVariables
+        return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProbing || useProportionalVariables
             || useMonotonicity || useSubstitution || useCallback);
     }
 
@@ -88,6 +89,9 @@ struct PresolveRecord
     int numberOfTightenedBoundsInOBBTRound = 0;
     bool isOBBTRoundCompleted = false;
     double OBBTTime = 0.0;
+
+    // The time of probing in all rounds, which Presolve.Probing.TimeLimit limits
+    double probingTime = 0.0;
 
     bool isTightenedByOBBT = false;
     bool isTightenedByCallback = false;

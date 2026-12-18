@@ -3126,6 +3126,213 @@ bool presolveSubstitutionTransferredBoundTest()
     return (passed);
 }
 
+// min x - y + w + v + u s.t. -2 * z1 <= x <= 2 * z1, x^2 >= 1, y <= 1 + 3 * z2, y <= 4 - 3 * z2, x^2 + y^2 <= 18,
+// w <= 10 * z3, v <= z3, exp(w) + v >= 1.5 and u <= z4 + 1, with x in [-5, 5], y, w, u in [0, 10], v in [0, 1] and
+// s in [0, 2]. Bound tightening cannot fix z1, since x^2 >= 1 gives nothing for x in [-2, 2], cannot fix z3, and gives
+// y <= 4. Probing finds that z1 = 0 forces x = 0, which contradicts x^2 >= 1, so z1 = 1, that z3 = 0 forces
+// w = v = 0, which contradicts exp(w) + v >= 1.5, so z3 = 1, and that y <= 1 for both values of z2. z4 is only in a
+// linear constraint with variables in no nonlinear term, so it is not probed. With infeasible, s >= 2 * z1 and
+// x^2 + s^2 <= 4.5 make z1 = 1 infeasible as well, since s = 2 gives x^2 <= 0.5, so the problem is infeasible.
+ProblemPtr createProbingModel(EnvironmentPtr env, bool infeasible)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "probing";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5.0, 5.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 10.0);
+    auto u = std::make_shared<Variable>("u", E_VariableType::Real, 0.0, 10.0);
+    auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 1.0);
+    auto s = std::make_shared<Variable>("s", E_VariableType::Real, 0.0, 2.0);
+    auto z1 = std::make_shared<Variable>("z1", E_VariableType::Binary, 0.0, 1.0);
+    auto z2 = std::make_shared<Variable>("z2", E_VariableType::Binary, 0.0, 1.0);
+    auto z3 = std::make_shared<Variable>("z3", E_VariableType::Binary, 0.0, 1.0);
+    auto z4 = std::make_shared<Variable>("z4", E_VariableType::Binary, 0.0, 1.0);
+    problem->add(Variables { x, y, w, u, v, s, z1, z2, z3, z4 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, w));
+    objective->add(std::make_shared<LinearTerm>(1.0, u));
+    objective->add(std::make_shared<LinearTerm>(1.0, v));
+    problem->add(objective);
+
+    auto linear = [&](const std::string& name, std::vector<std::pair<double, VariablePtr>> terms, double upper)
+    {
+        auto C = std::make_shared<LinearConstraint>(name, SHOT_DBL_MIN, upper);
+
+        for(auto& [coefficient, V] : terms)
+            C->add(std::make_shared<LinearTerm>(coefficient, V));
+
+        problem->add(C);
+    };
+
+    linear("upper", { { 1.0, x }, { -2.0, z1 } }, 0.0);
+    linear("lower", { { -1.0, x }, { -2.0, z1 } }, 0.0);
+
+    auto square = std::make_shared<QuadraticConstraint>("square", 1.0, SHOT_DBL_MAX);
+    square->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    problem->add(square);
+
+    linear("y1", { { 1.0, y }, { -3.0, z2 } }, 1.0);
+    linear("y2", { { 1.0, y }, { 3.0, z2 } }, 4.0);
+
+    auto ball = std::make_shared<QuadraticConstraint>("ball", SHOT_DBL_MIN, 18.0);
+    ball->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    ball->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(ball);
+
+    linear("onoffw", { { 1.0, w }, { -10.0, z3 } }, 0.0);
+    linear("onoffv", { { 1.0, v }, { -1.0, z3 } }, 0.0);
+
+    auto exponential = std::make_shared<NonlinearConstraint>("exponential", 1.5, SHOT_DBL_MAX);
+    exponential->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(w)));
+    exponential->add(std::make_shared<LinearTerm>(1.0, v));
+    problem->add(exponential);
+
+    linear("linearonly", { { 1.0, u }, { -1.0, z4 } }, 1.0);
+
+    if(infeasible)
+    {
+        linear("s", { { -1.0, s }, { 2.0, z1 } }, 0.0);
+
+        auto ball2 = std::make_shared<QuadraticConstraint>("ball2", SHOT_DBL_MIN, 4.5);
+        ball2->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        ball2->add(std::make_shared<QuadraticTerm>(1.0, s, s));
+        problem->add(ball2);
+    }
+
+    problem->finalize();
+    return (problem);
+}
+
+bool presolveProbingTest()
+{
+    bool passed = true;
+
+    // The objective value is that of x = -2, y = 1, w = log(1.5) and u = v = 0
+    double optimum = -2.0 - 1.0 + std::log(1.5);
+
+    for(bool useProbing : { true, false })
+    {
+        std::string run = useProbing ? "probing" : "no probing";
+
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Probing.Use", useProbing);
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+        // Monotonicity would fix z2 and z4, which are not in the objective, before they are probed in a later round
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+
+        auto problem = createProbingModel(env, false);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set (" << run << ").\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto summary = solver->getPresolveSummary().originalProblem;
+        auto variable = [&](const std::string& name)
+        {
+            return (*std::find_if(presolved->allVariables.begin(), presolved->allVariables.end(),
+                [&](const VariablePtr& V) { return (V->name == name); }));
+        };
+
+        auto steps = std::count_if(summary.steps.begin(), summary.steps.end(),
+            [](const PresolveStep& S) { return (S.type == E_PresolveStepType::Probing); });
+
+        if(useProbing)
+        {
+            for(auto name : { "z1", "z3" })
+            {
+                if(variable(name)->lowerBound != 1.0)
+                {
+                    std::cout << "  " << name << " is not fixed to 1 by probing.\n";
+                    passed = false;
+                }
+            }
+
+            if(variable("y")->upperBound > 1.0 + 1e-6)
+            {
+                std::cout << "  The upper bound of y is " << variable("y")->upperBound
+                          << " instead of 1 from both values of z2.\n";
+                passed = false;
+            }
+
+            // The first round probes z1, z2 and z3, but not z4
+            auto first = std::find_if(summary.steps.begin(), summary.steps.end(),
+                [](const PresolveStep& S) { return (S.type == E_PresolveStepType::Probing); });
+
+            if(first == summary.steps.end() || first->numberOfPasses != 3)
+            {
+                std::cout << "  The first probing step probed "
+                          << (first == summary.steps.end() ? 0 : first->numberOfPasses)
+                          << " binary variables instead of 3.\n";
+                passed = false;
+            }
+
+            // The bounds hold for every feasible point, so the problem given by the user gets them as well
+            if(problem->allVariables[6]->lowerBound != 1.0)
+            {
+                std::cout << "  The problem given by the user does not get the fixing of z1.\n";
+                passed = false;
+            }
+        }
+        else
+        {
+            if(steps > 0 || variable("z1")->lowerBound != 0.0 || variable("z3")->lowerBound != 0.0
+                || variable("y")->upperBound < 4.0 - 1e-6)
+            {
+                std::cout << "  The bounds are tightened by probing although it is off.\n";
+                passed = false;
+            }
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            passed = false;
+            continue;
+        }
+
+        double primal = solver->getPrimalSolution().objValue;
+
+        if(std::abs(primal - optimum) > 1e-4)
+        {
+            std::cout << "  The objective value is " << primal << " instead of " << optimum << " (" << run << ").\n";
+            passed = false;
+        }
+    }
+
+    // Both values of z1 are infeasible, so presolve shows that the problem is infeasible
+    {
+        auto solver = std::make_unique<Solver>();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Probing.Use", true);
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
+        if(!solver->setProblem(createProbingModel(env, true)))
+        {
+            std::cout << "  The infeasible problem could not be set.\n";
+            return (false);
+        }
+
+        if(!env->results->isInfeasibilityProven)
+        {
+            std::cout << "  Presolve does not show that the problem is infeasible.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -3200,6 +3407,10 @@ int PresolveTest(int argc, char* argv[])
     case 16:
         std::cout << "Starting test of keeping a bound moved from a removed constraint in substitution:\n";
         passed = presolveSubstitutionTransferredBoundTest();
+        break;
+    case 17:
+        std::cout << "Starting test of probing binary variables:\n";
+        passed = presolveProbingTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

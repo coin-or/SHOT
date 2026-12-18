@@ -829,6 +829,9 @@ void Report::outputPresolveDetails(const std::vector<PresolveStep>& steps, bool 
             tightened = "";
             work = fmt::format("{} substituted", S.numberOfSubstitutedVariables);
             break;
+        case E_PresolveStepType::Probing:
+            work = fmt::format("{} probed", S.numberOfPasses);
+            break;
         case E_PresolveStepType::InitialPOA:
             tightened = "";
             work = fmt::format("{} {}", S.numberOfAddedLinearizations,

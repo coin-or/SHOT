@@ -291,6 +291,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFoldFixedVariables.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProbing.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.h"
@@ -1182,6 +1183,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveRedundantConstraints.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveBigM.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProbing.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProbing.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.cpp
