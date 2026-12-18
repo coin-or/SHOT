@@ -553,7 +553,7 @@ void Solver::initializeSettings()
     env->settings->createSetting(
         "Presolve.Probing.TimeLimit", 2.0, "Time limit for probing in all presolve rounds", 0.0, SHOT_DBL_MAX);
 
-    env->settings->createSetting("Presolve.Probing.Use", false,
+    env->settings->createSetting("Presolve.Probing.Use", true,
         "Probe the binary variables that share constraints with variables in nonlinear terms in the presolved problem");
 
     // Presolve: substitution

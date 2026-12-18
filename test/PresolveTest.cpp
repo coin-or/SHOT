@@ -1602,8 +1602,10 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
         solver->updateSetting("Presolve.Monotonicity.Use", useReductions);
         solver->updateSetting("Presolve.Substitution.Use", useReductions);
-        // Bounds from optimality-based bound tightening depend on the LP solver and would remove more constraints
+        // Bounds from optimality-based bound tightening depend on the LP solver, and those from probing would remove more
+        // constraints
         solver->updateSetting("Presolve.OptimalityBased.Use", false);
+        solver->updateSetting("Presolve.Probing.Use", false);
 
         auto problem = createReductionModel(env);
 

@@ -42,6 +42,7 @@ std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver = ES_MIPSolver::High
 
     // The bounds of the integer variable are otherwise tightened, which removes combinations
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.Probing.Use", false);
     solver->updateSetting("Presolve.InitialPOA.Use", false);
     return (solver);
 }
