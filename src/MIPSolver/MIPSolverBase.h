@@ -47,6 +47,11 @@ private:
     // The tolerance settings that have been moved into the range of the MIP solver and warned about
     std::set<std::string> toleranceSettingsWarned;
 
+    // The iteration in which unbounded variables were last temporarily bounded, and the number of consecutive such
+    // iterations before it, used by getTemporaryBoundsForUnboundedVariable()
+    int temporaryBoundsIteration = -1;
+    int temporaryBoundsConsecutiveIterations = 0;
+
 protected:
     // Whether this instance has semicontinuous or semi-integer variables
     bool hasSemiVariables() const;
@@ -111,15 +116,12 @@ protected:
     // solution may otherwise make the problem with the temporary bounds infeasible. They are not only placed around
     // the center, since a poor solution, e.g. with a huge objective variable value from the interior point, would then
     // give points where all nonlinear constraints are fulfilled, and no cuts can be generated.
-    static PairDouble getTemporaryBoundsForUnboundedVariable(double lowerBound, double upperBound, double center = 0.0)
-    {
-        const double maxDistance = 1e4;
-
-        center = std::min(std::max(center, lowerBound), upperBound);
-
-        return (PairDouble(std::max(lowerBound, std::min(center, 0.0) - maxDistance),
-            std::min(upperBound, std::max(center, 0.0) + maxDistance)));
-    }
+    // The distance grows in each consecutive iteration with an unbounded dual problem. Otherwise, for an unbounded
+    // problem, the point found in each iteration would improve the primal bound only by the distance, and the
+    // objective reduction cut that follows would only make the dual problem infeasible when the reduction is larger
+    // than the distance, e.g., after a thousand cuts for a reduction of 0.1 %. The bounds outside the center are at
+    // most 1e15 in magnitude, so that the reduction cut then makes the dual problem infeasible.
+    PairDouble getTemporaryBoundsForUnboundedVariable(double lowerBound, double upperBound, double center = 0.0);
 
 public:
     // The number of threads of this instance instead of Dual.MIP.NumberOfThreads, e.g., one for each of the instances
