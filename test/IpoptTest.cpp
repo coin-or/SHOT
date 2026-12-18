@@ -22,6 +22,7 @@
 
 #include "../src/NLPSolver/NLPSolverIpoptRelaxed.h"
 #include "IpIpoptData.hpp"
+#include "TestSolverCommon.h"
 
 #include <array>
 #include <cmath>
@@ -34,7 +35,7 @@ bool IpoptTest1()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -44,10 +45,13 @@ bool IpoptTest1()
     // Creating variables
 
     /*
-     * min_x f(x) = -(x2-2)^2
+     * max f(x) = -(x2-2)^2
      *  s.t.
      *       0 = x1^2 + x2 - 1
      *       -1 <= x1 <= 1
+     *
+     * The maximum is inside the bounds, since Ipopt 3.11 stops at a maximum on a bound with an infinite dual
+     * infeasibility, without a solution
      */
 
     auto var_x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, -1.0, 1.0);
@@ -68,7 +72,7 @@ bool IpoptTest1()
         expressionVariable_y, std::make_shared<ExpressionNegate>(exprConstant1));
     SHOT::NonlinearExpressionPtr exprSquared1 = std::make_shared<SHOT::ExpressionSquare>(exprMinus);
 
-    objectiveFunction->add(exprSquared1);
+    objectiveFunction->add(std::make_shared<ExpressionNegate>(exprSquared1));
     problem->add(objectiveFunction);
 
     SHOT::NonlinearExpressionPtr exprSquared2 = std::make_shared<SHOT::ExpressionSquare>(expressionVariable_x);
@@ -115,44 +119,36 @@ bool IpoptTest1()
 
     auto NLPSolver = std::make_shared<NLPSolverIpoptRelaxed>(env, problem);
 
-    std::cout << "\nCalculating objective function gradient in point (2.0,3.0):\n";
+    SHOT::VectorDouble point { 2.0, 3.0 };
 
-    SHOT::VectorDouble point;
-    point.push_back(2.0);
-    point.push_back(3.0);
+    // The gradient of -(y - 2)^2 is -2(y - 2) = -2 in y, and that of x^2 + y is (2x, 1) = (4, 1)
+    auto objectiveGradient = problem->objectiveFunction->calculateGradient(point, true);
+    auto constraintGradient = problem->numericConstraints.at(0)->calculateGradient(point, true);
 
-    auto gradient = problem->objectiveFunction->calculateGradient(point, true);
-
-    for(auto const& G : gradient)
+    if(objectiveGradient.size() != 1 || std::abs(objectiveGradient[var_y] + 2.0) > 1e-10
+        || constraintGradient.size() != 2 || std::abs(constraintGradient[var_x] - 4.0) > 1e-10
+        || std::abs(constraintGradient[var_y] - 1.0) > 1e-10)
     {
-        std::cout << G.first->name << ":  " << G.second << '\n';
-    }
-
-    std::cout << "\nCalculating constraint gradient in point (2.0,3.0):\n";
-
-    std::cout << problem << std::endl;
-
-    // After finalization, the constraint may have been reclassified (e.g., from nonlinear to quadratic)
-    // Use numericConstraints instead which includes all constraint types
-    gradient = problem->numericConstraints.at(0)->calculateGradient(point, true);
-
-    for(auto const& G : gradient)
-    {
-        std::cout << G.first->name << ":  " << G.second << '\n';
+        std::cout << "  FAILED: wrong gradients in (2, 3).\n";
+        passed = false;
     }
 
     NLPSolver->setStartingPoint(std::vector<int>({ 0, 1 }), std::vector<double>({ 5.0, 5.0 }));
 
-    NLPSolver->solveProblem();
-
-    std::cout << '\n';
-    std::cout << "The objective value is: " << NLPSolver->getObjectiveValue() << std::endl;
-
+    auto status = NLPSolver->solveProblem();
     auto solution = NLPSolver->getSolution();
 
-    std::cout << '\n';
-    std::cout << "The solution vector is:\n\n";
+    std::cout << "\nThe objective value is: " << NLPSolver->getObjectiveValue() << "\n\nThe solution vector is:\n\n";
     Utilities::displayVector(solution);
+
+    // On x^2 + y = 1, the objective is -(x^2 + 1)^2, with the maximum -1 at x = 0, where y = 1
+    if(status != E_NLPSolutionStatus::Optimal || solution.size() != 2 || std::abs(solution[0]) > 1e-6
+        || std::abs(solution[1] - 1.0) > 1e-6 || std::abs(NLPSolver->getObjectiveValue() + 1.0) > 1e-6
+        || std::abs(problem->objectiveFunction->calculateValue(solution) + 1.0) > 1e-6)
+    {
+        std::cout << "  FAILED: the maximum -1 in (0, 1) was not found.\n";
+        passed = false;
+    }
 
     return (passed);
 }
@@ -161,7 +157,7 @@ bool IpoptTest2()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
@@ -193,7 +189,6 @@ bool IpoptTest2()
     linearTerms.add(std::make_shared<LinearTerm>(1.0, var_y));
     auto linearConstraint = std::make_shared<SHOT::LinearConstraint>("linconstr", linearTerms, 3.0, 3.0);
 
-    linearConstraint->add(linearTerms);
     problem->add(linearConstraint);
 
     objectiveFunction->add(exprPower);
@@ -218,38 +213,39 @@ bool IpoptTest2()
 
     auto NLPSolver = std::make_shared<NLPSolverIpoptRelaxed>(env, problem);
 
-    std::cout << "\nCalculating objective function gradient in point (2.0,3.0):\n";
+    SHOT::VectorDouble point { 2.0, 3.0 };
 
-    SHOT::VectorDouble point;
-    point.push_back(2.0);
-    point.push_back(3.0);
-
+    // The gradient of (x - 4y)^2 is 2(x - 4y) = -20 in x and -8(x - 4y) = 80 in y
     auto gradient = problem->objectiveFunction->calculateGradient(point, true);
 
-    for(auto const& G : gradient)
+    if(std::abs(gradient[var_x] + 20.0) > 1e-10 || std::abs(gradient[var_y] - 80.0) > 1e-10)
     {
-        std::cout << G.first->name << ":  " << G.second << '\n';
+        std::cout << "  FAILED: wrong objective gradient in (2, 3).\n";
+        passed = false;
     }
 
     NLPSolver->setStartingPoint(std::vector<int>({ 0, 1 }), std::vector<double>({ 5.0, 5.0 }));
 
-    NLPSolver->solveProblem();
-
-    std::cout << '\n';
-    std::cout << "The objective value is: " << NLPSolver->getObjectiveValue() << std::endl;
-
+    auto status = NLPSolver->solveProblem();
     auto solution = NLPSolver->getSolution();
 
-    std::cout << '\n';
-    std::cout << "The solution vector is:\n\n";
+    std::cout << "\nThe objective value is: " << NLPSolver->getObjectiveValue() << "\n\nThe solution vector is:\n\n";
     Utilities::displayVector(solution);
+
+    // x = 4y is not reachable on x + y = 3 within x <= 2, so the optimum is at the bound x = 2 with y = 1
+    if(status != E_NLPSolutionStatus::Optimal || solution.size() != 2 || std::abs(solution[0] - 2.0) > 1e-6
+        || std::abs(solution[1] - 1.0) > 1e-6 || std::abs(NLPSolver->getObjectiveValue() - 4.0) > 1e-6)
+    {
+        std::cout << "  FAILED: the optimum 4 in (2, 1) was not found.\n";
+        passed = false;
+    }
 
     return (passed);
 }
 
 bool IpoptTest3()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto problem = std::make_shared<Problem>(env);
     env->problem = problem;
@@ -323,7 +319,7 @@ bool IpoptTest3()
 
 bool IpoptTest4()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Warning));
     auto problem = std::make_shared<Problem>(env);
@@ -435,7 +431,7 @@ bool IpoptTest4()
 
 bool IpoptTest5()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     auto problem = std::make_shared<Problem>(env);
@@ -612,14 +608,18 @@ int IpoptTest(int argc, char* argv[])
     switch(choice)
     {
     case 1:
-        std::cout << "Starting test to solve 1D constrained problem using Ipopt:" << std::endl;
+        std::cout << "Starting test to solve a problem with a nonlinear equality constraint using Ipopt:" << std::endl;
         passed = IpoptTest1();
-        std::cout << "Finished test to solve 1D constrained problem using Ipopt." << std::endl;
+        std::cout << "Finished test to solve a problem with a nonlinear equality constraint using Ipopt." << std::endl;
         break;
     case 2:
-        std::cout << "Starting test to solve 2D unconstrained problem using Ipopt:" << std::endl;
+        std::cout
+            << "Starting test to solve a problem with a linear equality constraint and an active bound using Ipopt:"
+            << std::endl;
         passed = IpoptTest2();
-        std::cout << "Finished test to solve 2D unconstrained problem using Ipopt." << std::endl;
+        std::cout
+            << "Finished test to solve a problem with a linear equality constraint and an active bound using Ipopt."
+            << std::endl;
         break;
     case 3:
         passed = IpoptTest3();

@@ -23,6 +23,8 @@
 #include "../src/Tasks/TaskCreateMIPProblem.h"
 #include "IntegerCutTestCommon.h"
 #include "UnboundedRayTestCommon.h"
+#include "MIPSolverTestCommon.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <functional>
@@ -30,101 +32,13 @@
 
 using namespace SHOT;
 
-bool CplexTest1(std::string filename, double correctObjectiveValue)
-{
-    bool passed = true;
-
-    auto solver = std::make_unique<SHOT::Solver>();
-    auto env = solver->getEnvironment();
-
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
-
-    try
-    {
-        if(solver->setProblem(filename))
-        {
-            passed = true;
-        }
-        else
-        {
-            return false;
-        }
-    }
-    catch(Exception& e)
-    {
-        std::cout << "Error: " << e.what() << std::endl;
-        return false;
-    }
-
-    solver->solveProblem();
-    std::string osrl = solver->getResultsOSrL();
-    std::string trace = solver->getResultsTrace();
-    if(!Utilities::writeStringToFile("result.osrl", osrl))
-    {
-        std::cout << "Could not write results to OSrL file." << std::endl;
-        passed = false;
-    }
-
-    if(!Utilities::writeStringToFile("trace.trc", trace))
-    {
-        std::cout << "Could not write results to trace file." << std::endl;
-        passed = false;
-    }
-
-    if(solver->getPrimalSolutions().size() > 0)
-    {
-        std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
-    }
-    else
-    {
-        passed = false;
-    }
-
-    if(solver->getOriginalProblem()->objectiveFunction->properties.isMinimize)
-    {
-        if(correctObjectiveValue <= solver->getPrimalBound() + 1e-5
-            && correctObjectiveValue >= solver->getGlobalDualBound() - 1e-5)
-        {
-            std::cout << std::endl
-                      << "Global objective value is within dual and primal bounds for minimization problem."
-                      << std::endl;
-        }
-        else
-        {
-            std::cout << std::endl
-                      << "Global objective value is not within dual and primal bounds for minimization problem."
-                      << std::endl;
-            passed = false;
-        }
-    }
-    else
-    {
-        if(correctObjectiveValue >= solver->getPrimalBound() - 1e-5
-            && correctObjectiveValue <= solver->getGlobalDualBound() + 1e-5)
-        {
-            std::cout << std::endl
-                      << "Global objective value " << correctObjectiveValue
-                      << " is within primal and dual bounds for maximization problem." << std::endl;
-        }
-        else
-        {
-            std::cout << std::endl
-                      << "Global objective value is not within primal and dual bounds for maximization problem."
-                      << std::endl;
-            passed = false;
-        }
-    }
-
-    return passed;
-}
-
 // Solves a problem in the single-tree strategy with the generic callback of Cplex, and checks that the bounds enclose
 // the optimal objective value and that the gap is closed. With several threads, a bound of one thread taken as the
 // global bound would not enclose it, and Cplex discarding the optimal solutions would leave a gap.
 bool CplexGenericCallbackTest(std::string filename, double correctObjectiveValue, int numberOfThreads,
     int maxRelaxedLazyConstraints = 0, bool addRelaxedLazyConstraintsAsLocal = false)
 {
-    auto solver = std::make_unique<SHOT::Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -180,58 +94,9 @@ bool CplexGenericCallbackTest(std::string filename, double correctObjectiveValue
     return (true);
 }
 
-bool CplexTerminationCallbackTest(std::string filename)
-{
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Registers a callback that terminates after the third iteration
-    solver->registerCallback<TerminationCheckContext>(
-        [](TerminationCheckContext& context)
-        {
-            std::cout << "Termination callback activated (iteration " << context.getIterationNumber() << ")\n";
-
-            if(context.getIterationNumber() > 3)
-            {
-                std::cout << "Terminating after iteration " << context.getIterationNumber() << "\n";
-                context.terminate();
-            }
-        });
-
-    // Solving the problem
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    if(env->results->terminationReason != E_TerminationReason::UserAbort)
-    {
-        std::cout << "Termination callback did not seem to work as expected\n";
-        return (false);
-    }
-
-    return (true);
-}
-
 bool CplexTerminationCallbackSingleTreeTest(std::string filename)
 {
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -279,7 +144,7 @@ bool CplexExternalPrimalSolutionSingleTreeTest(std::string filename)
     std::vector<VectorDouble> collectedSolutions;
 
     {
-        std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+        std::unique_ptr<Solver> solver = createTestSolver();
         // A time limit so that a test that does not converge cannot stop the test suite
         solver->updateSetting("Termination.TimeLimit", 60.0);
 
@@ -313,7 +178,7 @@ bool CplexExternalPrimalSolutionSingleTreeTest(std::string filename)
     std::cout << "Phase 1 collected " << collectedSolutions.size() << " primal solution(s)\n";
 
     // Phase 2: solve with CPLEX single-tree, injecting the collected solutions via callback
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -373,7 +238,7 @@ bool CplexExternalPrimalSolutionSingleTreeTest(std::string filename)
 
 bool CplexExternalDualBoundLazyConstraintTest(std::string filename, double externalDualBound)
 {
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // A time limit so that a test that does not converge cannot stop the test suite
@@ -439,139 +304,11 @@ bool CplexExternalDualBoundLazyConstraintTest(std::string filename, double exter
     return (true);
 }
 
-bool CplexExternalDualBoundCallbackTest(std::string filename, double dualBoundToTest, ES_TreeStrategy treeStrategy)
-{
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Vector to collect all primal solutions found during optimization
-    std::vector<VectorDouble> foundSolutions;
-
-    // Registers a callback that collects all new primal solutions
-    solver->registerCallback<NewPrimalSolutionContext>(
-        [&foundSolutions](NewPrimalSolutionContext& solution)
-        {
-            std::cout << "New primal solution found with objective value: " << solution.getObjectiveValue()
-                      << " from source: " << static_cast<int>(solution.getSource()) << " (iteration "
-                      << solution.getIterationNumber() << ")\n";
-
-            // Add the solution to our collection
-            foundSolutions.push_back(solution.getPoint());
-        });
-
-    // Solving the problem
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    std::cout << "Total solutions collected: " << foundSolutions.size() << "\n";
-
-    // Create a new solver instance
-
-    solver = std::make_unique<Solver>();
-    env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Registers a callback that sets the dual bound to a fixed value
-    solver->registerCallback<DualBoundUpdateContext>(
-        [dualBoundToTest](DualBoundUpdateContext& context)
-        {
-            if(context.getDualBound() >= dualBoundToTest)
-                return;
-
-            std::cout << "Current dual bound is " << context.getDualBound()
-                      << ", new external dual bound given as = " << dualBoundToTest << "\n";
-            context.setDualBound(dualBoundToTest);
-        });
-
-    // Registers a callback that provides external primal solutions from our collected solutions
-    solver->registerCallback<PrimalCandidateSearchContext>(
-        [&foundSolutions, &env](PrimalCandidateSearchContext& context)
-        {
-            if(!env->dualSolver->MIPSolver->getDiscreteVariableStatus())
-            {
-                std::cout
-                    << "Still waiting to add primal solution candidates until the relaxation strategy is finished.\n";
-                return;
-            }
-
-            std::cout << "External primal solution callback requested (iteration " << context.getIterationNumber()
-                      << ", current gap: " << context.getRelativeGap() << ")\n";
-
-            if(!foundSolutions.empty())
-            {
-                std::cout << "Providing " << foundSolutions.size() << " collected solutions as external candidates\n";
-
-                for(auto& solution : foundSolutions)
-                    context.addPrimalSolution(solution);
-
-                foundSolutions.clear();
-            }
-            else
-            {
-                std::cout << "No collected solutions available to provide\n";
-            }
-        });
-
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    env->report->outputSolutionReport();
-
-    if(env->solutionStatistics.hasExternalDualBoundBeenSet)
-    {
-        std::cout << "External dual bound callback was executed successfully.\n";
-    }
-    else
-    {
-        std::cout << "External dual bound callback was not executed as expected.\n";
-        return (false);
-    }
-
-    return (true);
-}
-
 // A nonconvex objective with a quadratic constraint makes CPLEX throw 5002, including on the retry with
 // OptimalityTarget=3. The termination callback must be released before another solve or backend destruction.
 bool CplexCallbackAfterSolveErrorTest(bool quadraticConstraint)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -638,7 +375,7 @@ bool CplexQuadraticObjectiveAndConstraintsTest()
                 for(auto quadraticStrategy : { ES_QuadraticProblemStrategy::ConvexQuadraticallyConstrained,
                         ES_QuadraticProblemStrategy::NonconvexQuadraticallyConstrained })
                 {
-                    auto solver = std::make_unique<Solver>();
+                    auto solver = createTestSolver();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
@@ -746,7 +483,7 @@ bool CplexDirectNonconvexQPTest()
             {
                 for(int quadraticStrategy : { -1, 0, 1, 2, 3 }) // Default, then each explicit quadratic strategy
                 {
-                    auto solver = std::make_unique<Solver>();
+                    auto solver = createTestSolver();
                     auto env = solver->getEnvironment();
                     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
@@ -831,7 +568,7 @@ bool CplexDirectNonconvexQPTest()
 
 bool CplexRelaxationConversionTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -891,7 +628,7 @@ bool CplexRelaxationConversionTest()
 // an error, that there is a primal solution and that the primal bound is the optimum
 bool CplexSettingsTest(std::string filename, double correctObjectiveValue, std::function<void(Solver&)> setSettings)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
@@ -946,7 +683,7 @@ bool CplexInfeasibilityRecoverySettingsTest()
 {
     for(int emphasis : { 0, 1 })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -1013,52 +750,11 @@ int CplexTest(int argc, char* argv[])
 
     switch(choice)
     {
-    case 1:
-        std::cout << "Starting test to solve a MINLP problem with Cplex:" << std::endl;
-        passed = CplexTest1("data/tls2.osil", 5.3);
-        std::cout << "Finished test to solve a MINLP problem with Cplex." << std::endl;
-        break;
-    case 2:
-        std::cout << "Starting test to check termination callback in Cplex:" << std::endl;
-        passed = CplexTerminationCallbackTest("data/tls2.osil");
-        std::cout << "Finished test checking termination callback in Cplex." << std::endl;
-        break;
-    case 3:
-        std::cout << "Starting test to solve problem with semicont. variables with Cplex:" << std::endl;
-        passed = CplexTest1("data/meanvarxsc.osil", 14.36923211);
-        std::cout << "Finished test to solve problem with semicont. variables with Cplex." << std::endl;
-        break;
-    case 4:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_max_div.nl':" << std::endl;
-        passed = CplexTest1("data/ncvx_max_div.nl", 13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_max_div.nl'." << std::endl;
-        break;
-    case 5:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_min_div.nl':" << std::endl;
-        passed = CplexTest1("data/ncvx_min_div.nl", -13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_min_div.nl'." << std::endl;
-        break;
-    case 6:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_max_ndiv.nl':" << std::endl;
-        passed = CplexTest1("data/ncvx_max_ndiv.nl", 13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_max_ndiv.nl'." << std::endl;
-        break;
-    case 7:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_min_ndiv.nl':" << std::endl;
-        passed = CplexTest1("data/ncvx_min_ndiv.nl", -13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_min_ndiv.nl'." << std::endl;
-        break;
-    case 8:
-        std::cout << "Starting test for callbacks getting and setting primal solutions and dual bounds through a "
-                     "callback with multi-tree strategy";
-        passed = CplexExternalDualBoundCallbackTest("data/synthes1.osil", 5.0, ES_TreeStrategy::MultiTree);
-        std::cout << "Finished test for callbacks getting and setting primal solutions and dual bounds through a "
-                     "callback with multi-tree strategy.";
-        break;
     case 9:
         std::cout << "Starting test for callbacks getting and setting primal solutions and dual bounds through a "
                      "callback with single-tree strategy";
-        passed = CplexExternalDualBoundCallbackTest("data/synthes1.osil", 5.0, ES_TreeStrategy::SingleTree);
+        passed = externalDualBoundCallbackTest(
+            "data/synthes1.osil", 5.0, ES_TreeStrategy::SingleTree, ES_MIPSolver::Cplex);
         std::cout << "Finished test for callbacks getting and setting primal solutions and dual bounds through a "
                      "callback with single-tree strategy."
                   << std::endl;
@@ -1077,21 +773,6 @@ int CplexTest(int argc, char* argv[])
         std::cout << "Starting test for termination callback in single-tree strategy" << std::endl;
         passed = CplexTerminationCallbackSingleTreeTest("data/synthes1.osil");
         std::cout << "Finished test for termination callback in single-tree strategy.";
-        break;
-    case 13:
-        std::cout << "Starting test to solve gear.osil with Cplex." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Cplex, "data/gear.osil", 0.0);
-        std::cout << "Finished test to solve gear.osil with Cplex." << std::endl;
-        break;
-    case 14:
-        std::cout << "Starting test to solve windfac.osil with Cplex." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Cplex, "data/windfac.osil", 0.254487);
-        std::cout << "Finished test to solve windfac.osil with Cplex." << std::endl;
-        break;
-    case 15:
-        std::cout << "Starting test to solve ex1252a.osil with Cplex." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Cplex, "data/ex1252a.osil", 128893.741);
-        std::cout << "Finished test to solve ex1252a.osil with Cplex." << std::endl;
         break;
     case 16:
         std::cout << "Testing Cplex callback cleanup after a rejected nonconvex MIQCP.\n";

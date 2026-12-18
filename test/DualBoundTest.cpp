@@ -40,6 +40,7 @@
 #include "../src/TaskHandler.h"
 #include "../src/DualSolver.h"
 #include "../src/Utilities.h"
+#include "TestSolverCommon.h"
 
 #ifdef HAS_CBC
 #include "../src/MIPSolver/MIPSolverCbc.h"
@@ -76,7 +77,7 @@ enum class ModelKind
 // or a variant that is unbounded or infeasible instead.
 std::shared_ptr<Solver> makeSolver(ES_MIPSolver mipSolver, ModelKind kind, bool minimize)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -394,7 +395,7 @@ bool testDualBoundWithLooseGapTolerance(ES_MIPSolver mipSolver)
     const std::string problemFile = "data/instances/MINLP-convex-small/nvs12.osil";
     const double optimalValue = -481.2;
 
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -868,6 +869,10 @@ std::vector<ES_MIPSolver> compiledSolvers()
     return solvers;
 }
 
+// The tests of the bookkeeping of the dual and primal solvers and of the results never solve a MIP problem. The MIP
+// solver is only created when the problem is set, so these tests are run with one MIP solver
+ES_MIPSolver anyCompiledSolver() { return compiledSolvers().front(); }
+
 }
 
 // After cuts of nonconvex constraints, the dual problem is no longer a relaxation. A dual bound from convex bounding is
@@ -1031,7 +1036,7 @@ bool testInfeasibleConvexBoundingProvesInfeasibility(ES_MIPSolver mipSolver)
 // problem. The relaxation strategy then switches the discrete variables off and on again, which must also handle them.
 bool testIntegerCutVariablesSurviveRelaxation(ES_MIPSolver mipSolver)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -1132,7 +1137,7 @@ bool testIntegerCutsExcludeTheirCombination(ES_MIPSolver mipSolver,
     const std::vector<IntegerCutTestVariable>& variables, const std::vector<VectorInteger>& excludedCombinations,
     const VectorDouble& expectedObjectives, bool areAllVariablesBinary)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -1261,7 +1266,7 @@ enum class CutStrategy
 // on the solution path of a MIP solver.
 bool testCutsAreGlobalOnlyForConvexConstraints(CutStrategy strategy, bool violateConvexConstraint)
 {
-    auto solver = std::make_shared<Solver>();
+    auto solver = std::shared_ptr<Solver>(createTestSolver());
     auto env = solver->getEnvironment();
 
     std::string description;
@@ -1398,7 +1403,7 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
 {
     const double expectedObjective = -1.2071067837918394;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -1430,7 +1435,7 @@ bool testInitialPOACutsWithLargeCoefficients(ES_MIPSolver mipSolver)
 // are updated with the dual and primal bounds, which for a maximization problem are those of the maximized objective
 bool testUpdatedObjectiveBounds(ES_MIPSolver mipSolver, const std::string& filename, double expectedObjective)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Termination.TimeLimit", 30.0);
@@ -1461,7 +1466,7 @@ bool testUpdatedObjectiveBounds(ES_MIPSolver mipSolver, const std::string& filen
 // the constraint.
 bool testPointsAreProjectedOntoVariableBounds(ES_MIPSolver mipSolver)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -1514,7 +1519,7 @@ bool testInfeasibilityWithArtificialBounds(ES_MIPSolver mipSolver)
 {
     for(bool upperBound : { false, true })
     {
-        auto solver = std::make_shared<Solver>();
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
         auto env = solver->getEnvironment();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -1609,8 +1614,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 4:
         std::cout << "Starting test that duplicate hyperplanes are detected:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDuplicateHyperplanesAreDetected(mipSolver) && passed;
+        passed = testDuplicateHyperplanesAreDetected(anyCompiledSolver());
         std::cout << "Finished test that duplicate hyperplanes are detected.\n";
         break;
     case 5:
@@ -1621,38 +1625,32 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 6:
         std::cout << "Starting test that a dual bound past the primal bound is not accepted:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDualBoundCandidatePastPrimalBound(mipSolver) && passed;
+        passed = testDualBoundCandidatePastPrimalBound(anyCompiledSolver());
         std::cout << "Finished test that a dual bound past the primal bound is not accepted.\n";
         break;
     case 7:
         std::cout << "Starting test that points differing in variables of small magnitude are kept apart:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testHyperplanesDifferingInSmallVariables(mipSolver) && passed;
+        passed = testHyperplanesDifferingInSmallVariables(anyCompiledSolver());
         std::cout << "Finished test that points differing in variables of small magnitude are kept apart.\n";
         break;
     case 8:
         std::cout << "Starting test that a dual bound past the primal bound is not used:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testDualBoundPastPrimalBoundIsNotUsed(mipSolver) && passed;
+        passed = testDualBoundPastPrimalBoundIsNotUsed(anyCompiledSolver());
         std::cout << "Finished test that a dual bound past the primal bound is not used.\n";
         break;
     case 9:
         std::cout << "Starting test that the global dual bound is capped by the primal bound:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testGlobalDualBoundIsCappedByThePrimalBound(mipSolver) && passed;
+        passed = testGlobalDualBoundIsCappedByThePrimalBound(anyCompiledSolver());
         std::cout << "Finished test that the global dual bound is capped by the primal bound.\n";
         break;
     case 10:
         std::cout << "Starting test that integer cuts differing in variables of small magnitude are kept apart:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testIntegerCutsDifferingInSmallVariables(mipSolver) && passed;
+        passed = testIntegerCutsDifferingInSmallVariables(anyCompiledSolver());
         std::cout << "Finished test that integer cuts differing in variables of small magnitude are kept apart.\n";
         break;
     case 11:
         std::cout << "Starting test that a bound from convex bounding keeps the dual problem non-global:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testConvexBoundingBoundKeepsDualProblemNonGlobal(mipSolver) && passed;
+        passed = testConvexBoundingBoundKeepsDualProblemNonGlobal(anyCompiledSolver());
         std::cout << "Finished test that a bound from convex bounding keeps the dual problem non-global.\n";
         break;
     case 12:
@@ -1669,8 +1667,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 14:
         std::cout << "Starting test that a primal bound past a global dual bound is reported:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testPrimalBoundPassingGlobalDualBoundIsReported(mipSolver) && passed;
+        passed = testPrimalBoundPassingGlobalDualBoundIsReported(anyCompiledSolver());
         std::cout << "Finished test that a primal bound past a global dual bound is reported.\n";
         break;
     case 15:
@@ -1703,8 +1700,7 @@ int DualBoundTest(int argc, char* argv[])
         break;
     case 18:
         std::cout << "Starting test that fixed integer candidates round the values of discrete variables:\n";
-        for(auto mipSolver : compiledSolvers())
-            passed = testFixedNLPCandidatesRoundDiscreteValues(mipSolver) && passed;
+        passed = testFixedNLPCandidatesRoundDiscreteValues(anyCompiledSolver());
         std::cout << "Finished test that fixed integer candidates round the values of discrete variables.\n";
         break;
     case 19:

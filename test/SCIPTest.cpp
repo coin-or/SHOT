@@ -19,7 +19,7 @@
 #include "../src/MIPSolver/MIPSolverSCIP.h"
 
 #include "../src/Model/Problem.h"
-#include "IntegerCutTestCommon.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <iostream>
@@ -32,7 +32,7 @@ using namespace SHOT;
 // Solves a problem with SCIP as MIP solver and checks that the optimal objective value is within the bounds
 bool SCIPSolveTest(std::string filename, double correctObjectiveValue)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
 
     // A time limit so that a test that does not converge cannot stop the test suite
     solver->updateSetting("Termination.TimeLimit", 60.0);
@@ -74,50 +74,6 @@ bool SCIPSolveTest(std::string filename, double correctObjectiveValue)
     return (true);
 }
 
-bool SCIPTerminationCallbackTest(std::string filename)
-{
-    auto solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::SCIP));
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem\n";
-        return (false);
-    }
-
-    // Terminates in the third iteration
-    solver->registerCallback<TerminationCheckContext>(
-        [](TerminationCheckContext& context)
-        {
-            if(context.getIterationNumber() == 3)
-                context.terminate();
-        });
-
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    if(env->results->getNumberOfIterations() != 3)
-    {
-        std::cout << "The termination callback did not stop the solver in the third iteration.\n";
-        return (false);
-    }
-
-    if(env->results->terminationReason != E_TerminationReason::UserAbort)
-    {
-        std::cout << "The termination reason is not UserAbort.\n";
-        return (false);
-    }
-
-    return (true);
-}
-
 // A MIP solver for the tests that create the problem directly, with an iteration for the statistics of the repair
 std::shared_ptr<MIPSolverSCIP> createMIPSolver(EnvironmentPtr env)
 {
@@ -135,6 +91,7 @@ bool SCIPRepairInfeasibilityTest()
     for(bool isMinimization : { false, true })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         auto mip = createMIPSolver(env);
 
@@ -193,6 +150,7 @@ bool SCIPSpecialOrderedSetTest()
     for(auto type : { E_SOSType::One, E_SOSType::Two })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         auto mip = createMIPSolver(env);
 
@@ -256,6 +214,7 @@ std::shared_ptr<MIPSolverSCIP> createKnapsackProblem(EnvironmentPtr env, int num
 bool SCIPNoSolutionsFromEarlierSolvesTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createKnapsackProblem(env, 30);
 
@@ -319,6 +278,7 @@ bool SCIPNoSolutionsFromEarlierSolvesTest()
 bool SCIPMIPStartSolutionLimitTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createKnapsackProblem(env, 30);
 
@@ -341,6 +301,7 @@ bool SCIPMIPStartSolutionLimitTest()
 bool SCIPContinuousProblemSolutionLimitTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createMIPSolver(env);
 
@@ -382,6 +343,7 @@ bool SCIPQuadraticTest()
     for(bool isMinimization : { true, false })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         auto mip = createMIPSolver(env);
 
@@ -409,6 +371,7 @@ bool SCIPQuadraticTest()
     // Maximize x + y with the nonconvex constraint x^2 + y^2 >= 1 and the convex constraint x^2 + y^2 <= 4, where x
     // and y are integers in [0, 2]: the maximum 2 is at, e.g., x = y = 1
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createMIPSolver(env);
 
@@ -445,6 +408,7 @@ bool SCIPQuadraticTest()
 bool SCIPModelUpdateTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createMIPSolver(env);
 
@@ -541,6 +505,7 @@ bool SCIPModelUpdateTest()
 bool SCIPRepeatedPartialStartsTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     auto mip = createKnapsackProblem(env, 30);
 
@@ -585,6 +550,7 @@ bool SCIPEmphasisAndHeuristicsSettingsTest()
     auto solve = [](const std::string& name, auto value, double& objectiveValue)
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
 
         if(!name.empty())
@@ -658,46 +624,6 @@ int SCIPTest(int argc, char* argv[])
 
     switch(choice)
     {
-    case 1:
-        std::cout << "Solving a MINLP problem with SCIP.\n";
-        passed = SCIPSolveTest("data/tls2.osil", 5.3);
-        break;
-    case 2:
-        std::cout << "Testing the termination callback with SCIP.\n";
-        passed = SCIPTerminationCallbackTest("data/tls2.osil");
-        break;
-    case 3:
-        std::cout << "Solving gear.osil with integer cuts in SCIP.\n";
-        passed = solveWithIntegerCuts(ES_MIPSolver::SCIP, "data/gear.osil", 0.0);
-        break;
-    case 4:
-        std::cout << "Solving windfac.osil with integer cuts in SCIP.\n";
-        passed = solveWithIntegerCuts(ES_MIPSolver::SCIP, "data/windfac.osil", 0.254487);
-        break;
-    case 5:
-        std::cout << "Solving ex1252a.osil with integer cuts in SCIP.\n";
-        passed = solveWithIntegerCuts(ES_MIPSolver::SCIP, "data/ex1252a.osil", 128893.741);
-        break;
-    case 6:
-        std::cout << "Solving a problem with semicontinuous variables with SCIP.\n";
-        passed = SCIPSolveTest("data/meanvarxsc.osil", 14.36923211);
-        break;
-    case 7:
-        std::cout << "Solving the nonconvex maximization problem ncvx_max_div.nl with SCIP.\n";
-        passed = SCIPSolveTest("data/ncvx_max_div.nl", 13.0);
-        break;
-    case 8:
-        std::cout << "Solving the nonconvex minimization problem ncvx_min_div.nl with SCIP.\n";
-        passed = SCIPSolveTest("data/ncvx_min_div.nl", -13.0);
-        break;
-    case 9:
-        std::cout << "Solving the nonconvex maximization problem ncvx_max_ndiv.nl with SCIP.\n";
-        passed = SCIPSolveTest("data/ncvx_max_ndiv.nl", 13.0);
-        break;
-    case 10:
-        std::cout << "Solving the nonconvex minimization problem ncvx_min_ndiv.nl with SCIP.\n";
-        passed = SCIPSolveTest("data/ncvx_min_ndiv.nl", -13.0);
-        break;
     case 11:
         std::cout << "Testing the SCIP infeasibility repair for minimization and maximization problems.\n";
         passed = SCIPRepairInfeasibilityTest();

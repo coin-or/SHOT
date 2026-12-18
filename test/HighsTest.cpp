@@ -23,7 +23,7 @@
 
 #include "../src/Model/Problem.h"
 #include "../src/Model/ObjectiveFunction.h"
-#include "IntegerCutTestCommon.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <iostream>
@@ -38,7 +38,7 @@ extern DllExport HighsCallbackFunctionType highsCallback;
 
 bool HighsCallbackTimeLimitTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     auto backend = std::make_shared<MIPSolverHighs>(env);
     env->dualSolver->MIPSolver = backend;
@@ -76,7 +76,7 @@ bool HighsLargeIntegerDomainWithoutPresolveTest()
 {
     for(bool presolve : { false, true })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
         solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -123,6 +123,7 @@ bool HighsRepairInfeasibilityTest()
     for(bool isMinimization : { false, true })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         env->reformulatedProblem = std::make_shared<Problem>(env);
         env->results->createIteration();
@@ -188,6 +189,7 @@ bool HighsRepairInfeasibilityTest()
 bool HighsLPTimeLimitAfterEarlierSolvesTest()
 {
     Solver solver;
+    applyTestMIPSolver(solver);
     auto env = solver.getEnvironment();
     solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
     solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
@@ -265,277 +267,6 @@ bool HighsLPTimeLimitAfterEarlierSolvesTest()
     return (true);
 }
 
-bool HighsTest1(std::string filename, double correctObjectiveValue)
-{
-    bool passed = true;
-
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
-
-    try
-    {
-        if(solver->setProblem(filename))
-        {
-            passed = true;
-        }
-        else
-        {
-            return false;
-        }
-    }
-    catch(Exception& e)
-    {
-        std::cout << "Error: " << e.what() << std::endl;
-        return false;
-    }
-
-    solver->solveProblem();
-    std::string osrl = solver->getResultsOSrL();
-    std::string trace = solver->getResultsTrace();
-    if(!Utilities::writeStringToFile("result.osrl", osrl))
-    {
-        std::cout << "Could not write results to OSrL file." << std::endl;
-        passed = false;
-    }
-
-    if(!Utilities::writeStringToFile("trace.trc", trace))
-    {
-        std::cout << "Could not write results to trace file." << std::endl;
-        passed = false;
-    }
-
-    if(solver->getPrimalSolutions().size() > 0)
-    {
-        std::cout << std::endl << "Objective value: " << solver->getPrimalSolution().objValue << std::endl;
-    }
-    else
-    {
-        passed = false;
-    }
-
-    if(solver->getOriginalProblem()->objectiveFunction->properties.isMinimize)
-    {
-        if(correctObjectiveValue <= solver->getPrimalBound() + 1e-5
-            && correctObjectiveValue >= solver->getGlobalDualBound() - 1e-5)
-        {
-            std::cout << std::endl
-                      << "Global objective value is within dual and primal bounds for minimization problem."
-                      << std::endl;
-        }
-        else
-        {
-            std::cout << std::endl
-                      << "Global objective value is not within dual and primal bounds for minimization problem."
-                      << std::endl;
-            passed = false;
-        }
-    }
-    else
-    {
-        if(correctObjectiveValue >= solver->getPrimalBound() - 1e-5
-            && correctObjectiveValue <= solver->getGlobalDualBound() + 1e-5)
-        {
-            std::cout << std::endl
-                      << "Global objective value " << correctObjectiveValue
-                      << " is within primal and dual bounds for maximization problem." << std::endl;
-        }
-        else
-        {
-            std::cout << std::endl
-                      << "Global objective value is not within primal and dual bounds for maximization problem."
-                      << std::endl;
-            passed = false;
-        }
-    }
-
-    return passed;
-}
-
-bool HighsTerminationCallbackTest(std::string filename)
-{
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Registers a callback that terminates in the third iteration
-    solver->registerCallback<TerminationCheckContext>(
-        [](TerminationCheckContext& context)
-        {
-            std::cout << "Callback activated at iteration " << context.getIterationNumber() << ".\n";
-            if(context.getIterationNumber() == 3)
-            {
-                std::cout << "Terminating.\n";
-                context.terminate();
-            }
-        });
-
-    // Solving the problem
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    if(env->results->getNumberOfIterations() != 3)
-    {
-        std::cout << "Termination callback did not seem to work as expected\n";
-        return (false);
-    }
-
-    if(env->results->terminationReason != E_TerminationReason::UserAbort)
-    {
-        std::cout << "Termination reason is not UserAbort as expected\n";
-        return (false);
-    }
-
-    return (true);
-}
-
-bool HighsExternalDualBoundCallbackTest(std::string filename, double dualBoundToTest, ES_TreeStrategy treeStrategy)
-{
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
-    auto env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Vector to collect all primal solutions found during optimization
-    std::vector<VectorDouble> foundSolutions;
-
-    // Registers a callback that collects all new primal solutions
-    solver->registerCallback<NewPrimalSolutionContext>(
-        [&foundSolutions](NewPrimalSolutionContext& solution)
-        {
-            std::cout << "New primal solution found with objective value: " << solution.getObjectiveValue()
-                      << " from source: " << static_cast<int>(solution.getSource()) << " (iteration "
-                      << solution.getIterationNumber() << ")\n";
-
-            foundSolutions.push_back(solution.getPoint());
-        });
-
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    std::cout << "Total solutions collected: " << foundSolutions.size() << "\n";
-
-    // Create a new solver instance
-    solver = std::make_unique<Solver>();
-    env = solver->getEnvironment();
-
-    // A time limit so that a test that does not converge cannot stop the test suite
-    solver->updateSetting("Termination.TimeLimit", 60.0);
-
-    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Info));
-    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
-    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
-    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
-
-    std::cout << "Reading problem:  " << filename << '\n';
-
-    if(!solver->setProblem(filename))
-    {
-        std::cout << "Error while reading problem";
-        return (false);
-    }
-
-    // Registers a callback that sets the dual bound to a fixed value
-    solver->registerCallback<DualBoundUpdateContext>(
-        [dualBoundToTest](DualBoundUpdateContext& context)
-        {
-            if(context.isMinimization() ? context.getDualBound() >= dualBoundToTest
-                                        : context.getDualBound() <= dualBoundToTest)
-                return;
-
-            std::cout << "Current dual bound is " << context.getDualBound()
-                      << ", new external dual bound given as = " << dualBoundToTest << "\n";
-            context.setDualBound(dualBoundToTest);
-        });
-
-    // Registers a callback that provides external primal solutions from our collected solutions
-    solver->registerCallback<PrimalCandidateSearchContext>(
-        [&foundSolutions, &env](PrimalCandidateSearchContext& context)
-        {
-            if(!env->dualSolver->MIPSolver->getDiscreteVariableStatus())
-            {
-                std::cout
-                    << "Still waiting to add primal solution candidates until the relaxation strategy is finished.\n";
-                return;
-            }
-
-            std::cout << "External primal solution callback requested (iteration " << context.getIterationNumber()
-                      << ", current gap: " << context.getRelativeGap() << ")\n";
-
-            if(!foundSolutions.empty())
-            {
-                std::cout << "Providing " << foundSolutions.size() << " collected solutions as external candidates\n";
-
-                for(auto& solution : foundSolutions)
-                    context.addPrimalSolution(solution);
-
-                foundSolutions.clear();
-            }
-            else
-            {
-                std::cout << "No collected solutions available to provide\n";
-            }
-        });
-
-    if(!solver->solveProblem())
-    {
-        std::cout << "Error while solving problem\n";
-        return (false);
-    }
-
-    env->report->outputSolutionReport();
-
-    if(env->solutionStatistics.hasExternalDualBoundBeenSet)
-    {
-        std::cout << "External dual bound callback was executed successfully.\n";
-    }
-    else
-    {
-        std::cout << "External dual bound callback was not executed as expected.\n";
-        return (false);
-    }
-
-    return (true);
-}
-
 bool HighsSchedulerChangedDuringSolveTest(std::string filename, std::string otherFilename, double correctObjectiveValue)
 {
     // HiGHS has one scheduler of threads for the process, and a solve that asks for another number of threads than it
@@ -544,7 +275,7 @@ bool HighsSchedulerChangedDuringSolveTest(std::string filename, std::string othe
     // number of threads while it was solving: its next MIP problem was reported as a numerical issue. Here another
     // solver with two threads is run from a callback of the solver with one thread.
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
@@ -567,7 +298,7 @@ bool HighsSchedulerChangedDuringSolveTest(std::string filename, std::string othe
             if(isOtherSolved || context.getIterationNumber() < 2)
                 return;
 
-            auto otherSolver = std::make_unique<Solver>();
+            auto otherSolver = createTestSolver();
             otherSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             otherSolver->updateSetting("Termination.TimeLimit", 10.0);
             otherSolver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Highs));
@@ -618,64 +349,6 @@ int HighsTest(int argc, char* argv[])
 
     switch(choice)
     {
-    case 1:
-        std::cout << "Starting test to solve a MINLP problem with Highs." << std::endl;
-        passed = HighsTest1("data/tls2.osil", 5.3);
-        std::cout << "Finished test to solve a MINLP problem with Highs." << std::endl;
-        break;
-    case 2:
-        std::cout << "Starting test to check termination callback in Highs:" << std::endl;
-        passed = HighsTerminationCallbackTest("data/tls2.osil");
-        std::cout << "Finished test checking termination callback in Highs." << std::endl;
-        break;
-    case 3:
-        std::cout << "Starting test to solve gear.osil with Highs." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Highs, "data/gear.osil", 0.0);
-        std::cout << "Finished test to solve gear.osil with Highs." << std::endl;
-        break;
-    case 4:
-        std::cout << "Starting test to solve windfac.osil with Highs." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Highs, "data/windfac.osil", 0.254487);
-        std::cout << "Finished test to solve windfac.osil with Highs." << std::endl;
-        break;
-    case 5:
-        std::cout << "Starting test to solve ex1252a.osil with Highs." << std::endl;
-        passed = solveWithIntegerCuts(ES_MIPSolver::Highs, "data/ex1252a.osil", 128893.741);
-        std::cout << "Finished test to solve ex1252a.osil with Highs." << std::endl;
-        break;
-    case 6:
-        std::cout << "Starting test to solve problem with semicont. variables:" << std::endl;
-        passed = HighsTest1("data/meanvarxsc.osil", 14.36923211);
-        std::cout << "Finished test to solve problem with semicont. variables." << std::endl;
-        break;
-    case 7:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_max_div.nl':" << std::endl;
-        passed = HighsTest1("data/ncvx_max_div.nl", 13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_max_div.nl'." << std::endl;
-        break;
-    case 8:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_min_div.nl':" << std::endl;
-        passed = HighsTest1("data/ncvx_min_div.nl", -13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_min_div.nl'." << std::endl;
-        break;
-    case 9:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_max_ndiv.nl':" << std::endl;
-        passed = HighsTest1("data/ncvx_max_ndiv.nl", 13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_max_ndiv.nl'." << std::endl;
-        break;
-    case 10:
-        std::cout << "Starting test to solve nonconvex maximization problem 'ncvx_min_ndiv.nl':" << std::endl;
-        passed = HighsTest1("data/ncvx_min_ndiv.nl", -13.0);
-        std::cout << "Finished test to solve nonconvex maximization problem 'ncvx_min_ndiv.nl'." << std::endl;
-        break;
-    case 11:
-        std::cout << "Starting test for callbacks getting and setting primal solutions and dual bounds through a "
-                     "callback with multi-tree strategy";
-        passed = HighsExternalDualBoundCallbackTest("data/synthes1.osil", 5.0, ES_TreeStrategy::MultiTree);
-        std::cout << "Finished test for callbacks getting and setting primal solutions and dual bounds through a "
-                     "callback with multi-tree strategy."
-                  << std::endl;
-        break;
     case 12:
         std::cout << "Starting test with another number of threads in HiGHS during a solve." << std::endl;
         passed = HighsSchedulerChangedDuringSolveTest("data/synthes1.osil", "data/tls2.osil", 6.00976);

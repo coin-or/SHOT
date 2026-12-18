@@ -731,6 +731,69 @@ void MIPSolverBase::warnToleranceNotAccepted(const std::string& settingName, con
     toleranceSettingsWarned.insert(settingName);
 }
 
+bool MIPSolverBase::canCreateIntegerCut(const IntegerCut& integerCut)
+{
+    double minimumLowerBound = env->settings->getSetting<double>("Model.Variables.Integer.MinimumLowerBound");
+    double maximumUpperBound = env->settings->getSetting<double>("Model.Variables.Integer.MaximumUpperBound");
+
+    for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
+    {
+        auto VAR = env->reformulatedProblem->getVariable(integerCut.variableIndexes[i]);
+        int variableValue = integerCut.variableValues[i];
+
+        if(variableValue < VAR->lowerBound || variableValue > VAR->upperBound)
+            return (false);
+
+        if(integerCut.areAllVariablesBinary)
+            continue;
+
+        // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the
+        // problem given by the user have the same indexes. A bound of the reformulated problem is artificial if it is
+        // that of the problem and artificial there.
+        bool hasArtificialLowerBound = false;
+        bool hasArtificialUpperBound = false;
+
+        if(env->problem && VAR->getIndex() < (int)env->problem->allVariables.size())
+        {
+            auto originalVariable = env->problem->getVariable(VAR->getIndex());
+            hasArtificialLowerBound = originalVariable->properties.hasArtificialLowerBound
+                && VAR->lowerBound <= originalVariable->lowerBound;
+            hasArtificialUpperBound = originalVariable->properties.hasArtificialUpperBound
+                && VAR->upperBound >= originalVariable->upperBound;
+        }
+
+        // A variable at a bound is in the cut with that bound, and one that is not with a big-M from both bounds. The
+        // artificial bounds are removed when the dual problem has a solution at one, and a cut that has used one
+        // would then still exclude the values past it.
+        bool usesArtificialBound = (variableValue == VAR->lowerBound)
+            ? hasArtificialLowerBound
+            : ((variableValue == VAR->upperBound) ? hasArtificialUpperBound
+                                                  : (hasArtificialLowerBound || hasArtificialUpperBound));
+
+        if(usesArtificialBound)
+        {
+            env->output->outputDebug(fmt::format(
+                "        Integer cut not added: it would use an artificial bound of variable {} in [{}, {}].",
+                VAR->name, VAR->lowerBound, VAR->upperBound));
+            return (false);
+        }
+
+        // A variable at a bound is in the cut without a big-M
+        if(variableValue == VAR->lowerBound || variableValue == VAR->upperBound)
+            continue;
+
+        if(VAR->lowerBound < minimumLowerBound || VAR->upperBound > maximumUpperBound)
+        {
+            env->output->outputDebug(fmt::format(
+                "        Integer cut not added: variable {} has the bounds [{}, {}], which give no usable big-M.",
+                VAR->name, VAR->lowerBound, VAR->upperBound));
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 bool MIPSolverBase::isDualBoundAvailable(E_ProblemSolutionStatus status, bool isMIP)
 {
     switch(status)

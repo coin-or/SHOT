@@ -18,6 +18,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <array>
@@ -201,7 +202,7 @@ bool testDefaultStrategies(ES_MIPSolver backend, size_t column)
         {
             for(bool maximize : { false, true })
             {
-                auto solver = std::make_unique<Solver>();
+                auto solver = createTestSolver();
                 auto env = solver->getEnvironment();
                 // Only select the backend and silence logging; all algorithm settings retain their defaults, except
                 // that presolve does not fix the variables where the small objectives are monotone in them, which
@@ -283,7 +284,7 @@ bool testDirectReformulatedMILP(ES_MIPSolver backend)
     {
         for(auto tree : { ES_TreeStrategy::SingleTree, ES_TreeStrategy::MultiTree })
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
             // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
@@ -331,9 +332,22 @@ bool testDirectReformulatedMILP(ES_MIPSolver backend)
                 return false;
             }
 
+            // The MIP solver has already solved the LP problem that remains with the discrete variables fixed
+            if(solver->getSetting<bool>("Primal.FixedInteger.Use"))
+            {
+                std::cout << "The fixed-integer NLP strategy is used for a reformulated MILP problem\n";
+                return false;
+            }
+
             if(!solver->solveProblem() || !solver->hasPrimalSolution())
             {
                 std::cout << "Direct reformulated MILP solve failed\n";
+                return false;
+            }
+
+            if(env->results->usedPrimalNLPSolver != ES_PrimalNLPSolver::NotUsed)
+            {
+                std::cout << "An NLP solver was used for a reformulated MILP problem\n";
                 return false;
             }
 
@@ -365,6 +379,7 @@ bool testBinaryQuadraticConstraints(ES_MIPSolver backend)
         for(bool maximize : { false, true })
         {
             Solver solver;
+            applyTestMIPSolver(solver);
             auto env = solver.getEnvironment();
             solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
             // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
@@ -449,6 +464,7 @@ bool testConvexObjectiveWithNonconvexConstraints(ES_MIPSolver backend)
             for(int strategy : { -1, 2 })
             {
                 Solver solver;
+                applyTestMIPSolver(solver);
                 auto env = solver.getEnvironment();
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
@@ -513,6 +529,10 @@ bool testExplicitQuadraticStrategies(ES_MIPSolver backend)
     using F = FunctionType;
     int checked = 0;
 
+    // The strategy is 0 for the backends without quadratic support, so another strategy only checks that it is changed
+    bool supportsQuadratics = backend == ES_MIPSolver::Gurobi || backend == ES_MIPSolver::Cplex;
+    auto strategies = supportsQuadratics ? std::vector<int> { 0, 1, 2, 3 } : std::vector<int> { 0, 3 };
+
     for(auto objectiveType : { F::Linear, F::ConvexQuadratic, F::NonconvexQuadratic })
     {
         for(auto constraintType : { F::Linear, F::ConvexQuadratic, F::NonconvexQuadratic })
@@ -526,9 +546,10 @@ bool testExplicitQuadraticStrategies(ES_MIPSolver backend)
             {
                 for(bool maximize : { false, true })
                 {
-                    for(int strategy : { 0, 1, 2, 3 })
+                    for(int strategy : strategies)
                     {
                         Solver solver;
+                        applyTestMIPSolver(solver);
                         auto env = solver.getEnvironment();
                         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                         // Otherwise, the variables are fixed where the small objectives are monotone in them, which
@@ -598,6 +619,7 @@ bool testForcedIntegerBilinearReformulation(ES_MIPSolver backend)
             for(int strategy : { -1, 0, 1, 2, 3 })
             {
                 Solver solver;
+                applyTestMIPSolver(solver);
                 auto env = solver.getEnvironment();
                 solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
                 // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the
@@ -795,11 +817,16 @@ bool testMixedPolynomialQuadratics(ES_MIPSolver backend)
     int solved = 0;
     std::vector<std::tuple<bool, bool, bool, bool, int, int>> cases;
 
+    // The quadratic strategy is 0 for the backends without quadratic support, so another strategy only checks that it
+    // is changed
+    bool supportsQuadratics = backend == ES_MIPSolver::Gurobi || backend == ES_MIPSolver::Cplex;
+    auto quadraticStrategies = supportsQuadratics ? std::vector<int> { -1, 0, 1, 2, 3 } : std::vector<int> { -1, 3 };
+
     for(bool inObjective : { false, true })
         for(bool convex : { false, true })
             for(bool maximize : { false, true })
                 for(bool expressions : { false, true })
-                    for(int quadraticStrategy : { -1, 0, 1, 2, 3 })
+                    for(int quadraticStrategy : quadraticStrategies)
                         for(int partitionStrategy : { -1, 0, 1, 2 })
                             cases.emplace_back(
                                 inObjective, convex, maximize, expressions, quadraticStrategy, partitionStrategy);
@@ -813,6 +840,7 @@ bool testMixedPolynomialQuadratics(ES_MIPSolver backend)
         int quadraticStrategy = std::get<4>(test);
         int partitionStrategy = std::get<5>(test);
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -1032,6 +1060,7 @@ bool testRemovedCutCallback(ES_MIPSolver backend)
     for(auto tree : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
     {
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         solver.updateSetting("Dual.MIP.Solver", static_cast<int>(backend));
         // Otherwise, the variables are fixed where the small objectives are monotone in them, which changes the

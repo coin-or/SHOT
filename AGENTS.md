@@ -77,6 +77,11 @@ the iteration columns, labels, bounds and gaps in the console output.
   are set to another value than the default. Register recommended values,
   e.g., for nonconvex problems, with `Settings::addConditionalValue()` beside
   the setting.
+- Create solvers in tests with `createTestSolver()` from
+  `test/TestSolverCommon.h`. A test that solves without selecting a MIP
+  solver goes into `SHOT_TEST_MIP_SOLVER_TESTS` in `test/CMakeLists.txt`, so
+  that it is run with every compiled MIP solver (see
+  [docs/DeveloperDebugging.md](docs/DeveloperDebugging.md)).
 - When testing a reformulation, use at least two terms of the reformulated
   kind that share variables, so that merging terms and sharing auxiliary
   variables are tested too.

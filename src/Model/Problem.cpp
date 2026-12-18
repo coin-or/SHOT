@@ -2033,6 +2033,13 @@ int Problem::copyGlobalBoundsTo(ProblemPtr destination) const
         if(lowerBound == variable->lowerBound && upperBound == variable->upperBound)
             continue;
 
+        // A bound taken from here is artificial only if it is so here
+        if(lowerBound != variable->lowerBound)
+            variable->properties.hasArtificialLowerBound = saved.hasArtificialLowerBound;
+
+        if(upperBound != variable->upperBound)
+            variable->properties.hasArtificialUpperBound = saved.hasArtificialUpperBound;
+
         destination->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
         numberOfChangedVariables++;
     }
@@ -2062,6 +2069,15 @@ int Problem::copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const
 
         if(lowerBound == variable->lowerBound && upperBound == variable->upperBound)
             continue;
+
+        // A bound taken from here is artificial only if it is so here, e.g., an artificial bound that presolve has
+        // tightened from the constraints is a valid bound, at which the dual problem may have its solutions. The
+        // variables of a reformulated problem have no such flags, so they are only copied with the other flags.
+        if(copyFlags && lowerBound != variable->lowerBound)
+            variable->properties.hasArtificialLowerBound = allVariables[k]->properties.hasArtificialLowerBound;
+
+        if(copyFlags && upperBound != variable->upperBound)
+            variable->properties.hasArtificialUpperBound = allVariables[k]->properties.hasArtificialUpperBound;
 
         destination->setVariableBounds(static_cast<int>(k), lowerBound, upperBound);
         numberOfChangedVariables++;

@@ -59,7 +59,6 @@ set(Model_parts
     28
     29
     31
-    32
     33
     34
     35
@@ -75,7 +74,6 @@ set(Model_parts
     45
     46
     47
-    48
     49
     50
     51
@@ -142,40 +140,16 @@ set(Settings_parts
 )
 
 if(HAS_CBC)
-    set(Cbc_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-        8
-        9
-        10
-        11
-        12
-    )
+    set(Cbc_parts 12)
     set(cpptests ${cpptests} Cbc)
 endif()
 
 if(HAS_CPLEX)
     set(Cplex_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-        8
         9
         10
         11
         12
-        13
-        14
-        15
         16
         17
         18
@@ -199,21 +173,10 @@ endif()
 
 if(HAS_GUROBI)
     set(Gurobi_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-        8
         9
         10
         11
         12
-        13
-        14
-        15
         16
         17
         18
@@ -227,43 +190,12 @@ if(HAS_GUROBI)
 endif()
 
 if(HAS_HIGHS)
-    set(Highs_parts
-        1
-        2
-        3
-        4
-        6
-        7
-        8
-        9
-        10
-        11
-        12
-        13
-        14
-        15
-        16
-    )
-    # Integer cuts are added for fixed-integer NLP problems that the NLP solver finds infeasible, which SHOT itself
-    # cannot do for the nonconvex NLP problems of the instance
-    if(HAS_IPOPT)
-        list(APPEND Highs_parts 5)
-    endif()
+    set(Highs_parts 12 13 14 15 16)
     set(cpptests ${cpptests} Highs)
 endif()
 
 if(HAS_SCIP)
     set(SCIP_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-        8
-        9
-        10
         11
         12
         13
@@ -281,7 +213,6 @@ endif()
 
 if(HAS_GAMS)
     set(GAMS_parts
-        1
         2
         3
         4
@@ -311,6 +242,21 @@ if(HAS_GAMS)
     set(cpptests ${cpptests} GAMS)
 endif()
 
+# The tests that do not depend on the MIP solver, which are run once for every compiled MIP solver
+set(MIPSolver_parts
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+    8
+    9
+    10
+    11
+)
+set(cpptests ${cpptests} MIPSolver)
 set(DualBound_parts
     1
     2
@@ -395,10 +341,8 @@ set(Solver_parts
     8
     9
     10
-    11
     12
     13
-    14
     15
     16
     17
@@ -410,9 +354,7 @@ set(Solver_parts
     23
     24
     25
-    26
     27
-    28
     29
     31
     32
@@ -429,16 +371,12 @@ set(Solver_parts
     43
     44
     45
-    47
-    48
-    49
     50
     51
     54
     55
     56
     57
-    58
     59
     60
     61
@@ -451,6 +389,23 @@ if(HAS_IPOPT)
 endif()
 if(HAS_GUROBI)
     list(APPEND Solver_parts 52)
+endif()
+# These loop over the MIP solvers that have shown the problem, and check nothing without one of them
+if(HAS_CBC
+   OR HAS_CPLEX
+   OR HAS_GUROBI
+   OR HAS_HIGHS
+)
+    list(APPEND Solver_parts 47)
+endif()
+if(HAS_CPLEX OR HAS_HIGHS)
+    list(APPEND Solver_parts 48)
+endif()
+if(HAS_CBC OR HAS_GUROBI)
+    list(APPEND Solver_parts 49)
+endif()
+if(HAS_CBC OR HAS_HIGHS)
+    list(APPEND Solver_parts 58)
 endif()
 set(cpptests ${cpptests} Solver)
 
@@ -524,15 +479,12 @@ set(cpptests ${cpptests} EqualityConstraint)
 
 # The exhaustive search in the fixed-integer primal strategy, which needs an NLP solver
 if(HAS_HIGHS AND HAS_IPOPT)
-    set(Enumeration_parts
-        1
-        2
-        3
-        4
-        5
-        6
-        7
-    )
+    set(Enumeration_parts 1 2 3 4 5 7)
+
+    # HiGHS has no single-tree strategy, which Gurobi and Cplex have
+    if(HAS_GUROBI OR HAS_CPLEX)
+        list(APPEND Enumeration_parts 6)
+    endif()
 
     if(HAS_GUROBI)
         list(APPEND Enumeration_parts 8)
@@ -755,14 +707,173 @@ endif(HAS_GAMS)
 
 target_link_libraries(${TEST_EXE_NAME} ${Boost_LIBRARIES})
 
+# The tests that solve with the default MIP solver, which is the first one compiled in. Each is run once for every
+# compiled MIP solver, as <test>_<solver> with the solver in SHOT_TEST_MIP_SOLVER (see test/TestSolverCommon.h), so
+# that they do not only test the default one. Add a new test here when it does not select a MIP solver. Of the GAMS
+# tests, only those that solve are here, since each start of GAMS takes about two seconds.
+set(SHOT_TEST_MIP_SOLVER_TESTS
+    MIPSolver_1
+    MIPSolver_2
+    MIPSolver_3
+    MIPSolver_4
+    MIPSolver_5
+    MIPSolver_6
+    MIPSolver_7
+    MIPSolver_8
+    MIPSolver_9
+    MIPSolver_10
+    MIPSolver_11
+    DualBound_15
+    GAMS_2
+    GAMS_6
+    GAMS_7
+    GAMS_11
+    GAMS_12
+    GAMS_13
+    GAMS_18
+    Model_11
+    Model_14
+    Model_20
+    Model_21
+    Model_22
+    Model_27
+    Model_28
+    Model_30
+    Model_35
+    Model_40
+    Model_43
+    Model_51
+    Model_56
+    Model_61
+    Model_62
+    Model_63
+    Model_72
+    Model_73
+    Model_74
+    Model_75
+    Model_76
+    Model_77
+    Model_78
+    Model_79
+    Model_80
+    Model_81
+    Model_83
+    Model_87
+    Presolve_1
+    Presolve_5
+    Presolve_9
+    Presolve_10
+    Presolve_11
+    Presolve_12
+    Presolve_13
+    Presolve_14
+    Presolve_16
+    PrimalNLP_1
+    Settings_9
+    Settings_12
+    Solver_1
+    Solver_2
+    Solver_3
+    Solver_4
+    Solver_5
+    Solver_6
+    Solver_7
+    Solver_8
+    Solver_9
+    Solver_10
+    Solver_12
+    Solver_13
+    Solver_15
+    Solver_16
+    Solver_17
+    Solver_18
+    Solver_19
+    Solver_20
+    Solver_21
+    Solver_22
+    Solver_23
+    Solver_24
+    Solver_25
+    Solver_27
+    Solver_29
+    Solver_30
+    Solver_31
+    Solver_32
+    Solver_34
+    Solver_35
+    Solver_36
+    Solver_37
+    Solver_38
+    Solver_39
+    Solver_40
+    Solver_41
+    Solver_42
+    Solver_43
+    Solver_44
+    Solver_45
+    Solver_46
+    Solver_50
+    Solver_51
+    Solver_53
+    Solver_54
+    Solver_55
+    Solver_56
+    Solver_59
+    Solver_62
+    Solver_63
+)
+
+# Combinations that are not run: integer cuts are added for the fixed-integer NLP problems of ex1252a that the NLP
+# solver finds infeasible, which SHOT itself cannot do for these nonconvex NLP problems, and HiGHS does not find the
+# infeasibility otherwise
+set(SHOT_TEST_MIP_SOLVER_EXCLUDED)
+
+if(NOT HAS_IPOPT)
+    list(APPEND SHOT_TEST_MIP_SOLVER_EXCLUDED MIPSolver_11_Highs)
+endif()
+
+set(SHOT_TEST_MIP_SOLVERS)
+
+foreach(mip_solver Cbc Cplex Gurobi Highs SCIP)
+    string(TOUPPER ${mip_solver} mip_solver_upper)
+
+    if(HAS_${mip_solver_upper})
+        list(APPEND SHOT_TEST_MIP_SOLVERS ${mip_solver})
+    endif()
+endforeach()
+
 # Adds each test
 foreach(cpptest ${cpptests})
     foreach(part ${${cpptest}_parts})
-        add_test(NAME ${cpptest}_${part} COMMAND $<TARGET_FILE:${TEST_EXE_NAME}> ${cpptest}test ${part})
-        set_tests_properties(${cpptest}_${part} PROPERTIES FAIL_REGULAR_EXPRESSION "ERROR;FAIL;Test failed")
-        if(cpptest STREQUAL "FullInstance" AND NOT ENABLE_FULL_INSTANCE_TESTS)
-            set_tests_properties(${cpptest}_${part} PROPERTIES DISABLED TRUE)
+        set(test_names ${cpptest}_${part})
+
+        if(${cpptest}_${part} IN_LIST SHOT_TEST_MIP_SOLVER_TESTS AND SHOT_TEST_MIP_SOLVERS)
+            set(test_names)
+
+            foreach(mip_solver ${SHOT_TEST_MIP_SOLVERS})
+                if(NOT ${cpptest}_${part}_${mip_solver} IN_LIST SHOT_TEST_MIP_SOLVER_EXCLUDED)
+                    list(APPEND test_names ${cpptest}_${part}_${mip_solver})
+                endif()
+            endforeach()
         endif()
+
+        foreach(test_name ${test_names})
+            add_test(NAME ${test_name} COMMAND $<TARGET_FILE:${TEST_EXE_NAME}> ${cpptest}test ${part})
+            set_tests_properties(${test_name} PROPERTIES FAIL_REGULAR_EXPRESSION "ERROR;FAIL;Test failed")
+
+            if(NOT test_name STREQUAL ${cpptest}_${part})
+                string(REPLACE "${cpptest}_${part}_" "" mip_solver ${test_name})
+                # The runs of a test with different MIP solvers write the same files, so they are not run in parallel
+                set_tests_properties(
+                    ${test_name} PROPERTIES ENVIRONMENT "SHOT_TEST_MIP_SOLVER=${mip_solver}" RESOURCE_LOCK
+                                            ${cpptest}_${part}
+                )
+            endif()
+
+            if(cpptest STREQUAL "FullInstance" AND NOT ENABLE_FULL_INSTANCE_TESTS)
+                set_tests_properties(${test_name} PROPERTIES DISABLED TRUE)
+            endif()
+        endforeach()
     endforeach()
 endforeach()
 

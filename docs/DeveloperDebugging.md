@@ -65,6 +65,24 @@ introduced, or reproduce a failure in isolation instead of debugging a full
   space). This prints that one test's full, unfiltered stdout — much
   easier to read than a `ctest` run, and a good target to run under a
   debugger or with extra print statements.
+- **Tests run with every compiled MIP solver**: the default MIP solver is
+  the first one compiled in (Gurobi, Cplex, HiGHS, SCIP, Cbc), so a test that
+  does not select one would otherwise only be run with that solver, e.g.,
+  only with Gurobi locally but with HiGHS in CI. The tests listed in
+  `SHOT_TEST_MIP_SOLVER_TESTS` in `test/CMakeLists.txt` are therefore
+  registered once for every compiled MIP solver, as `<test>_<solver>` (e.g.
+  `Solver_5_Highs`), with the solver in the environment variable
+  `SHOT_TEST_MIP_SOLVER`. Tests create their solvers with
+  `createTestSolver()` or call `applyTestMIPSolver()` from
+  `test/TestSolverCommon.h`, which set `Dual.MIP.Solver` from the variable;
+  a test that sets the MIP solver itself afterwards overrides it. Add a new
+  test that solves without selecting a MIP solver to the list. To run one
+  combination directly: `SHOT_TEST_MIP_SOLVER=Cbc ./test/test_runner
+  Solvertest 5`. `MIPSolverTest.cpp` has the tests that were earlier copied
+  into each backend file (solving and checking the bounds, the termination
+  and dual bound callbacks, integer cuts); the backend files keep the tests
+  of their own interface. `SHOT_TEST_MIP_SOLVER_EXCLUDED` lists the
+  combinations that are not run, with the reason.
 - **`InstanceTest` — the most directly useful one for solver-behavior
   regressions**: solves a batch of real problem instances (currently
   sourced from MINLPTests.jl, listed in
@@ -105,10 +123,13 @@ introduced, or reproduce a failure in isolation instead of debugging a full
   small, fast, and always run, including under a bare `ctest` (which is what
   CI does). `presolve` has one instance for each presolve reduction that
   applies with the default settings; when adding a reduction, add a small
-  instance where it applies there, with `"strict": true`. **Full**
+  instance where it applies there, with `"strict": true`. An instance in a
+  core folder with `"full": true` belongs to the full set instead, e.g., one
+  that reaches the 10 s time limit with some solver combination: such a
+  solve can only warn, so it costs time without testing more. **Full**
   (`FullInstance_1`..`FullInstance_6`) scans every other
   `test/data/instances/` subfolder (currently `MINLP-convex`,
-  `MINLP-nonconvex`, `MIQCQP-convex`) using the identical solver-combination
+  `MINLP-nonconvex`, `MIQCQP-convex`) and the instances marked as full, using the identical solver-combination
   matrix and numeric part mapping as `Instance`, but is registered
   `DISABLED` by default so it never runs as part of a normal/CI `ctest`
   invocation. To run the full set on demand, from the build directory:
@@ -352,6 +373,23 @@ in this codebase — add to this list as you find more.
   `sqr(b)/(c - x + d*b)`, would make a binary one. The bounds are therefore
   only rounded past an integer by more than `1e-5`. This made
   `routingdelay_proj` infeasible.
+- Look for `Removing the artificial bounds of variable` in the debug log.
+  Artificial bounds (e.g. `[-1000,1000]` for an unbounded integer variable
+  from AMPL) are removed when a dual solution is at one. An integer cut for
+  such a variable would then have a big-M of about `1e50` (rows `IC*_2`/`IC*_3`
+  in `dualiter*_problem.lp`), with which Cbc and CPLEX reported the dual
+  problem infeasible, so `MIPSolverBase::canCreateIntegerCut` skips the cut
+  when a variable that is not at a bound has bounds beyond
+  `Model.Variables.Integer.MinimumLowerBound`/`MaximumUpperBound` (debug
+  message `Integer cut not added: ... no usable big-M`). A cut that would
+  use an artificial bound, i.e., with a general integer variable at one or
+  between bounds of which one is artificial, is skipped as well (`it would
+  use an artificial bound`): rows created with it would still exclude the
+  values past the bound after it is removed. A bound that
+  presolve has tightened from the constraints is no longer artificial, but
+  until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
+  original problem, so the bounds were removed at a valid bound. This gave
+  `Solver_43` with Cbc a wrong primal bound.
 
 ### Unbounded initial relaxations and square bounds
 

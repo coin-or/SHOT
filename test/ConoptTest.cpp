@@ -9,6 +9,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/NLPSolver/NLPSolverConopt.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
+#include "TestSolverCommon.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -82,6 +83,7 @@ int ConoptTest(int argc, char* argv[])
     {
         int part = argc > 1 ? std::stoi(argv[1]) : 1;
         Solver solver;
+        applyTestMIPSolver(solver);
         auto env = solver.getEnvironment();
         // CONOPT checks the derivatives in every iteration, and stops with an error if they are wrong
         solver.updateSetting("Subsolver.Conopt.DerivativeCheck", 1);

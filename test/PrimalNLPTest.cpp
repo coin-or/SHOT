@@ -17,6 +17,7 @@
 #include "../src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 
 #include "spdlog/sinks/ostream_sink.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,7 @@ bool defaultsTest()
             for(int overrideSource : { -1, 0, 1, 3 })
             {
                 Solver solver;
+                applyTestMIPSolver(solver);
                 solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
                 solver.updateSetting("Presolve.FeasibilityBased.Use", false);
                 solver.updateSetting("Primal.FixedInteger.Use", false);
@@ -139,6 +141,7 @@ bool defaultsTest()
     }
 
     Solver solver;
+    applyTestMIPSolver(solver);
     auto markup = solver.getSettingsAsMarkup();
     passed = expect(markup.find("Nonconvex continuous default: 1") != std::string::npos,
                  "the continuous recommendation is missing from the options reference")
@@ -156,6 +159,7 @@ bool selectionTest()
         for(int limit : { -1, 1, 2, 0 })
         {
             Solver solver;
+            applyTestMIPSolver(solver);
             solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver.updateSetting("Primal.FixedInteger.Source", 0);
             solver.updateSetting("Primal.FixedInteger.CallStrategy", 0);
@@ -294,6 +298,7 @@ bool specialOrderedSetChoicesTest()
     bool passed = true;
 
     Solver solver;
+    applyTestMIPSolver(solver);
     solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver.updateSetting("Primal.FixedInteger.OnlyUniqueIntegerCombinations", true);
     auto env = solver.getEnvironment();

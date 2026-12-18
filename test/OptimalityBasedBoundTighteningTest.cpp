@@ -29,6 +29,7 @@
 #include "../src/Tasks/TaskPerformIncumbentOptimalityBasedBoundTightening.h"
 #include "../src/Tasks/TaskPerformOptimalityBasedBoundTightening.h"
 #include "../src/Tasks/TaskPushBoundsToDualProblem.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,7 +71,7 @@ std::vector<std::pair<std::string, ES_MIPSolver>> getMIPSolvers()
 
 std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver, bool useOBBT)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);

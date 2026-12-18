@@ -21,6 +21,7 @@
 #include "../src/Model/Problem.h"
 
 #include "../src/NLPSolver/NLPSolverUno.h"
+#include "TestSolverCommon.h"
 
 #ifdef HAS_IPOPT
 #include "../src/NLPSolver/NLPSolverIpoptRelaxed.h"
@@ -199,7 +200,7 @@ bool UnoTest1()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = createMinimizationProblem(env);
@@ -252,7 +253,7 @@ bool UnoTest2()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = createMaximizationProblem(env);
@@ -300,7 +301,7 @@ bool UnoTest2()
     }
 
 #ifdef HAS_IPOPT
-    std::unique_ptr<Solver> ipoptSolverEnv = std::make_unique<Solver>();
+    std::unique_ptr<Solver> ipoptSolverEnv = createTestSolver();
     auto ipoptEnv = ipoptSolverEnv->getEnvironment();
 
     auto ipoptProblem = createMaximizationProblem(ipoptEnv);
@@ -334,7 +335,7 @@ bool UnoTest3()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = createMinimizationProblem(env);
@@ -397,7 +398,7 @@ bool UnoTest4()
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     auto problem = createProblemWithSeveralNonlinearConstraints(env);

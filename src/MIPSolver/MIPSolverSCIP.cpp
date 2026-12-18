@@ -506,15 +506,8 @@ bool MIPSolverSCIP::createIntegerCut(IntegerCut& integerCut)
 {
     bool allowIntegerCutRepair = env->settings->getSetting<bool>("Dual.MIP.InfeasibilityRepair.IntegerCuts");
 
-    // Verify that no integer values are outside of variable bounds
-    for(size_t i = 0; i < integerCut.variableIndexes.size(); i++)
-    {
-        auto VAR = env->reformulatedProblem->getVariable(integerCut.variableIndexes[i]);
-        int variableValue = integerCut.variableValues[i];
-
-        if(variableValue < VAR->lowerBound || variableValue > VAR->upperBound)
-            return (false);
-    }
+    if(!canCreateIntegerCut(integerCut))
+        return (false);
 
     // The cut sum(terms) + constant >= 1, where the terms are variables at a bound, and the auxiliary variable w with
     // |x - value| = w for the other variables

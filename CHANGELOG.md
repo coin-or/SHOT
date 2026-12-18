@@ -299,6 +299,20 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX, SHOT no longer aborts when presolve reaches the time limit
+  before the dual problem is created. The report read the CPLEX version, and
+  the solution limit was set, from a CPLEX instance that did not exist yet
+  ([#422]).
+- A bound of an integer variable that presolve tightened from an artificial
+  bound is no longer marked as artificial in the problem given by the user.
+  Before, a dual solution at that bound removed the bounds of the variable,
+  and, e.g., Cbc then found the dual problem infeasible and returned a worse
+  solution ([#422]).
+- Integer cuts are no longer created for a general integer variable whose
+  bound in the cut is artificial or has been removed. Such a cut has a big-M
+  of up to about 1e50, with which Cbc and CPLEX reported the dual problem
+  infeasible, the repair failed and the dual bound stayed weak, e.g. -2003
+  instead of about -6.73 ([#422]).
 - With CPLEX or Gurobi, an unbounded problem whose dual problem is only a
   relaxation, e.g., with a nonconvex quadratic constraint that the MIP solver
   does not get, no longer adds thousands of objective reduction cuts before
@@ -954,6 +968,7 @@ Changes since SHOT 1.1.
 [#417]: https://github.com/coin-or/SHOT/pull/417
 [#418]: https://github.com/coin-or/SHOT/pull/418
 [#421]: https://github.com/coin-or/SHOT/pull/421
+[#422]: https://github.com/coin-or/SHOT/pull/422
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

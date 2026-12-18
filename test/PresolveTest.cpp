@@ -23,6 +23,7 @@
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
 #include "../src/Results.h"
+#include "TestSolverCommon.h"
 
 #include <algorithm>
 #include <cmath>
@@ -329,7 +330,7 @@ bool presolveCopyOfFilesTest()
 
     for(auto& file : files)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
         if(!solver->setProblem(file))
@@ -359,7 +360,7 @@ bool presolveCopyOfFilesTest()
 // semicontinuous variables, special ordered sets and the convexity specified by the user
 bool presolveCopyKeepsModelTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -555,7 +556,7 @@ bool hasStatuses(
 // and gradients, transfers the bounds and removes the defining constraint
 bool presolveSubstitutionTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -614,7 +615,7 @@ bool presolveSubstitutionTest()
 // Removing constraints and sides, changing coefficients and tightening bounds, and the preconditions of the edits
 bool presolveEditPreconditionsTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -749,7 +750,7 @@ bool presolveSubstitutionOfFilesTest()
 
     for(auto& file : files)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
         if(!solver->setProblem(file))
@@ -832,7 +833,7 @@ bool presolveSubstitutionOfFilesTest()
 // variables are translated to the variables that replaced them
 bool presolvePostsolveTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -934,7 +935,7 @@ bool presolvePostsolveTest()
 // and the presolve copy keeps the protection
 bool presolveProtectionTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -993,7 +994,7 @@ bool presolveProtectionTest()
 // the variables from the nonlinear terms, but not from the linear ones or a function given as convex
 bool presolveFoldFixedVariablesTest()
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -1592,7 +1593,7 @@ bool presolveReductionsTest()
     {
         bool useReductions = (run == 0);
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.FoldFixedVariables.Use", useReductions);
@@ -1698,7 +1699,7 @@ bool presolveBigMTest()
     bool passed = true;
 
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -1740,7 +1741,7 @@ bool presolveBigMTest()
     // With large coefficients, the tightened constraints still allow the points (x, y, z1) = (1, 1, 0) and
     // (w, y, z2) = (0.5, 1, 1) of the original ones
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
@@ -1784,7 +1785,7 @@ bool presolveBigMTest()
     {
         bool useBigM = (run == 0);
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.BigM.Use", useBigM);
@@ -1906,7 +1907,7 @@ bool presolveProportionalVariablesTest()
     bool passed = true;
     using S = E_PresolveEditStatus;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto env = solver->getEnvironment();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     auto problem = createProportionalModel(env);
@@ -1985,7 +1986,7 @@ bool presolveProportionalVariablesTest()
     {
         bool useSubstitution = (run != 1);
 
-        auto runSolver = std::make_unique<Solver>();
+        auto runSolver = createTestSolver();
         auto runEnv = runSolver->getEnvironment();
         runSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         runSolver->updateSetting("Presolve.ProportionalVariables.Use", useSubstitution);
@@ -2198,7 +2199,7 @@ bool presolveMonotonicityTest()
     bool passed = true;
 
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -2265,7 +2266,7 @@ bool presolveMonotonicityTest()
 
     for(auto& R : runs)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Monotonicity.Use", R.useMonotonicity);
@@ -2468,7 +2469,7 @@ bool presolveDefinitionSubstitutionTest()
     using S = E_PresolveEditStatus;
 
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -2536,7 +2537,7 @@ bool presolveDefinitionSubstitutionTest()
 
     for(bool useSubstitution : { true, false })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Substitution.Use", useSubstitution);
@@ -2607,9 +2608,13 @@ bool presolveDefinitionSubstitutionTest()
         auto solution = solver->getPrimalSolution();
         auto& point = solution.point;
 
-        // The substituted variables have the values of their definitions in the solution
-        if(point.size() < 8 || std::abs(point[3] - (point[0] * point[0] + point[1] * point[1])) > 1e-6
-            || std::abs(point[7] - std::exp(point[0])) > 1e-6)
+        // The substituted variables have the values of their definitions in the solution. Without substitution, the
+        // definitions are nonlinear equalities, which a primal solution fulfils within the tolerance of SHOT when no
+        // NLP solver polishes it, e.g., when the NLP solver fails or none is compiled in
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+        if(point.size() < 8 || std::abs(point[3] - (point[0] * point[0] + point[1] * point[1])) > tolerance
+            || std::abs(point[7] - std::exp(point[0])) > tolerance)
         {
             std::cout << "  The solution does not fulfil the definitions (" << run << ").\n";
             passed = false;
@@ -2620,7 +2625,7 @@ bool presolveDefinitionSubstitutionTest()
 
     // A bound from a BoundTightening callback on a substituted variable could not be translated
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->registerCallback<BoundTighteningContext>([](BoundTighteningContext&) { });
@@ -2732,7 +2737,7 @@ bool presolveEpigraphSubstitutionTest()
     using S = E_PresolveEditStatus;
 
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
 
@@ -2789,7 +2794,7 @@ bool presolveEpigraphSubstitutionTest()
         bool isSubstituted = variant == 0;
         std::string run = variant == 0 ? "objective function" : variant == 1 ? "unchanged" : "no dual reductions";
 
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Monotonicity.Use", false);
@@ -2843,8 +2848,9 @@ bool presolveEpigraphSubstitutionTest()
         auto solution = solver->getPrimalSolution();
         auto& point = solution.point;
 
-        // The tolerance of SHOT for a nonlinear constraint, when no NLP solver polishes the solution
-        double tolerance = hasExternalNLPSolver() ? 1e-6 : 1e-5;
+        // The tolerance of SHOT for a nonlinear constraint, when no NLP solver polishes the solution, e.g., when the
+        // NLP solver fails or none is compiled in
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
 
         if(!problem->areNumericConstraintsFulfilled(point, tolerance)
             || !problem->areVariableBoundsFulfilled(point, tolerance))
@@ -2934,7 +2940,7 @@ bool presolveDirectSolveTest()
 
         for(bool useSubstitution : { true, false })
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -2998,7 +3004,7 @@ bool presolveDirectSolveTest()
         // recommended
         for(bool useEpigraph : { false, true })
         {
-            auto solver = std::make_unique<Solver>();
+            auto solver = createTestSolver();
             auto env = solver->getEnvironment();
             solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
             solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
@@ -3059,7 +3065,7 @@ bool presolveSubstitutionTransferredBoundTest()
 
     for(bool useSubstitution : { true, false })
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
         auto env = solver->getEnvironment();
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Presolve.Substitution.Use", useSubstitution);

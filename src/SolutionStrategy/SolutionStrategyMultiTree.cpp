@@ -385,8 +385,13 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
         env->tasks->addTask(tExecuteRelaxStrategy, "ExecRelaxStrategy");
     }
 
-    auto tExecuteSolLimStrategy = std::make_shared<TaskExecuteSolutionLimitStrategy>(env);
-    env->tasks->addTask(tExecuteSolLimStrategy, "ExecSolLimStrategy");
+    // The task sets the initial solution limit in the MIP solver, which has no problem if it was not created since the
+    // time limit was reached; then the solution is finalized directly and the task is never run
+    if(tCreateDualProblem->isDualProblemCreated())
+    {
+        auto tExecuteSolLimStrategy = std::make_shared<TaskExecuteSolutionLimitStrategy>(env);
+        env->tasks->addTask(tExecuteSolLimStrategy, "ExecSolLimStrategy");
+    }
 
     if(env->reformulatedProblem->properties.numberOfNonlinearConstraints > 0)
     {

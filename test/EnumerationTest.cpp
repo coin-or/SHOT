@@ -23,6 +23,7 @@
 #include "../src/Model/Constraints.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
+#include "TestSolverCommon.h"
 
 #include <cmath>
 #include <iostream>
@@ -34,7 +35,7 @@ namespace
 
 std::unique_ptr<Solver> createSolver(ES_MIPSolver mipSolver = ES_MIPSolver::Highs)
 {
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
@@ -292,7 +293,8 @@ bool EnumerationTestTimeLimit()
     return (passed);
 }
 
-bool EnumerationTestConvex(ES_TreeStrategy treeStrategy, ES_PrimalNLPProblemSource sourceProblem)
+bool EnumerationTestConvex(
+    ES_TreeStrategy treeStrategy, ES_PrimalNLPProblemSource sourceProblem, ES_MIPSolver mipSolver = ES_MIPSolver::Highs)
 {
     // synthes1 is convex and has three binary variables. The search is not used by default, and the gap is closed, so
     // the fallback is not run either.
@@ -301,7 +303,7 @@ bool EnumerationTestConvex(ES_TreeStrategy treeStrategy, ES_PrimalNLPProblemSour
 
     for(bool useEnumeration : { false, true })
     {
-        auto solver = createSolver();
+        auto solver = createSolver(mipSolver);
         auto env = solver->getEnvironment();
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
         solver->updateSetting("Primal.FixedInteger.SourceProblem", static_cast<int>(sourceProblem));
@@ -321,6 +323,13 @@ bool EnumerationTestConvex(ES_TreeStrategy treeStrategy, ES_PrimalNLPProblemSour
             passed = expect(!env->settings->getSetting<bool>("Primal.FixedInteger.Enumeration.UseInitially"),
                          "the search is used by default for a convex problem")
                 && passed;
+
+        // The tree strategy is changed when the MIP solver does not support the one asked for
+        auto expectedStrategy = (treeStrategy == ES_TreeStrategy::SingleTree) ? E_SolutionStrategy::SingleTree
+                                                                              : E_SolutionStrategy::MultiTree;
+        passed = expect(env->results->usedSolutionStrategy == expectedStrategy,
+                     "the problem was not solved with the tree strategy asked for")
+            && passed;
 
         if(!solver->solveProblem())
             return (expect(false, "could not solve the problem"));
@@ -519,7 +528,13 @@ int EnumerationTest(int argc, char* argv[])
         break;
     case 6:
         std::cout << "Starting test of the exhaustive search for a convex problem with the single-tree strategy:\n";
-        passed = EnumerationTestConvex(ES_TreeStrategy::SingleTree, ES_PrimalNLPProblemSource::Both);
+#if defined(HAS_GUROBI)
+        passed
+            = EnumerationTestConvex(ES_TreeStrategy::SingleTree, ES_PrimalNLPProblemSource::Both, ES_MIPSolver::Gurobi);
+#elif defined(HAS_CPLEX)
+        passed
+            = EnumerationTestConvex(ES_TreeStrategy::SingleTree, ES_PrimalNLPProblemSource::Both, ES_MIPSolver::Cplex);
+#endif
         break;
     case 7:
         std::cout << "Starting test of the exhaustive search as a fallback:\n";

@@ -78,6 +78,15 @@ protected:
     // Whether a solve with the given status provides a bound that is valid for the dual problem
     bool isDualBoundAvailable(E_ProblemSolutionStatus status, bool isMIP);
 
+    // Whether the integer cut can be formulated: its values are within the bounds of the variables, and a general
+    // integer variable that is not at a bound, whose part of the cut has a big-M from its bounds, has bounds within
+    // Model.Variables.Integer.MinimumLowerBound and MaximumUpperBound. Larger bounds are those of a variable whose
+    // artificial bounds have been removed, with which the big-M of about 1e50 makes the dual problem numerically
+    // infeasible; such a variable has no bounds with which a cut excluding only its value can be formulated. The cut
+    // does not use an artificial bound either, i.e., a general integer variable is not at one, or between bounds of
+    // which one is artificial, since the cut would still exclude the values past the bound after it is removed.
+    bool canCreateIntegerCut(const IntegerCut& integerCut);
+
     // The MIP model can have relaxed auxiliary bounds even when the interval bounds in the problem are finite.
     bool isVariableUnboundedInSolver(int variableIndex);
     bool hasUnboundedObjectiveVariableInSolver();

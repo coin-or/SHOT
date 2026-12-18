@@ -13,6 +13,7 @@
 #include "../src/Utilities.h"
 #include "../src/Results.h"
 #include "../src/Model/Problem.h"
+#include "TestSolverCommon.h"
 
 #ifdef HAS_STD_FILESYSTEM
 #include <filesystem>
@@ -345,7 +346,7 @@ bool TestSolverWrapperPriorityRouting()
     bool passed = true;
     std::cout << "Starting Solver wrapper priority routing test:" << std::endl;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
 
     // Solver::updateSetting (no priority arg) must use UserAPI (30)
     solver->updateSetting("Termination.TimeLimit", 500.0);
@@ -387,7 +388,7 @@ bool TestUserOverridesConvexityRecommendation()
     std::cout << "  SKIP: AMPL (.nl) support not compiled in." << std::endl;
     return true;
 #else
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
     // Short limits so the test runs quickly
@@ -650,7 +651,7 @@ bool TestRecommendedSettingsForProblems()
 #else
     auto readProblem = [&](const std::string& problemFile, bool useRecommendedSettings)
     {
-        auto solver = std::make_unique<Solver>();
+        auto solver = createTestSolver();
 
         if(!useRecommendedSettings)
             solver->updateSetting("Strategy.UseRecommendedSettings", false);
@@ -730,7 +731,7 @@ bool TestSettingsOfAllBackends()
     bool passed = true;
     std::cout << "Starting test of the settings of all backends:" << std::endl;
 
-    auto solver = std::make_unique<Solver>();
+    auto solver = createTestSolver();
     auto markup = solver->getSettingsAsMarkup();
 
     for(auto& name : { "Subsolver.Cplex.MIPEmphasis", "Subsolver.Gurobi.MIPFocus", "Subsolver.Cbc.Strategy",
@@ -775,7 +776,7 @@ bool SettingsTestOptions(bool useOSiL)
 {
     bool passed = true;
 
-    std::unique_ptr<Solver> solver = std::make_unique<Solver>();
+    std::unique_ptr<Solver> solver = createTestSolver();
 
     std::string filename;
 
