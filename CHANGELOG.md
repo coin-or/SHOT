@@ -329,7 +329,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   out. The temporary bounds lay at a fixed distance around the best solution,
   so each iteration improved the primal bound by only that distance. The
   distance now grows by a factor of 100 in each consecutive iteration with an
-  unbounded dual problem, up to bounds of 1e15.
+  unbounded dual problem, up to bounds of 1e15 ([#425]).
 - SHOTpy writes its log to Python's `sys.stdout` instead of the C stdout, so
   that it is shown in a Jupyter notebook on Windows, and redirecting
   `sys.stdout` also redirects it. Before, e.g., the reason why `setProblem()`
@@ -981,6 +981,7 @@ Changes since SHOT 1.1.
 [#422]: https://github.com/coin-or/SHOT/pull/422
 [#423]: https://github.com/coin-or/SHOT/pull/423
 [#424]: https://github.com/coin-or/SHOT/pull/424
+[#425]: https://github.com/coin-or/SHOT/pull/425
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
