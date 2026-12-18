@@ -34,6 +34,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
     constraint sides and equalities that the variable bounds imply
     (`Presolve.FoldFixedVariables.Use`, `Presolve.RedundantConstraints.Use`;
     [#379], [#387]),
+  - probes binary variables that share constraints with variables in
+    nonlinear terms: each is fixed to 0 and to 1 and the bounds are propagated,
+    which fixes it when one value is infeasible and otherwise tightens the
+    bounds to the union of both cases (`Presolve.Probing.Use`, off by default;
+    [#423]),
   - tightens big-M coefficients of binary variables in nonlinear constraints
     (`Presolve.BigM.Use`; [#380]),
   - substitutes variables defined by a linear equality with one other variable
@@ -969,6 +974,7 @@ Changes since SHOT 1.1.
 [#418]: https://github.com/coin-or/SHOT/pull/418
 [#421]: https://github.com/coin-or/SHOT/pull/421
 [#422]: https://github.com/coin-or/SHOT/pull/422
+[#423]: https://github.com/coin-or/SHOT/pull/423
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

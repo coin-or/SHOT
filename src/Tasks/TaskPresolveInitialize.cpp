@@ -52,6 +52,7 @@ void TaskPresolveInitialize::run()
     record->useRedundantConstraints
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.RedundantConstraints.Use");
     record->useBigM = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.BigM.Use");
+    record->useProbing = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Probing.Use");
     record->useProportionalVariables
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.ProportionalVariables.Use");
 

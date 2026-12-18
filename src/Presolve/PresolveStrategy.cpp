@@ -33,6 +33,7 @@
 #include "../Tasks/TaskPresolveBigM.h"
 #include "../Tasks/TaskPresolveCallback.h"
 #include "../Tasks/TaskPresolveMonotonicity.h"
+#include "../Tasks/TaskPresolveProbing.h"
 #include "../Tasks/TaskPresolveProportionalVariables.h"
 #include "../Tasks/TaskPresolveSubstitution.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
@@ -184,9 +185,9 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
             name);
     };
 
-    // Big-M tightening and monotonicity fix variables, and substitutions transfer bounds, which count as tightened
-    // bounds. A binary variable that can take neither value, or a constraint left without variables that is not
-    // fulfilled, is counted in the bound contradictions of the problem, which show that it is infeasible.
+    // Probing, big-M tightening and monotonicity fix variables, and substitutions transfer bounds, which count as
+    // tightened bounds. A binary variable that can take neither value, or a constraint left without variables that is
+    // not fulfilled, is counted in the bound contradictions of the problem, which show that it is infeasible.
     auto afterReduction = [presolveRecord](const PresolveEditResult& result)
     { presolveRecord->result.numberOfTightenedVariables += result.numberOfTightenedVariables; };
 
@@ -205,6 +206,11 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction("RedundantConstraints", &PresolveRecord::useRedundantConstraints,
         [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveRedundantConstraints>(env, presolveRecord, buffer)); });
+
+    // Before big-M tightening, which then uses the bounds that probing tightens
+    addReduction(
+        "Probing", &PresolveRecord::useProbing, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveProbing>(env, presolveRecord, buffer)); }, afterReduction);
 
     addReduction(
         "BigM", &PresolveRecord::useBigM, [&](const PresolveEditBufferPtr& buffer)

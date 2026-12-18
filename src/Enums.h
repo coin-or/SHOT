@@ -58,7 +58,8 @@ enum class E_PresolveStepType
     ProportionalVariables,
     Monotonicity,
     Substitution,
-    InitialPOA
+    InitialPOA,
+    Probing
 };
 
 enum class E_Convexity

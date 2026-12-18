@@ -3779,7 +3779,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("ProportionalVariables", E_PresolveStepType::ProportionalVariables)
         .value("Monotonicity", E_PresolveStepType::Monotonicity)
         .value("Substitution", E_PresolveStepType::Substitution)
-        .value("InitialPOA", E_PresolveStepType::InitialPOA);
+        .value("InitialPOA", E_PresolveStepType::InitialPOA)
+        .value("Probing", E_PresolveStepType::Probing);
 
     presolveStepClass.def_readonly("type", &PresolveStep::type, "The kind of step")
         .def_readonly("description", &PresolveStep::description,
