@@ -381,8 +381,8 @@ void TaskPresolveProbing::run()
         double lower = V->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : V->lowerBound;
         double upper = V->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : V->upperBound;
 
-        bool isDiscrete = V->properties.type == E_VariableType::Binary
-            || V->properties.type == E_VariableType::Integer || V->properties.type == E_VariableType::Semiinteger;
+        bool isDiscrete = V->properties.type == E_VariableType::Binary || V->properties.type == E_VariableType::Integer
+            || V->properties.type == E_VariableType::Semiinteger;
 
         double newLower = isDiscrete ? bounds.l() : bounds.l() - margin(bounds.l());
         double newUpper = isDiscrete ? bounds.u() : bounds.u() + margin(bounds.u());
@@ -393,7 +393,7 @@ void TaskPresolveProbing::run()
         if(!isLowerTightened && !isUpperTightened)
             return;
 
-        // Next to an artificial bound, a bound that is tighter than infinity can still be looser than the artificial one
+        // Next to an artificial bound, a bound tighter than infinity can still be looser than the artificial one
         auto edit = PresolveEdit::tightenVariableBounds(index,
             isLowerTightened ? std::max(newLower, V->lowerBound) : V->lowerBound,
             isUpperTightened ? std::min(newUpper, V->upperBound) : V->upperBound);
@@ -427,9 +427,8 @@ void TaskPresolveProbing::run()
                 for(double other : { 1.0, 0.0 })
                 {
                     auto edit = PresolveEdit::tightenVariableBounds(binaryIndex, other, other);
-                    edit.reason
-                        = fmt::format("fix {} to {:g}, since probing shows that {:g} is infeasible", binary->name, other,
-                            1.0 - other);
+                    edit.reason = fmt::format("fix {} to {:g}, since probing shows that {:g} is infeasible",
+                        binary->name, other, 1.0 - other);
                     buffer->edits.push_back(edit);
                 }
 
@@ -446,9 +445,8 @@ void TaskPresolveProbing::run()
                     feasibleValue, 1.0 - feasibleValue);
                 buffer->edits.push_back(edit);
 
-                env->output->outputDebug(fmt::format(
-                    "  - Probing: {} = {:g} is infeasible, so it is fixed to {:g}.", binary->name, 1.0 - feasibleValue,
-                    feasibleValue));
+                env->output->outputDebug(fmt::format("  - Probing: {} = {:g} is infeasible, so it is fixed to {:g}.",
+                    binary->name, 1.0 - feasibleValue, feasibleValue));
 
                 for(auto& [index, bounds] : (boxZero ? *boxZero : *boxOne))
                 {
@@ -460,8 +458,8 @@ void TaskPresolveProbing::run()
                 continue;
             }
 
-            // Both values are feasible, so every feasible point is in one of the boxes. A variable changed in only one of
-            // them has its bounds in the other, so it is not tightened.
+            // Both values are feasible, so every feasible point is in one of the boxes. A variable changed in only one
+            // of them has its bounds in the other, so it is not tightened.
             for(auto& [index, bounds] : *boxOne)
                 boundsOne[index] = bounds;
 
@@ -470,8 +468,7 @@ void TaskPresolveProbing::run()
                 if(index == binaryIndex || !boundsOne[index])
                     continue;
 
-                Interval hull(
-                    std::min(bounds.l(), boundsOne[index]->l()), std::max(bounds.u(), boundsOne[index]->u()));
+                Interval hull(std::min(bounds.l(), boundsOne[index]->l()), std::max(bounds.u(), boundsOne[index]->u()));
                 addBoundEdit(
                     index, hull, fmt::format("union of the boxes of both values of {} in probing", binary->name));
             }
