@@ -221,6 +221,10 @@ written.
     `primal_candidates.csv`): their number, the accepted ones, those
     projected onto the bounds and those rounded, the number with each
     outcome, and the candidates and accepted ones from each source;
+  - `bound_changes`: the variable bound changes of the run (see
+    `bounds_changes.csv`): their number, the temporary ones that were only
+    counted, and the number of each kind, in each problem and from each
+    technique (the stage outside a task);
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -294,6 +298,7 @@ its MPS files when its COIN-OR libraries support compression.
 | `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line. Each line starts with the local time (as in `summary.json`) and the seconds since the log was opened, and the phase starts at the same column on every line | The last phase SHOT entered before a crash or hang, how long each phase took, and how long SHOT has been in the last one (compare with the file's modification time) |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 | `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on, the primal-dual integral up to then and, where the primal bound changed, the source of the solution (e.g., `NLPFixedIntegers`); the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global; which part of SHOT found the solutions that improved the primal bound |
+| `bounds_changes.csv` | One line per change of a **variable** bound in the original, presolved or reformulated problem, flushed after each: `run`, `change` (from one in each run), `problem`, `stage` (`setup`, `presolve` or `solve`), `round` (the last OBBT or presolve round started), `technique` (the task that made it, e.g., `FBBT`, `OBBT`, `OBBTFBBT`, `Probing`, `Monotonicity`, `PerformIncumbentOBBT`; empty outside a task), `variable`, `old_lb`, `old_ub`, `new_lb`, `new_ub` (exact values), `kind` and `cause`. The kind is `tightened` by bound tightening, `contradiction` for a bound that would empty the domain and was not applied (as new bounds), `set` through the problem, which can also loosen a bound, or `copied` from another problem. The cause is the constraint for feasibility-based bound tightening, the side of the relaxation for OBBT, the reason and reduction class of a presolve edit, and the source problem of a copy. Changes below 1e-9 relative to the bound are left out, and the bounds that probing sets in its trial boxes are only counted. Building a problem, e.g., reading it or reformulating it, is not a change | Which technique, constraint or presolve edit gave a variable a wrong bound, and whether a bound only holds for some optimal solutions (`one optimum`, `all optima`, `cutoff`) |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`
 
@@ -373,15 +378,20 @@ run:
    for increasing `N`; if the same constraint index keeps showing up, open
    the matching `dualiter{N}_problem.lp` to see the relaxation SHOT is
    actually cutting against.
-4. **No primal (feasible) solution found** → check
+4. **Wrong dual bound or a known solution cut off** → look up the variables
+   of the known solution in `bounds_changes.csv`; the first line whose new
+   bounds exclude the known value names the technique, round and cause, e.g.,
+   a constraint of feasibility-based bound tightening or a presolve edit that
+   only keeps one optimum.
+5. **No primal (feasible) solution found** → check
    `interiorpoint_notused_*.txt` first (a bad/rejected interior point often
    means ESH cuts never got seeded properly), then look for
    `primalnlp{N}_warmstart_{k}.txt` / `primal_solpt{N}.txt` to see what the
    NLP heuristic was given and whether it ever produced a candidate, and
    `primal_candidates.csv` for why the candidates were rejected.
-5. **"Is this the run I think it is?"** → check `usedsettings.opt` for the
+6. **"Is this the run I think it is?"** → check `usedsettings.opt` for the
    actual effective settings.
-6. For the full, always-current settings reference (not just debug-related
+7. For the full, always-current settings reference (not just debug-related
    settings), run `./SHOT --docs`, which writes `options.md` to the current
    directory from the live source of truth — prefer that over guessing
    setting names from this doc.

@@ -12,6 +12,7 @@
 
 #include "TaskPerformOptimalityBasedBoundTightening.h"
 
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 
 #include <utility>
@@ -30,6 +31,9 @@ TaskPresolveOptimalityBasedBoundTighteningRound::~TaskPresolveOptimalityBasedBou
 void TaskPresolveOptimalityBasedBoundTighteningRound::run()
 {
     record->OBBTRound++;
+
+    if(auto boundChangeLog = getBoundChangeLog(env))
+        boundChangeLog->setRound(record->OBBTRound);
 
     if(env->output->isPhaseLogActive())
         env->output->outputPhase(fmt::format("Optimality-based bound tightening round {}", record->OBBTRound));

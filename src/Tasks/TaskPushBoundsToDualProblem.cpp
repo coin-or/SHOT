@@ -10,6 +10,7 @@
 
 #include "TaskPushBoundsToDualProblem.h"
 
+#include "../Debug/RunRecord.h"
 #include "../DualSolver.h"
 #include "../Output.h"
 #include "../Settings.h"
@@ -62,10 +63,14 @@ void TaskPushBoundsToDualProblem::run()
     // The variables of the original problem are the first ones of the reformulated problem
     int numberOfTightenedVariables = 0;
 
-    for(auto& V : record->problem->allVariables)
     {
-        if(reformulatedVariables.at(V->getIndex())->tightenBounds(Interval(V->lowerBound, V->upperBound)))
-            numberOfTightenedVariables++;
+        ScopedBoundChangeCause boundCause(getBoundChangeLog(env), "from " + record->problem->getNameInBoundChangeLog());
+
+        for(auto& V : record->problem->allVariables)
+        {
+            if(reformulatedVariables.at(V->getIndex())->tightenBounds(Interval(V->lowerBound, V->upperBound)))
+                numberOfTightenedVariables++;
+        }
     }
 
     if(numberOfTightenedVariables == 0)

@@ -23,6 +23,7 @@
 #include "../src/BoundHistory.h"
 #include "../src/Callback.h"
 #include "../src/Debug/NLPCallLog.h"
+#include "../src/Debug/BoundChangeLog.h"
 #include "../src/Debug/PrimalCandidateLog.h"
 #include "../src/Model/Simplifications.h"
 
@@ -7292,6 +7293,287 @@ bool TestPrimalCandidateSummaryOfSolve()
     return (passed);
 }
 
+// The bound change log writes one line per change with its context, skips changes below 1e-9, only counts temporary
+// changes, marks bounds set during a copy as copied, restores the context of a scope, and summarizes the changes of a
+// run by kind, problem and technique. Setting the directory again starts a new file.
+bool TestBoundChangeLog()
+{
+    bool passed = true;
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_bound_change_log_");
+    auto filename = debugDirectory + "/bounds_changes.csv";
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto changeLog = std::make_shared<BoundChangeLog>();
+
+    BoundChange change;
+    change.problem = "presolved";
+    change.variable = "x1";
+    change.oldLowerBound = 0.0;
+    change.oldUpperBound = 10.0;
+    change.newLowerBound = 1.0;
+    change.newUpperBound = 10.0;
+
+    // Without a directory, nothing is recorded and a cause is not set
+    {
+        ScopedBoundChangeCause cause(changeLog, "unused");
+        changeLog->add(change);
+    }
+
+    if(changeLog->getSummary().numberOfChanges != 0)
+        fail("a change is recorded without a directory.");
+
+    changeLog->setDirectory(debugDirectory);
+    changeLog->beginRun(1);
+
+    {
+        ScopedBoundChangeContext context(changeLog, "presolve", "");
+        changeLog->setTask("presolve", "FBBT");
+        changeLog->setRound(2);
+
+        {
+            ScopedBoundChangeCause cause(changeLog, "e1, the first");
+            changeLog->add(change);
+        }
+
+        // A change below 1e-9 relative to the bound is not recorded
+        BoundChange tiny = change;
+        tiny.newLowerBound = 1e-10;
+        changeLog->add(tiny);
+
+        {
+            ScopedTemporaryBoundChanges temporary(changeLog);
+            changeLog->add(change);
+        }
+
+        {
+            ScopedBoundChangeCopy copy(changeLog, "presolved");
+            BoundChange copied = change;
+            copied.problem = "original";
+            copied.kind = E_BoundChangeKind::Set;
+            changeLog->add(copied);
+        }
+
+        BoundChange contradiction = change;
+        contradiction.newLowerBound = 20.0;
+        contradiction.newUpperBound = 30.0;
+        contradiction.kind = E_BoundChangeKind::Contradiction;
+        changeLog->add(contradiction);
+    }
+
+    // The context of the scope has ended
+    BoundChange set = change;
+    set.problem = "reformulated";
+    set.kind = E_BoundChangeKind::Set;
+    set.newUpperBound = 1e100;
+    changeLog->add(set);
+
+    auto& summary = changeLog->getSummary();
+
+    if(summary.numberOfChanges != 4 || summary.numberOfTemporaryChanges != 1
+        || summary.numberOfChangesByKind.at("tightened") != 1 || summary.numberOfChangesByKind.at("copied") != 1
+        || summary.numberOfChangesByKind.at("contradiction") != 1 || summary.numberOfChangesByKind.at("set") != 1
+        || summary.numberOfChangesByProblem.at("presolved") != 2 || summary.numberOfChangesByProblem.at("original") != 1
+        || summary.numberOfChangesByTechnique.at("FBBT") != 3 || summary.numberOfChangesByTechnique.at("setup") != 1)
+    {
+        fail("the summary does not have the expected values.");
+    }
+
+    // The summary and the numbering of a new run start again, while its changes are added to the same file
+    changeLog->beginRun(2);
+    changeLog->add(change);
+
+    if(changeLog->getSummary().numberOfChanges != 1)
+        fail("the summary of the second run does not start again.");
+
+    auto lines = ReadCSVFile(filename);
+
+    for(auto& line : lines)
+    {
+        for(size_t i = 0; i < line.size(); i++)
+            std::cout << (i > 0 ? " | " : "  ") << line[i];
+
+        std::cout << '\n';
+    }
+
+    if(lines.size() != 6 || lines[0].size() != 13 || lines[0][0] != "run" || lines[0][12] != "cause")
+        fail("the file does not have a header and a line per change.");
+    else
+    {
+        for(auto& line : lines)
+        {
+            if(line.size() != lines[0].size())
+                fail("a line does not have a field per column.");
+        }
+
+        if(lines[1][1] != "1" || lines[1][2] != "presolved" || lines[1][3] != "presolve" || lines[1][4] != "2"
+            || lines[1][5] != "FBBT" || lines[1][6] != "x1" || lines[1][7] != "0" || lines[1][8] != "10"
+            || lines[1][9] != "1" || lines[1][10] != "10" || lines[1][11] != "tightened"
+            || lines[1][12] != "e1, the first")
+        {
+            fail("the tightened bound does not have its values.");
+        }
+
+        if(lines[2][2] != "original" || lines[2][11] != "copied" || lines[2][12] != "from presolved")
+            fail("the copied bound does not have its kind and cause.");
+
+        if(lines[3][9] != "20" || lines[3][10] != "30" || lines[3][11] != "contradiction" || !lines[3][12].empty())
+            fail("the contradiction does not have the bound that was not applied, or keeps the cause of a scope.");
+
+        if(lines[4][3] != "setup" || !lines[4][5].empty() || lines[4][4] != "0" || lines[4][10] != "1e+100"
+            || lines[4][11] != "set")
+        {
+            fail("the context of the scope is not restored after it.");
+        }
+
+        if(lines[5][0] != "2" || lines[5][1] != "1")
+            fail("the change of the second run does not have its run and number.");
+    }
+
+    // Another directory starts another file, and an empty directory stops the recording
+    auto otherDirectory = Utilities::createTemporaryDirectory("SHOT_bound_change_log_other_");
+    changeLog->setDirectory(otherDirectory);
+    changeLog->add(change);
+    changeLog->setDirectory("");
+    changeLog->add(change);
+
+    if(ReadCSVFile(otherDirectory + "/bounds_changes.csv").size() != 2 || ReadCSVFile(filename).size() != 6
+        || changeLog->getSummary().numberOfChanges != 2)
+    {
+        fail("another directory does not start another file, or an empty one does not stop the recording.");
+    }
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+    fs::filesystem::remove_all(otherDirectory, error);
+
+    return (passed);
+}
+
+// A problem solved in debug mode has a line per bound change in bounds_changes.csv, from the tasks that made them, and
+// the run record summarizes the same changes. A tightened bound is not looser than before and has a cause, and a bound
+// that would empty the domain of a variable, or one set through the problem, is recorded as well.
+bool TestBoundChangesOfSolve()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_bound_changes_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    if(!solver->setProblem("data/tls2.osil"))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto filename = debugDirectory + "/bounds_changes.csv";
+    auto lines = ReadCSVFile(filename);
+    int numberOfChanges = static_cast<int>(lines.size()) - 1;
+    std::set<std::string> techniques;
+    std::set<std::string> kinds;
+
+    for(int i = 1; i <= numberOfChanges; i++)
+    {
+        auto& line = lines[i];
+
+        if(line.size() != 13 || line[1] != std::to_string(i)
+            || (line[2] != "original" && line[2] != "presolved" && line[2] != "reformulated"))
+        {
+            fail("line " + std::to_string(i) + " does not have its fields, its number or its problem.");
+            continue;
+        }
+
+        techniques.insert(line[5]);
+        kinds.insert(line[11]);
+
+        if(line[11] == "tightened"
+            && (std::stod(line[9]) < std::stod(line[7]) || std::stod(line[10]) > std::stod(line[8])
+                || line[12].empty()))
+        {
+            fail("the tightened bound on line " + std::to_string(i) + " is looser than before or has no cause.");
+        }
+
+        if(line[11] == "copied" && line[12].rfind("from ", 0) != 0)
+            fail("the copied bound on line " + std::to_string(i) + " does not name the problem it is from.");
+    }
+
+    std::cout << "  " << numberOfChanges << " changes from";
+
+    for(auto& technique : techniques)
+        std::cout << " '" << technique << "'";
+
+    std::cout << '\n';
+
+    if(numberOfChanges <= 0 || !techniques.count("FBBT") || !techniques.count("Probing") || !kinds.count("tightened")
+        || !kinds.count("copied"))
+    {
+        fail("the file does not have the bounds from feasibility-based bound tightening and probing, and the copies.");
+    }
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+        fail("there is no run record.");
+    else
+    {
+        auto changes = record["runs"].back()["bound_changes"];
+
+        std::cout << "  Run record: " << changes.dump() << '\n';
+
+        if(changes.value("changes", 0) != numberOfChanges || changes.value("temporary", 0) <= 0)
+            fail("the run record does not summarize the changes, or has no temporary ones from probing.");
+    }
+
+    // A bound that would empty the domain of a variable is recorded with that bound, and a bound set through the
+    // problem as set
+    auto variable = env->problem->allVariables.at(0);
+    double upperBound = variable->upperBound;
+    variable->tightenBounds(Interval(upperBound + 10.0, upperBound + 20.0));
+    env->problem->setVariableBounds(variable->getIndex(), variable->lowerBound, upperBound + 1.0);
+
+    lines = ReadCSVFile(filename);
+
+    if(static_cast<int>(lines.size()) != numberOfChanges + 3)
+        fail("the contradiction and the set bound are not recorded.");
+    else
+    {
+        auto& contradiction = lines[lines.size() - 2];
+        auto& set = lines.back();
+
+        if(contradiction[2] != "original" || contradiction[6] != variable->name || contradiction[11] != "contradiction"
+            || std::stod(contradiction[9]) != upperBound + 10.0)
+        {
+            fail("the contradiction does not have its problem, variable and bound.");
+        }
+
+        if(set[11] != "set" || std::stod(set[10]) != upperBound + 1.0)
+            fail("the set bound does not have its kind and bound.");
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -7657,6 +7939,16 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the primal candidate summary of a solve" << std::endl;
         passed = TestPrimalCandidateSummaryOfSolve();
         std::cout << "Finished test for the primal candidate summary of a solve." << std::endl;
+        break;
+    case 73:
+        std::cout << "Starting test for the bound change log" << std::endl;
+        passed = TestBoundChangeLog();
+        std::cout << "Finished test for the bound change log." << std::endl;
+        break;
+    case 74:
+        std::cout << "Starting test for the bound changes of a solve" << std::endl;
+        passed = TestBoundChangesOfSolve();
+        std::cout << "Finished test for the bound changes of a solve." << std::endl;
         break;
     default:
         passed = false;

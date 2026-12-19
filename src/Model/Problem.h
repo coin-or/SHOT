@@ -255,6 +255,16 @@ public:
     // itself, e.g. when they have been tightened
     void updateVariableBoundVectors(const Variable& variable);
 
+    // In debug mode, writes a change of the bounds of the variable to bounds_changes.csv, if this is the original,
+    // presolved or reformulated problem of the environment
+    void recordBoundChange(const Variable& variable, double oldLowerBound, double oldUpperBound, double newLowerBound,
+        double newUpperBound, E_BoundChangeKind kind);
+
+    // original, presolved or reformulated for these problems of the environment, and empty for others, e.g., a copy
+    // of a problem made for a subsolver. The original problem is also the presolved one when there is no presolved
+    // copy.
+    std::string getNameInBoundChangeLog() const;
+
     // Intersects the bounds of the original problem's variables with those of the same variables in this reformulated
     // problem, which come first in it, in the presolved problem and in the problem given by the user. Returns the
     // number of variables whose bounds changed in the problem given by the user.

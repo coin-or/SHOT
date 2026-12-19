@@ -11,6 +11,7 @@
 #include "PresolveStrategy.h"
 
 #include "../Callback.h"
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 #include "../Report.h"
 #include "../Results.h"
@@ -47,7 +48,9 @@ namespace SHOT
 {
 
 PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, VectorDouble startingPoint)
-    : env(std::move(envPtr)), tasks(std::make_shared<TaskHandler>(env)), record(std::make_shared<PresolveRecord>())
+    : env(std::move(envPtr))
+    , tasks(std::make_shared<TaskHandler>(env, "presolve"))
+    , record(std::make_shared<PresolveRecord>())
 {
     record->problem = std::move(problem);
     record->startingPoint = std::move(startingPoint);
@@ -263,6 +266,9 @@ void PresolveStrategy::run()
     // Read before the timer starts, so that all the time it runs is in the time of the summary
     double startTime = env->timing->getElapsedTime("Presolve");
     ScopedTimer presolveTimer(env->timing, "Presolve");
+
+    // Also for the bounds copied to the original problem after the tasks
+    ScopedBoundChangeContext boundChangeContext(getBoundChangeLog(env), "presolve", "");
 
     tasks->run();
 

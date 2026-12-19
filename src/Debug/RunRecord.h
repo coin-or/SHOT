@@ -11,6 +11,7 @@
 #pragma once
 
 #include "../Environment.h"
+#include "BoundChangeLog.h"
 #include "NLPCallLog.h"
 #include "PrimalCandidateLog.h"
 
@@ -61,6 +62,8 @@ public:
     // Writes a primal solution candidate to primal_candidates.csv and adds it to the summary of the run. Returns the
     // number of the candidate in the run.
     int addPrimalCandidate(const PrimalCandidate& candidate) { return (primalCandidateLog.add(candidate)); }
+    // The log of the bound changes, which writes bounds_changes.csv
+    std::shared_ptr<BoundChangeLog> getBoundChangeLog() const { return (boundChangeLog); }
 
 private:
     std::string processStarted;
@@ -105,9 +108,16 @@ private:
     MIPSolutionCheckSummary mipSolutionCheck;
     NLPCallLog nlpCallLog;
     PrimalCandidateLog primalCandidateLog;
+    std::shared_ptr<BoundChangeLog> boundChangeLog = std::make_shared<BoundChangeLog>();
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);
 };
+
+// The log of the bound changes of the environment, or nothing if it has no run record
+inline std::shared_ptr<BoundChangeLog> getBoundChangeLog(const EnvironmentPtr& env)
+{
+    return (env && env->runRecord ? env->runRecord->getBoundChangeLog() : nullptr);
+}
 
 } // namespace SHOT

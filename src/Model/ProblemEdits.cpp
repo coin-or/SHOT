@@ -12,6 +12,7 @@
 
 #include "Problem.h"
 
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 #include "../Settings.h"
 
@@ -1152,6 +1153,31 @@ namespace
         return (numberOfReplacements);
     }
 
+    // The reason of an edit with its reduction class, which is the cause of the bound changes it makes in the bound
+    // change log
+    std::string describeEditCause(const PresolveEdit& edit)
+    {
+        std::string reductionClass;
+
+        switch(edit.reductionClass)
+        {
+        case E_PresolveReductionClass::Equivalent:
+            reductionClass = "equivalent";
+            break;
+        case E_PresolveReductionClass::AllOptima:
+            reductionClass = "all optima";
+            break;
+        case E_PresolveReductionClass::OneOptimum:
+            reductionClass = "one optimum";
+            break;
+        case E_PresolveReductionClass::Cutoff:
+            reductionClass = "cutoff";
+            break;
+        }
+
+        return (edit.reason.empty() ? reductionClass : edit.reason + " (" + reductionClass + ")");
+    }
+
 } // namespace
 
 void Problem::convertConstraintsWithoutNonlinearTerms()
@@ -1739,10 +1765,17 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     // the side before, is rejected
     std::unordered_set<NumericConstraintPtr> constraintsWithTightenedSide;
 
+    auto boundChangeLog = getBoundChangeLog(env);
+
     for(size_t i = 0; i < edits.size(); i++)
     {
         auto& edit = edits[i];
         auto status = E_PresolveEditStatus::Rejected;
+
+        std::optional<ScopedBoundChangeCause> boundCause;
+
+        if(boundChangeLog && boundChangeLog->isActive())
+            boundCause.emplace(boundChangeLog, describeEditCause(edit));
         int contradictionsBeforeEdit = numberOfBoundContradictions;
 
         switch(edit.type)

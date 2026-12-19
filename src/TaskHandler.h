@@ -25,7 +25,8 @@ class TaskBase;
 class TaskHandler
 {
 public:
-    TaskHandler(EnvironmentPtr envPtr);
+    // The stage names the bound changes of the tasks in the debug mode, e.g., presolve
+    TaskHandler(EnvironmentPtr envPtr, std::string stageName = "solve");
     ~TaskHandler() = default;
 
     void addTask(TaskPtr task, std::string taskID);
@@ -50,6 +51,7 @@ private:
     std::list<TaskPtr> allTasks;
 
     EnvironmentPtr env;
+    std::string stage;
 
     // Atomic, so that tasks running in parallel can read it
     std::atomic<bool> terminated = false;

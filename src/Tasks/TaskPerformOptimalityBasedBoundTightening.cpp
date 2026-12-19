@@ -11,6 +11,7 @@
 #include "TaskPerformOptimalityBasedBoundTightening.h"
 
 #include "../DualSolver.h"
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 #include "../Results.h"
 #include "../Settings.h"
@@ -584,6 +585,9 @@ void TaskPerformOptimalityBasedBoundTightening::run()
 
         auto interval = isMinimize ? Interval(std::min(bound, V->upperBound), V->upperBound)
                                    : Interval(V->lowerBound, std::max(bound, V->lowerBound));
+
+        ScopedBoundChangeCause boundCause(
+            getBoundChangeLog(env), isMinimize ? "minimum of the relaxation" : "maximum of the relaxation");
 
         if(!V->tightenBounds(interval))
             return (true);
