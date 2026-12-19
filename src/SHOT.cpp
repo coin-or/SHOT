@@ -15,6 +15,7 @@
 #include "Utilities.h"
 
 #include "Debug/PointEvaluation.h"
+#include "Debug/RunRecord.h"
 
 #include "argh.h"
 
@@ -744,6 +745,9 @@ int main(int argc, char* argv[])
 
     env->pointEvaluationFile = pointFile;
 
+    env->runRecord->interfaceName = useASL ? "AMPL (ASL)" : "command line";
+    env->runRecord->commandLine.assign(argv, argv + argc);
+
     try
     {
         if(!solver.setProblem(filename))
@@ -759,6 +763,7 @@ int main(int argc, char* argv[])
     if(useASL && !((ES_ModelingSystem)solver.getSetting<int>("Input.ModelingSystem") == ES_ModelingSystem::AMPL))
     {
         env->output->outputCritical(" Error: Can only use parameter AMPL if the problem is a AMPL (.nl) file.");
+        env->runRecord->finishRun(env, "failed");
         return static_cast<int>(E_ExitCode::UsageError);
     }
 
@@ -771,9 +776,12 @@ int main(int argc, char* argv[])
         catch(const std::exception& e)
         {
             env->output->outputCritical(fmt::format(" Error when evaluating point: {}", e.what()));
+            env->runRecord->setException(e.what());
+            env->runRecord->finishRun(env, "failed");
             return static_cast<int>(E_ExitCode::InputError);
         }
 
+        env->runRecord->finishRun(env, "finished", "Point evaluated");
         return static_cast<int>(E_ExitCode::Success);
     }
 

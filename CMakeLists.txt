@@ -1419,11 +1419,14 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Solver.cpp"
     "${PROJECT_SOURCE_DIR}/src/SolverSettings.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/PointEvaluation.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Debug/RunRecord.cpp"
     "${PROJECT_SOURCE_DIR}/src/RootsearchMethod/RootsearchMethodBoost.cpp"
 )
 
 # Creates the SHOT library that is linked to the executable
 add_library(SHOTSolver SHARED ${SOURCES})
+# The run record is written with the vendored JSON library
+target_include_directories(SHOTSolver SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/ThirdParty")
 if(WIN32)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.

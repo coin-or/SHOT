@@ -62,6 +62,9 @@ private:
     bool initializeDebugMode();
     std::string initializedDebugPath;
 
+    // Whether solveProblem() presolves the problem again, which is part of the same run
+    bool isPresolvingAgain = false;
+
     bool validateMIPFeatures(ProblemPtr problem);
     bool selectStrategy();
 

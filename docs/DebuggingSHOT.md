@@ -166,11 +166,53 @@ match the number of printed rows or accepted primal solutions. For the terminal
 row counters and original/reformulated constraint indices, see
 [the output guide](UnderstandingOutput.md#main-iteration-columns).
 
+## Read the run record first
+
+`summary.json` in the debug directory tells how SHOT was run and how far each
+run came. SHOT writes it when the debug directory is set up and rewrites it
+after reading, presolve, reformulation, at the start of the solve and when a
+run ends. It replaces the file in one step, so the file is never partly
+written.
+
+- `process`: interface (`command line`, `AMPL (ASL)`, `Python`, `C++ API`,
+  `SHOT NLP solver`), command line, working directory, process id, start time
+  and the options files read.
+- `build`: version, git hash at configure time, build type, compiler,
+  operating system, architecture and the compiled backends. The hash is set
+  when CMake configures the build, so it is older after later commits without
+  a new configure.
+- `environment`: `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`,
+  the number of hardware threads and `Dual.MIP.NumberOfThreads`.
+- `runs`: one entry per run. A run starts when a problem is set, and again when
+  a solved problem is solved once more. Each run has:
+  - `state`: `running`, `finished`, `failed`, `exception` or `superseded` (a
+    new problem was set before the run ended), `phase` (`starting`,
+    `problem read`, `presolved`, `reformulated`, `problem set`, `solving`) and
+    the start and end times;
+  - `termination` and `exception` texts;
+  - `problem`: file, size, 64-bit FNV-1a hash of the file, name, and the type,
+    convexity and size of the original and reformulated problems;
+  - `solvers`: the MIP solver with its version and the NLP solver used;
+  - `settings`: every setting that is not at its default, with its value,
+    default and `source` (`recommended`, `options file`, `command line`, `API`,
+    `SHOT` or `compatibility`). When several sources set it, `sources` lists
+    the value from each, e.g., a recommended value overridden on the command
+    line;
+  - `messages`: the numbers of warnings and errors, with the first five of each;
+  - `debug`: the directory, the archive after rotation and whether `phases.log`
+    and `Output.Debug.FlushLog` are active.
+
+A run whose state is still `running` after SHOT has stopped ended in a crash
+or a hang; the last line of `phases.log` shows where. A file older than the
+run's `started` time is from an earlier run in a reused directory. At most the
+last 100 ended runs are kept. The host name, the user name and other
+environment variables are not written.
+
 ## Debug file reference
 
 When SHOT reuses a debug directory, files from earlier runs can remain if the
-current run does not write them. Enable directory rotation for a fresh set of
-debug files.
+current run does not write them. Compare their times with `started` in
+`summary.json`, or enable directory rotation for a fresh set of debug files.
 
 Every LP model dump listed below also has an MPS counterpart with the same
 basename (for example, `dualiter0_problem.lp` and `dualiter0_problem.mps`).
@@ -188,7 +230,8 @@ its MPS files when its COIN-OR libraries support compression.
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
 | `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
 | `sparsitypattern_hessianoflagrangian.txt` / `_ref.txt` | Variable-pairs present in the Lagrangian Hessian | Second-order structure / convexity investigations |
-| `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line | The last phase SHOT entered before a crash or hang |
+| `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, problem, solvers, non-default settings with their sources, and messages | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
+| `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line. Each line starts with the local time (as in `summary.json`) and the seconds since the log was opened, and the phase starts at the same column on every line | The last phase SHOT entered before a crash or hang, how long each phase took, and how long SHOT has been in the last one (compare with the file's modification time) |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`

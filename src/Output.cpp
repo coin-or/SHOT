@@ -58,6 +58,7 @@ void Output::setPhaseLog(const std::string& filename)
         phaseLogger = std::make_shared<spdlog::logger>("phases", sink);
         phaseLogger->set_pattern("%v");
         phaseLogger->flush_on(spdlog::level::info);
+        phaseLogStart = std::chrono::steady_clock::now();
     }
     catch(const spdlog::spdlog_ex& e)
     {
@@ -67,10 +68,15 @@ void Output::setPhaseLog(const std::string& filename)
 
 bool Output::isPhaseLogActive() const { return (phaseLogger != nullptr); }
 
+// Each line starts with the local time, as in the run record, and the seconds since the phase log was opened, from a
+// clock that does not jump with the system clock. The phase starts at the same column on every line.
 void Output::outputPhase(std::string_view phase)
 {
-    if(phaseLogger)
-        phaseLogger->info("{}", phase);
+    if(!phaseLogger)
+        return;
+
+    double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - phaseLogStart).count();
+    phaseLogger->info("{} {:10.3f}  {}", Utilities::getCurrentTimeISO8601(), elapsed, phase);
 }
 
 Output::Output()
@@ -99,16 +105,44 @@ Output::~Output() = default;
 
 void Output::setPrefix(std::string prefix) { logger->set_pattern(prefix + "%v"); }
 
-void Output::outputCritical(std::string message) { logger->critical(message); }
+void Output::addToMessageSummary(bool isError, const std::string& message)
+{
+    const size_t maximumNumberOfMessages = 5;
 
-void Output::outputError(std::string message) { logger->error(message); }
+    auto& number = isError ? messageSummary.numberOfErrors : messageSummary.numberOfWarnings;
+    auto& messages = isError ? messageSummary.firstErrors : messageSummary.firstWarnings;
+    number++;
+
+    if(messages.size() < maximumNumberOfMessages)
+    {
+        auto start = message.find_first_not_of(' ');
+        messages.push_back(start == std::string::npos ? "" : message.substr(start));
+    }
+}
+
+void Output::outputCritical(std::string message)
+{
+    addToMessageSummary(true, message);
+    logger->critical(message);
+}
+
+void Output::outputError(std::string message)
+{
+    addToMessageSummary(true, message);
+    logger->error(message);
+}
 
 void Output::outputError(std::string message, std::string errormessage)
 {
+    addToMessageSummary(true, fmt::format("{}: \"{}\"", message, errormessage));
     logger->error("{}: \"{}\"", message, errormessage);
 }
 
-void Output::outputWarning(std::string message) { logger->warn(message); }
+void Output::outputWarning(std::string message)
+{
+    addToMessageSummary(false, message);
+    logger->warn(message);
+}
 
 void Output::outputInfo(std::string message) { logger->info(message); }
 

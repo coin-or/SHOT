@@ -10,6 +10,7 @@
 
 #include "NLPSolverSHOT.h"
 
+#include "../Debug/RunRecord.h"
 #include "../DualSolver.h"
 #include "../Environment.h"
 #include "../Iteration.h"
@@ -57,6 +58,7 @@ NLPSolverSHOT::~NLPSolverSHOT() = default;
 void NLPSolverSHOT::initializeMIPProblem()
 {
     solver = std::make_shared<Solver>();
+    solver->getEnvironment()->runRecord->interfaceName = "SHOT NLP solver";
     isNestedSolverUsed = false;
 
     // A SHOT NLP subsolver must not create another fixed-integer or polishing

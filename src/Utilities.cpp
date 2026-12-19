@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <ctime>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -930,6 +931,34 @@ VectorString splitOptionsString(const std::string& options)
         result.push_back(current);
 
     return (result);
+}
+
+std::string getCurrentTimeISO8601()
+{
+    auto now = std::chrono::system_clock::now();
+    auto time = std::chrono::system_clock::to_time_t(now);
+    auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+
+    std::tm localTime {};
+
+#ifdef _WIN32
+    localtime_s(&localTime, &time);
+#else
+    localtime_r(&time, &localTime);
+#endif
+
+    char dateAndTime[32];
+    char offset[8];
+    std::strftime(dateAndTime, sizeof(dateAndTime), "%Y-%m-%dT%H:%M:%S", &localTime);
+    std::strftime(offset, sizeof(offset), "%z", &localTime);
+
+    // The offset is written as +0200, and ISO 8601 has +02:00 in the extended format
+    std::string offsetText(offset);
+
+    if(offsetText.size() == 5)
+        offsetText.insert(3, ":");
+
+    return (fmt::format("{}.{:03d}{}", dateAndTime, static_cast<int>(milliseconds), offsetText));
 }
 
 std::string createTemporaryDirectory(std::string filePrefix, std::string folder)

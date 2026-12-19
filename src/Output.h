@@ -11,6 +11,7 @@
 #pragma once
 #include "Enums.h"
 #include "Structs.h"
+#include <chrono>
 #include <memory>
 #include <string_view>
 
@@ -30,6 +31,15 @@ namespace sinks
 
 namespace SHOT
 {
+
+// The warnings and errors since the summary was reset, with the first few of each, for the run record
+struct MessageSummary
+{
+    int numberOfWarnings = 0;
+    int numberOfErrors = 0;
+    VectorString firstWarnings;
+    VectorString firstErrors;
+};
 
 class DllExport Output
 {
@@ -65,14 +75,21 @@ public:
 
     void setPrefix(std::string prefix);
 
+    void resetMessageSummary() { messageSummary = MessageSummary(); }
+    const MessageSummary& getMessageSummary() const { return messageSummary; }
+
 private:
     std::shared_ptr<spdlog::sinks::sink> consoleSink;
     std::shared_ptr<spdlog::sinks::sink> fileSink;
 
     std::shared_ptr<spdlog::logger> logger;
     std::shared_ptr<spdlog::logger> phaseLogger;
+    std::chrono::steady_clock::time_point phaseLogStart;
     bool flushLog = false;
     std::string logFile;
+
+    MessageSummary messageSummary;
+    void addToMessageSummary(bool isError, const std::string& message);
 };
 
 class Environment;
