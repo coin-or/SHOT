@@ -16,12 +16,23 @@
 #include "Settings.h"
 #include "Timing.h"
 
+#include "Debug/RunRecord.h"
+
 #include "Model/Problem.h"
 #include "Model/ObjectiveFunction.h"
 #include "Model/Constraints.h"
 
 namespace SHOT
 {
+
+namespace
+{
+    // The constraint and by how much its value exceeds the tolerance
+    std::string describeViolation(const NumericConstraintValue& value, double violation, double tolerance)
+    {
+        return (fmt::format("{}: {:.3e} > {:g}", value.constraint->name, violation, tolerance));
+    }
+} // namespace
 
 void PrimalSolver::recoverEliminatedVariables(VectorDouble& point, E_PrimalSolutionSource source) const
 {
@@ -129,6 +140,17 @@ bool PrimalSolver::checkPrimalSolutionCandidates()
                 checkCandidate = false;
 
             context->invalidate();
+
+            if(!checkCandidate)
+            {
+                PrimalCandidate candidate;
+                candidate.iteration = cand.iterFound;
+                candidate.source = cand.sourceType;
+                candidate.objectiveValue = cand.objValue;
+                candidate.outcome = E_PrimalCandidateOutcome::RejectedByCallback;
+                candidate.detail = "PrimalCandidateCheck";
+                recordCandidate(candidate);
+            }
         }
 
         isAccepted = checkCandidate && this->checkPrimalSolutionPoint(cand);
@@ -145,6 +167,24 @@ bool PrimalSolver::checkPrimalSolutionCandidates()
 }
 
 bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
+{
+    PrimalCandidate candidate;
+    candidate.iteration = primalSol.iterFound;
+    candidate.source = primalSol.sourceType;
+
+    bool isAccepted = checkPrimalSolutionPoint(std::move(primalSol), candidate);
+    recordCandidate(candidate);
+
+    return (isAccepted);
+}
+
+void PrimalSolver::recordCandidate(const PrimalCandidate& candidate)
+{
+    if(env->runRecord && env->settings->getSetting<bool>("Output.Debug.Enable"))
+        lastCandidateNumber = env->runRecord->addPrimalCandidate(candidate);
+}
+
+bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCandidate& candidate)
 {
     std::string sourceDesc;
 
@@ -194,6 +234,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
     // Recalculate the objective to be sure it is correct
     primalSol.objValue = env->problem->objectiveFunction->calculateValue(primalSol.point);
     tmpObjVal = primalSol.objValue;
+    candidate.objectiveValue = tmpObjVal;
 
     // Check that solution fulfills bounds, project back otherwise
     bool reCalculateObjective = false;
@@ -373,6 +414,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         primalSol.boundProjectionPerformed = false;
     }
 
+    candidate.isProjectedOntoBounds = primalSol.boundProjectionPerformed;
+
     // Check that it fulfills integer constraints, round otherwise
     if(env->problem->properties.numberOfDiscreteVariables > 0)
     {
@@ -450,6 +493,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
 
         primalSol.integerRoundingPerformed = isRounded;
         primalSol.maxIntegerToleranceError = maxIntegerError;
+        candidate.isRounded = isRounded;
+        candidate.maximumIntegerError = maxIntegerError;
 
         // A discrete variable within the integer tolerance of an integer is set to that integer if the constraints are
         // still fulfilled. Otherwise, a point with, e.g., a binary variable at 1e-6 that the objective function
@@ -479,7 +524,9 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
 
         if(isIntegralPointDifferent)
         {
-            if(areConstraintsFulfilled(ptIntegral))
+            std::string violation;
+
+            if(areConstraintsFulfilled(ptIntegral, violation))
             {
                 reCalculateObjective = true;
                 tmpPoint = ptIntegral;
@@ -492,6 +539,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                 env->output->outputDebug("         The constraints are not fulfilled with the discrete variables set "
                                          "to the integers within the tolerance.");
 
+                candidate.outcome = E_PrimalCandidateOutcome::IntegersNotSnappable;
+                candidate.detail = violation;
                 return (false);
             }
         }
@@ -504,6 +553,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         env->output->outputDebug(
             fmt::format("         Special ordered sets not fulfilled to tolerance {}.", integerTol));
 
+        candidate.outcome = E_PrimalCandidateOutcome::SpecialOrderedSetsViolated;
+        candidate.detail = fmt::format("tolerance {:g}", integerTol);
         return (false);
     }
 
@@ -511,6 +562,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
     if(reCalculateObjective)
     {
         tmpObjVal = env->problem->objectiveFunction->calculateValue(tmpPoint);
+        candidate.objectiveValue = tmpObjVal;
     }
 
     // A point where the objective is not finite, e.g. 1/x in x = 0, is not a solution: it would be the incumbent and
@@ -520,6 +572,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
         env->output->outputDebug(
             fmt::format("         The objective value {} of the primal solution candidate is not finite.", tmpObjVal));
 
+        candidate.outcome = E_PrimalCandidateOutcome::ObjectiveNotFinite;
+        candidate.detail = fmt::format("{}", tmpObjVal);
         return (false);
     }
 
@@ -558,6 +612,8 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                     maxLinearConstraintValue.constraint->name, maxLinearConstraintValue.error, linTol);
                 env->output->outputDebug(tmpLine);
 
+                candidate.outcome = E_PrimalCandidateOutcome::LinearConstraintViolated;
+                candidate.detail = describeViolation(maxLinearConstraintValue, maxLinearConstraintValue.error, linTol);
                 return (false);
             }
             else
@@ -590,6 +646,9 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                 maxQuadraticConstraintValue.constraint->getIndex(), maxQuadraticConstraintValue.error, nonlinTol);
             env->output->outputDebug(tmpLine);
 
+            candidate.outcome = E_PrimalCandidateOutcome::QuadraticConstraintViolated;
+            candidate.detail = describeViolation(
+                maxQuadraticConstraintValue, maxQuadraticConstraintValue.normalizedValue, nonlinTol);
             return (false);
         }
         else
@@ -621,6 +680,9 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
                 maxNonlinearConstraintValue.constraint->getIndex(), mostDevNonlinearConstraints.value, nonlinTol);
             env->output->outputDebug(tmpLine);
 
+            candidate.outcome = E_PrimalCandidateOutcome::NonlinearConstraintViolated;
+            candidate.detail = describeViolation(
+                maxNonlinearConstraintValue, maxNonlinearConstraintValue.normalizedValue, nonlinTol);
             return (false);
         }
         else
@@ -641,34 +703,59 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol)
 
     primalSol.point = tmpPoint;
 
-    env->results->addPrimalSolution(primalSol);
+    // The primal bound before the solution is added, to which a solution that is not a new incumbent is compared
+    bool hadPrimalSolution = env->results->hasPrimalSolution();
+    double previousPrimalBound = env->results->getPrimalBound();
+
+    candidate.isAccepted = true;
+    candidate.outcome = env->results->addPrimalSolution(primalSol);
+
+    if(candidate.outcome != E_PrimalCandidateOutcome::Duplicate
+        && candidate.outcome != E_PrimalCandidateOutcome::PoolFull)
+        candidate.solutionNumber = env->solutionStatistics.numberOfFoundPrimalSolutions;
+
+    if(hadPrimalSolution && candidate.outcome != E_PrimalCandidateOutcome::Duplicate)
+        candidate.detail = fmt::format("incumbent {:.10g}", previousPrimalBound);
 
     return (true);
 }
 
-bool PrimalSolver::areConstraintsFulfilled(const VectorDouble& point)
+bool PrimalSolver::areConstraintsFulfilled(const VectorDouble& point, std::string& violation)
 {
-    if(env->problem->properties.numberOfLinearConstraints > 0
-        && env->problem->getMaxNumericConstraintValue(point, env->problem->linearConstraints).error
-            > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"))
+    if(env->problem->properties.numberOfLinearConstraints > 0)
     {
-        return (false);
+        auto linearTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
+        auto value = env->problem->getMaxNumericConstraintValue(point, env->problem->linearConstraints);
+
+        if(value.error > linearTolerance)
+        {
+            violation = describeViolation(value, value.error, linearTolerance);
+            return (false);
+        }
     }
 
     auto nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
 
-    if(env->problem->properties.numberOfQuadraticConstraints > 0
-        && env->problem->getMaxNumericConstraintValue(point, env->problem->quadraticConstraints).normalizedValue
-            > nonlinearTolerance)
+    if(env->problem->properties.numberOfQuadraticConstraints > 0)
     {
-        return (false);
+        auto value = env->problem->getMaxNumericConstraintValue(point, env->problem->quadraticConstraints);
+
+        if(value.normalizedValue > nonlinearTolerance)
+        {
+            violation = describeViolation(value, value.normalizedValue, nonlinearTolerance);
+            return (false);
+        }
     }
 
-    if(env->problem->properties.numberOfNonlinearConstraints > 0
-        && env->problem->getMaxNumericConstraintValue(point, env->problem->nonlinearConstraints).normalizedValue
-            > nonlinearTolerance)
+    if(env->problem->properties.numberOfNonlinearConstraints > 0)
     {
-        return (false);
+        auto value = env->problem->getMaxNumericConstraintValue(point, env->problem->nonlinearConstraints);
+
+        if(value.normalizedValue > nonlinearTolerance)
+        {
+            violation = describeViolation(value, value.normalizedValue, nonlinearTolerance);
+            return (false);
+        }
     }
 
     return (true);

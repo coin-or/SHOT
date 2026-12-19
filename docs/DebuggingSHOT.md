@@ -211,6 +211,10 @@ written.
     `primalnlp_summary.csv`): their number, the retries, the accepted
     solutions, the number of calls with each status, the total time and
     iterations, and the slowest call;
+  - `primal_candidates`: the primal solution candidates of the run (see
+    `primal_candidates.csv`): their number, the accepted ones, those
+    projected onto the bounds and those rounded, the number with each
+    outcome, and the candidates and accepted ones from each source;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -315,7 +319,8 @@ most dev. constraint ([index]: value)	[40]: 3.469446951953614e-18
 | File | Contents | Use it to check |
 |---|---|---|
 | `primalnlp{N}_warmstart_{k}.txt` | Continuous warm-start point (`varname\tvalue`) given to the fixed-integer NLP solve, candidate k, triggered around dual iteration N | What starting point the NLP heuristic was given |
-| `primalnlp_summary.csv` | One line per fixed-integer NLP solve, flushed after each: `run`, `call`, SHOT `iteration`, `candidate` of `candidates` in the iteration, `source` of the candidate (e.g., `SOLPT`, `NEWDB`, `START`, `FINAL`), `problem` (original or reformulated), `solver`, `start` (`candidate` when the continuous variables start from the candidate, `discrete` when only the fixed variables have a starting point), `fixed_variables` and `fixed_values_hash` (equal for the same fixed values), `status`, `objective`, `max_violation` with its constraint, `iterations` of the NLP solver, `time` (s), `retry_of` (the call that a retry without warm start repeats) and whether the solution was `accepted` as a primal solution. Unknown values are empty; GAMS gives no iteration count. The calls of all runs written to the directory are in the file | Which NLP calls failed or were slow, which retries were made, whether the same integer combination was solved again, and why a candidate gave no primal solution |
+| `primalnlp_summary.csv` | One line per fixed-integer NLP solve, flushed after each: `run`, `call`, SHOT `iteration`, `candidate` of `candidates` in the iteration, `source` of the candidate (e.g., `SOLPT`, `NEWDB`, `START`, `FINAL`), `problem` (original or reformulated), `solver`, `start` (`candidate` when the continuous variables start from the candidate, `discrete` when only the fixed variables have a starting point), `fixed_variables` and `fixed_values_hash` (equal for the same fixed values), `status`, `objective`, `max_violation` with its constraint, `iterations` of the NLP solver, `time` (s), `retry_of` (the call that a retry without warm start repeats), whether the solution was `accepted` as a primal solution and its `primal_candidate` in `primal_candidates.csv`. Unknown values are empty; GAMS gives no iteration count. The calls of all runs written to the directory are in the file | Which NLP calls failed or were slow, which retries were made, whether the same integer combination was solved again, and why a candidate gave no primal solution |
+| `primal_candidates.csv` | One line per point given to the primal solver, flushed after each: `run`, `candidate` (from one in each run), SHOT `iteration`, `source` (e.g., `line search`, `NLP fixed`, `MIP solution pool`, `MIP callback`, `external`), the `objective` value at the checked point, whether it was `accepted`, the `outcome` with its `detail`, whether it was `projected` onto the variable bounds or `rounded` to integers, the `max_integer_error` before rounding and the `solution_file` of a saved solution. A rejected candidate has the outcome `rejected by callback`, `integers not snappable` (a line-search point whose constraints are violated with the discrete variables at the integers within the tolerance), `special ordered sets violated`, `objective not finite`, or `linear`, `quadratic` or `nonlinear constraint violated`, with the most violated constraint, its violation and the tolerance as detail. An accepted one is a `new incumbent`, a `more accurate incumbent` (same objective value, smaller constraint error), `added to pool`, `pool full` (not better than the solutions in the full pool, see `Output.SaveNumberOfSolutions`) or a `duplicate`, with the earlier incumbent's objective value as detail. Points outside the bounds are projected onto them rather than rejected | Why a point, e.g., an optimal NLP solution, gave no primal solution, and from which source the solutions come |
 | `primal_solpt{N}.txt` | The N-th primal-feasible solution SHOT found overall (source, iteration found, objective value, largest constraint errors, then the full solution point) | Tracing where/how each improving feasible solution was found |
 
 ### Conditional / backend-specific files (not always present)
@@ -366,7 +371,8 @@ run:
    `interiorpoint_notused_*.txt` first (a bad/rejected interior point often
    means ESH cuts never got seeded properly), then look for
    `primalnlp{N}_warmstart_{k}.txt` / `primal_solpt{N}.txt` to see what the
-   NLP heuristic was given and whether it ever produced a candidate.
+   NLP heuristic was given and whether it ever produced a candidate, and
+   `primal_candidates.csv` for why the candidates were rejected.
 5. **"Is this the run I think it is?"** → check `usedsettings.opt` for the
    actual effective settings.
 6. For the full, always-current settings reference (not just debug-related

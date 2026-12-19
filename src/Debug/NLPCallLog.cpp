@@ -103,7 +103,8 @@ void NLPCallLog::add(const NLPCall& call)
         }
 
         file << "run,call,iteration,candidate,candidates,source,problem,solver,start,fixed_variables,fixed_values_hash,"
-                "status,objective,max_violation,max_violation_constraint,iterations,time,retry_of,accepted\n";
+                "status,objective,max_violation,max_violation_constraint,iterations,time,retry_of,accepted,primal_"
+                "candidate\n";
     }
 
     file << runNumber << ',' << call.call << ',' << call.iteration << ',' << call.candidate << ','
@@ -114,7 +115,8 @@ void NLPCallLog::add(const NLPCall& call)
          << escapeField(call.maximumViolationConstraint) << ','
          << (call.iterations >= 0 ? std::to_string(call.iterations) : "") << ',' << fmt::format("{:.3f}", call.time)
          << ',' << (call.retryOf > 0 ? std::to_string(call.retryOf) : "") << ','
-         << (call.isAccepted ? (*call.isAccepted ? "yes" : "no") : "") << '\n';
+         << (call.isAccepted ? (*call.isAccepted ? "yes" : "no") : "") << ','
+         << (call.primalCandidate > 0 ? std::to_string(call.primalCandidate) : "") << '\n';
 
     // Flushed after each call, so that the file shows the last call after a crash or a hang
     file.flush();

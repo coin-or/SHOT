@@ -644,7 +644,10 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                 variableSolution, E_PrimalSolutionSource::NLPFixedIntegers, currIter->iterationNumber);
 
             if(!calls.empty())
+            {
                 calls.back().isAccepted = isAccepted;
+                calls.back().primalCandidate = env->primalSolver->getLastCandidateNumber();
+            }
 
             if(sourceProblem->properties.numberOfNonlinearConstraints > 0
                 || sourceProblem->properties.numberOfQuadraticConstraints > 0)

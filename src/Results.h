@@ -39,7 +39,8 @@ public:
     std::map<E_PrimalSolutionSource, int> primalSolutionSourceStatistics;
     std::map<E_AuxiliaryVariableType, int> auxiliaryVariablesIntroduced;
 
-    void addPrimalSolution(PrimalSolution solution);
+    // Returns whether the solution is a new incumbent, is added to the solution pool or is not saved
+    E_PrimalCandidateOutcome addPrimalSolution(PrimalSolution solution);
 
     // The best primal solution that fulfils the constraints to Termination.ConstraintTolerance, see
     // useAccuratePrimalSolution()

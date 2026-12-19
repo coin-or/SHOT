@@ -44,7 +44,7 @@ void Results::addDualSolution(DualSolution solution)
     }
 }
 
-void Results::addPrimalSolution(PrimalSolution solution)
+E_PrimalCandidateOutcome Results::addPrimalSolution(PrimalSolution solution)
 {
     bool isDifferent = true;
 
@@ -61,7 +61,7 @@ void Results::addPrimalSolution(PrimalSolution solution)
     {
         env->output->outputDebug(fmt::format(
             "         Primal solution candidate with objective value {} already known.", solution.objValue));
-        return;
+        return (E_PrimalCandidateOutcome::Duplicate);
     }
 
     bool isMinimize = env->problem->objectiveFunction->properties.isMinimize;
@@ -110,7 +110,7 @@ void Results::addPrimalSolution(PrimalSolution solution)
                 "        Primal solution {} from {} is not better than the solutions in the full solution pool, so it "
                 "will not be saved.",
                 solution.objValue, solution.sourceDescription));
-            return;
+            return (E_PrimalCandidateOutcome::PoolFull);
         }
 
         // The solution replaces the worst one in the solution pool
@@ -184,6 +184,12 @@ void Results::addPrimalSolution(PrimalSolution solution)
         env->callbacks->invoke(*context);
         context->invalidate();
     }
+
+    if(isIncumbent)
+        return (E_PrimalCandidateOutcome::NewIncumbent);
+
+    return (
+        replacesIncumbent ? E_PrimalCandidateOutcome::MoreAccurateIncumbent : E_PrimalCandidateOutcome::AddedToPool);
 }
 
 bool Results::isPrimalSolutionAtArtificialBound()

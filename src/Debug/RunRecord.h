@@ -12,6 +12,7 @@
 
 #include "../Environment.h"
 #include "NLPCallLog.h"
+#include "PrimalCandidateLog.h"
 
 #include <string>
 #include <vector>
@@ -57,6 +58,9 @@ public:
         const MIPSolutionViolations& violations, bool hasViolations, const std::string& description);
     // Writes a fixed-integer NLP call to primalnlp_summary.csv and adds it to the summary of the run
     void addNLPCall(const NLPCall& call) { nlpCallLog.add(call); }
+    // Writes a primal solution candidate to primal_candidates.csv and adds it to the summary of the run. Returns the
+    // number of the candidate in the run.
+    int addPrimalCandidate(const PrimalCandidate& candidate) { return (primalCandidateLog.add(candidate)); }
 
 private:
     std::string processStarted;
@@ -100,6 +104,7 @@ private:
 
     MIPSolutionCheckSummary mipSolutionCheck;
     NLPCallLog nlpCallLog;
+    PrimalCandidateLog primalCandidateLog;
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);

@@ -412,6 +412,7 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     termination.clear();
     mipSolutionCheck = MIPSolutionCheckSummary();
     nlpCallLog.beginRun(runNumber);
+    primalCandidateLog.beginRun(runNumber);
 
     env->output->resetMessageSummary();
 }
@@ -452,6 +453,7 @@ void RunRecord::setDebugDirectory(
     archive = archiveDirectory;
     hasWarnedAboutWriting = false;
     nlpCallLog.setDirectory(debugDirectory);
+    primalCandidateLog.setDirectory(debugDirectory);
 
     write(env);
 }
@@ -532,6 +534,12 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
             { "time", nlpCalls.slowestCallTime }, { "status", nlpCalls.slowestCallStatus } };
     }
 
+    auto& primalCandidates = primalCandidateLog.getSummary();
+    auto primalCandidateSources = nlohmann::ordered_json::object();
+
+    for(auto& [source, count] : primalCandidates.numberOfCandidatesBySource)
+        primalCandidateSources[source] = { { "candidates", count.first }, { "accepted", count.second } };
+
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "problem", problem }, { "solvers", solvers },
@@ -554,6 +562,12 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
                 { "accepted_solutions", nlpCalls.numberOfAcceptedSolutions },
                 { "statuses", nlpCalls.numberOfCallsByStatus }, { "time", nlpCalls.totalTime },
                 { "iterations", nlpCalls.totalIterations }, { "slowest", slowestNLPCall } } },
+        { "primal_candidates",
+            { { "candidates", primalCandidates.numberOfCandidates },
+                { "accepted", primalCandidates.numberOfAcceptedCandidates },
+                { "projected", primalCandidates.numberOfProjectedCandidates },
+                { "rounded", primalCandidates.numberOfRoundedCandidates },
+                { "outcomes", primalCandidates.numberOfCandidatesByOutcome }, { "sources", primalCandidateSources } } },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },
