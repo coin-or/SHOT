@@ -18,8 +18,10 @@
 #include "../src/Solver.h"
 #include "../src/Utilities.h"
 
+#include "../src/MIPSolver/IMIPSolver.h"
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
+#include "../src/Tasks/TaskAddIntegerCuts.h"
 
 #include "MIPSolverTestCommon.h"
 #include "TestSolverCommon.h"
@@ -204,6 +206,72 @@ bool solveWithIntegerCuts(const std::string& filename, double optimalObjective)
 
     return passed;
 }
+// Adds integer cuts that exclude values at the lower bound, in the interior and at the upper bound of two integer
+// variables whose lower bounds are not zero, and requires that the MIP solver finds the optimum of the remaining
+// points. Without the cuts, min y + z with integer y in [1, 3] and z in [-2, 2] has the optimum -1 at (1, -2). The
+// cuts exclude y = 1, z = -2, (2, -1) and (3, -1), so the optimum is 2 at (2, 0) only.
+bool integerCutsAtVariableBounds()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    // Otherwise, the presolve fixes the variables at the optimum, since the objective increases with both
+    solver->updateSetting("Presolve.DualReductions", 0);
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = std::make_shared<Problem>(env);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Integer, 1.0, 3.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Integer, -2.0, 2.0);
+    problem->add({ y, z });
+    auto constraint = std::make_shared<LinearConstraint>("sum", -5.0, SHOT_DBL_MAX);
+    constraint->add(std::make_shared<LinearTerm>(1.0, y));
+    constraint->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(constraint);
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(objective);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return (false);
+
+    env->results->createIteration();
+
+    auto addCut = [&](const VectorInteger& variableIndexes, const VectorInteger& variableValues)
+    {
+        IntegerCut cut;
+        cut.variableIndexes = variableIndexes;
+        cut.variableValues = variableValues;
+        env->dualSolver->addIntegerCut(cut);
+    };
+
+    addCut({ y->getIndex() }, { 1 });
+    addCut({ z->getIndex() }, { -2 });
+    addCut({ y->getIndex(), z->getIndex() }, { 2, -1 });
+    addCut({ y->getIndex(), z->getIndex() }, { 3, -1 });
+
+    TaskAddIntegerCuts(env).run();
+
+    auto backend = env->dualSolver->MIPSolver;
+    backend->setTimeLimit(10.0);
+    backend->setSolutionLimit(2100000000);
+    auto status = backend->solveProblem();
+    auto point = backend->getVariableSolution(0);
+    bool passed = status == E_ProblemSolutionStatus::Optimal && point.size() >= 2
+        && std::abs(point[y->getIndex()] - 2.0) < 1e-6 && std::abs(point[z->getIndex()]) < 1e-6;
+
+    std::cout << "Status " << static_cast<int>(status) << ", objective " << backend->getObjectiveValue();
+
+    if(point.size() >= 2)
+        std::cout << " at (" << point[y->getIndex()] << ", " << point[z->getIndex()] << ")";
+
+    std::cout << '\n';
+
+    return (passed);
+}
 } // namespace
 
 int MIPSolverTest(int argc, char* argv[])
@@ -267,6 +335,10 @@ int MIPSolverTest(int argc, char* argv[])
     case 11:
         std::cout << "Starting test of integer cuts in ex1252a.osil." << std::endl;
         passed = solveWithIntegerCuts("data/ex1252a.osil", 128893.741);
+        break;
+    case 12:
+        std::cout << "Starting test of integer cuts at the bounds of integer variables." << std::endl;
+        passed = integerCutsAtVariableBounds();
         break;
     default:
         passed = false;

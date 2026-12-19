@@ -334,6 +334,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX and Gurobi, an integer cut excludes a value at the lower bound of
+  an integer variable also when that bound is not zero. Before, the cut did
+  not exclude the value for a positive lower bound, and excluded other values
+  for a negative one.
 - In a build without the AMPL interface, writing the AMPL .sol result, e.g.,
   with `getResultsSol()` in SHOTpy, no longer fails with an unknown setting
   `ModelingSystem.AMPL.OptionsHeader` ([#438]).

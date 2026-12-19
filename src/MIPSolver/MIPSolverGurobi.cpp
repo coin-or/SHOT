@@ -591,7 +591,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
             }
             else if(variableValue == VAR->lowerBound)
             {
-                expr += variable;
+                expr += (variable - variableValue);
             }
             else
             {
