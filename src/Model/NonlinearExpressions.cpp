@@ -715,4 +715,95 @@ NonlinearExpressionPtr flattenNestedSumsAndProducts(const NonlinearExpressionPtr
         stack.back().flattenedOperands.push_back(flattened);
     }
 }
+
+bool isStructurallyEqual(const NonlinearExpressionPtr& first, const NonlinearExpressionPtr& second)
+{
+    if(first == second)
+        return (true);
+
+    if(!first || !second || first->getType() != second->getType())
+        return (false);
+
+    if(auto constant = std::dynamic_pointer_cast<ExpressionConstant>(first))
+        return (constant->constant == std::static_pointer_cast<ExpressionConstant>(second)->constant);
+
+    if(auto variable = std::dynamic_pointer_cast<ExpressionVariable>(first))
+        return (variable->variable == std::static_pointer_cast<ExpressionVariable>(second)->variable);
+
+    if(auto signPower = std::dynamic_pointer_cast<ExpressionSignPower>(first))
+    {
+        if(signPower->exponent != std::static_pointer_cast<ExpressionSignPower>(second)->exponent)
+            return (false);
+    }
+
+    if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(first))
+        return (isStructurallyEqual(unary->child, std::static_pointer_cast<ExpressionUnary>(second)->child));
+
+    if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(first))
+    {
+        auto otherBinary = std::static_pointer_cast<ExpressionBinary>(second);
+        return (isStructurallyEqual(binary->firstChild, otherBinary->firstChild)
+            && isStructurallyEqual(binary->secondChild, otherBinary->secondChild));
+    }
+
+    if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(first))
+    {
+        auto otherGeneral = std::dynamic_pointer_cast<ExpressionGeneral>(second);
+
+        if(!otherGeneral || general->children.size() != otherGeneral->children.size())
+            return (false);
+
+        for(size_t i = 0; i < general->children.size(); i++)
+        {
+            if(!isStructurallyEqual(general->children[i], otherGeneral->children[i]))
+                return (false);
+        }
+
+        return (true);
+    }
+
+    return (false);
+}
+
+std::pair<NonlinearExpressionPtr, double> splitConstantFactor(const NonlinearExpressionPtr& expression)
+{
+    NonlinearExpressionPtr remaining = expression;
+    double factor = 1.0;
+
+    while(remaining)
+    {
+        if(auto negation = std::dynamic_pointer_cast<ExpressionNegate>(remaining))
+        {
+            factor = -factor;
+            remaining = negation->child;
+            continue;
+        }
+
+        auto product = std::dynamic_pointer_cast<ExpressionProduct>(remaining);
+
+        if(!product || product->children.size() != 2)
+            break;
+
+        auto first = std::dynamic_pointer_cast<ExpressionConstant>(product->children[0]);
+        auto second = std::dynamic_pointer_cast<ExpressionConstant>(product->children[1]);
+
+        if(first && !second)
+        {
+            factor *= first->constant;
+            remaining = product->children[1];
+        }
+        else if(second && !first)
+        {
+            factor *= second->constant;
+            remaining = product->children[0];
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    return { remaining, factor };
+}
+
 } // namespace SHOT

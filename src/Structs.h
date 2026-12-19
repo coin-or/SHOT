@@ -204,6 +204,9 @@ struct PresolveStep
     // The variables eliminated by substituting them with another variable
     int numberOfSubstitutedVariables = 0;
 
+    // The occurrences of expressions defined by an equality that were replaced by their variables
+    int numberOfReplacedExpressions = 0;
+
     // The constraints added, e.g., by a Presolve callback
     int numberOfAddedConstraints = 0;
     // The linear constraints added by the initial polyhedral outer approximation, and the problems minimizing or
@@ -243,6 +246,7 @@ struct PresolveProblemSummary
     int numberOfRemovedConstraintSides = 0;
     int numberOfTightenedCoefficients = 0;
     int numberOfSubstitutedVariables = 0;
+    int numberOfReplacedExpressions = 0;
     int numberOfRounds = 0;
 
     // The bounds of the objective function after presolve, in the sense of the problem, if presolve has given them

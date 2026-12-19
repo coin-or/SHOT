@@ -3779,6 +3779,7 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("ProportionalVariables", E_PresolveStepType::ProportionalVariables)
         .value("Monotonicity", E_PresolveStepType::Monotonicity)
         .value("Substitution", E_PresolveStepType::Substitution)
+        .value("DefinedExpressions", E_PresolveStepType::DefinedExpressions)
         .value("InitialPOA", E_PresolveStepType::InitialPOA)
         .value("Probing", E_PresolveStepType::Probing);
 
@@ -3810,6 +3811,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "constraint")
         .def_readonly("numberOfSubstitutedVariables", &PresolveStep::numberOfSubstitutedVariables,
             "The number of variables eliminated by substituting them with another variable")
+        .def_readonly("numberOfReplacedExpressions", &PresolveStep::numberOfReplacedExpressions,
+            "The number of occurrences of expressions defined by an equality that were replaced by their variables")
         .def_readonly("numberOfAddedConstraints", &PresolveStep::numberOfAddedConstraints,
             "The number of constraints added, e.g., by a Presolve callback")
         .def_readonly("numberOfAddedLinearizations", &PresolveStep::numberOfAddedLinearizations,
@@ -3840,6 +3843,9 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of big-M coefficients of binary variables tightened, in all rounds")
         .def_readonly("numberOfSubstitutedVariables", &PresolveProblemSummary::numberOfSubstitutedVariables,
             "The number of variables eliminated by substituting them with another variable, in all rounds")
+        .def_readonly("numberOfReplacedExpressions", &PresolveProblemSummary::numberOfReplacedExpressions,
+            "The number of occurrences of expressions defined by an equality that were replaced by their\n"
+            "variables, in all rounds")
         .def_readonly("numberOfRounds", &PresolveProblemSummary::numberOfRounds,
             "The number of rounds of the reductions, 0 if they were not performed")
         .def_readonly("objectiveLowerBound", &PresolveProblemSummary::objectiveLowerBound,

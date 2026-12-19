@@ -52,6 +52,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   - substitutes variables defined by a linear equality with one other variable
     (`Presolve.ProportionalVariables.Use`; [#381]) or by a nonlinear equality
     (`Presolve.Substitution.Use`; [#383]),
+  - replaces an expression defined by an equality, e.g., `t = x*y`, by its
+    variable in the other constraints and the objective, except in convex ones
+    (`Presolve.DefinedExpressions.Use`, off by default),
   - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
     [#382]).
 

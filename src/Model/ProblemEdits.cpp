@@ -701,6 +701,457 @@ namespace
         return (true);
     }
 
+    // The expression h(y) of an equality coefficient * x_k + q * h(y) = c that defines it, as a single quadratic,
+    // monomial or signomial term with the coefficient q, or as a nonlinear expression q * h(y), where q is a constant
+    // factor or a negation of it
+    struct DefinedExpression
+    {
+        QuadraticTermPtr quadraticTerm;
+        MonomialTermPtr monomialTerm;
+        SignomialTermPtr signomialTerm;
+        NonlinearExpressionPtr expression;
+
+        double q = 1.0;
+        double coefficient = 0.0;
+
+        // The side of the equality minus its constant
+        double value = 0.0;
+
+        // A variable of h(y), which each occurrence of h(y) has
+        VariablePtr variable;
+    };
+
+    std::optional<DefinedExpression> getDefinedExpression(
+        const NumericConstraintPtr& definition, const FunctionParts& parts, const VariablePtr& defined)
+    {
+        if(!parts.linearTerms || definition->valueLHS != definition->valueRHS || !std::isfinite(definition->valueRHS)
+            || std::abs(definition->valueRHS) >= SHOT_DBL_MAX)
+            return (std::nullopt);
+
+        DefinedExpression result;
+
+        // x_k is the only variable of the linear terms
+        for(auto& T : *parts.linearTerms)
+        {
+            if(T->variable == defined)
+                result.coefficient += T->coefficient;
+            else if(T->coefficient != 0.0)
+                return (std::nullopt);
+        }
+
+        if(result.coefficient == 0.0 || !std::isfinite(result.coefficient))
+            return (std::nullopt);
+
+        size_t numberOfParts = (parts.quadraticTerms ? parts.quadraticTerms->size() : 0)
+            + (parts.monomialTerms ? parts.monomialTerms->size() : 0)
+            + (parts.signomialTerms ? parts.signomialTerms->size() : 0)
+            + ((parts.nonlinearExpression && *parts.nonlinearExpression) ? 1 : 0);
+
+        if(numberOfParts != 1 || isInNonlinearPart(parts, defined))
+            return (std::nullopt);
+
+        if(parts.quadraticTerms && parts.quadraticTerms->size() == 1)
+        {
+            result.quadraticTerm = (*parts.quadraticTerms)[0];
+            result.q = result.quadraticTerm->coefficient;
+            result.variable = result.quadraticTerm->firstVariable;
+        }
+        else if(parts.monomialTerms && parts.monomialTerms->size() == 1)
+        {
+            result.monomialTerm = (*parts.monomialTerms)[0];
+            result.q = result.monomialTerm->coefficient;
+            result.variable = result.monomialTerm->variables.size() == 0 ? nullptr : result.monomialTerm->variables[0];
+        }
+        else if(parts.signomialTerms && parts.signomialTerms->size() == 1)
+        {
+            result.signomialTerm = (*parts.signomialTerms)[0];
+            result.q = result.signomialTerm->coefficient;
+            result.variable
+                = result.signomialTerm->elements.empty() ? nullptr : result.signomialTerm->elements[0]->variable;
+        }
+        else
+        {
+            std::tie(result.expression, result.q) = splitConstantFactor(*parts.nonlinearExpression);
+            Variables variables;
+            result.expression->appendNonlinearVariables(variables);
+            result.variable = variables.size() == 0 ? nullptr : variables[0];
+        }
+
+        if(!result.variable || result.q == 0.0 || !std::isfinite(result.q))
+            return (std::nullopt);
+
+        result.value = definition->valueRHS - *parts.constant;
+        return (result);
+    }
+
+    // Whether two lists of variables have the same variables, with the same number of occurrences of each
+    bool isSameVariables(const Variables& first, const Variables& second)
+    {
+        if(first.size() != second.size())
+            return (false);
+
+        std::vector<int> firstIndexes, secondIndexes;
+
+        for(auto& V : first)
+            firstIndexes.push_back(V->getIndex());
+
+        for(auto& V : second)
+            secondIndexes.push_back(V->getIndex());
+
+        std::sort(firstIndexes.begin(), firstIndexes.end());
+        std::sort(secondIndexes.begin(), secondIndexes.end());
+        return (firstIndexes == secondIndexes);
+    }
+
+    bool isSameQuadraticTerm(const QuadraticTermPtr& term, const DefinedExpression& defined)
+    {
+        if(!defined.quadraticTerm)
+            return (false);
+
+        auto& D = defined.quadraticTerm;
+        return ((term->firstVariable == D->firstVariable && term->secondVariable == D->secondVariable)
+            || (term->firstVariable == D->secondVariable && term->secondVariable == D->firstVariable));
+    }
+
+    bool isSameMonomialTerm(const MonomialTermPtr& term, const DefinedExpression& defined)
+    {
+        return (defined.monomialTerm && isSameVariables(term->variables, defined.monomialTerm->variables));
+    }
+
+    bool isSameSignomialTerm(const SignomialTermPtr& term, const DefinedExpression& defined)
+    {
+        if(!defined.signomialTerm || term->elements.size() != defined.signomialTerm->elements.size())
+            return (false);
+
+        std::vector<std::pair<int, double>> first, second;
+
+        for(auto& E : term->elements)
+            first.emplace_back(E->variable->getIndex(), E->power);
+
+        for(auto& E : defined.signomialTerm->elements)
+            second.emplace_back(E->variable->getIndex(), E->power);
+
+        std::sort(first.begin(), first.end());
+        std::sort(second.begin(), second.end());
+        return (first == second);
+    }
+
+    // Whether the node of an expression is h(y), also as a product of the variables of a quadratic or monomial term
+    bool isDefinedExpression(const NonlinearExpressionPtr& node, const DefinedExpression& defined)
+    {
+        if(!node)
+            return (false);
+
+        if(defined.expression)
+            return (isStructurallyEqual(node, defined.expression));
+
+        if(defined.signomialTerm)
+            return (false);
+
+        if(auto square = std::dynamic_pointer_cast<ExpressionSquare>(node))
+        {
+            auto base = std::dynamic_pointer_cast<ExpressionVariable>(square->child);
+
+            return (base && defined.quadraticTerm && defined.quadraticTerm->firstVariable == base->variable
+                && defined.quadraticTerm->secondVariable == base->variable);
+        }
+
+        auto product = std::dynamic_pointer_cast<ExpressionProduct>(node);
+
+        if(!product)
+            return (false);
+
+        Variables factors;
+
+        for(auto& child : product->children)
+        {
+            auto factor = std::dynamic_pointer_cast<ExpressionVariable>(child);
+
+            if(!factor)
+                return (false);
+
+            factors.push_back(factor->variable);
+        }
+
+        if(defined.quadraticTerm)
+            return (isSameVariables(
+                factors, Variables({ defined.quadraticTerm->firstVariable, defined.quadraticTerm->secondVariable })));
+
+        return (isSameVariables(factors, defined.monomialTerm->variables));
+    }
+
+    // The multiple m of a term of a sum that is m * h(y), as h(y), -h(y) or a constant times h(y)
+    std::optional<double> getMultipleOfDefinedExpression(
+        const NonlinearExpressionPtr& term, const DefinedExpression& defined)
+    {
+        if(isDefinedExpression(term, defined))
+            return (1.0);
+
+        if(auto negation = std::dynamic_pointer_cast<ExpressionNegate>(term))
+        {
+            if(isDefinedExpression(negation->child, defined))
+                return (-1.0);
+        }
+
+        if(auto product = std::dynamic_pointer_cast<ExpressionProduct>(term); product && product->children.size() == 2)
+        {
+            for(size_t i = 0; i < 2; i++)
+            {
+                auto factor = std::dynamic_pointer_cast<ExpressionConstant>(product->children[i]);
+
+                if(factor && isDefinedExpression(product->children[1 - i], defined))
+                    return (factor->constant);
+            }
+        }
+
+        return (std::nullopt);
+    }
+
+    bool containsDefinedExpression(const NonlinearExpressionPtr& expression, const DefinedExpression& defined)
+    {
+        if(!expression)
+            return (false);
+
+        if(isDefinedExpression(expression, defined))
+            return (true);
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+            return (containsDefinedExpression(node->child, defined));
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            return (containsDefinedExpression(node->firstChild, defined)
+                || containsDefinedExpression(node->secondChild, defined));
+        }
+
+        if(auto node = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            return (std::any_of(node->children.begin(), node->children.end(),
+                [&defined](const NonlinearExpressionPtr& child)
+                { return (containsDefinedExpression(child, defined)); }));
+        }
+
+        return (false);
+    }
+
+    // Replaces each node that is h(y), in place, with a new copy of the replacement, and counts them
+    NonlinearExpressionPtr replaceDefinedExpressionNodes(const NonlinearExpressionPtr& expression,
+        const DefinedExpression& defined, const std::function<NonlinearExpressionPtr()>& createReplacement,
+        int& numberOfReplacements)
+    {
+        if(isDefinedExpression(expression, defined))
+        {
+            numberOfReplacements++;
+            return (createReplacement());
+        }
+
+        if(auto unaryNode = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        {
+            unaryNode->child
+                = replaceDefinedExpressionNodes(unaryNode->child, defined, createReplacement, numberOfReplacements);
+        }
+        else if(auto binaryNode = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        {
+            binaryNode->firstChild = replaceDefinedExpressionNodes(
+                binaryNode->firstChild, defined, createReplacement, numberOfReplacements);
+            binaryNode->secondChild = replaceDefinedExpressionNodes(
+                binaryNode->secondChild, defined, createReplacement, numberOfReplacements);
+        }
+        else if(auto generalNode = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        {
+            for(auto& child : generalNode->children)
+                child = replaceDefinedExpressionNodes(child, defined, createReplacement, numberOfReplacements);
+        }
+
+        return (expression);
+    }
+
+    // Replaces h(y) with (c - coefficient * x_k) / q in the function: as linear terms where m * h(y) is a term of the
+    // function, and inside its nonlinear expression. Returns the number of occurrences replaced, and sets
+    // isExpressionChanged if the nonlinear expression has changed.
+    int replaceDefinedExpressionInFunction(FunctionParts& parts, const DefinedExpression& defined,
+        const VariablePtr& definedVariable, bool& isExpressionChanged)
+    {
+        int numberOfReplacements = 0;
+
+        // The sum of the multiples m of the term q * h(y) of the definition that are replaced
+        double multiple = 0.0;
+
+        // A quadratic term is kept in a convex or concave quadratic form, e.g., x*y in x^2 + 2*x*y + y^2, since the
+        // remaining terms would be nonconvex, and the form can be convex in one direction of an equality
+        bool isQuadraticFormKept = false;
+
+        if(parts.quadraticTerms && defined.quadraticTerm
+            && std::any_of(parts.quadraticTerms->begin(), parts.quadraticTerms->end(),
+                [&defined](const QuadraticTermPtr& term) { return (isSameQuadraticTerm(term, defined)); }))
+        {
+            parts.quadraticTerms->invalidateProperties();
+            auto convexity = parts.quadraticTerms->getConvexity();
+            isQuadraticFormKept = convexity == E_Convexity::Convex || convexity == E_Convexity::Concave;
+        }
+
+        if(parts.quadraticTerms && defined.quadraticTerm && !isQuadraticFormKept)
+        {
+            for(auto it = parts.quadraticTerms->begin(); it != parts.quadraticTerms->end();)
+            {
+                if(!isSameQuadraticTerm(*it, defined))
+                {
+                    ++it;
+                    continue;
+                }
+
+                multiple += (*it)->coefficient / defined.q;
+                it = parts.quadraticTerms->erase(it);
+                numberOfReplacements++;
+            }
+
+            parts.quadraticTerms->invalidateProperties();
+        }
+
+        if(parts.monomialTerms && defined.monomialTerm)
+        {
+            for(auto it = parts.monomialTerms->begin(); it != parts.monomialTerms->end();)
+            {
+                if(!isSameMonomialTerm(*it, defined))
+                {
+                    ++it;
+                    continue;
+                }
+
+                multiple += (*it)->coefficient / defined.q;
+                it = parts.monomialTerms->erase(it);
+                numberOfReplacements++;
+            }
+        }
+
+        if(parts.signomialTerms && defined.signomialTerm)
+        {
+            for(auto it = parts.signomialTerms->begin(); it != parts.signomialTerms->end();)
+            {
+                if(!isSameSignomialTerm(*it, defined))
+                {
+                    ++it;
+                    continue;
+                }
+
+                multiple += (*it)->coefficient / defined.q;
+                it = parts.signomialTerms->erase(it);
+                numberOfReplacements++;
+            }
+        }
+
+        // A node of an expression is h(y) itself, also for a quadratic or monomial term, so a node m * h(y) is m / q
+        // times the term q * h(y) of the definition
+        if(parts.nonlinearExpression && *parts.nonlinearExpression)
+        {
+            auto& expression = *parts.nonlinearExpression;
+            auto sum = std::dynamic_pointer_cast<ExpressionSum>(expression);
+            bool isTerm = getMultipleOfDefinedExpression(expression, defined).has_value();
+
+            if(!isTerm && sum)
+            {
+                isTerm = std::any_of(sum->children.begin(), sum->children.end(),
+                    [&defined](const NonlinearExpressionPtr& child)
+                    { return (getMultipleOfDefinedExpression(child, defined).has_value()); });
+            }
+
+            bool isInside = containsDefinedExpression(expression, defined);
+
+            if(isTerm || isInside)
+            {
+                // The nodes of the expression can be shared with other functions, so a copy is changed
+                expression = copyNonlinearExpression(expression.get(), nullptr, true);
+                isExpressionChanged = true;
+
+                if(auto termMultiple = getMultipleOfDefinedExpression(expression, defined))
+                {
+                    multiple += *termMultiple / defined.q;
+                    expression = nullptr;
+                    numberOfReplacements++;
+                }
+                else if(auto copiedSum = std::dynamic_pointer_cast<ExpressionSum>(expression))
+                {
+                    NonlinearExpressions remaining;
+
+                    for(auto& child : copiedSum->children)
+                    {
+                        if(auto childMultiple = getMultipleOfDefinedExpression(child, defined))
+                        {
+                            multiple += *childMultiple / defined.q;
+                            numberOfReplacements++;
+                        }
+                        else
+                        {
+                            remaining.add(child);
+                        }
+                    }
+
+                    if(remaining.size() == 0)
+                        expression = nullptr;
+                    else if(remaining.size() == 1)
+                        expression = remaining[0];
+                    else
+                        copiedSum->children = remaining;
+                }
+
+                if(expression)
+                {
+                    // h(y) = c / q - coefficient / q * x_k
+                    double factor = -defined.coefficient / defined.q;
+                    double offset = defined.value / defined.q;
+
+                    auto createReplacement = [&]() -> NonlinearExpressionPtr
+                    {
+                        NonlinearExpressionPtr replacement = std::make_shared<ExpressionVariable>(definedVariable);
+
+                        if(factor != 1.0)
+                            replacement = std::make_shared<ExpressionProduct>(
+                                std::make_shared<ExpressionConstant>(factor), replacement);
+
+                        if(offset != 0.0)
+                            replacement = std::make_shared<ExpressionSum>(
+                                replacement, std::make_shared<ExpressionConstant>(offset));
+
+                        return (replacement);
+                    };
+
+                    expression
+                        = replaceDefinedExpressionNodes(expression, defined, createReplacement, numberOfReplacements);
+                }
+            }
+        }
+
+        if(numberOfReplacements == 0)
+            return (0);
+
+        // m * q * h(y) = m * c - m * coefficient * x_k
+        if(multiple != 0.0)
+        {
+            *parts.constant += multiple * defined.value;
+
+            LinearTerms addedLinearTerms;
+            addedLinearTerms.add(std::make_shared<LinearTerm>(-multiple * defined.coefficient, definedVariable));
+            parts.linearTerms->add(addedLinearTerms);
+
+            parts.linearTerms->erase(std::remove_if(parts.linearTerms->begin(), parts.linearTerms->end(),
+                                         [](const LinearTermPtr& T) { return (T->coefficient == 0.0); }),
+                parts.linearTerms->end());
+        }
+
+        parts.linearTerms->invalidateProperties();
+
+        if(parts.quadraticTerms)
+            parts.quadraticTerms->invalidateProperties();
+
+        if(parts.monomialTerms)
+            parts.monomialTerms->invalidateProperties();
+
+        if(parts.signomialTerms)
+            parts.signomialTerms->invalidateProperties();
+
+        return (numberOfReplacements);
+    }
+
 } // namespace
 
 void Problem::convertConstraintsWithoutNonlinearTerms()
@@ -1960,6 +2411,96 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             status = isContradiction ? E_PresolveEditStatus::Infeasible : E_PresolveEditStatus::Applied;
             break;
         }
+        case E_PresolveEditType::ReplaceDefinedExpression:
+        {
+            auto& defining = edit.constraint;
+
+            if(!isValidVariable(edit.variableIndex) || isEliminated(edit.variableIndex) || !isInProblem(defining)
+                || defining->properties.hasNonalgebraicPart
+                || defining->properties.userFunctionConvexity != E_Convexity::NotSet)
+                break;
+
+            // The definition as it is now, since an earlier edit can have replaced an expression in it
+            auto& definedVariable = allVariables[edit.variableIndex];
+            auto defined = getDefinedExpression(defining, getParts(defining), definedVariable);
+
+            if(!defined)
+                break;
+
+            int numberOfReplacements = 0;
+            bool isProtected = false;
+            std::vector<size_t> changedFunctions;
+
+            // Each occurrence of h(y) has its variable
+            for(size_t index : getFunctionsOfVariable(defined->variable))
+            {
+                auto& [constraint, F] = indexedFunctions[index];
+
+                if(constraint == defining || F.hasNonalgebraicPart || F.userFunctionConvexity != E_Convexity::NotSet
+                    || !F.linearTerms)
+                    continue;
+
+                if(F.isPresolveProtected)
+                {
+                    isProtected = true;
+                    continue;
+                }
+
+                // Replacing h(y) by an affine expression can make a function that SHOT classifies as convex nonconvex,
+                // e.g., sqrt(y^2) or x^2 + y^2 - 2*x*y without x*y, so functions classified as convex are kept
+                bool isConvex = false;
+
+                if(constraint)
+                {
+                    isConvex = constraint->properties.convexity == E_Convexity::Linear
+                        || constraint->properties.convexity == E_Convexity::Convex;
+                }
+                else
+                {
+                    auto convexity = objectiveFunction->properties.convexity;
+                    bool isMaximize = objectiveFunction->direction == E_ObjectiveFunctionDirection::Maximize;
+
+                    isConvex = convexity == E_Convexity::Linear
+                        || convexity == (isMaximize ? E_Convexity::Concave : E_Convexity::Convex);
+                }
+
+                if(isConvex)
+                    continue;
+
+                int replaced = replaceDefinedExpressionInFunction(F, *defined, definedVariable, isExpressionChanged);
+
+                if(replaced == 0)
+                    continue;
+
+                numberOfReplacements += replaced;
+                changedFunctions.push_back(index);
+
+                if(constraint)
+                    constraint->takeOwnership(shared_from_this());
+                else
+                    objectiveFunction->takeOwnership(shared_from_this());
+
+                auto& functionsOfVariable = functionsOf(definedVariable);
+
+                if(std::find(functionsOfVariable.begin(), functionsOfVariable.end(), index)
+                    == functionsOfVariable.end())
+                    functionsOfVariable.push_back(index);
+            }
+
+            if(numberOfReplacements == 0)
+            {
+                status = isProtected ? E_PresolveEditStatus::Protected : E_PresolveEditStatus::Unchanged;
+                break;
+            }
+
+            // E.g., a second equality with the same expression for the same variable is left without variables
+            bool isContradiction = removeConstantConstraints(changedFunctions, nullptr);
+
+            result.numberOfReplacedExpressions += numberOfReplacements;
+            isStructureChanged = true;
+            status = isContradiction ? E_PresolveEditStatus::Infeasible : E_PresolveEditStatus::Applied;
+            break;
+        }
         }
 
         result.statuses[i] = status;
@@ -2014,10 +2555,11 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     }
 
     // A constraint without quadratic, monomial and signomial terms is linear, and is replaced by a linear constraint,
-    // as the lists of constraints of each kind assume. The terms can be removed by folding, and by a substitution whose
-    // terms cancel those of the representative, e.g., x * z - y * z with x = y. One with a nonlinear expression is
-    // converted when the expressions are simplified below.
-    if(result.numberOfFoldedVariables > 0 || result.numberOfSubstitutedVariables > 0)
+    // as the lists of constraints of each kind assume. The terms can be removed by folding, by replacing expressions,
+    // and by a substitution whose terms cancel those of the representative, e.g., x * z - y * z with x = y. One with a
+    // nonlinear expression is converted when the expressions are simplified below.
+    if(result.numberOfFoldedVariables > 0 || result.numberOfSubstitutedVariables > 0
+        || result.numberOfReplacedExpressions > 0)
         convertConstraintsWithoutNonlinearTerms();
 
     // The same update as when the problem was finalized. The expressions are only simplified if they have changed,

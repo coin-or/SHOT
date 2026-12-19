@@ -581,6 +581,18 @@ void Solver::initializeSettings()
         "definition into each constraint and objective with the variable",
         0.0, SHOT_DBL_MAX);
 
+    // Presolve: defined expressions
+
+    env->settings->createSettingGroup("Presolve", "DefinedExpressions", "Defined expressions",
+        "An expression defined by an equality with one linear term, e.g., x_7 = x_3 * x_4, is replaced by the variable "
+        "of the equality where it also occurs in another constraint or the objective of the presolved problem, e.g., "
+        "x_3 * x_4 + x_1 <= 10 becomes x_7 + x_1 <= 10. The equality is kept, so the feasible set is unchanged. A "
+        "convex constraint or objective is kept, as is a quadratic term in a convex or concave quadratic form.");
+
+    env->settings->createSetting("Presolve.DefinedExpressions.Use", false,
+        "Replace expressions defined by an equality with their variables in the other constraints and the objective "
+        "of the presolved problem");
+
     // Presolve: tolerances
 
     env->settings->createSettingGroup("Presolve", "Tolerance", "Tolerances",

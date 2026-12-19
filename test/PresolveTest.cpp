@@ -1602,6 +1602,7 @@ bool presolveReductionsTest()
         solver->updateSetting("Presolve.ProportionalVariables.Use", useReductions);
         solver->updateSetting("Presolve.Monotonicity.Use", useReductions);
         solver->updateSetting("Presolve.Substitution.Use", useReductions);
+        solver->updateSetting("Presolve.DefinedExpressions.Use", useReductions);
         // Bounds from optimality-based bound tightening depend on the LP solver, and those from probing would remove
         // more constraints
         solver->updateSetting("Presolve.OptimalityBased.Use", false);
@@ -2660,6 +2661,257 @@ bool presolveDefinitionSubstitutionTest()
 namespace
 {
 
+// A model with expressions defined by equalities, which share the variables x, y and z:
+//   min -x - 2 * y + z + 0.1 * t3 + 0.5 * x * y
+//   d1: t1 - x * y = 0                 x * y is replaced in c1, d3 and the objective, but not in c6
+//   d2: t2 - y * z = 0                 y * z is replaced in c1
+//   d3: 3 * t3 - x * y = 0             the same expression as d1, so it becomes 3 * t3 - t1 = 0
+//   d4: t4 - exp(x) = 0                exp(x) is replaced in c3, but not in c2 and c4
+//   c1: 2 * x * y + y * z <= 4         becomes 2 * t1 + t2 <= 4
+//   c2: exp(x) + z^2 <= 5              convex, which is kept
+//   c3: sin(exp(x)) + y >= 0.5         nonconvex, with exp(x) inside, which becomes sin(t4) + y >= 0.5
+//   c4: exp(exp(x)) <= 20              convex, which is kept
+//   c6: x^2 + 2 * x * y + y^2 + z^2 = 3
+//                                      nonconvex, but x * y is kept in the convex quadratic form
+// The defined variables are in nonlinear terms, so that substitution does not eliminate them
+ProblemPtr createDefinedExpressionModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "definedexpressions";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 2.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 2.0);
+    auto t1 = std::make_shared<Variable>("t1", E_VariableType::Real, -1e50, 1e50);
+    auto t2 = std::make_shared<Variable>("t2", E_VariableType::Real, -1e50, 1e50);
+    auto t3 = std::make_shared<Variable>("t3", E_VariableType::Real, -1e50, 1e50);
+    auto t4 = std::make_shared<Variable>("t4", E_VariableType::Real, -1e50, 1e50);
+    problem->add(Variables { x, y, z, t1, t2, t3, t4 });
+
+    auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-2.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    objective->add(std::make_shared<LinearTerm>(0.1, t3));
+    objective->add(std::make_shared<QuadraticTerm>(0.5, x, y));
+    problem->add(objective);
+
+    auto addDefinition = [&](const std::string& name, double coefficient, const VariablePtr& defined,
+                             const VariablePtr& first, const VariablePtr& second)
+    {
+        auto C = std::make_shared<QuadraticConstraint>(name, 0.0, 0.0);
+        C->add(std::make_shared<LinearTerm>(coefficient, defined));
+        C->add(std::make_shared<QuadraticTerm>(-1.0, first, second));
+        problem->add(C);
+    };
+
+    addDefinition("d1", 1.0, t1, x, y);
+    addDefinition("d2", 1.0, t2, y, z);
+    addDefinition("d3", 3.0, t3, x, y);
+
+    auto createExp = [&]() { return (std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x))); };
+
+    auto d4 = std::make_shared<NonlinearConstraint>("d4", 0.0, 0.0);
+    d4->add(std::make_shared<LinearTerm>(1.0, t4));
+    d4->add(std::make_shared<ExpressionNegate>(createExp()));
+    problem->add(d4);
+
+    auto c1 = std::make_shared<QuadraticConstraint>("c1", SHOT_DBL_MIN, 4.0);
+    c1->add(std::make_shared<QuadraticTerm>(2.0, x, y));
+    c1->add(std::make_shared<QuadraticTerm>(1.0, y, z));
+    problem->add(c1);
+
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", SHOT_DBL_MIN, 5.0);
+    c2->add(std::make_shared<QuadraticTerm>(1.0, z, z));
+    c2->add(createExp());
+    problem->add(c2);
+
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", 0.5, SHOT_DBL_MAX);
+    c3->add(std::make_shared<LinearTerm>(1.0, y));
+    c3->add(std::make_shared<ExpressionSin>(createExp()));
+    problem->add(c3);
+
+    auto c4 = std::make_shared<NonlinearConstraint>("c4", SHOT_DBL_MIN, 20.0);
+    c4->add(std::make_shared<ExpressionExp>(createExp()));
+    problem->add(c4);
+
+    // The defined variables are also in nonlinear terms
+    auto c5 = std::make_shared<QuadraticConstraint>("c5", SHOT_DBL_MIN, 30.0);
+    c5->add(std::make_shared<QuadraticTerm>(1.0, t1, t2));
+    c5->add(std::make_shared<QuadraticTerm>(1.0, t3, t4));
+    problem->add(c5);
+
+    auto c6 = std::make_shared<QuadraticConstraint>("c6", 3.0, 3.0);
+    c6->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    c6->add(std::make_shared<QuadraticTerm>(2.0, x, y));
+    c6->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    c6->add(std::make_shared<QuadraticTerm>(1.0, z, z));
+    problem->add(c6);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+// Whether the nonlinear expression of a constraint has the variable
+bool hasVariableInExpression(const NumericConstraintPtr& constraint, const std::string& name)
+{
+    auto nonlinear = std::dynamic_pointer_cast<NonlinearConstraint>(constraint);
+
+    if(!nonlinear || !nonlinear->nonlinearExpression)
+        return (false);
+
+    Variables variables;
+    nonlinear->nonlinearExpression->appendNonlinearVariables(variables);
+
+    return (
+        std::any_of(variables.begin(), variables.end(), [&name](const VariablePtr& V) { return (V->name == name); }));
+}
+
+} // namespace
+
+// Expressions defined by an equality are replaced by their variables in the other constraints and the objective, also
+// when several equalities define them or the definition has a constant factor, but not in a convex constraint or a
+// convex quadratic form. The solution is the same as without the replacements.
+bool presolveDefinedExpressionsTest()
+{
+    bool passed = true;
+    using S = E_PresolveEditStatus;
+
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createDefinedExpressionModel(env);
+        auto copy = problem->createPresolveCopy();
+
+        auto result = copy->applyPresolveEdits({
+            PresolveEdit::replaceDefinedExpression(3, getConstraint(copy, "d1")), // x * y in c1, d3 and the objective
+            PresolveEdit::replaceDefinedExpression(4, getConstraint(copy, "d2")), // y * z in c1
+            PresolveEdit::replaceDefinedExpression(6, getConstraint(copy, "d4")), // exp(x) in c3
+            PresolveEdit::replaceDefinedExpression(0, getConstraint(copy, "c1")), // c1 does not define x
+            PresolveEdit::replaceDefinedExpression(3, getConstraint(copy, "d1")) // x * y is no longer elsewhere
+        });
+
+        passed = hasStatuses(result, { S::Applied, S::Applied, S::Applied, S::Rejected, S::Unchanged },
+                     "replacing defined expressions")
+            && passed;
+
+        if(result.numberOfReplacedExpressions != 5)
+        {
+            std::cout << "  " << result.numberOfReplacedExpressions << " expressions are replaced instead of 5.\n";
+            passed = false;
+        }
+
+        auto c1 = getConstraint(copy, "c1");
+        auto c2 = std::dynamic_pointer_cast<NonlinearConstraint>(getConstraint(copy, "c2"));
+        auto d3 = getConstraint(copy, "d3");
+        auto objective = std::dynamic_pointer_cast<QuadraticObjectiveFunction>(copy->objectiveFunction);
+
+        bool isLinear = std::dynamic_pointer_cast<QuadraticConstraint>(c1) == nullptr
+            && std::dynamic_pointer_cast<QuadraticConstraint>(d3) == nullptr;
+
+        if(!c1 || !d3 || !isLinear || getLinearCoefficient(c1, copy->allVariables[3]) != 2.0
+            || getLinearCoefficient(c1, copy->allVariables[4]) != 1.0
+            || getLinearCoefficient(d3, copy->allVariables[3]) != -1.0
+            || getLinearCoefficient(d3, copy->allVariables[5]) != 3.0 || !getConstraint(copy, "d1")
+            || !getConstraint(copy, "d2"))
+        {
+            std::cout << "  c1 and d3 are not the linear 2 * t1 + t2 <= 4 and 3 * t3 - t1 = 0:\n" << *copy << '\n';
+            passed = false;
+        }
+
+        if(!objective || objective->quadraticTerms.size() != 0)
+        {
+            std::cout << "  The objective still has x * y.\n";
+            passed = false;
+        }
+
+        if(!c2 || !hasVariableInExpression(c2, "x") || getLinearCoefficient(c2, copy->allVariables[6]) != 0.0
+            || !hasVariableInExpression(getConstraint(copy, "c3"), "t4")
+            || hasVariableInExpression(getConstraint(copy, "c3"), "x")
+            || !hasVariableInExpression(getConstraint(copy, "c4"), "x")
+            || hasVariableInExpression(getConstraint(copy, "c4"), "t4"))
+        {
+            std::cout << "  exp(x) is not replaced in c3 only:\n" << *copy << '\n';
+            passed = false;
+        }
+
+        auto c6 = std::dynamic_pointer_cast<QuadraticConstraint>(getConstraint(copy, "c6"));
+
+        if(!c6 || c6->quadraticTerms.size() != 4 || getLinearCoefficient(c6, copy->allVariables[3]) != 0.0)
+        {
+            std::cout << "  x * y is replaced in the convex quadratic form of c6:\n" << *copy << '\n';
+            passed = false;
+        }
+    }
+
+    // The replacements in presolve, with and without them
+    VectorDouble objectiveValues;
+
+    for(bool useDefinedExpressions : { true, false })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.DefinedExpressions.Use", useDefinedExpressions);
+        // The problem is nonconvex, so that the runs are only compared once the gaps are closed
+        solver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+
+        auto problem = createDefinedExpressionModel(env);
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << "  The problem could not be set.\n";
+            return (false);
+        }
+
+        std::string run = useDefinedExpressions ? "with the replacements" : "without the replacements";
+        int numberOfReplaced = solver->getPresolveSummary().originalProblem.numberOfReplacedExpressions;
+
+        if((numberOfReplaced > 0) != useDefinedExpressions)
+        {
+            std::cout << "  " << numberOfReplaced << " expressions are replaced in presolve (" << run << ").\n";
+            passed = false;
+        }
+
+        if(!solver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved (" << run << ").\n";
+            return (false);
+        }
+
+        auto solution = solver->getPrimalSolution();
+        auto& point = solution.point;
+        double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+
+        if(point.size() < 7 || std::abs(point[3] - point[0] * point[1]) > tolerance
+            || std::abs(point[6] - std::exp(point[0])) > tolerance)
+        {
+            std::cout << "  The solution does not fulfil the definitions (" << run << ").\n";
+            passed = false;
+        }
+
+        objectiveValues.push_back(solution.objValue);
+    }
+
+    if(hasExternalNLPSolver() && objectiveValues.size() == 2
+        && std::abs(objectiveValues[0] - objectiveValues[1]) > 1e-4)
+    {
+        std::cout << "  The objective value is " << objectiveValues[0] << " with the replacements and "
+                  << objectiveValues[1] << " without.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
+namespace
+{
+
 // min t1 + 2 t2 - t3 + t4 + t5 with one-sided definitions of the variables of the objective that share x:
 // - e1: x^2 + y^2 - t1 <= 0 and e2: t2 - (x + y)^2 >= 1, which define t1 and t2 from above and below,
 // - e3: x * y - t3 <= 0, a lower bound of t3, which the objective moves up,
@@ -3674,6 +3926,10 @@ int PresolveTest(int argc, char* argv[])
     case 19:
         std::cout << "Starting test of quadratic terms that cancel in a substitution:\n";
         passed = presolveCancellingTermsTest();
+        break;
+    case 20:
+        std::cout << "Starting test of replacing expressions defined by equalities:\n";
+        passed = presolveDefinedExpressionsTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
