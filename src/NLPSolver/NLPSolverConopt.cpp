@@ -871,6 +871,7 @@ E_NLPSolutionStatus NLPSolverConopt::solveProblemInstance()
                 env->output->outputDebug(" CONOPT demo mode.");
         }
         int rc = solver.solve();
+        numberOfIterations = solver.iterations();
         if(rc)
         {
             if((rc == 3 || rc == 110) && !warnedLicense)

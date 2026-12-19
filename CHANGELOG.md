@@ -57,6 +57,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   bounds, integrality, rows, SOS constraints, integer cuts and the reported
   objective value. Violations give warnings, and the run record in
   `summary.json` has the largest violations ([#443]).
+- Debug runs write every fixed-integer NLP call to `primalnlp_summary.csv`:
+  the candidate, the problem, the solver and its start, the fixed values,
+  the status, objective, largest violation, iterations and time, the retry it
+  repeats and whether the solution was accepted. The run record summarizes the
+  calls in `nlp_calls`.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a

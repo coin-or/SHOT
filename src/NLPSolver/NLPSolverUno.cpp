@@ -780,6 +780,7 @@ E_NLPSolutionStatus NLPSolverUno::solveProblemInstance()
                 1e-5));
 
         uno_optimize(unoSolver, unoModel);
+        numberOfIterations = static_cast<int>(uno_get_number_iterations(unoSolver));
 
         // Uno's last message may not end in a newline, so make sure it is not left sitting in the buffer
         flushLoggerOutput();

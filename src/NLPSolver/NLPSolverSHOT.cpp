@@ -273,8 +273,13 @@ E_NLPSolutionStatus NLPSolverSHOT::solveProblemInstance()
     solver->getEnvironment()->timing->restartTimer("Total");
     solver->getEnvironment()->results->boundHistory.clear();
 
+    // The nested solver keeps the iterations of its earlier solves
+    int iterationsBefore = solver->getEnvironment()->results->getNumberOfIterations();
+
     if(!solver->solveProblem())
         return E_NLPSolutionStatus::Error;
+
+    numberOfIterations = solver->getEnvironment()->results->getNumberOfIterations() - iterationsBefore;
 
     solver->getEnvironment()->report->outputSolutionReport();
 

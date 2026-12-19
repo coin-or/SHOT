@@ -17,6 +17,8 @@
 #include <fstream>
 #include <utility>
 
+#include "IpSolveStatistics.hpp"
+
 #if IPOPT_VERSION_MAJOR > 3 || (IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14)
 #include "IpLibraryLoader.hpp"
 #include "IpLinearSolvers.h"
@@ -930,6 +932,9 @@ E_NLPSolutionStatus NLPSolverIpoptBase::solveProblemInstance()
         {
             ipoptStatus = ipoptApplication->ReOptimizeTNLP(ipoptProblem);
         }
+
+        if(auto statistics = ipoptApplication->Statistics(); Ipopt::IsValid(statistics))
+            numberOfIterations = statistics->IterationCount();
 
         switch(ipoptStatus)
         {

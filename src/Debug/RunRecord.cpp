@@ -411,6 +411,7 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     exception.clear();
     termination.clear();
     mipSolutionCheck = MIPSolutionCheckSummary();
+    nlpCallLog.beginRun(runNumber);
 
     env->output->resetMessageSummary();
 }
@@ -450,6 +451,7 @@ void RunRecord::setDebugDirectory(
     directory = debugDirectory;
     archive = archiveDirectory;
     hasWarnedAboutWriting = false;
+    nlpCallLog.setDirectory(debugDirectory);
 
     write(env);
 }
@@ -520,6 +522,15 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
     }
 
     auto& messages = env->output->getMessageSummary();
+    auto& nlpCalls = nlpCallLog.getSummary();
+
+    nlohmann::ordered_json slowestNLPCall = nullptr;
+
+    if(nlpCalls.numberOfCalls > 0)
+    {
+        slowestNLPCall = { { "call", nlpCalls.slowestCall }, { "iteration", nlpCalls.slowestCallIteration },
+            { "time", nlpCalls.slowestCallTime }, { "status", nlpCalls.slowestCallStatus } };
+    }
 
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
@@ -538,6 +549,11 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
                 { "largest_number_of_unchecked_rows", mipSolutionCheck.largestNumberOfUncheckedRows },
                 { "unchecked_objectives", mipSolutionCheck.numberOfUncheckedObjectives },
                 { "first_violations", mipSolutionCheck.firstViolations } } },
+        { "nlp_calls",
+            { { "calls", nlpCalls.numberOfCalls }, { "retries", nlpCalls.numberOfRetries },
+                { "accepted_solutions", nlpCalls.numberOfAcceptedSolutions },
+                { "statuses", nlpCalls.numberOfCallsByStatus }, { "time", nlpCalls.totalTime },
+                { "iterations", nlpCalls.totalIterations }, { "slowest", slowestNLPCall } } },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },

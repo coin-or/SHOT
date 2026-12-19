@@ -11,6 +11,7 @@
 #include "TaskSelectPrimalCandidatesFromNLP.h"
 
 #include "../DualSolver.h"
+#include "../Debug/RunRecord.h"
 #include "../MIPSolver/IMIPSolver.h"
 #include "../Output.h"
 #include "../PrimalSolver.h"
@@ -45,6 +46,9 @@
 #endif
 
 #include "../NLPSolver/NLPSolverSHOT.h"
+
+#include <algorithm>
+#include <chrono>
 
 namespace SHOT
 {
@@ -358,6 +362,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
     int counter = 0;
 
+    // In debug mode, each NLP call is written to primalnlp_summary.csv and summarized in the run record
+    bool isCallRecorded = env->runRecord && env->settings->getSetting<bool>("Output.Debug.Enable");
+
     for(auto& CAND : candidates)
     {
         // This task can process several candidates in one SHOT iteration. Stop before starting another NLP once
@@ -465,8 +472,56 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
         NLPSolver->setTimeLimit(timeLimit);
 
-        solvestatus = NLPSolver->solveProblem();
-        env->solutionStatistics.numberOfProblemsFixedNLP++;
+        // The calls of this candidate, which are recorded when their source and the acceptance of the solution are
+        // known
+        std::vector<NLPCall> calls;
+
+        auto solveAndRecord = [&](bool isWarmStarted, int retryOf)
+        {
+            auto started = std::chrono::steady_clock::now();
+            auto status = NLPSolver->solveProblem();
+            std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+
+            env->solutionStatistics.numberOfProblemsFixedNLP++;
+
+            if(!isCallRecorded)
+                return (status);
+
+            NLPCall call;
+            call.call = env->solutionStatistics.numberOfProblemsFixedNLP;
+            call.iteration = currIter->iterationNumber;
+            call.candidate = counter + 1;
+            call.numberOfCandidates = static_cast<int>(candidates.size());
+            call.problem = sourceIsReformulatedProblem ? "reformulated" : "original";
+            call.solver = env->results->usedPrimalNLPSolverDescription;
+            call.start = isWarmStarted ? "candidate" : "discrete";
+            call.numberOfFixedVariables = static_cast<int>(fixedVariableIndexes.size());
+            call.fixedValuesHash = NLPCallLog::hashFixedValues(fixedVariableIndexes, fixedVariableValues);
+            call.status = status;
+            call.iterations = NLPSolver->getNumberOfIterations();
+            call.time = elapsed.count();
+            call.retryOf = retryOf;
+
+            // The solution, if any, before the variables are unfixed
+            auto solution = NLPSolver->getSolution();
+
+            if(solution.size() >= static_cast<size_t>(sourceProblem->properties.numberOfVariables) && !solution.empty())
+            {
+                call.objectiveValue = NLPSolver->getObjectiveValue();
+                call.maximumViolation = 0.0;
+
+                if(auto mostDeviating = sourceProblem->getMostDeviatingNumericConstraint(solution))
+                {
+                    call.maximumViolation = std::max(0.0, mostDeviating->normalizedValue);
+                    call.maximumViolationConstraint = mostDeviating->constraint->name;
+                }
+            }
+
+            calls.push_back(call);
+            return (status);
+        };
+
+        solvestatus = solveAndRecord(useContinuousWarmstart, 0);
 
         // The continuous values of a MIP solution can be far from where the NLP solver is able to converge, e.g., at
         // the artificial bounds of unbounded variables, so a failure is retried with only the discrete variables in
@@ -480,8 +535,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             NLPSolver->clearStartingPoint();
             NLPSolver->setStartingPoint(fixedVariableIndexes, fixedVariableValues);
 
-            solvestatus = NLPSolver->solveProblem();
-            env->solutionStatistics.numberOfProblemsFixedNLP++;
+            solvestatus = solveAndRecord(false, env->solutionStatistics.numberOfProblemsFixedNLP);
         }
 
         NLPSolver->unfixVariables();
@@ -589,6 +643,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             bool isAccepted = env->primalSolver->addPrimalSolutionCandidate(
                 variableSolution, E_PrimalSolutionSource::NLPFixedIntegers, currIter->iterationNumber);
 
+            if(!calls.empty())
+                calls.back().isAccepted = isAccepted;
+
             if(sourceProblem->properties.numberOfNonlinearConstraints > 0
                 || sourceProblem->properties.numberOfQuadraticConstraints > 0)
             {
@@ -694,6 +751,13 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                     env->results->getAbsoluteGlobalObjectiveGap(), env->results->getRelativeGlobalObjectiveGap(), NAN,
                     -1, NAN, E_IterationLineType::PrimalNLP);
             }
+        }
+
+        // The source without the problem, which has a column of its own
+        for(auto& call : calls)
+        {
+            call.source = sourceDesc.substr(0, sourceDesc.rfind('-'));
+            env->runRecord->addNLPCall(call);
         }
 
         // The exhaustive search is not a call of the fixed-integer strategy, so it does not change when this is called

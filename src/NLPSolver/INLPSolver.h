@@ -55,9 +55,13 @@ public:
 
     virtual std::string getSolverDescription() = 0;
 
+    // The number of iterations of the last solve, or -1 if the solver does not give it
+    int getNumberOfIterations() const { return (numberOfIterations); }
+
 protected:
     virtual E_NLPSolutionStatus solveProblemInstance() = 0;
 
     double timeLimit = SHOT_DBL_MAX;
+    int numberOfIterations = -1;
 };
 } // namespace SHOT

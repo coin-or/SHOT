@@ -207,6 +207,10 @@ written.
   - `messages`: the numbers of warnings and errors, with the first five of each;
   - `mip_solution_check`: the result of [the check of the MIP
     solutions](#check-the-mip-solutions);
+  - `nlp_calls`: the fixed-integer NLP calls of the run (see
+    `primalnlp_summary.csv`): their number, the retries, the accepted
+    solutions, the number of calls with each status, the total time and
+    iterations, and the slowest call;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -311,6 +315,7 @@ most dev. constraint ([index]: value)	[40]: 3.469446951953614e-18
 | File | Contents | Use it to check |
 |---|---|---|
 | `primalnlp{N}_warmstart_{k}.txt` | Continuous warm-start point (`varname\tvalue`) given to the fixed-integer NLP solve, candidate k, triggered around dual iteration N | What starting point the NLP heuristic was given |
+| `primalnlp_summary.csv` | One line per fixed-integer NLP solve, flushed after each: `run`, `call`, SHOT `iteration`, `candidate` of `candidates` in the iteration, `source` of the candidate (e.g., `SOLPT`, `NEWDB`, `START`, `FINAL`), `problem` (original or reformulated), `solver`, `start` (`candidate` when the continuous variables start from the candidate, `discrete` when only the fixed variables have a starting point), `fixed_variables` and `fixed_values_hash` (equal for the same fixed values), `status`, `objective`, `max_violation` with its constraint, `iterations` of the NLP solver, `time` (s), `retry_of` (the call that a retry without warm start repeats) and whether the solution was `accepted` as a primal solution. Unknown values are empty; GAMS gives no iteration count. The calls of all runs written to the directory are in the file | Which NLP calls failed or were slow, which retries were made, whether the same integer combination was solved again, and why a candidate gave no primal solution |
 | `primal_solpt{N}.txt` | The N-th primal-feasible solution SHOT found overall (source, iteration found, objective value, largest constraint errors, then the full solution point) | Tracing where/how each improving feasible solution was found |
 
 ### Conditional / backend-specific files (not always present)
