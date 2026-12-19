@@ -40,6 +40,7 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     int numberOfIterations = env->settings->getSetting<int>("Presolve.FeasibilityBased.MaxPasses");
     double timeLimit = env->settings->getSetting<double>("Presolve.FeasibilityBased.TimeLimit");
     bool useNonlinearBoundTightening = env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseNonlinear");
+    double minimumImprovement = env->settings->getSetting<double>("Presolve.FeasibilityBased.MinImprovement.Relative");
 
     bool stopTightening = false;
 
@@ -61,6 +62,7 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     int numberOfContradictionsBefore = problem->numberOfBoundContradictions;
     int numberOfPasses = 0;
     bool anyBoundsUpdated = false;
+    bool hasStoppedOnSmallImprovements = false;
 
     // The constraints in the order of a pass: the linear, quadratic and, if used, nonlinear ones
     std::vector<NumericConstraintPtr> constraints;
@@ -197,10 +199,36 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
         return (false);
     };
 
+    // The bounds at the start of a pass. A pass that only improves the bounds of continuous variables by tiny steps is
+    // the last one, since the bounds can otherwise shrink by such steps in every pass without end, e.g., when two
+    // constraints bound a variable in turn. Its improvements are still applied.
+    std::vector<double> passLowerBounds;
+    std::vector<double> passUpperBounds;
+
+    auto isLargeImprovement = [&](const VariablePtr& V, size_t index)
+    {
+        if(V->properties.type == E_VariableType::Binary || V->properties.type == E_VariableType::Integer
+            || V->properties.type == E_VariableType::Semiinteger)
+            return (true);
+
+        // As in optimality-based bound tightening, a domain wider than this has no finite width to compare with
+        double width = passUpperBounds[index] - passLowerBounds[index];
+
+        if(!(width < 1e10))
+            return (true);
+
+        double improvement = (V->lowerBound - passLowerBounds[index]) + (passUpperBounds[index] - V->upperBound);
+        return (improvement > minimumImprovement * width);
+    };
+
     for(int i = 0; i < numberOfIterations; i++)
     {
         bool boundsUpdated = false;
+        bool hasLargeImprovement = false;
         numberOfPasses++;
+
+        passLowerBounds = lowerBounds;
+        passUpperBounds = upperBounds;
 
         env->output->outputDebug(fmt::format("  Bound tightening pass {} of {}.", i + 1, numberOfIterations));
 
@@ -230,6 +258,9 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
                     lowerBounds[index] = V->lowerBound;
                     upperBounds[index] = V->upperBound;
                     lastChangeOfVariable[index] = stamp;
+
+                    if(!hasLargeImprovement && isLargeImprovement(V, index))
+                        hasLargeImprovement = true;
                 }
             }
         }
@@ -238,6 +269,12 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
 
         if(stopTightening || !boundsUpdated)
             break;
+
+        if(!hasLargeImprovement)
+        {
+            hasStoppedOnSmallImprovements = i + 1 < numberOfIterations;
+            break;
+        }
     }
 
     // The bounds of the original variables tightened in the reformulated problem are also bounds in the original
@@ -270,10 +307,17 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
     result.time = stopwatch.elapsed();
     fbbtTimer.stop();
 
+    std::string stopReason;
+
+    if(result.isInterrupted)
+        stopReason = " (stopped: time limit)";
+    else if(hasStoppedOnSmallImprovements)
+        stopReason = " (stopped: small improvements)";
+
     env->output->outputDebug(fmt::format("  - Feasibility-based: {} variables tightened in {} {}, {} contradicting "
                                          "bounds, in {:.2f} s{}.",
         result.numberOfTightenedVariables, numberOfPasses, numberOfPasses == 1 ? "pass" : "passes",
-        result.numberOfContradictions, result.time, result.isInterrupted ? " (stopped: time limit)" : ""));
+        result.numberOfContradictions, result.time, stopReason));
 
     return (result);
 }
