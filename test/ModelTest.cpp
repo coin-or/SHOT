@@ -111,6 +111,7 @@ bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
 bool ModelTestPointEvaluationSOSWeights();
+bool ModelTestBoundTighteningMinimumImprovement();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -554,6 +555,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 92:
         passed = ModelTestPointEvaluationSOSWeights();
+        break;
+    case 93:
+        passed = ModelTestBoundTighteningMinimumImprovement();
         break;
     default:
         passed = false;
@@ -8513,8 +8517,9 @@ bool ModelTestBoundTighteningMatchesReference()
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
-            // The reference bounds the terms separately
+            // The reference bounds the terms separately and does not stop on small improvements
             env->settings->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
+            env->settings->updateSetting("Presolve.FeasibilityBased.MinImprovement.Relative", 0.0);
 
             auto problem = CreateRandomBoundTighteningProblem(
                 env, seed, S.numberOfVariables, S.numberOfConstraints, S.maxNumberOfTerms);
@@ -8572,8 +8577,9 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
-            // The reference bounds the terms separately
+            // The reference bounds the terms separately and does not stop on small improvements
             env->settings->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
+            env->settings->updateSetting("Presolve.FeasibilityBased.MinImprovement.Relative", 0.0);
 
             auto problem = std::make_shared<Problem>(env);
             auto referenceProblem = std::make_shared<Problem>(referenceEnv);
@@ -8606,6 +8612,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 DisableBoundTighteningTimeLimit(env);
                 solver->updateSetting("Presolve.FeasibilityBased.Use", false);
                 solver->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
+                solver->updateSetting("Presolve.FeasibilityBased.MinImprovement.Relative", 0.0);
                 solver->updateSetting("Presolve.InitialPOA.Use", false);
 
                 // The reference copies the bounds to the original problem, which SHOT only does when the bounds of the
@@ -15838,4 +15845,116 @@ bool ModelTestPointEvaluationSOSWeights()
     }
 
     return (passed);
+}
+
+bool ModelTestBoundTighteningMinimumImprovement()
+{
+    // x <= 0.99 y and y <= 0.99 x tighten the upper bounds of the continuous variables x and y in [0, 10] by 1% in
+    // every pass, without end, and z + x <= 10 tightens z in [0, 100] to [0, 10] in the first pass. With a minimal
+    // improvement of 5%, the second pass is the last one, and its improvements are applied. An integer variable i in
+    // [0, 1000] with i <= 100 x, which is tightened by about 2% in every pass, and a variable u without a finite lower
+    // bound with u <= x - 5 keep the passes going.
+
+    bool passed = true;
+    const int maxPasses = 50;
+
+    auto createProblem = [&](EnvironmentPtr env, double minimumImprovement, bool hasInteger, bool hasUnbounded)
+    {
+        DisableBoundTighteningTimeLimit(env);
+        env->settings->updateSetting("Presolve.FeasibilityBased.MaxPasses", maxPasses);
+        env->settings->updateSetting("Presolve.FeasibilityBased.MinImprovement.Relative", minimumImprovement);
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "minimum improvement";
+
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 100.0);
+        problem->add(Variables { x, y, z });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+
+        auto c1 = std::make_shared<LinearConstraint>("c1", SHOT_DBL_MIN, 0.0);
+        c1->add(std::make_shared<LinearTerm>(1.0, x));
+        c1->add(std::make_shared<LinearTerm>(-0.99, y));
+        problem->add(c1);
+
+        auto c2 = std::make_shared<LinearConstraint>("c2", SHOT_DBL_MIN, 0.0);
+        c2->add(std::make_shared<LinearTerm>(1.0, y));
+        c2->add(std::make_shared<LinearTerm>(-0.99, x));
+        problem->add(c2);
+
+        auto c3 = std::make_shared<LinearConstraint>("c3", SHOT_DBL_MIN, 10.0);
+        c3->add(std::make_shared<LinearTerm>(1.0, z));
+        c3->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(c3);
+
+        if(hasInteger)
+        {
+            auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 0.0, 1000.0);
+            problem->add(i);
+
+            auto c4 = std::make_shared<LinearConstraint>("c4", SHOT_DBL_MIN, 0.0);
+            c4->add(std::make_shared<LinearTerm>(1.0, i));
+            c4->add(std::make_shared<LinearTerm>(-100.0, x));
+            problem->add(c4);
+        }
+
+        if(hasUnbounded)
+        {
+            auto u = std::make_shared<Variable>("u", E_VariableType::Real, SHOT_DBL_MIN, 5.0);
+            problem->add(u);
+
+            auto c5 = std::make_shared<LinearConstraint>("c5", SHOT_DBL_MIN, -5.0);
+            c5->add(std::make_shared<LinearTerm>(1.0, u));
+            c5->add(std::make_shared<LinearTerm>(-1.0, x));
+            problem->add(c5);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    auto check = [&](const std::string& testCase, double minimumImprovement, bool hasInteger, bool hasUnbounded,
+                     int expectedPasses)
+    {
+        auto solver = createTestSolver();
+        auto problem = createProblem(solver->getEnvironment(), minimumImprovement, hasInteger, hasUnbounded);
+        auto result = FeasibilityBasedBoundTightening::run(problem);
+
+        if(result.numberOfPasses != expectedPasses)
+        {
+            std::cout << "  FAILED (" << testCase << "): " << result.numberOfPasses << " passes instead of "
+                      << expectedPasses << ".\n";
+            passed = false;
+        }
+
+        // Each pass tightens x with the bound of y from the pass before, and then y with the new bound of x
+        double expectedX = 10.0 * std::pow(0.99, 2 * expectedPasses - 1);
+        auto& x = problem->allVariables[0];
+        auto& z = problem->allVariables[2];
+
+        if(std::abs(x->upperBound - expectedX) > 1e-9)
+        {
+            std::cout << "  FAILED (" << testCase << "): the upper bound of x is " << x->upperBound << " instead of "
+                      << expectedX << ".\n";
+            passed = false;
+        }
+
+        if(z->upperBound != 10.0)
+        {
+            std::cout << "  FAILED (" << testCase << "): the upper bound of z is " << z->upperBound
+                      << " instead of 10.\n";
+            passed = false;
+        }
+    };
+
+    check("no minimum", 0.0, false, false, maxPasses);
+    check("minimum 5%", 0.05, false, false, 2);
+    check("minimum 5% with an integer variable", 0.05, true, false, maxPasses);
+    check("minimum 5% with an unbounded variable", 0.05, false, true, maxPasses);
+
+    return passed;
 }

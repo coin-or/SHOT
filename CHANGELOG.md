@@ -229,6 +229,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- Feasibility-based bound tightening stops after a pass that improves no bound
+  of a continuous variable by more than 0.1% of its domain
+  (`Presolve.FeasibilityBased.MinImprovement.Relative`), instead of tightening
+  the same bounds by tiny steps until `MaxPasses`. The improvements of that
+  pass are still applied ([#441]).
 - Presolve changes a copy of the problem instead of the problem given by the
   user. The `BoundTightening` callback for the original problem gets this
   copy, except when the MIP solver solves the problem directly ([#377]).
@@ -1023,6 +1028,7 @@ Changes since SHOT 1.1.
 [#438]: https://github.com/coin-or/SHOT/pull/438
 [#436]: https://github.com/coin-or/SHOT/pull/436
 [#439]: https://github.com/coin-or/SHOT/pull/439
+[#441]: https://github.com/coin-or/SHOT/pull/441
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

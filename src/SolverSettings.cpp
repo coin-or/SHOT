@@ -369,6 +369,12 @@ void Solver::initializeSettings()
     env->settings->createSetting(
         "Presolve.FeasibilityBased.MaxPasses", 5, "Maximal number of passes over the constraints");
 
+    env->settings->createSetting("Presolve.FeasibilityBased.MinImprovement.Relative", 1e-3,
+        "Another pass over the constraints only follows a pass that has improved a bound of a discrete variable, or of "
+        "a continuous variable by more than this relative to the width of its domain; zero continues while any bound "
+        "improves",
+        0.0, 1.0);
+
     env->settings->createSetting(
         "Presolve.FeasibilityBased.TimeLimit", 2.0, "Time limit for bound tightening", 0.0, SHOT_DBL_MAX);
 
