@@ -107,6 +107,7 @@ E_NLPSolutionStatus NLPSolverBase::solveProblem()
     // callback
     setNumberOfThreadsInNLPLibraries(env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads"));
 
+    numberOfIterations = -1;
     auto solStatus = solveProblemInstance();
 
     return (solStatus);

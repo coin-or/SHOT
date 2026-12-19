@@ -11,6 +11,7 @@
 #pragma once
 
 #include "../Environment.h"
+#include "NLPCallLog.h"
 
 #include <string>
 #include <vector>
@@ -54,6 +55,8 @@ public:
     // any
     void addMIPSolutionCheck(
         const MIPSolutionViolations& violations, bool hasViolations, const std::string& description);
+    // Writes a fixed-integer NLP call to primalnlp_summary.csv and adds it to the summary of the run
+    void addNLPCall(const NLPCall& call) { nlpCallLog.add(call); }
 
 private:
     std::string processStarted;
@@ -96,6 +99,7 @@ private:
     };
 
     MIPSolutionCheckSummary mipSolutionCheck;
+    NLPCallLog nlpCallLog;
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);

@@ -22,6 +22,7 @@
 #include "../src/Utilities.h"
 #include "../src/BoundHistory.h"
 #include "../src/Callback.h"
+#include "../src/Debug/NLPCallLog.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Model/Variables.h"
@@ -6564,6 +6565,264 @@ bool TestBoundHistoryFile()
     return passed;
 }
 
+// Splits a line of a CSV file into its fields, with quoted fields as written by the NLP call log
+VectorString SplitCSVLine(const std::string& line)
+{
+    VectorString fields(1);
+    bool isQuoted = false;
+
+    for(size_t i = 0; i < line.size(); i++)
+    {
+        char c = line[i];
+
+        if(isQuoted && c == '"' && i + 1 < line.size() && line[i + 1] == '"')
+        {
+            fields.back() += '"';
+            i++;
+        }
+        else if(c == '"')
+            isQuoted = !isQuoted;
+        else if(c == ',' && !isQuoted)
+            fields.emplace_back();
+        else
+            fields.back() += c;
+    }
+
+    return (fields);
+}
+
+// Reads the lines of a CSV file, each split into its fields
+std::vector<VectorString> ReadCSVFile(const std::string& filename)
+{
+    std::vector<VectorString> lines;
+    std::ifstream file(filename);
+    std::string line;
+
+    while(std::getline(file, line))
+        lines.push_back(SplitCSVLine(line));
+
+    return (lines);
+}
+
+// The NLP call log writes one line per call with the run, quotes fields with commas and quotes, leaves unknown values
+// empty, and summarizes the calls of a run: the retries, the accepted solutions, the calls by status, the time, the
+// iterations and the slowest call. Setting the directory again starts a new file.
+bool TestNLPCallLog()
+{
+    bool passed = true;
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_nlp_call_log_");
+    auto filename = debugDirectory + "/primalnlp_summary.csv";
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    VectorInteger indexes { 0, 2 };
+
+    if(NLPCallLog::hashFixedValues(indexes, { 1.0, 3.0 }) != NLPCallLog::hashFixedValues(indexes, { 1.0000001, 3.0 }))
+        fail("the hash differs for values that round to the same integers.");
+
+    if(NLPCallLog::hashFixedValues(indexes, { 1.0, 3.0 }) == NLPCallLog::hashFixedValues(indexes, { 3.0, 1.0 }))
+        fail("the hash is the same for other values.");
+
+    NLPCallLog callLog;
+    callLog.setDirectory(debugDirectory);
+    callLog.beginRun(1);
+
+    NLPCall first;
+    first.call = 1;
+    first.iteration = 3;
+    first.candidate = 1;
+    first.numberOfCandidates = 2;
+    first.source = "SOLPT";
+    first.problem = "reformulated";
+    first.solver = "Ipopt 3.14 (with \"ma27\", one, two)";
+    first.start = "candidate";
+    first.numberOfFixedVariables = 2;
+    first.fixedValuesHash = NLPCallLog::hashFixedValues(indexes, { 1.0, 3.0 });
+    first.status = E_NLPSolutionStatus::Error;
+    first.time = 0.5;
+    callLog.add(first);
+
+    NLPCall retry = first;
+    retry.call = 2;
+    retry.start = "discrete";
+    retry.status = E_NLPSolutionStatus::Optimal;
+    retry.objectiveValue = 12.5;
+    retry.maximumViolation = 1e-9;
+    retry.maximumViolationConstraint = "e1";
+    retry.iterations = 14;
+    retry.time = 2.0;
+    retry.retryOf = 1;
+    retry.isAccepted = true;
+    callLog.add(retry);
+
+    NLPCall second = first;
+    second.call = 3;
+    second.candidate = 2;
+    second.status = E_NLPSolutionStatus::Infeasible;
+    second.iterations = 30;
+    second.time = 1.0;
+    second.isAccepted = false;
+    callLog.add(second);
+
+    auto& summary = callLog.getSummary();
+
+    std::cout << "  Summary: " << summary.numberOfCalls << " calls, " << summary.numberOfRetries << " retries, "
+              << summary.numberOfAcceptedSolutions << " accepted, " << summary.totalIterations << " iterations, "
+              << summary.totalTime << " s, slowest call " << summary.slowestCall << '\n';
+
+    if(summary.numberOfCalls != 3 || summary.numberOfRetries != 1 || summary.numberOfAcceptedSolutions != 1
+        || summary.totalIterations != 44 || std::abs(summary.totalTime - 3.5) > 1e-12 || summary.slowestCall != 2
+        || summary.slowestCallIteration != 3 || summary.slowestCallStatus != "optimal"
+        || summary.numberOfCallsByStatus.at("error") != 1 || summary.numberOfCallsByStatus.at("optimal") != 1
+        || summary.numberOfCallsByStatus.at("infeasible") != 1)
+    {
+        fail("the summary does not have the expected values.");
+    }
+
+    // The summary of a new run starts again, while its calls are added to the same file
+    callLog.beginRun(2);
+    callLog.add(second);
+
+    if(callLog.getSummary().numberOfCalls != 1)
+        fail("the summary of the second run does not start again.");
+
+    auto lines = ReadCSVFile(filename);
+
+    for(auto& line : lines)
+    {
+        for(size_t i = 0; i < line.size(); i++)
+            std::cout << (i > 0 ? " | " : "  ") << line[i];
+
+        std::cout << '\n';
+    }
+
+    if(lines.size() != 5 || lines[0].size() != 19 || lines[0][0] != "run" || lines[0][18] != "accepted")
+        fail("the file does not have a header and a line per call.");
+    else
+    {
+        for(auto& line : lines)
+        {
+            if(line.size() != lines[0].size())
+                fail("a line does not have a field per column.");
+        }
+
+        // The unknown objective value, violation and iterations of the failed call are empty, as is its acceptance
+        if(lines[1][7] != first.solver || lines[1][11] != "error" || !lines[1][12].empty() || !lines[1][13].empty()
+            || !lines[1][15].empty() || !lines[1][17].empty() || !lines[1][18].empty())
+        {
+            fail("the failed call does not have its solver and empty unknown fields.");
+        }
+
+        if(lines[2][1] != "2" || lines[2][8] != "discrete" || lines[2][11] != "optimal" || lines[2][12] != "12.5"
+            || lines[2][14] != "e1" || lines[2][15] != "14" || lines[2][17] != "1" || lines[2][18] != "yes")
+        {
+            fail("the retry does not have its values.");
+        }
+
+        if(lines[3][18] != "no" || lines[4][0] != "2")
+            fail("the rejected solution or the run of the second run is wrong.");
+    }
+
+    // Another directory starts another file, and an empty directory stops the writing
+    auto otherDirectory = Utilities::createTemporaryDirectory("SHOT_nlp_call_log_other_");
+    callLog.setDirectory(otherDirectory);
+    callLog.add(first);
+    callLog.setDirectory("");
+    callLog.add(first);
+
+    if(ReadCSVFile(otherDirectory + "/primalnlp_summary.csv").size() != 2 || ReadCSVFile(filename).size() != 5)
+        fail("another directory does not start another file, or an empty one does not stop the writing.");
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+    fs::filesystem::remove_all(otherDirectory, error);
+
+    return (passed);
+}
+
+// A problem solved in debug mode has a line per fixed-integer NLP call in primalnlp_summary.csv, and the run record
+// summarizes the same calls
+bool TestNLPCallSummaryOfSolve()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_nlp_call_summary_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    if(!solver->setProblem("data/tls2.osil"))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto lines = ReadCSVFile(debugDirectory + "/primalnlp_summary.csv");
+    int numberOfCalls = static_cast<int>(lines.size()) - 1;
+
+    std::cout << "  " << numberOfCalls << " NLP calls in the file, " << env->solutionStatistics.numberOfProblemsFixedNLP
+              << " solved\n";
+
+    if(numberOfCalls <= 0 || numberOfCalls != env->solutionStatistics.numberOfProblemsFixedNLP)
+        fail("the file does not have a line per NLP call.");
+
+    bool hasAcceptedSolution = false;
+
+    for(int i = 1; i <= numberOfCalls; i++)
+    {
+        auto& line = lines[i];
+
+        if(line.size() != lines[0].size() || line[1] != std::to_string(i) || line[7].empty()
+            || (line[6] != "original" && line[6] != "reformulated"))
+        {
+            fail("line " + std::to_string(i) + " does not have its call, problem and solver.");
+            continue;
+        }
+
+        if(line[18] == "yes")
+            hasAcceptedSolution = true;
+    }
+
+    if(!hasAcceptedSolution)
+        fail("no NLP solution was accepted.");
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+        fail("there is no run record.");
+    else
+    {
+        auto calls = record["runs"].back()["nlp_calls"];
+
+        std::cout << "  Run record: " << calls.dump() << '\n';
+
+        if(calls.value("calls", 0) != numberOfCalls || calls["slowest"].is_null()
+            || calls.value("accepted_solutions", 0) == 0)
+            fail("the run record does not summarize the NLP calls.");
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -6904,6 +7163,16 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the bound history file" << std::endl;
         passed = TestBoundHistoryFile();
         std::cout << "Finished test for the bound history file." << std::endl;
+        break;
+    case 68:
+        std::cout << "Starting test for the NLP call log" << std::endl;
+        passed = TestNLPCallLog();
+        std::cout << "Finished test for the NLP call log." << std::endl;
+        break;
+    case 69:
+        std::cout << "Starting test for the NLP call summary of a solve" << std::endl;
+        passed = TestNLPCallSummaryOfSolve();
+        std::cout << "Finished test for the NLP call summary of a solve." << std::endl;
         break;
     default:
         passed = false;
