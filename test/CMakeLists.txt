@@ -117,6 +117,7 @@ set(Model_parts
     89
     90
     91
+    92
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
@@ -888,6 +889,13 @@ if(TARGET SHOT)
     set_tests_properties(
         Executable_Version Executable_VersionShort PROPERTIES PASS_REGULAR_EXPRESSION
                                                               "^SHOT ${PROJECT_VERSION}${SHOT_VERSION_SUFFIX}\n$"
+    )
+    add_test(
+        NAME Executable_DebugOutput
+        COMMAND
+            ${CMAKE_COMMAND} -DSHOT_EXECUTABLE=$<TARGET_FILE:SHOT>
+            -DSHOT_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/debug-output -P
+            ${CMAKE_CURRENT_SOURCE_DIR}/DebugOutputTest.cmake
     )
 endif()
 

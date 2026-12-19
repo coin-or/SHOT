@@ -503,7 +503,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
         reformulatedProblem->add(std::move(variable));
     }
 
-    // Reformulating constraints
+    env->output->outputPhase("Reformulate constraints");
     reformulateConstraints();
 
     // Copying special ordered sets
@@ -519,13 +519,13 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
         reformulatedProblem->add(std::move(SOS));
     }
 
-    // Reformulating objective function
+    env->output->outputPhase("Reformulate objective");
     reformulateObjectiveFunction();
 
-    // Creating expressions for sums of squares partitioning
+    env->output->outputPhase("Reformulate sums of squares");
     createSquareReformulations();
 
-    // Creating expressions for the bilinear reformulations
+    env->output->outputPhase("Reformulate bilinear terms");
     createBilinearReformulations();
 
     reportBilinearReformulations();
@@ -1329,6 +1329,8 @@ bool TaskReformulateProblem::reformulateComplementarityConstraint(
         return (false);
     }
 
+    env->output->outputPhase("Reformulate complementarity");
+
     for(auto& P : pairs)
     {
         if(!complementarityPairs.insert(std::minmax(P.first->getIndex(), P.second->getIndex())).second)
@@ -2062,6 +2064,8 @@ void TaskReformulateProblem::copyObjectiveFunctionWithUserSpecifiedConvexity()
 NumericConstraintPtr TaskReformulateProblem::reformulateSecondOrderCone(
     const NumericConstraintPtr& C, const SecondOrderCone& cone)
 {
+    env->output->outputPhase("Reformulate second-order cone");
+
     // The cone ||(f_1(x), ..., f_k(x))|| <= g(x) is written as sqrt(f_1(x)^2 + ... + f_k(x)^2) - g(x) <= 0. The squares
     // under the square root are always in a sum, also when there is only one, since the norm is detected as convex
     // from the squares in a sum.
@@ -4798,6 +4802,8 @@ void TaskReformulateProblem::createBilinearReformulations()
 void TaskReformulateProblem::reformulateBinaryBilinearTerm(
     VariablePtr firstVariable, VariablePtr secondVariable, AuxiliaryVariablePtr auxVariable)
 {
+    env->output->outputPhase("Reformulate product of binary variables");
+
     firstVariable = reformulatedProblem->getVariable(firstVariable->getIndex());
     secondVariable = reformulatedProblem->getVariable(secondVariable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());
@@ -4845,6 +4851,8 @@ void TaskReformulateProblem::reformulateBinaryBilinearTerm(
 void TaskReformulateProblem::reformulateBinaryContinuousBilinearTerm(
     VariablePtr firstVariable, VariablePtr secondVariable, AuxiliaryVariablePtr auxVariable)
 {
+    env->output->outputPhase("Reformulate product of binary and continuous variables");
+
     firstVariable = reformulatedProblem->getVariable(firstVariable->getIndex());
     secondVariable = reformulatedProblem->getVariable(secondVariable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());
@@ -4896,6 +4904,8 @@ void TaskReformulateProblem::reformulateBinaryContinuousBilinearTerm(
 void TaskReformulateProblem::reformulateIntegerBilinearTerm(
     VariablePtr firstVariable, VariablePtr secondVariable, AuxiliaryVariablePtr auxVariable)
 {
+    env->output->outputPhase("Reformulate product using integer discretization");
+
     firstVariable = reformulatedProblem->getVariable(firstVariable->getIndex());
     secondVariable = reformulatedProblem->getVariable(secondVariable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());
@@ -5029,6 +5039,8 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
 void TaskReformulateProblem::reformulateSquareTerm(
     VariablePtr variable, AuxiliaryVariablePtr auxVariable, double coefficient)
 {
+    env->output->outputPhase("Reformulate square term");
+
     variable = reformulatedProblem->getVariable(variable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());
 
@@ -5059,6 +5071,8 @@ void TaskReformulateProblem::reformulateSquareTerm(
 void TaskReformulateProblem::reformulateRealBilinearTerm(
     VariablePtr firstVariable, VariablePtr secondVariable, AuxiliaryVariablePtr auxVariable)
 {
+    env->output->outputPhase("Reformulate product of continuous variables");
+
     firstVariable = reformulatedProblem->getVariable(firstVariable->getIndex());
     secondVariable = reformulatedProblem->getVariable(secondVariable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());

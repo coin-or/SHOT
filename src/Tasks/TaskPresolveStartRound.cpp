@@ -10,6 +10,8 @@
 
 #include "TaskPresolveStartRound.h"
 
+#include "../Output.h"
+
 #include <utility>
 
 namespace SHOT
@@ -25,6 +27,10 @@ TaskPresolveStartRound::~TaskPresolveStartRound() = default;
 void TaskPresolveStartRound::run()
 {
     record->round++;
+
+    if(env->output->isPhaseLogActive())
+        env->output->outputPhase(fmt::format("Presolve round {}", record->round));
+
     record->isChangedInRound = false;
 }
 

@@ -29,6 +29,10 @@ public:
     SettingsPtr settings;
     ProblemPtr problem;
 
+    // Presolve can tighten the original problem's bounds in place. Save the input bounds for point evaluation.
+    std::string pointEvaluationFile;
+    std::vector<std::pair<double, double>> originalVariableBounds;
+
     // The problem after presolve, which the reformulation starts from. It is a copy of the problem, which presolve
     // changes, so that the problem given by the user keeps all its constraints; the bounds presolve tightens are also
     // copied to it. It is the problem itself when presolve is skipped since a reformulated problem is given, so that

@@ -59,8 +59,8 @@ private:
     void setConvexityBasedSettingsPreReformulation();
     void setConvexityBasedSettings();
 
-    bool setDebugPath();
-    void initializeDebugMode();
+    bool initializeDebugMode();
+    std::string initializedDebugPath;
 
     bool validateMIPFeatures(ProblemPtr problem);
     bool selectStrategy();

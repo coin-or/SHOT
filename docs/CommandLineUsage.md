@@ -72,6 +72,7 @@ Options on the command line take precedence over those in `shot_options`.
 |---|---|
 | `--convex` | Assumes the problem is convex (sets `Model.Convexity.AssumeConvex=true`) |
 | `--debug` / `--debug=<directory>` | Enables debug-output mode; see [DebuggingSHOT.md](DebuggingSHOT.md) |
+| `--evaluate-point=<file>` | Reports a named text or OSrL point against the original and reformulated models, then exits before the main solve |
 | `--mip=<cbc\|highs\|cplex\|gurobi\|scip>` | Selects the MIP (dual) solver — only the ones the build was compiled with are available |
 | `--nlp=<ipopt\|gams\|shot\|uno\|conopt>` | Selects the primal NLP solver |
 | `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc, HiGHS and SCIP are always forced to multi-tree |

@@ -79,6 +79,7 @@ std::shared_ptr<InteriorPoint> TaskFindInteriorPoint::retreatToUsableInteriorPoi
 
 void TaskFindInteriorPoint::run()
 {
+    env->output->outputPhase("Search for interior points");
     env->timing->startTimer("InteriorPointSearch");
 
     env->report->outputInteriorPointPreReport();

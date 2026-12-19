@@ -12,6 +12,7 @@
 #include "Enums.h"
 #include "Structs.h"
 #include <memory>
+#include <string_view>
 
 // The fmt library of spdlog, which SHOT uses to format messages
 #include "spdlog/fmt/fmt.h"
@@ -54,8 +55,13 @@ public:
     void setConsoleSink(std::shared_ptr<spdlog::sinks::sink> newSink);
 
     void setFileSink(std::string filename);
+    const std::string& getLogFile() const { return logFile; }
 
     void flush();
+    void setFlushLog(bool enable);
+    void setPhaseLog(const std::string& filename);
+    bool isPhaseLogActive() const;
+    void outputPhase(std::string_view phase);
 
     void setPrefix(std::string prefix);
 
@@ -64,6 +70,9 @@ private:
     std::shared_ptr<spdlog::sinks::sink> fileSink;
 
     std::shared_ptr<spdlog::logger> logger;
+    std::shared_ptr<spdlog::logger> phaseLogger;
+    bool flushLog = false;
+    std::string logFile;
 };
 
 class Environment;

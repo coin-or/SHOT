@@ -14,6 +14,8 @@
 #include "Solver.h"
 #include "Utilities.h"
 
+#include "Debug/PointEvaluation.h"
+
 #include "argh.h"
 
 #ifdef HAS_STD_FILESYSTEM
@@ -57,7 +59,7 @@ int main(int argc, char* argv[])
     cmdl.add_params({ "--osrl", "--trc", "--log" });
     cmdl.add_params({ "--sol" });
     cmdl.add_params({ "--docs" });
-    cmdl.add_params({ "--debug" });
+    cmdl.add_params({ "--debug", "--evaluate-point" });
 
     cmdl.parse(argc, argv);
 
@@ -127,6 +129,7 @@ int main(int argc, char* argv[])
         env->output->outputCritical("   --osrl FILE              Sets the filename for the OSrL result file");
         env->output->outputCritical(
             "   --trc [FILE]             Prints a trace file to <problemname>.trc or specified filename");
+        env->output->outputCritical("   --evaluate-point FILE    Evaluates a point and stops after reformulation");
         env->output->outputCritical("   --version, -v            Prints the version of SHOT");
         env->output->outputCritical("");
         env->output->outputCritical("");
@@ -731,6 +734,16 @@ int main(int argc, char* argv[])
         }
     }
 
+    auto pointFile = cmdl("--evaluate-point").str();
+
+    if((cmdl["--evaluate-point"] || cmdl("--evaluate-point")) && pointFile.empty())
+    {
+        env->output->outputCritical(" --evaluate-point requires a point file.");
+        return static_cast<int>(E_ExitCode::UsageError);
+    }
+
+    env->pointEvaluationFile = pointFile;
+
     try
     {
         if(!solver.setProblem(filename))
@@ -747,6 +760,21 @@ int main(int argc, char* argv[])
     {
         env->output->outputCritical(" Error: Can only use parameter AMPL if the problem is a AMPL (.nl) file.");
         return static_cast<int>(E_ExitCode::UsageError);
+    }
+
+    if(!pointFile.empty())
+    {
+        try
+        {
+            reportPointEvaluation(env, pointFile, std::cout);
+        }
+        catch(const std::exception& e)
+        {
+            env->output->outputCritical(fmt::format(" Error when evaluating point: {}", e.what()));
+            return static_cast<int>(E_ExitCode::InputError);
+        }
+
+        return static_cast<int>(E_ExitCode::Success);
     }
 
     // Define result file locations

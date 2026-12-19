@@ -38,6 +38,7 @@
 
 #include "Tasks/TaskReformulateProblem.h"
 
+#include <algorithm>
 #include <map>
 
 #ifdef HAS_STD_FILESYSTEM
@@ -54,6 +55,53 @@ namespace SHOT
 {
 namespace
 {
+    // Whether an existing path is the directory or is inside it. Both paths are made canonical, so that links and
+    // ".." in them do not hide this. A path that does not exist cannot be moved with the directory.
+    bool isInDirectory(const fs::filesystem::path& path, const fs::filesystem::path& directory)
+    {
+        std::error_code error;
+        auto canonicalDirectory = fs::filesystem::canonical(directory, error);
+
+        if(error)
+            return false;
+
+        auto canonicalPath = fs::filesystem::canonical(path, error);
+
+        if(error)
+            return false;
+
+        auto mismatch = std::mismatch(
+            canonicalDirectory.begin(), canonicalDirectory.end(), canonicalPath.begin(), canonicalPath.end());
+
+        return (mismatch.first == canonicalDirectory.end());
+    }
+
+    fs::filesystem::path archiveDebugDirectory(const fs::filesystem::path& directory)
+    {
+        fs::filesystem::path archive;
+        size_t number = 1;
+
+        do
+        {
+            archive = directory.string() + ".old" + std::to_string(number++);
+        } while(fs::filesystem::symlink_status(archive).type() != fs::filesystem::file_type::not_found);
+
+        fs::filesystem::rename(directory, archive);
+
+        try
+        {
+            fs::filesystem::create_directory(directory);
+        }
+        catch(...)
+        {
+            std::error_code error;
+            fs::filesystem::rename(archive, directory, error);
+            throw;
+        }
+
+        return archive;
+    }
+
     bool supportsQuadraticModel(const MIPSolverCapabilities& capabilities, const Problem& problem)
     {
         const auto& objective = problem.objectiveFunction->properties;
@@ -255,6 +303,9 @@ void Solver::updateLogLevels()
 
 bool Solver::setProblem(std::string fileName)
 {
+    env->output->setPhaseLog("");
+    env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
+
     startingPoint.clear();
 
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
@@ -292,9 +343,6 @@ bool Solver::setProblem(std::string fileName)
     env->settings->updateSetting("Input.ProblemName", problemName.string());
     env->settings->updateSetting("Input.ProblemFile", fs::filesystem::absolute(problemFile).string());
 
-    if(!setDebugPath())
-        return (false);
-
     // Sets the result path
     if(static_cast<ES_OutputDirectory>(env->settings->getSetting<int>("Output.OutputDirectory"))
         == ES_OutputDirectory::Program)
@@ -306,10 +354,8 @@ bool Solver::setProblem(std::string fileName)
         env->settings->updateSetting("Output.ResultPath", problemPath.string());
     }
 
-    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
-    {
-        initializeDebugMode();
-    }
+    if(env->settings->getSetting<bool>("Output.Debug.Enable") && !initializeDebugMode())
+        return (false);
 
     setReformulationSettings();
 
@@ -331,6 +377,9 @@ bool Solver::setProblem(std::string fileName)
 
     try
     {
+        if(env->output->isPhaseLogActive())
+            env->output->outputPhase("Read problem " + fileName);
+
         if(problemExtension == ".osil" || problemExtension == ".xml")
         {
             env->report->outputModelingSystemReport(ES_ModelingSystem::OSiL, fileName);
@@ -491,6 +540,9 @@ bool Solver::setProblem(std::string fileName)
 bool Solver::setProblem(
     SHOT::ProblemPtr problem, SHOT::ProblemPtr reformulatedProblem, SHOT::ModelingSystemPtr modelingSystem)
 {
+    env->output->setPhaseLog("");
+    env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
+
     startingPoint.clear();
 
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
@@ -520,20 +572,15 @@ bool Solver::setProblem(
         return false;
     }
 
+    env->settings->updateSetting("Input.ProblemName", problem->name);
+
+    if(env->settings->getSetting<bool>("Output.Debug.Enable") && !initializeDebugMode())
+        return (false);
+
     // A problem built through the API may not have been finalized, and its properties, e.g., the number of variables,
     // are only set when it is
     if(!problem->hasBeenFinalized())
         problem->finalize();
-
-    env->settings->updateSetting("Input.ProblemName", problem->name);
-
-    if(!setDebugPath())
-        return (false);
-
-    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
-    {
-        initializeDebugMode();
-    }
 
     setReformulationSettings();
 
@@ -931,13 +978,18 @@ bool Solver::solveProblem()
     }
 
     // The debug mode can also be enabled, or its directory changed, after setProblem() was called
-    if(env->settings->getSetting<bool>("Output.Debug.Enable")
-        && !fs::filesystem::exists(env->settings->getSetting<std::string>("Output.Debug.Path")))
+    if(!env->settings->getSetting<bool>("Output.Debug.Enable"))
     {
-        if(!setDebugPath())
-            return (false);
+        env->output->setPhaseLog("");
 
-        initializeDebugMode();
+        initializedDebugPath.clear();
+    }
+    else if(initializedDebugPath.empty()
+        || initializedDebugPath != env->settings->getSetting<std::string>("Output.Debug.Path")
+        || !fs::filesystem::exists(initializedDebugPath))
+    {
+        if(!initializeDebugMode())
+            return (false);
     }
 
     if(env->settings->getSetting<bool>("Output.Debug.Enable"))
@@ -1043,65 +1095,121 @@ std::string Solver::getResultsTrace() { return (env->results->getResultsTrace())
 
 std::string Solver::getResultsSol() { return (env->results->getResultsSol()); }
 
-// Creates a temporary debug directory if the debug mode is enabled and no directory is given
-bool Solver::setDebugPath()
-{
-    if(!env->settings->getSetting<bool>("Output.Debug.Enable")
-        || env->settings->getSetting<std::string>("Output.Debug.Path") != "")
-        return (true);
-
-    auto debugPath = Utilities::createTemporaryDirectory("SHOT_debug_");
-
-    if(debugPath == "")
-    {
-        env->output->outputError(" Could not create debug directory.");
-        return (false);
-    }
-
-    env->settings->updateSetting("Output.Debug.Path", debugPath);
-    return (true);
-}
-
-void Solver::initializeDebugMode()
+bool Solver::initializeDebugMode()
 {
     auto debugPath = env->settings->getSetting<std::string>("Output.Debug.Path");
-    fs::filesystem::path debugDir(debugPath);
+    env->output->setPhaseLog("");
 
-    if(fs::filesystem::exists(debugDir))
+    try
     {
-        env->output->outputDebug(" Debug directory " + debugPath + " already exists.");
-    }
-    else
-    {
-        if(fs::filesystem::create_directories(debugDir))
+        if(debugPath.empty())
         {
-            env->output->outputDebug(" Debug directory " + debugPath + " created.");
+            debugPath = Utilities::createTemporaryDirectory("SHOT_debug_");
+
+            if(debugPath.empty())
+            {
+                env->output->outputError(" Could not create debug directory.");
+                return false;
+            }
+
+            env->settings->updateSetting("Output.Debug.Path", debugPath);
         }
         else
         {
-            env->output->outputWarning(" Could not create debug directory.");
+            fs::filesystem::path debugDir(debugPath);
+
+            if(env->settings->getSetting<bool>("Output.Debug.RotateDirectory")
+                && fs::filesystem::is_directory(debugDir))
+            {
+                auto directory = fs::filesystem::absolute(debugDir);
+
+                while(directory.has_relative_path() && (!directory.has_filename() || directory.filename() == "."))
+                    directory = directory.parent_path();
+
+                if(directory.filename() == "..")
+                    directory = fs::filesystem::canonical(directory);
+
+                // Rotation moves the whole directory, so it must not hold the working directory or files SHOT uses
+                std::vector<std::pair<std::string, std::string>> usedPaths {
+                    { "the working directory", fs::filesystem::current_path().string() },
+                    { "the problem file", env->settings->getSetting<std::string>("Input.ProblemFile") },
+                    { "the point file", env->pointEvaluationFile }, { "the log file", env->output->getLogFile() }
+                };
+
+                for(auto& [description, usedPath] : usedPaths)
+                {
+                    if(!usedPath.empty() && isInDirectory(usedPath, directory))
+                    {
+                        env->output->outputError(fmt::format(" Output.Debug.RotateDirectory would move {} {}, since "
+                                                             "it is in the debug directory {}. Choose another debug "
+                                                             "directory.",
+                            description, usedPath, directory.string()));
+                        return false;
+                    }
+                }
+
+                auto archive = archiveDebugDirectory(directory);
+                debugPath = directory.string();
+                env->settings->updateSetting<std::string>(
+                    "Output.Debug.Path", debugPath, env->settings->getSettingPriority("Output.Debug.Path"));
+                env->output->outputInfo(fmt::format(" Previous debug directory archived at {}.", archive.string()));
+            }
+            else
+            {
+                fs::filesystem::create_directories(debugDir);
+            }
         }
+
+        fs::filesystem::path debugDir(debugPath);
+        fs::filesystem::path source(env->settings->getSetting<std::string>("Input.ProblemFile"));
+        fs::filesystem::path pointFile(env->pointEvaluationFile);
+
+        auto isInputFile = [&](const fs::filesystem::path& path)
+        {
+            if(!fs::filesystem::exists(path))
+                return false;
+
+            return (!source.empty() && fs::filesystem::exists(source) && fs::filesystem::equivalent(source, path))
+                || (!pointFile.empty() && fs::filesystem::exists(pointFile)
+                    && fs::filesystem::equivalent(pointFile, path));
+        };
+
+        if(!source.empty())
+        {
+            auto destination = debugDir / source.filename();
+
+            // The copy is only for reference, so a failure to make it does not stop SHOT
+            try
+            {
+                if(!isInputFile(destination))
+                    fs::filesystem::copy_file(source, destination, fs::filesystem::copy_options::overwrite_existing);
+            }
+            catch(const fs::filesystem::filesystem_error& e)
+            {
+                env->output->outputError(
+                    fmt::format(" Error when copying problem file to debug directory: {}", e.what()));
+            }
+        }
+
+        auto phaseLog = debugDir / "phases.log";
+
+        if(!isInputFile(phaseLog))
+            env->output->setPhaseLog(phaseLog.string());
+
+        initializedDebugPath = debugPath;
+        env->output->outputInfo(fmt::format(" Debug directory: {}", initializedDebugPath));
+        return true;
     }
-
-    if(env->settings->getSetting<std::string>("Input.ProblemFile") != "")
+    catch(const fs::filesystem::filesystem_error& e)
     {
-        fs::filesystem::path source(
-            fs::filesystem::canonical(env->settings->getSetting<std::string>("Input.ProblemFile")));
-
-        try
-        {
-            fs::filesystem::copy_file(
-                source, (debugDir / source.filename()), fs::filesystem::copy_options::overwrite_existing);
-        }
-        catch(const fs::filesystem::filesystem_error& e)
-        {
-            env->output->outputError(" Error when copying problem file to debug directory: ", e.what());
-        }
+        env->output->outputError(fmt::format(" Could not initialize the debug directory: {}", e.what()));
+        return false;
     }
 }
 
 void Solver::verifySettings()
 {
+    env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
     env->output->setLogLevels(static_cast<E_LogLevel>(env->settings->getSetting<int>("Output.Console.LogLevel")),
         static_cast<E_LogLevel>(env->settings->getSetting<int>("Output.File.LogLevel")));
 
@@ -1401,6 +1509,17 @@ void Solver::createPresolvedProblem()
     // Read before the timer starts, so that all the time it runs is in the time of the copy
     double startTime = env->timing->getElapsedTime("Presolve");
     ScopedTimer presolveTimer(env->timing, "Presolve");
+
+    if(!env->pointEvaluationFile.empty())
+    {
+        env->originalVariableBounds.clear();
+        env->originalVariableBounds.reserve(env->problem->allVariables.size());
+
+        for(auto& V : env->problem->allVariables)
+            env->originalVariableBounds.emplace_back(
+                V->properties.hasArtificialLowerBound ? SHOT_DBL_MIN : V->lowerBound,
+                V->properties.hasArtificialUpperBound ? SHOT_DBL_MAX : V->upperBound);
+    }
 
     env->presolvedProblem = env->problem->createPresolveCopy();
 

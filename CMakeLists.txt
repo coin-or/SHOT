@@ -1403,8 +1403,12 @@ if(HAS_GAMS)
 endif(HAS_GAMS)
 
 file(
-    GLOB_RECURSE SOURCES "${PROJECT_SOURCE_DIR}/src/Report.cpp" "${PROJECT_SOURCE_DIR}/src/Solver.cpp"
+    GLOB_RECURSE
+    SOURCES
+    "${PROJECT_SOURCE_DIR}/src/Report.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Solver.cpp"
     "${PROJECT_SOURCE_DIR}/src/SolverSettings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Debug/PointEvaluation.cpp"
     "${PROJECT_SOURCE_DIR}/src/RootsearchMethod/RootsearchMethodBoost.cpp"
 )
 

@@ -18,11 +18,17 @@ see [configuration](Configuration.md), the generated
 - `--debug` alone enables debug mode but leaves the output path unset, in
   which case SHOT auto-creates a temp directory (`SHOT_debug_<random-hex>`
   under the OS temp dir) and prints it to the console/log as
-  `Debug directory: <path>`. **Always pass `--debug=<directory>` explicitly**
-  so you know where to look without parsing log output.
+  `Debug directory: <path>`. Pass `--debug=<directory>` to choose the base
+  directory.
 - Equivalent settings (settable via an options file passed with `--opt`, or
   inline as `Key=value` arguments): `Output.Debug.Enable=true` and
   `Output.Debug.Path=<directory>`.
+- Set `Output.Debug.RotateDirectory=true` to rename an existing debug directory
+  to the first free `<directory>.oldN` and create a fresh directory at the
+  original path. Rotation moves the entire directory, including any files you
+  put there. SHOT refuses to rotate a directory that contains the working
+  directory, the problem file, the point file or the log file, and stops with an
+  error. By default, SHOT writes directly to the requested directory.
 - SHOT copies the original input problem file into the debug directory
   verbatim (e.g. `myproblem.osil`) — that's just a copy for reference, not a
   generated artifact.
@@ -35,6 +41,32 @@ see [configuration](Configuration.md), the generated
 - Full CLI syntax and switches (including which problem file formats a
   given build supports) are documented in
   [docs/CommandLineUsage.md](CommandLineUsage.md).
+
+## Evaluate a point
+
+```bash
+./SHOT problem.osil --evaluate-point=point.txt
+./SHOT problem.osil --evaluate-point=solution.osrl
+```
+
+SHOT reads and reformulates the model, reports the point, and exits before the
+main solve. In a text file, give one `variable_name value` pair per line.
+Use double quotes around names containing spaces. In an OSrL file, SHOT reads
+the first solution with numeric primal values and matches them by variable name.
+Every original variable needs one finite value.
+
+The report gives the objective and each numeric constraint's value, bounds and
+violation. It lists violations above the configured `Primal.Tolerance.*`
+thresholds in decreasing order, including bounds, integrality, semi-variable
+domains and SOS restrictions. The original model is checked against its input
+bounds, and violations of its current tightened bounds are reported separately.
+The reformulated check computes auxiliary values and reports selector ties.
+If presolve eliminated variables by substitution, the reformulated check is
+inconclusive. If presolve applied dual reductions, which keep only some optimal
+solutions, the report says so: a feasible point can then violate the
+reformulated problem, so rerun with `Presolve.DualReductions=0` to check
+feasibility only. A successfully evaluated point can be infeasible and still produce
+exit status 0. An unreadable or invalid point file produces exit status 2.
 
 ## Make the console output verbose while debugging
 
@@ -69,7 +101,8 @@ usually worth turning up verbosity on top of `--debug`:
   iteration output. Since the log file is separate from the console, you
   can keep the console at a normal level and set only
   `Output.File.LogLevel=1` to get a detailed trace in `SHOT.log` without
-  flooding the terminal.
+  flooding the terminal. Set `Output.Debug.FlushLog=true` to flush after every
+  log message while diagnosing a crash inside a phase.
 
 Example for a maximally verbose debugging run:
 
@@ -135,6 +168,10 @@ row counters and original/reformulated constraint indices, see
 
 ## Debug file reference
 
+When SHOT reuses a debug directory, files from earlier runs can remain if the
+current run does not write them. Enable directory rotation for a fresh set of
+debug files.
+
 Every LP model dump listed below also has an MPS counterpart with the same
 basename (for example, `dualiter0_problem.lp` and `dualiter0_problem.mps`).
 This applies to Cbc, CPLEX, Gurobi, HiGHS, and SCIP, including interior-point,
@@ -149,7 +186,9 @@ its MPS files when its COIN-OR libraries support compression.
 | `originalproblem.txt` | SHOT's parsed view of the **original** problem: objective, constraints (each tagged with detected curvature, e.g. `[L-convex]`, `[Q-convex]`, `[NL-convex]`), then variables with type/bounds | Whether SHOT parsed/classified the model as you intended |
 | `reformulatedproblem.txt` | The problem **after** reformulation (convexification of bilinear/signomial terms, epigraph splitting, auxiliary variables like `s_sq_q_evd_*`) | What SHOT is actually solving as the dual problem — compare against `originalproblem.txt` when reformulation looks wrong |
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
+| `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
 | `sparsitypattern_hessianoflagrangian.txt` / `_ref.txt` | Variable-pairs present in the Lagrangian Hessian | Second-order structure / convexity investigations |
+| `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line | The last phase SHOT entered before a crash or hang |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`
@@ -157,7 +196,7 @@ its MPS files when its COIN-OR libraries support compression.
 | File | Contents | Use it to check |
 |---|---|---|
 | `dualiter{N}_problem.lp` | The polyhedral MIP relaxation solved at iteration N, in LP format | What cuts/constraints the MIP solver actually saw |
-| `dualiter{N}_mipstart.txt` | Warm-start point given to the MIP solver (`varname\tvalue` lines) | Whether a bad warm start is causing solver trouble |
+| `dualiter{N}_mipstart.txt` / `_mipstart_dual.txt` | Warm-start point given to the MIP solver (`varname\tvalue` lines) | Whether a bad warm start is causing solver trouble |
 | `dualiter{N}_solpt_{k}.txt` | The k-th solution in the MIP solution pool at iteration N | Alternative solutions the MIP considered |
 | `dualiter{N}_solinfo_{k}.txt` | Two lines: objective value and max constraint deviation `[index]: value` for pool solution k | Quickly compare pool solutions without re-parsing full points |
 | `dualiter{N}_mostdev.txt` | Single line: the most-violated nonlinear constraint at this iteration's solution, `[index]: value` | **The single most useful file for slow/stalled convergence** — read it across increasing N; a constraint index that never stops appearing is where SHOT is struggling to cut off the relaxation |
@@ -190,6 +229,8 @@ These exist in the source but only fire for specific solver backends or
 algorithm branches, so don't be surprised if they're missing from a given
 run:
 
+- `minimax{i}_lsearchsolpt.txt` — minimax line-search point.
+- `dualiter{N}_unbounded.lp` — unbounded relaxation saved by Cbc.
 - `lp0.lp` — full MIP rebuild when the multi-tree strategy reinitializes.
 - `dualiter{N}_infeasrelaxweights.txt`, `_infeasrelax.lp`, `_repaired.lp` —
   MIP-solver-backend-specific infeasibility-repair diagnostics; not every

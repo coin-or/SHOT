@@ -31,6 +31,7 @@
 #include "../src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 #include "../src/PrimalSolver.h"
 #include "../src/NLPSolver/NLPSolverSHOT.h"
+#include "../src/Debug/PointEvaluation.h"
 #include "TestSolverCommon.h"
 
 #include <algorithm>
@@ -109,6 +110,7 @@ bool ModelTestQuadraticObjectiveDecomposition();
 bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
+bool ModelTestPointEvaluationSOSWeights();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -549,6 +551,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 91:
         passed = ModelTestQuadraticGroupBoundTightening();
+        break;
+    case 92:
+        passed = ModelTestPointEvaluationSOSWeights();
         break;
     default:
         passed = false;
@@ -15774,6 +15779,62 @@ bool ModelTestSecondOrderConeReformulation()
                 passed = false;
             }
         }
+    }
+
+    return (passed);
+}
+
+// The weights of an SOS2 give the order of its variables, also when the variables are stored in another order, as the
+// AMPL reader does. Two variables are adjacent only in the order of the weights.
+bool ModelTestPointEvaluationSOSWeights()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 1.0);
+    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 1.0);
+    auto x3 = std::make_shared<Variable>("x3", E_VariableType::Real, 0.0, 1.0);
+    problem->add({ x1, x2, x3 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x1));
+    problem->add(objective);
+
+    // The order of the weights is x1, x3, x2
+    problem->add(
+        std::make_shared<SpecialOrderedSet>(E_SOSType::Two, Variables { x1, x2, x3 }, VectorDouble { 1.0, 3.0, 2.0 }));
+    problem->finalize();
+
+    auto sosViolation = [&](const VectorDouble& point)
+    {
+        auto evaluation = evaluatePoint(problem, point, 1e-6, 1e-6, 1e-6);
+
+        for(auto& V : evaluation.violations)
+        {
+            if(V.type == "SOS2")
+                return (V.amount);
+        }
+
+        return (0.0);
+    };
+
+    double adjacentInWeights = sosViolation({ 1.0, 0.0, 1.0 });
+    double adjacentInList = sosViolation({ 1.0, 1.0, 0.0 });
+
+    std::cout << "  SOS2 violation with x1 and x3 nonzero: " << adjacentInWeights << '\n';
+    std::cout << "  SOS2 violation with x1 and x2 nonzero: " << adjacentInList << '\n';
+
+    if(adjacentInWeights != 0.0)
+    {
+        std::cout << "  FAILED: x1 and x3 are adjacent in the order of the weights.\n";
+        passed = false;
+    }
+
+    if(adjacentInList != 1.0)
+    {
+        std::cout << "  FAILED: x1 and x2 are not adjacent in the order of the weights.\n";
+        passed = false;
     }
 
     return (passed);
