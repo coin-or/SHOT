@@ -251,9 +251,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tighter, e.g., facility location and process synthesis problems written with
   big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
   turns this off ([#417]).
-- A precompiled, external CppAD library can be used instead of building the
-  bundled submodule, with the CMake option `USE_EXTERNAL_CPPAD` (off by
-  default).
+- An installed CppAD can be used instead of building the bundled submodule,
+  with the CMake option `USE_EXTERNAL_CPPAD` (off by default; by Julien
+  Schueller, [#356]).
 
 ### Changed
 
@@ -994,6 +994,7 @@ Changes since SHOT 1.1.
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#355]: https://github.com/coin-or/SHOT/pull/355
+[#356]: https://github.com/coin-or/SHOT/pull/356
 [#358]: https://github.com/coin-or/SHOT/pull/358
 [#359]: https://github.com/coin-or/SHOT/pull/359
 [#360]: https://github.com/coin-or/SHOT/pull/360

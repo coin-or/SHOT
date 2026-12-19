@@ -707,9 +707,20 @@ target_include_directories(
 # installation provides matching headers and library by construction, like
 # the bundled build does; do not mix headers and library from different ones.
 if(USE_EXTERNAL_CPPAD)
-    find_package(CPPAD REQUIRED)
-    message(STATUS "Using external CppAD ${CPPAD_VERSION}")
+    # The version of the bundled submodule, the only one that SHOT is tested with
+    find_package(CPPAD 20260000 REQUIRED)
+    message(STATUS "Using external CppAD ${CPPAD_VERSION} from ${CPPAD_LIBRARY}")
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE ${CPPAD_INCLUDE_DIRS})
+
+    # The directory of cppad_lib is added to the runtime search paths, like the one of the bundled build, unless the
+    # dynamic linker searches it anyway
+    set(CPPAD_LIB_DIR "${CPPAD_LIBRARY_DIRS}")
+    if(CPPAD_LIB_DIR IN_LIST CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES)
+        set(CPPAD_LIB_DIR "")
+    endif()
+
+    # The installation prefix, in which the installed CMake package configuration of SHOT searches CppAD first
+    get_filename_component(SHOT_CPPAD_ROOT "${CPPAD_INCLUDE_DIR}" DIRECTORY)
 else()
     if(NOT EXISTS "${PROJECT_SOURCE_DIR}/${CPPAD_SOURCE_SUBDIR}/CMakeLists.txt")
         message(
@@ -1034,16 +1045,25 @@ if(HAS_PYTHON)
     # type stubs generated after the build rely on, and when installed, e.g., in a wheel, next to the module, where
     # auditwheel or delocate bundles the external solvers
     if(APPLE)
-        set(SHOTPY_RPATH_DIRS "")
-        if(NOT USE_EXTERNAL_CPPAD)
-            list(APPEND SHOTPY_RPATH_DIRS "${CPPAD_LIB_DIR}")
-        endif()
+        set(SHOTPY_RPATH_DIRS "${CPPAD_LIB_DIR}")
         if(HAS_GUROBI AND GUROBI_FOUND)
             list(APPEND SHOTPY_RPATH_DIRS "${GUROBI_LIB_DIR}")
         endif()
         set_target_properties(SHOTpy PROPERTIES BUILD_RPATH "${SHOTPY_RPATH_DIRS}" INSTALL_RPATH "@loader_path")
     elseif(UNIX)
         set_target_properties(SHOTpy PROPERTIES INSTALL_RPATH "$ORIGIN")
+    endif()
+
+    # An external CppAD is not installed with the module, but found where it is installed
+    if(USE_EXTERNAL_CPPAD
+       AND UNIX
+       AND CPPAD_LIB_DIR
+    )
+        set_property(
+            TARGET SHOTpy
+            APPEND
+            PROPERTY INSTALL_RPATH "${CPPAD_LIB_DIR}"
+        )
     endif()
 
     # The Python package, built by pip through scikit-build-core (see pyproject.toml), consists of the module, the SHOT
@@ -1608,6 +1628,19 @@ elseif(UNIX)
     )
 endif()
 
+# An external CppAD is not installed with SHOT, but found where it is installed. On Linux, the link path above already
+# contains its directory.
+if(USE_EXTERNAL_CPPAD
+   AND APPLE
+   AND CPPAD_LIB_DIR
+)
+    set_property(
+        TARGET SHOTSolver
+        APPEND
+        PROPERTY INSTALL_RPATH "${CPPAD_LIB_DIR}"
+    )
+endif()
+
 if(HAS_PYTHON)
     install(
         TARGETS SHOTSolver
@@ -1649,9 +1682,10 @@ endif()
 
 target_link_libraries(SHOTSolver PRIVATE SHOTModel SHOTHelper)
 
-# Link CppAD library
+# Link CppAD library. SHOT's public headers include CppAD's, so an external CppAD is a public dependency, which the
+# installed CMake package configuration finds again. The bundled headers are installed with SHOT's instead.
 if(USE_EXTERNAL_CPPAD)
-    target_link_libraries(SHOTSolver PRIVATE CPPAD::CPPAD)
+    target_link_libraries(SHOTSolver PUBLIC CPPAD::CPPAD)
 else()
     target_link_libraries(SHOTSolver PRIVATE ${CPPAD_LIBRARY})
 endif()
@@ -1670,11 +1704,7 @@ if(GENERATE_EXE)
     # Keep build-tree solver libraries discoverable while using the installed
     # lib directory after installation.
     if(APPLE)
-        set(RPATH_DIRS "")
-        if(NOT USE_EXTERNAL_CPPAD)
-            list(APPEND RPATH_DIRS "${CPPAD_LIB_DIR}")
-        endif()
-        list(APPEND RPATH_DIRS "${CONOPT_LIBRARY_DIR}")
+        set(RPATH_DIRS "${CPPAD_LIB_DIR};${CONOPT_LIBRARY_DIR}")
 
         if(HAS_GUROBI AND GUROBI_FOUND)
             list(APPEND RPATH_DIRS "${GUROBI_LIB_DIR}")
@@ -1696,6 +1726,19 @@ if(GENERATE_EXE)
         elseif(UNIX)
             set_target_properties(${PROJECT_NAME} PROPERTIES INSTALL_RPATH "$ORIGIN/..")
         endif()
+    endif()
+
+    # The executable links an external CppAD itself, since SHOTSolver's headers include CppAD's, and finds it where it
+    # is installed
+    if(USE_EXTERNAL_CPPAD
+       AND UNIX
+       AND CPPAD_LIB_DIR
+    )
+        set_property(
+            TARGET ${PROJECT_NAME}
+            APPEND
+            PROPERTY INSTALL_RPATH "${CPPAD_LIB_DIR}"
+        )
     endif()
 
     # Extra linking necessary for GAMS
