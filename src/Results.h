@@ -15,6 +15,7 @@
 #include <vector>
 #include <optional>
 
+#include "BoundHistory.h"
 #include "Environment.h"
 #include "Iteration.h"
 #include "SHOTConfig.h"
@@ -78,6 +79,19 @@ public:
 
     double getAbsoluteCurrentObjectiveGap();
     double getRelativeCurrentObjectiveGap();
+
+    // The primal and global dual bounds over the solution time. It is cleared when the solution time starts again.
+    BoundHistory boundHistory;
+
+    // The time the primal-dual integral is over: the solution time when the solution process terminated, or the
+    // current solution time while it runs
+    double getPrimalDualIntegralTime();
+
+    // The integral of the primal-dual gap function over the solution time, see BoundHistory
+    double getPrimalDualIntegral();
+
+    // The primal-dual integral divided by the time it is over, i.e., the average of the primal-dual gap function
+    double getAveragePrimalDualGap();
 
     void createIteration();
     IterationPtr getCurrentIteration();

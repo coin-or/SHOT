@@ -632,6 +632,18 @@ std::string Results::getResultsOSrL()
     otherResultsNode->InsertEndChild(otherNode);
 
     otherNode = osrlDocument.NewElement("other");
+    otherNode->SetAttribute("name", "PrimalDualIntegral");
+    otherNode->SetAttribute("value", getPrimalDualIntegral());
+    otherNode->SetAttribute("description", "The integral of the primal-dual gap function over the solution time (s)");
+    otherResultsNode->InsertEndChild(otherNode);
+
+    otherNode = osrlDocument.NewElement("other");
+    otherNode->SetAttribute("name", "AveragePrimalDualGap");
+    otherNode->SetAttribute("value", getAveragePrimalDualGap());
+    otherNode->SetAttribute("description", "The primal-dual integral divided by the solution time");
+    otherResultsNode->InsertEndChild(otherNode);
+
+    otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "NumberOfLPProblems");
     otherNode->SetAttribute("value", env->solutionStatistics.numberOfProblemsLP);
     otherNode->SetAttribute("description", "The number of LP problems solved in the dual strategy");
@@ -1863,6 +1875,13 @@ void Results::resetDualBounds(bool resetGlobal)
 
 void Results::notifyBoundsUpdated(double previousPrimalBound, double previousDualBound, double previousGlobalDualBound)
 {
+    // Also the bounds from before the first iteration are recorded, e.g., a dual bound from bound tightening
+    if(env->timing)
+    {
+        boundHistory.record(env->timing->getElapsedTime("Total"), currentPrimalBound, globalDualBound, currentDualBound,
+            getNumberOfIterations());
+    }
+
     // setProblem() initializes the bounds before the first iteration. That is not a solve event.
     if(getNumberOfIterations() == 0 || !env->callbacks || !env->callbacks->isActive(E_CallbackLocation::BoundsUpdated))
         return;
@@ -1900,6 +1919,26 @@ double Results::getRelativeCurrentObjectiveGap()
     if(std::abs(getCurrentDualBound()) == SHOT_DBL_MAX || std::abs(getPrimalBound()) == SHOT_DBL_MAX)
         return SHOT_DBL_MAX;
     return std::abs(getCurrentDualBound() - getPrimalBound()) / ((1e-10) + std::abs(getPrimalBound()));
+}
+
+double Results::getPrimalDualIntegralTime()
+{
+    if(boundHistory.isFinished() || !env->timing)
+        return (boundHistory.getEndTime());
+
+    return (std::max(env->timing->getElapsedTime("Total"), boundHistory.getEndTime()));
+}
+
+double Results::getPrimalDualIntegral() { return (boundHistory.getPrimalDualIntegral(getPrimalDualIntegralTime())); }
+
+double Results::getAveragePrimalDualGap()
+{
+    double integralTime = getPrimalDualIntegralTime();
+
+    if(integralTime <= 0.0)
+        return (boundHistory.getCurrentGap());
+
+    return (getPrimalDualIntegral() / integralTime);
 }
 
 E_ModelReturnStatus Results::getModelReturnStatus()

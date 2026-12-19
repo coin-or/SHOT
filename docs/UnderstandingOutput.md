@@ -405,6 +405,26 @@ and **Unfulfilled termination criteria** list shows the tested values and
 tolerances; it is not a requirement that all criteria be fulfilled. In
 particular, time and iteration limits are alternative stopping conditions.
 
+The primal-dual integral measures how fast the bounds closed over the run. With
+primal bound `p` and global dual bound `d`, the primal-dual gap is
+
+```text
+gap = 0                                   if p = d
+gap = 1                                   if p or d is infinite, or p * d < 0
+gap = abs(p - d) / max(abs(p), abs(d))    otherwise
+```
+
+so it is between 0 and 1, and it is 1 until both bounds are known. The integral
+of this gap over the solution time, in seconds, is printed together with the
+average gap, the integral divided by the solution time. For example, `12.3 s /
+20.5 %` after 60 s means that the gap was 20.5 % on average. Two runs that
+reach the same final gap, or the time limit, can then be compared by how early
+their bounds came. The integral is over the globally valid dual bound, so for a
+nonconvex problem without one it equals the solution time. If a primal bound has
+passed the dual bound, which shows that the dual bound was not valid, the report
+says that the integral is not reliable. The OSrL file has the same values as
+`PrimalDualIntegral` and `AveragePrimalDualGap`.
+
 Counts distinguish dual solves, interior-point LPs, fixed-integer NLPs, and
 accepted primal solutions. These need not equal the number of printed rows.
 Timing categories include subcategories and can overlap, so do not sum every

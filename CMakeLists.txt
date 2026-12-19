@@ -247,6 +247,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Output.h"
     "${PROJECT_SOURCE_DIR}/src/DualSolver.h"
     "${PROJECT_SOURCE_DIR}/src/PrimalSolver.h"
+    "${PROJECT_SOURCE_DIR}/src/BoundHistory.h"
     "${PROJECT_SOURCE_DIR}/src/Results.h"
     "${PROJECT_SOURCE_DIR}/src/Solver.h"
     "${PROJECT_SOURCE_DIR}/src/TaskHandler.h"
@@ -947,8 +948,14 @@ target_link_libraries(SHOTModel SHOTHelper SHOTBuildSettings)
 # Creates the results library
 add_library(
     SHOTResults
-    ${SHOT_INTERNAL_LIBRARY_TYPE} ${PROJECT_SOURCE_DIR}/src/Results.h ${PROJECT_SOURCE_DIR}/src/Results.cpp
-    ${PROJECT_SOURCE_DIR}/src/Iteration.h ${PROJECT_SOURCE_DIR}/src/Iteration.cpp ${PROJECT_SOURCE_DIR}/src/Timing.h
+    ${SHOT_INTERNAL_LIBRARY_TYPE}
+    ${PROJECT_SOURCE_DIR}/src/Results.h
+    ${PROJECT_SOURCE_DIR}/src/Results.cpp
+    ${PROJECT_SOURCE_DIR}/src/BoundHistory.h
+    ${PROJECT_SOURCE_DIR}/src/BoundHistory.cpp
+    ${PROJECT_SOURCE_DIR}/src/Iteration.h
+    ${PROJECT_SOURCE_DIR}/src/Iteration.cpp
+    ${PROJECT_SOURCE_DIR}/src/Timing.h
 )
 target_link_libraries(SHOTResults SHOTModel SHOTBuildSettings)
 

@@ -314,8 +314,10 @@ bool Solver::setProblem(std::string fileName)
     env->presolveSummary = PresolveSummary();
 
     // The solution time starts here and not when the solver was created, since the time in between is spent in the
-    // caller's code, e.g., waiting between the cells of a notebook, and would count against the time limit
+    // caller's code, e.g., waiting between the cells of a notebook, and would count against the time limit. The bounds
+    // recorded over the earlier solution time are forgotten with it.
     env->timing->restartTimer("Total");
+    env->results->boundHistory.clear();
 
     if(!fs::filesystem::exists(fileName))
     {
@@ -555,7 +557,10 @@ bool Solver::setProblem(
     // against the time limit. A caller that read the problem itself, as the GAMS entry point does, has timed that as
     // the problem initialization, which is kept in the solution time as when reading a problem file.
     if(env->timing->getElapsedTime("ProblemInitialization") == 0.0)
+    {
         env->timing->restartTimer("Total");
+        env->results->boundHistory.clear();
+    }
 
     env->modelingSystem = modelingSystem;
     env->problem = problem;
@@ -1038,6 +1043,10 @@ bool Solver::solveProblem()
         env->results->terminationReasonDescription
             = "Terminated since a callback failed: " + env->callbacks->getFailureMessage();
     }
+
+    // The solution time continues until the timer is restarted, e.g., while the results are written, but the
+    // primal-dual integral ends here
+    env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
 
     this->finalizeSolution();
 

@@ -26,6 +26,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- The solution report and the OSrL file give the primal-dual integral, i.e.,
+  the integral of the primal-dual gap over the solution time, and the average
+  gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It
+  measures how fast the bounds close, also when the problem is not solved.
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models.
 - Debug runs write flushed phase markers to `phases.log`.

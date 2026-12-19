@@ -1319,6 +1319,11 @@ void Report::outputSolutionReport()
 
     env->output->outputInfo(fmt::format(" Objective gap absolute / relative:              {:g} / {:g}.",
         env->results->getAbsoluteGlobalObjectiveGap(), env->results->getRelativeGlobalObjectiveGap()));
+    env->output->outputInfo(fmt::format(" Primal-dual integral / average gap:             {:.4g} s / {:.4g} %.",
+        env->results->getPrimalDualIntegral(), 100.0 * env->results->getAveragePrimalDualGap()));
+
+    if(env->results->hasPrimalBoundPassedGlobalDualBound)
+        env->output->outputInfo(" The primal-dual integral is not reliable, since the dual bound was not valid.");
 
     env->output->outputInfo("");
 
