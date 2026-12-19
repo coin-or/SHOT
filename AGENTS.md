@@ -85,6 +85,11 @@ the iteration columns, labels, bounds and gaps in the console output.
 - When testing a reformulation, use at least two terms of the reformulated
   kind that share variables, so that merging terms and sharing auxiliary
   variables are tested too.
+- Test parts are numbered in the `switch` of each test file and in
+  `test/CMakeLists.txt`, so parallel branches often take the same number.
+  Before opening a PR, rebase on master, renumber a new part after the
+  last one there, and check `git merge-tree --write-tree origin/master HEAD`
+  for conflicts.
 
 ## Benchmarking
 
