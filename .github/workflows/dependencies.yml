@@ -73,6 +73,17 @@ jobs:
             type: Release
             cmake: '4.1.2'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=$(brew --prefix scip)
+          # With CppAD from Homebrew instead of the bundled submodule. The installation is also tested, since an
+          # external CppAD is not installed with SHOT, but found where it is installed.
+          - os: macos-15
+            cxx: clang++
+            cc: clang
+            type: Release
+            cmake: '4.1.2'
+            name_suffix: ', external CppAD'
+            cache_suffix: '-external-cppad'
+            cmake_args: -DUSE_EXTERNAL_CPPAD=ON
+            ctest_args: -R '^(Model|Ipopt|PrimalNLP|Python)_'
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
           # wheel workflow.
@@ -153,6 +164,9 @@ jobs:
       - name: Install macOS solvers
         if: runner.os == 'macOS'
         run: brew install cbc ipopt pkg-config ccache scip
+      - name: Install CppAD
+        if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
+        run: brew install cppad
       - name: Install Windows solvers
         if: runner.os == 'Windows'
         shell: pwsh
@@ -194,7 +208,7 @@ jobs:
           sudo apt-get install -y "$RUNNER_TEMP/$deb" libopenblas-dev
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: ${{ matrix.os }}-${{ matrix.cc }}-${{ matrix.type }}
+          key: ${{ matrix.os }}-${{ matrix.cc }}-${{ matrix.type }}${{ matrix.cache_suffix }}
           max-size: 500M
           evict-old-files: job
       - name: Verify dependency pins
@@ -214,6 +228,17 @@ jobs:
         run: cmake --build build --parallel 3
       - name: Test
         run: ctest --test-dir build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" --output-on-failure --timeout 300 -E 'FullInstance' ${{ matrix.ctest_args }}
+      # The installed program, and a separate project built against the installed CMake package, solve a problem
+      - name: Test the installation
+        if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Runtime
+          cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Development
+          "$RUNNER_TEMP/shot-install/bin/SHOT" test/data/synthes1.osil Output.Console.Iteration.Detail=0
+          cmake -S test/package -B "$RUNNER_TEMP/package-build" -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.type }} \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/shot-install"
+          cmake --build "$RUNNER_TEMP/package-build"
+          "$RUNNER_TEMP/package-build/shot_package_test" test/data/synthes1.osil
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
