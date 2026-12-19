@@ -56,6 +56,18 @@
 #include <limits>
 #include <optional>
 #include <regex>
+
+#include <nlohmann/json.hpp>
+
+#ifdef HAS_STD_FILESYSTEM
+#include <filesystem>
+namespace fs = std;
+#endif
+
+#ifdef HAS_STD_EXPERIMENTAL_FILESYSTEM
+#include <experimental/filesystem>
+namespace fs = std::experimental;
+#endif
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -6349,6 +6361,104 @@ bool TestPrimalDualIntegral()
     return passed;
 }
 
+// A solver that sets a problem and solves it twice, and then sets another problem twice, writes four runs to the run
+// record in the debug directory, each with its state. The second problem is not solved, since solving another problem
+// with a solver that has solved one does not terminate.
+bool TestRunRecordOfSeveralRuns()
+{
+    bool passed = true;
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_run_record_");
+    auto recordFile = debugDirectory + "/summary.json";
+
+    auto [solver, env] = MakeEx1223bSolver(false,
+        [&](SHOT::Solver& S)
+        {
+            S.updateSetting("Output.Debug.Enable", true);
+            S.updateSetting("Output.Debug.Path", debugDirectory);
+        });
+
+    auto readRuns = [&]()
+    {
+        std::ifstream file(recordFile);
+        auto record = nlohmann::json::parse(file, nullptr, false);
+
+        if(record.is_discarded() || record.value("schema_version", 0) != 1 || !record.contains("runs"))
+        {
+            std::cout << "  FAILED: " << recordFile << " is not a run record.\n";
+            passed = false;
+            return (nlohmann::json::array());
+        }
+
+        return (record["runs"]);
+    };
+
+    auto check = [&](const std::string& description, size_t numberOfRuns, const std::string& lastState)
+    {
+        auto runs = readRuns();
+
+        std::cout << "  " << description << ": " << runs.size() << " runs";
+
+        if(!runs.empty())
+        {
+            std::cout << ", the last " << runs.back().value("state", "") << " in phase "
+                      << runs.back().value("phase", "");
+        }
+
+        std::cout << '\n';
+
+        if(runs.size() != numberOfRuns || runs.back().value("state", "") != lastState
+            || runs.back().value("number", 0) != static_cast<int>(numberOfRuns))
+        {
+            std::cout << "  FAILED: expected " << numberOfRuns << " runs, the last " << lastState << ".\n";
+            passed = false;
+        }
+    };
+
+    check("After setting the problem", 1, "running");
+
+    solver->solveProblem();
+    check("After solving", 1, "finished");
+
+    solver->solveProblem();
+    check("After solving again", 2, "finished");
+
+    solver->setProblem(MakeEx1223bProblem(env));
+    check("After setting another problem", 3, "running");
+
+    solver->setProblem(MakeEx1223bProblem(env));
+    check("After setting it again", 4, "running");
+
+    auto runs = readRuns();
+
+    if(runs.size() == 4 && runs[2].value("state", "") != "superseded")
+    {
+        std::cout << "  FAILED: the run replaced by setting the problem again is not superseded.\n";
+        passed = false;
+    }
+
+    if(runs.size() == 4
+        && (runs[0]["termination"].is_null() || runs[0]["problem"]["original"].is_null()
+            || runs[0]["solvers"]["mip"].is_null()))
+    {
+        std::cout << "  FAILED: a finished run lacks its termination, problem or MIP solver.\n";
+        passed = false;
+    }
+
+    if(fs::filesystem::exists(recordFile + ".tmp"))
+    {
+        std::cout << "  FAILED: the temporary file of the run record was left.\n";
+        passed = false;
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -6679,6 +6789,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the primal-dual integral of solved problems" << std::endl;
         passed = TestPrimalDualIntegral();
         std::cout << "Finished test for the primal-dual integral of solved problems." << std::endl;
+        break;
+    case 66:
+        std::cout << "Starting test for the run record of several runs" << std::endl;
+        passed = TestRunRecordOfSeveralRuns();
+        std::cout << "Finished test for the run record of several runs." << std::endl;
         break;
     default:
         passed = false;

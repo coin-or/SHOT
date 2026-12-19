@@ -180,4 +180,8 @@ VectorString DllExport splitOptionsString(const std::string& options);
 // Creates a unique directory in the specified folder (or system temporary folder if folder is an empty string).
 // Returns an empty string if the directory could not be created.
 std::string createTemporaryDirectory(std::string filePrefix, std::string folder = "");
+
+// The local time in the extended ISO 8601 format with milliseconds and the offset from UTC, e.g.,
+// 2026-12-19T16:02:03.712+02:00
+std::string getCurrentTimeISO8601();
 } // namespace SHOT::Utilities

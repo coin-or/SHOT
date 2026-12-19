@@ -17,6 +17,7 @@
 #include "MIPSolverCallbackBase.h"
 
 #include "../DualSolver.h"
+#include "../SolverVersions.h"
 #include "../Iteration.h"
 #include "../Output.h"
 #include "../PrimalSolver.h"
@@ -1915,10 +1916,13 @@ int MIPSolverHighs::getNumberOfExploredNodes() { return (static_cast<int>(highsI
 
 int MIPSolverHighs::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
-std::string MIPSolverHighs::getSolverVersion()
+std::string SolverVersions::getHighsVersion()
 {
     return (fmt::format("{}.{}.{}", HIGHS_VERSION_MAJOR, HIGHS_VERSION_MINOR, HIGHS_VERSION_PATCH));
 }
+
+std::string MIPSolverHighs::getSolverVersion() { return (SolverVersions::getHighsVersion()); }
+
 double MIPSolverHighs::getConstraintUpperBound(int constraintIndex)
 {
     return (highsInstance.getLp().row_upper_[constraintIndex]);

@@ -18,6 +18,7 @@ namespace SHOT
 {
 
 class IRootsearchMethod;
+class RunRecord;
 
 class DllExport Environment
 {
@@ -56,6 +57,9 @@ public:
     CallbackHandlerPtr callbacks;
 
     std::shared_ptr<IRootsearchMethod> rootsearchMethod;
+
+    // The run record written to summary.json in the debug directory
+    std::shared_ptr<RunRecord> runRecord;
 
     SolutionStatistics solutionStatistics;
 

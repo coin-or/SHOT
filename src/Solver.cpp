@@ -38,7 +38,10 @@
 
 #include "Tasks/TaskReformulateProblem.h"
 
+#include "Debug/RunRecord.h"
+
 #include <algorithm>
+#include <exception>
 #include <map>
 
 #ifdef HAS_STD_FILESYSTEM
@@ -75,6 +78,43 @@ namespace
 
         return (mismatch.first == canonicalDirectory.end());
     }
+
+    // Ends the run as failed when setProblem() or solveProblem() returns without success, or with the state exception
+    // when an exception leaves it
+    class RunFailureGuard
+    {
+    public:
+        RunFailureGuard(EnvironmentPtr environment, bool isActive)
+            : runEnvironment(std::move(environment)), active(isActive), exceptionsAtStart(std::uncaught_exceptions())
+        {
+        }
+
+        RunFailureGuard(const RunFailureGuard&) = delete;
+        RunFailureGuard& operator=(const RunFailureGuard&) = delete;
+
+        ~RunFailureGuard()
+        {
+            if(!active)
+                return;
+
+            try
+            {
+                runEnvironment->runRecord->finishRun(
+                    runEnvironment, std::uncaught_exceptions() > exceptionsAtStart ? "exception" : "failed");
+            }
+            catch(...)
+            {
+                // The record is for debugging, and a destructor must not throw
+            }
+        }
+
+        void succeed() { active = false; }
+
+    private:
+        EnvironmentPtr runEnvironment;
+        bool active;
+        int exceptionsAtStart;
+    };
 
     fs::filesystem::path archiveDebugDirectory(const fs::filesystem::path& directory)
     {
@@ -172,6 +212,7 @@ Solver::Solver()
 
     env->dualSolver = std::make_shared<DualSolver>(env);
     env->primalSolver = std::make_shared<PrimalSolver>(env);
+    env->runRecord = std::make_shared<RunRecord>();
     initializeSettings();
 }
 
@@ -195,6 +236,7 @@ Solver::Solver(std::shared_ptr<spdlog::sinks::sink> consoleSink)
 
     env->dualSolver = std::make_shared<DualSolver>(env);
     env->primalSolver = std::make_shared<PrimalSolver>(env);
+    env->runRecord = std::make_shared<RunRecord>();
     initializeSettings();
 }
 
@@ -203,6 +245,9 @@ Solver::Solver(EnvironmentPtr envPtr) : env(envPtr)
     // The environment may come from somewhere that does not register callbacks
     if(!env->callbacks)
         env->callbacks = std::make_shared<CallbackHandler>(env);
+
+    if(!env->runRecord)
+        env->runRecord = std::make_shared<RunRecord>();
 
     initializeSettings();
 }
@@ -229,6 +274,11 @@ EnvironmentPtr Solver::getEnvironment() { return env; }
 bool Solver::setOptionsFromFile(std::string fileName)
 {
     bool result = true;
+
+    std::error_code error;
+    auto absoluteFileName = fs::filesystem::absolute(fileName, error);
+    env->runRecord->optionsFiles.push_back(error ? fileName : absoluteFileName.string());
+
     try
     {
         std::string fileContents;
@@ -303,6 +353,9 @@ void Solver::updateLogLevels()
 
 bool Solver::setProblem(std::string fileName)
 {
+    env->runRecord->beginRun(env);
+    RunFailureGuard runGuard(env, true);
+
     env->output->setPhaseLog("");
     env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
 
@@ -448,6 +501,8 @@ bool Solver::setProblem(std::string fileName)
         if(env->problem->name == "")
             env->problem->name = problemName.string();
 
+        env->runRecord->setPhase(env, "problem read");
+
 #ifdef SIMPLE_OUTPUT_CHARS
         env->output->outputInfo("- Presolve "
                                 "------------------------------------------------------"
@@ -484,6 +539,8 @@ bool Solver::setProblem(std::string fileName)
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
 
+        env->runRecord->setPhase(env, "presolved");
+
         setConvexityBasedSettingsPreReformulation();
         verifySettings();
 
@@ -491,6 +548,8 @@ bool Solver::setProblem(std::string fileName)
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
+
+        env->runRecord->setPhase(env, "reformulated");
 
         if(env->problem->objectiveFunction->properties.isMinimize)
         {
@@ -520,6 +579,8 @@ bool Solver::setProblem(std::string fileName)
     }
     catch(const std::exception& e)
     {
+        env->runRecord->setException(e.what());
+
         if(env->callbacks->hasFailed())
             throw;
 
@@ -536,12 +597,24 @@ bool Solver::setProblem(std::string fileName)
     // The time until solveProblem() is called, e.g., in another cell of a notebook, is not part of the solution time
     env->timing->stopTimer("Total");
 
+    if(isStrategySelected)
+    {
+        env->runRecord->setPhase(env, "problem set");
+        runGuard.succeed();
+    }
+
     return (isStrategySelected);
 }
 
 bool Solver::setProblem(
     SHOT::ProblemPtr problem, SHOT::ProblemPtr reformulatedProblem, SHOT::ModelingSystemPtr modelingSystem)
 {
+    // When solveProblem() presolves the problem again, it is the same run
+    if(!isPresolvingAgain)
+        env->runRecord->beginRun(env);
+
+    RunFailureGuard runGuard(env, !isPresolvingAgain);
+
     env->output->setPhaseLog("");
     env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
 
@@ -586,6 +659,8 @@ bool Solver::setProblem(
     // are only set when it is
     if(!problem->hasBeenFinalized())
         problem->finalize();
+
+    env->runRecord->setPhase(env, "problem read");
 
     setReformulationSettings();
 
@@ -632,6 +707,8 @@ bool Solver::setProblem(
 
         // The exception of a failed BoundTightening callback is passed on to the caller, as from solveProblem()
         env->callbacks->rethrowFailure();
+
+        env->runRecord->setPhase(env, "presolved");
     }
 
     setConvexityBasedSettingsPreReformulation();
@@ -647,6 +724,8 @@ bool Solver::setProblem(
         taskReformulateProblem->run();
 
         env->callbacks->rethrowFailure();
+
+        env->runRecord->setPhase(env, "reformulated");
     }
 
     if(env->problem->objectiveFunction->properties.isMinimize)
@@ -684,6 +763,12 @@ bool Solver::setProblem(
 
     // The time until solveProblem() is called, e.g., in another cell of a notebook, is not part of the solution time
     env->timing->stopTimer("Total");
+
+    if(isStrategySelected)
+    {
+        env->runRecord->setPhase(env, "problem set");
+        runGuard.succeed();
+    }
 
     return (isStrategySelected);
 }
@@ -940,6 +1025,12 @@ bool Solver::solveProblem()
         return (false);
     }
 
+    // A problem that is solved again is a new run
+    if(!env->runRecord->isRunning())
+        env->runRecord->beginRun(env);
+
+    RunFailureGuard runGuard(env, true);
+
     // Paused at the end of setProblem()
     env->timing->startTimer("Total");
 
@@ -959,7 +1050,9 @@ bool Solver::solveProblem()
         env->dualSolver->isSingleTree = false;
         pendingStartingPoint = startingPoint;
 
+        isPresolvingAgain = true;
         bool isSet = setProblem(env->problem, nullptr, env->modelingSystem);
+        isPresolvingAgain = false;
 
         // setProblem() pauses the timer at its end
         env->timing->startTimer("Total");
@@ -986,6 +1079,7 @@ bool Solver::solveProblem()
     if(!env->settings->getSetting<bool>("Output.Debug.Enable"))
     {
         env->output->setPhaseLog("");
+        env->runRecord->setDebugDirectory(env, "", "");
 
         initializedDebugPath.clear();
     }
@@ -1006,6 +1100,8 @@ bool Solver::solveProblem()
 
         Utilities::writeStringToFile(filename.string(), usedSettings);
     }
+
+    env->runRecord->setPhase(env, "solving");
 
     // Callbacks cannot be registered or removed while the problem is solved
     struct SolvingGuard
@@ -1031,7 +1127,16 @@ bool Solver::solveProblem()
                 startingPoint, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
         }
 
-        isProblemSolved = solutionStrategy->solveProblem();
+        try
+        {
+            isProblemSolved = solutionStrategy->solveProblem();
+        }
+        catch(const std::exception& e)
+        {
+            env->runRecord->setException(e.what());
+            throw;
+        }
+
         env->results->useAccuratePrimalSolution();
     }
 
@@ -1049,6 +1154,9 @@ bool Solver::solveProblem()
     env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
 
     this->finalizeSolution();
+
+    env->runRecord->finishRun(env, "finished", env->results->terminationReasonDescription);
+    runGuard.succeed();
 
     env->callbacks->rethrowFailure();
 
@@ -1107,6 +1215,7 @@ std::string Solver::getResultsSol() { return (env->results->getResultsSol()); }
 bool Solver::initializeDebugMode()
 {
     auto debugPath = env->settings->getSetting<std::string>("Output.Debug.Path");
+    std::string archivePath;
     env->output->setPhaseLog("");
 
     try
@@ -1158,6 +1267,7 @@ bool Solver::initializeDebugMode()
                 }
 
                 auto archive = archiveDebugDirectory(directory);
+                archivePath = archive.string();
                 debugPath = directory.string();
                 env->settings->updateSetting<std::string>(
                     "Output.Debug.Path", debugPath, env->settings->getSettingPriority("Output.Debug.Path"));
@@ -1207,6 +1317,7 @@ bool Solver::initializeDebugMode()
 
         initializedDebugPath = debugPath;
         env->output->outputInfo(fmt::format(" Debug directory: {}", initializedDebugPath));
+        env->runRecord->setDebugDirectory(env, initializedDebugPath, archivePath);
         return true;
     }
     catch(const fs::filesystem::filesystem_error& e)

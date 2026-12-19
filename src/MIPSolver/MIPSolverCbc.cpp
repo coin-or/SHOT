@@ -12,6 +12,7 @@
 #include "MIPSolverCallbackBase.h"
 
 #include "../DualSolver.h"
+#include "../SolverVersions.h"
 #include "../Iteration.h"
 #include "../Output.h"
 #include "../PrimalSolver.h"
@@ -2162,7 +2163,9 @@ int MIPSolverCbc::getNumberOfExploredNodes()
     }
 }
 
-std::string MIPSolverCbc::getSolverVersion() { return (CBC_VERSION); }
+std::string SolverVersions::getCbcVersion() { return (CBC_VERSION); }
+
+std::string MIPSolverCbc::getSolverVersion() { return (SolverVersions::getCbcVersion()); }
 
 int MIPSolverCbc::getNumberOfThreads()
 {

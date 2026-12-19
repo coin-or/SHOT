@@ -54,6 +54,7 @@ static CppADErrorHandlerRegistrar cppad_error_handler_registrar;
 
 #include "Solver.h"
 #include "Callback.h"
+#include "Debug/RunRecord.h"
 
 #include "DualSolver.h"
 #include "MIPSolver/MIPSolverCapabilities.h"
@@ -3298,6 +3299,7 @@ PYBIND11_MODULE(SHOTpy, m)
                  {
                      auto solver = std::make_unique<Solver>();
                      solver->getEnvironment()->output->setConsoleSink(std::make_shared<PythonStdoutSink>());
+                     solver->getEnvironment()->runRecord->interfaceName = "Python";
                      return (solver);
                  }),
             "Create a solver with the default settings. A problem is created for it with Problem(solver), or read\n"

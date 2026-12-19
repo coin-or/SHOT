@@ -12,6 +12,7 @@
 #include "SCIPLPSolver.h"
 
 #include "../DualSolver.h"
+#include "../SolverVersions.h"
 #include "../Iteration.h"
 #include "../Output.h"
 #include "../Results.h"
@@ -1877,10 +1878,12 @@ int MIPSolverSCIP::getNumberOfExploredNodes()
 // SCIP solves a problem with one thread
 int MIPSolverSCIP::getNumberOfThreads() { return (1); }
 
-std::string MIPSolverSCIP::getSolverVersion()
+std::string SolverVersions::getSCIPVersion()
 {
     return (fmt::format("{}.{}.{}", SCIPmajorVersion(), SCIPminorVersion(), SCIPtechVersion()));
 }
+
+std::string MIPSolverSCIP::getSolverVersion() { return (SolverVersions::getSCIPVersion()); }
 
 double MIPSolverSCIP::getConstraintUpperBound(int constraintIndex)
 {

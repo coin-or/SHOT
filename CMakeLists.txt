@@ -197,6 +197,17 @@ mark_as_advanced(GITHASH)
 
 configure_file("${PROJECT_SOURCE_DIR}/src/SHOTConfig.h.in" "${PROJECT_BINARY_DIR}/SHOTConfig.h")
 
+# GITHASH above is set when CMake configures, so it is older after later commits without a new configure. The run
+# record also writes the hash at build time, which this target updates at every build
+add_custom_target(
+    SHOTGitHash
+    COMMAND ${CMAKE_COMMAND} -DGIT=${GIT} -DSOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}
+            -DOUTPUT=${PROJECT_BINARY_DIR}/SHOTGitHash.h -P ${PROJECT_SOURCE_DIR}/cmake/SHOTGitHash.cmake
+    BYPRODUCTS "${PROJECT_BINARY_DIR}/SHOTGitHash.h"
+    COMMENT "Updating the git hash"
+    VERBATIM
+)
+
 # Windows DLL clients must share SHOT's CppAD tape registry. Generate this
 # public wrapper rather than keeping it in the source tree.
 file(
@@ -1419,11 +1430,14 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Solver.cpp"
     "${PROJECT_SOURCE_DIR}/src/SolverSettings.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/PointEvaluation.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Debug/RunRecord.cpp"
     "${PROJECT_SOURCE_DIR}/src/RootsearchMethod/RootsearchMethodBoost.cpp"
 )
 
 # Creates the SHOT library that is linked to the executable
 add_library(SHOTSolver SHARED ${SOURCES})
+# The run record is written with the vendored JSON library
+target_include_directories(SHOTSolver SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/ThirdParty")
 if(WIN32)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
@@ -1533,7 +1547,7 @@ target_include_directories(
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/SHOT>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/SHOT/thirdparty>
 )
-add_dependencies(SHOTSolver cppad)
+add_dependencies(SHOTSolver cppad SHOTGitHash)
 
 if(APPLE)
     set_target_properties(SHOTSolver PROPERTIES INSTALL_RPATH "@loader_path;${CONOPT_LIBRARY_DIR}")

@@ -11,6 +11,7 @@
 #include "MIPSolverGurobi.h"
 
 #include "../DualSolver.h"
+#include "../SolverVersions.h"
 #include "../Iteration.h"
 #include "../Output.h"
 #include "../PrimalSolver.h"
@@ -1786,10 +1787,12 @@ int MIPSolverGurobi::getNumberOfExploredNodes()
 
 int MIPSolverGurobi::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
-std::string MIPSolverGurobi::getSolverVersion()
+std::string SolverVersions::getGurobiVersion()
 {
     return (fmt::format("{}.{}", std::to_string(GRB_VERSION_MAJOR), std::to_string(GRB_VERSION_MINOR)));
 }
+
+std::string MIPSolverGurobi::getSolverVersion() { return (SolverVersions::getGurobiVersion()); }
 
 GurobiCallbackMultiTree::GurobiCallbackMultiTree(EnvironmentPtr envPtr)
 {
