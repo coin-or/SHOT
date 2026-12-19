@@ -567,6 +567,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   is rejected. Before, a binary variable at, e.g., 1e-6 could allow a
   continuous variable bounded by it to be nonzero, which gave a primal bound
   better than the optimum ([#411]).
+- With MSVC, a program that links the installed SHOT through its CMake
+  package compiles SHOT's headers. The package now defines `_USE_MATH_DEFINES`
+  and sets `/utf-8` for it, which these headers need for `M_PI` and the
+  bundled fmt ([#356]).
 
 ## 2.0.0 — 2026-11-11
 
