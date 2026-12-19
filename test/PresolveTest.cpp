@@ -3458,6 +3458,136 @@ bool presolveConditionalProbingTest()
     return (true);
 }
 
+// A model whose quadratic terms cancel when x = y is substituted: x * z - y * z + z <= 2 and
+// x * w - y * w + x * z - y * z + w <= 1 become linear, while x * z + w^2 <= 6 stays quadratic
+ProblemPtr createCancellingTermsModel(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<Problem>(env);
+    problem->name = "cancelling_terms";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 4.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 3.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 3.0);
+    problem->add(Variables { x, y, z, w });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+
+    for(auto& V : { x, z, w })
+        objective->add(std::make_shared<LinearTerm>(-1.0, V));
+
+    problem->add(objective);
+
+    auto e1 = std::make_shared<LinearConstraint>("e1", 0.0, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x));
+    e1->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(e1);
+
+    auto q1 = std::make_shared<QuadraticConstraint>("q1", SHOT_DBL_MIN, 2.0);
+    q1->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    q1->add(std::make_shared<QuadraticTerm>(-1.0, y, z));
+    q1->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(q1);
+
+    auto q2 = std::make_shared<QuadraticConstraint>("q2", SHOT_DBL_MIN, 1.0);
+    q2->add(std::make_shared<QuadraticTerm>(1.0, x, w));
+    q2->add(std::make_shared<QuadraticTerm>(-1.0, y, w));
+    q2->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    q2->add(std::make_shared<QuadraticTerm>(-1.0, y, z));
+    q2->add(std::make_shared<LinearTerm>(1.0, w));
+    problem->add(q2);
+
+    auto q3 = std::make_shared<QuadraticConstraint>("q3", SHOT_DBL_MIN, 6.0);
+    q3->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+    q3->add(std::make_shared<QuadraticTerm>(1.0, w, w));
+    problem->add(q3);
+
+    problem->finalize();
+    return (problem);
+}
+
+// A substitution whose terms cancel those of the representative leaves a quadratic constraint without quadratic
+// terms, which has to become a linear constraint, also when no variable is folded. Before, it stayed among the
+// quadratic constraints and was counted as neither kind.
+bool presolveCancellingTermsTest()
+{
+    bool passed = true;
+
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = createCancellingTermsModel(env);
+        auto copy = problem->createPresolveCopy();
+        auto result
+            = copy->applyPresolveEdits({ PresolveEdit::substituteVariable(0, 1, 1.0, 0.0, getConstraint(copy, "e1")) });
+
+        passed = hasStatuses(result, { E_PresolveEditStatus::Applied }, "substitution") && passed;
+
+        for(const std::string name : { "q1", "q2" })
+        {
+            auto linearConstraint = std::dynamic_pointer_cast<LinearConstraint>(getConstraint(copy, name));
+
+            if(!linearConstraint || std::dynamic_pointer_cast<QuadraticConstraint>(linearConstraint)
+                || std::find(copy->linearConstraints.begin(), copy->linearConstraints.end(), linearConstraint)
+                    == copy->linearConstraints.end())
+            {
+                std::cout << "  " << name << " is not a linear constraint.\n";
+                passed = false;
+            }
+        }
+
+        if(!std::dynamic_pointer_cast<QuadraticConstraint>(getConstraint(copy, "q3")))
+        {
+            std::cout << "  q3 is not a quadratic constraint.\n";
+            passed = false;
+        }
+
+        auto& properties = copy->properties;
+
+        if(properties.numberOfNumericConstraints != 3 || properties.numberOfLinearConstraints != 2
+            || properties.numberOfQuadraticConstraints != 1 || copy->quadraticConstraints.size() != 1)
+        {
+            std::cout << "  The constraints are counted as " << properties.numberOfNumericConstraints << " = "
+                      << properties.numberOfLinearConstraints << " linear + " << properties.numberOfQuadraticConstraints
+                      << " quadratic.\n";
+            passed = false;
+        }
+    }
+
+    // The objective value is that of x = y = 4, z = 1.25 and w = 1, with and without the substitution
+    double optimum = -6.25;
+
+    for(bool useSubstitution : { true, false })
+    {
+        auto runSolver = createTestSolver();
+        auto runEnv = runSolver->getEnvironment();
+        runSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        runSolver->updateSetting("Presolve.ProportionalVariables.Use", useSubstitution);
+        runSolver->updateSetting("Termination.ObjectiveGap.Absolute", 1e-6);
+        runSolver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+
+        if(!runSolver->setProblem(createCancellingTermsModel(runEnv)) || !runSolver->solveProblem())
+        {
+            std::cout << "  The problem could not be solved.\n";
+            return (false);
+        }
+
+        double objectiveValue = runSolver->getPrimalSolution().objValue;
+        std::cout << "  Objective value " << (useSubstitution ? "with" : "without")
+                  << " the substitution: " << objectiveValue << "\n";
+
+        if(std::abs(objectiveValue - optimum) > 1e-4)
+        {
+            std::cout << "  Expected the objective value " << optimum << ".\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -3540,6 +3670,10 @@ int PresolveTest(int argc, char* argv[])
     case 18:
         std::cout << "Starting test of conditional bounds from probing binary variables:\n";
         passed = presolveConditionalProbingTest();
+        break;
+    case 19:
+        std::cout << "Starting test of quadratic terms that cancel in a substitution:\n";
+        passed = presolveCancellingTermsTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
