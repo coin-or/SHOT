@@ -943,6 +943,9 @@ PYBIND11_MODULE(SHOTpy, m)
     py::class_<Environment, std::shared_ptr<Environment>> environmentClass(m, "Environment");
     py::class_<Solver> solverClass(m, "Solver");
     py::class_<PrimalSolution> primalSolutionClass(m, "PrimalSolution");
+    py::class_<BoundHistoryEvent> boundHistoryEventClass(m, "BoundHistoryEvent",
+        "The primal, global dual and current dual bounds at a time one of them changed. A missing bound is inf or\n"
+        "-inf, with the sign of a bound that excludes nothing");
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
     py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
     py::enum_<E_PresolveStepType> presolveStepTypeEnum(m, "PresolveStepType");
@@ -3369,6 +3372,32 @@ PYBIND11_MODULE(SHOTpy, m)
             "getRelativeObjectiveGap", [](Solver& self)
             { return (toResult(self.getRelativeObjectiveGap(), std::numeric_limits<double>::infinity())); },
             "The relative difference between the primal bound and the global dual bound, inf if either is missing")
+        .def("getPrimalDualIntegral", &Solver::getPrimalDualIntegral,
+            "The integral of the gap between the primal and the global dual bound over the solution time, in\n"
+            "seconds, up to the termination of the solution process, or up to now while it runs. The gap is 0 for\n"
+            "equal bounds, 1 for a missing bound or bounds of different signs, and abs(p - d) / max(abs(p), abs(d))\n"
+            "otherwise. It is lower when good bounds come earlier, also when the problem is not solved")
+        .def("getAveragePrimalDualGap", &Solver::getAveragePrimalDualGap,
+            "The primal-dual integral divided by the solution time it is over, i.e., the average gap, in [0, 1]")
+        .def(
+            "getBoundHistory",
+            [](Solver& self)
+            {
+                double infinity = std::numeric_limits<double>::infinity();
+                double missingPrimal = isMinimization(self) ? infinity : -infinity;
+                auto events = self.getBoundHistory();
+
+                for(auto& E : events)
+                {
+                    E.primalBound = toResult(E.primalBound, missingPrimal);
+                    E.globalDualBound = toResult(E.globalDualBound, -missingPrimal);
+                    E.currentDualBound = toResult(E.currentDualBound, -missingPrimal);
+                }
+
+                return (events);
+            },
+            "The bounds at each time one of them has changed since the solution time started, as a list of\n"
+            "BoundHistoryEvent, e.g., to plot the gap over time")
         .def("getResultsOSrL", &Solver::getResultsOSrL, "The results in the OSrL format")
         .def("getResultsSol", &Solver::getResultsSol, "The results in the AMPL .sol format")
         .def("getResultsTrace", &Solver::getResultsTrace, "The results as a line in the GAMS trace file format")
@@ -3611,6 +3640,23 @@ PYBIND11_MODULE(SHOTpy, m)
     py::class_<PairIndexValue>(m, "PairIndexValue")
         .def_readwrite("index", &PairIndexValue::index, "The index, e.g., of a constraint")
         .def_readwrite("value", &PairIndexValue::value, "The value for the index");
+
+    boundHistoryEventClass.def_readonly("time", &BoundHistoryEvent::time, "The solution time in seconds")
+        .def_readonly("primalBound", &BoundHistoryEvent::primalBound, "The objective value of the best solution")
+        .def_readonly("globalDualBound", &BoundHistoryEvent::globalDualBound,
+            "The best dual bound that is valid for the problem, which the gap is calculated from")
+        .def_readonly("currentDualBound", &BoundHistoryEvent::currentDualBound,
+            "The dual bound of the current dual problem, which need not be valid for a nonconvex problem")
+        .def_readonly("iteration", &BoundHistoryEvent::iteration, "The number of iterations at the time")
+        .def("__repr__",
+            [](const BoundHistoryEvent& self)
+            {
+                auto toString = [](double value) { return (py::repr(py::float_(value)).cast<std::string>()); };
+
+                return ("BoundHistoryEvent(time=" + toString(self.time) + ", primalBound=" + toString(self.primalBound)
+                    + ", globalDualBound=" + toString(self.globalDualBound) + ", currentDualBound="
+                    + toString(self.currentDualBound) + ", iteration=" + std::to_string(self.iteration) + ")");
+            });
 
     primalSolutionClass
         .def_readwrite("point", &PrimalSolution::point, "The values of the variables, in the order of their indexes")
@@ -3926,6 +3972,11 @@ PYBIND11_MODULE(SHOTpy, m)
             "The relative gap between the current dual bound and the primal bound")
         .def_property_readonly("absoluteGap", &CallbackContext::getAbsoluteGap,
             "The absolute gap between the current dual bound and the primal bound")
+        .def_property_readonly("primalDualIntegral", &CallbackContext::getPrimalDualIntegral,
+            "The integral of the gap between the primal and the global dual bound over the solution time so far,\n"
+            "in seconds")
+        .def_property_readonly("averagePrimalDualGap", &CallbackContext::getAveragePrimalDualGap,
+            "The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]")
         .def_property_readonly("solutionStatistics", &CallbackContext::getSolutionStatistics,
             "A copy of the statistics of the solution process")
         .def_property_readonly(

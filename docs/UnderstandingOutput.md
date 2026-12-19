@@ -423,7 +423,10 @@ their bounds came. The integral is over the globally valid dual bound, so for a
 nonconvex problem without one it equals the solution time. If a primal bound has
 passed the dual bound, which shows that the dual bound was not valid, the report
 says that the integral is not reliable. The OSrL file has the same values as
-`PrimalDualIntegral` and `AveragePrimalDualGap`.
+`PrimalDualIntegral` and `AveragePrimalDualGap`. With
+`Output.BoundHistory.Path=<file>`, or in debug mode as `bounds.csv`, SHOT
+writes the bounds at each time they changed, with the gap and the integral, as
+a CSV file, e.g., to plot the gap over time.
 
 Counts distinguish dual solves, interior-point LPs, fixed-integer NLPs, and
 accepted primal solutions. These need not equal the number of printed rows.

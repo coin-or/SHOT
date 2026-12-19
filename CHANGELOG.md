@@ -31,6 +31,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It
   measures how fast the bounds close, also when the problem is not solved
   ([#439]).
+- `getPrimalDualIntegral()`, `getAveragePrimalDualGap()` and
+  `getBoundHistory()` of `Solver`, in C++ and SHOTpy, give the primal-dual
+  integral and the bounds at each time they changed. Callback contexts give
+  the integral so far (`primalDualIntegral` and `averagePrimalDualGap` in
+  SHOTpy) ([#444]).
+- `Output.BoundHistory.Path=<file>` writes the bounds at each time they
+  changed, with the primal-dual gap and integral, as a CSV file; debug runs
+  write it to `bounds.csv` ([#444]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models.
 - Debug runs write flushed phase markers to `phases.log`.
@@ -1046,6 +1054,7 @@ Changes since SHOT 1.1.
 [#441]: https://github.com/coin-or/SHOT/pull/441
 [#442]: https://github.com/coin-or/SHOT/pull/442
 [#443]: https://github.com/coin-or/SHOT/pull/443
+[#444]: https://github.com/coin-or/SHOT/pull/444
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

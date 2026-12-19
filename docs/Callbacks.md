@@ -201,6 +201,9 @@ All contexts derive from `CallbackContext`, which has:
 - `getDualBound()`: the current dual bound, which the termination criteria use
 - `getGlobalDualBound()`: the dual bound valid for the whole problem
 - `getPrimalBound()`, `getRelativeGap()`, `getAbsoluteGap()` (the gaps use the current dual bound)
+- `getPrimalDualIntegral()`, `getAveragePrimalDualGap()`: the integral of the gap between the primal and the global
+  dual bound over the solution time so far, and that integral divided by the time (see
+  [the solution report](UnderstandingOutput.md#reading-the-solution-report))
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
   reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a

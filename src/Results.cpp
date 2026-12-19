@@ -1933,12 +1933,60 @@ double Results::getPrimalDualIntegral() { return (boundHistory.getPrimalDualInte
 
 double Results::getAveragePrimalDualGap()
 {
+    // The time is read once, since the integral and the time would otherwise be at different times while the solution
+    // process runs
     double integralTime = getPrimalDualIntegralTime();
 
     if(integralTime <= 0.0)
         return (boundHistory.getCurrentGap());
 
-    return (getPrimalDualIntegral() / integralTime);
+    // The gap is at most 1, but the integral is a sum over the intervals between the bounds, which can exceed the time
+    // by rounding
+    return (std::min(1.0, boundHistory.getPrimalDualIntegral(integralTime) / integralTime));
+}
+
+std::string Results::getBoundHistoryCSV()
+{
+    bool isMinimization
+        = !env->problem || !env->problem->objectiveFunction || env->problem->objectiveFunction->properties.isMinimize;
+    double missingPrimalBound
+        = isMinimization ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
+
+    auto toText = [](double value, double missing)
+    {
+        if(std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX)
+            value = missing;
+
+        if(std::isinf(value))
+            return (std::string(value > 0 ? "inf" : "-inf"));
+
+        return (fmt::format("{}", value));
+    };
+
+    std::string csv = "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral\n";
+
+    double integral = 0.0;
+    double previousTime = 0.0;
+    double previousGap = 1.0;
+
+    // The integral is summed in the same order as in BoundHistory, so that the last row has its value
+    auto addRow = [&](double rowTime, double primalBound, double globalDual, double currentDual, int iteration)
+    {
+        integral += previousGap * (rowTime - previousTime);
+        previousTime = rowTime;
+        previousGap = BoundHistory::getGapFunctionValue(primalBound, globalDual);
+
+        csv += fmt::format("{},{},{},{},{},{},{}\n", rowTime, toText(primalBound, missingPrimalBound),
+            toText(globalDual, -missingPrimalBound), toText(currentDual, -missingPrimalBound), iteration, previousGap,
+            integral);
+    };
+
+    for(auto& E : boundHistory.getEvents())
+        addRow(E.time, E.primalBound, E.globalDualBound, E.currentDualBound, E.iteration);
+
+    addRow(getPrimalDualIntegralTime(), currentPrimalBound, globalDualBound, currentDualBound, getNumberOfIterations());
+
+    return (csv);
 }
 
 E_ModelReturnStatus Results::getModelReturnStatus()

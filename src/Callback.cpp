@@ -95,6 +95,10 @@ CallbackContext::CallbackContext(EnvironmentPtr envPtr, E_CallbackLocation locat
     if(env->results->getNumberOfIterations() > 0)
         iterationNumber = env->results->getCurrentIteration()->iterationNumber;
 
+    // Before the elapsed time, so that the integral, which is up to the solution time, is not over a later time
+    primalDualIntegral = env->results->getPrimalDualIntegral();
+    averagePrimalDualGap = env->results->getAveragePrimalDualGap();
+
     elapsedTime = env->timing->getElapsedTime("Total");
 
     // SHOT uses NaN for a dual bound that has not been set yet, and the largest double for a missing primal bound
@@ -166,6 +170,18 @@ double CallbackContext::getGlobalDualBound() const
 {
     checkValid();
     return (globalDualBound);
+}
+
+double CallbackContext::getPrimalDualIntegral() const
+{
+    checkValid();
+    return (primalDualIntegral);
+}
+
+double CallbackContext::getAveragePrimalDualGap() const
+{
+    checkValid();
+    return (averagePrimalDualGap);
 }
 
 double CallbackContext::getPrimalBound() const
