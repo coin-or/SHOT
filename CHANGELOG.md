@@ -40,17 +40,18 @@ for how to add entries. Changes in versions before 2.0 are described in the
   changed, with the primal-dual gap and integral, as a CSV file; debug runs
   write it to `bounds.csv` ([#444]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
-  text or OSrL point in the original and reformulated models.
+  text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.
-  `Output.Debug.FlushLog` flushes the regular log after each message.
+  `Output.Debug.FlushLog` flushes the regular log after each message ([#432]).
 - `Output.Debug.RotateDirectory=true` archives the entire existing debug
-  directory and creates a fresh directory at the requested path.
+  directory and creates a fresh directory at the requested path ([#432]).
 - Debug runs write a run record to `summary.json`: interface, build (with the
   git hash at configure and build time and the versions of all compiled
   backends) and environment, and for each run its state, phase, times,
   problem, solvers, non-default settings with their sources, and warnings and
-  errors.
+  errors ([#440]).
 - Each line of `phases.log` starts with the local time and the seconds since
+  the log was opened ([#440]).
   the log was opened.
 - Debug runs check every MIP solution against SHOT's own copy of the MIP: the
   bounds, integrality, rows, SOS constraints, integer cuts and the reported
@@ -1048,9 +1049,11 @@ Changes since SHOT 1.1.
 [#428]: https://github.com/coin-or/SHOT/pull/428
 [#429]: https://github.com/coin-or/SHOT/pull/429
 [#431]: https://github.com/coin-or/SHOT/pull/431
+[#432]: https://github.com/coin-or/SHOT/pull/432
 [#438]: https://github.com/coin-or/SHOT/pull/438
 [#436]: https://github.com/coin-or/SHOT/pull/436
 [#439]: https://github.com/coin-or/SHOT/pull/439
+[#440]: https://github.com/coin-or/SHOT/pull/440
 [#441]: https://github.com/coin-or/SHOT/pull/441
 [#442]: https://github.com/coin-or/SHOT/pull/442
 [#443]: https://github.com/coin-or/SHOT/pull/443
