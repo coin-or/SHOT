@@ -93,6 +93,18 @@ jobs:
             type: Release
             cmake: '4.1.2'
             cmake_args: -DHAS_PYTHON=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DHAS_SCIP=ON
+          # With CppAD and HiGHS from vcpkg, in the commit given by vcpkg, instead of the bundled submodules. The
+          # installation is also tested, since neither is installed with SHOT, but found where vcpkg installed it.
+          - os: windows-2022
+            cxx: cl
+            cc: cl
+            type: Release
+            cmake: '4.1.2'
+            name_suffix: ', vcpkg CppAD and HiGHS'
+            cache_suffix: '-vcpkg'
+            vcpkg: 27c5bb0a5135fc82649f2634cf0488342fd3b058
+            cmake_args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DUSE_EXTERNAL_CPPAD=ON -DUSE_EXTERNAL_HIGHS=ON
+            ctest_args: -R '^(Model|Ipopt|PrimalNLP|Python)_|Highs'
     runs-on: ${{ matrix.os }}
     # SCIP's packages for Ubuntu 24.04 and Windows from its GitHub release, which do not include readline
     env:
@@ -164,9 +176,37 @@ jobs:
       - name: Install macOS solvers
         if: runner.os == 'macOS'
         run: brew install cbc ipopt pkg-config ccache scip
-      - name: Install CppAD
-        if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
+      - name: Install CppAD on macOS
+        if: runner.os == 'macOS' && contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
         run: brew install cppad
+      # vcpkg builds the packages from source, so they are kept between runs of the same vcpkg commit
+      - name: Restore vcpkg packages
+        if: matrix.vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ matrix.vcpkg }}-cppad-highs
+      - name: Install CppAD and HiGHS with vcpkg
+        if: matrix.vcpkg
+        shell: pwsh
+        run: |
+          $vcpkg = "$env:RUNNER_TEMP/vcpkg" -replace '\\', '/'
+          git init -q $vcpkg
+          git -C $vcpkg fetch -q --depth 1 https://github.com/microsoft/vcpkg.git ${{ matrix.vcpkg }}
+          git -C $vcpkg checkout -q FETCH_HEAD
+          & "$vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrapping vcpkg failed.' }
+          $cache = "$env:RUNNER_TEMP/vcpkg-cache" -replace '\\', '/'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          & "$vcpkg/vcpkg.exe" install cppad:x64-windows highs:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'Installing CppAD and HiGHS with vcpkg failed.' }
+          $prefix = "$vcpkg/installed/x64-windows"
+          # highs.dll is found through PATH by the installed SHOT. With vcpkg's toolchain file, CMake finds the packages
+          # and their dependencies, e.g., the ZLIB of HiGHS, in the prefix, and CppAD without CPPAD_ROOT.
+          "$prefix/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
+          "VCPKG_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake -DHIGHS_EXTERNAL_DIR=$prefix" |
+            Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       - name: Install Windows solvers
         if: runner.os == 'Windows'
         shell: pwsh
@@ -223,7 +263,11 @@ jobs:
           -DSHOT_WARNINGS_AS_ERRORS=ON
           -DHAS_GAMS=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF
           -DHAS_PYTHON=ON -DCOMPILE_TESTS=ON
-          ${{ matrix.cmake_args }} $SOLVER_ARGS
+          ${{ matrix.cmake_args }} $SOLVER_ARGS $VCPKG_ARGS
+      # Without the external HiGHS, CMake only warns and builds without HiGHS, whose tests are then not registered
+      - name: Check that the external HiGHS is used
+        if: contains(matrix.cmake_args, 'USE_EXTERNAL_HIGHS=ON')
+        run: ctest --test-dir build -N -R Highs | grep -E 'Total Tests: [1-9]'
       - name: Build
         run: cmake --build build --parallel 3
       - name: Test
