@@ -20,9 +20,10 @@ the corresponding `*` marker and why iteration and final gaps can differ.
 
 `getPrimalDualIntegral()` is the integral of the primal-dual gap over the
 solution time, in seconds, and `getAveragePrimalDualGap()` is that integral
-divided by the time. They measure how early good bounds came, also when the
-problem is not solved; the [output guide](UnderstandingOutput.md#reading-the-solution-report)
-defines the gap. `getBoundHistory()` gives the primal, global dual and current
+divided by the time, which `getPrimalDualIntegralTime()` gives. They measure
+how early good bounds came, also when the problem is not solved; the
+[output guide](UnderstandingOutput.md#reading-the-solution-report) defines the
+gap. `getBoundHistory()` gives the primal, global dual and current
 dual bound at each time one of them changed, e.g., to plot the gap over time,
 and the source of the solution (`PrimalSolutionSource`) where the primal bound
 changed.

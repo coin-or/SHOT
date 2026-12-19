@@ -6346,8 +6346,10 @@ bool TestPrimalDualIntegral()
 
     expect(solver->getPrimalDualIntegral() == env->results->getPrimalDualIntegral()
             && solver->getAveragePrimalDualGap() == env->results->getAveragePrimalDualGap()
+            && solver->getPrimalDualIntegralTime() == env->results->getPrimalDualIntegralTime()
+            && solver->getPrimalDualIntegralTime() == env->results->boundHistory.getEndTime()
             && solver->getBoundHistory().size() == env->results->boundHistory.getEvents().size(),
-        "the getters of the solver do not give the primal-dual integral and the bound history of the results");
+        "the getters of the solver do not give the integral, its time and the bound history of the results");
 
     std::string osrl = solver->getResultsOSrL();
     expect(osrl.find("\"PrimalDualIntegral\"") != std::string::npos

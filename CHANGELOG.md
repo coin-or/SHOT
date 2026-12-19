@@ -42,6 +42,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
+- `getPrimalDualIntegralTime()` of `Solver`, in C++ and SHOTpy, gives the
+  solution time that the primal-dual integral is over, e.g., to plot the gap
+  until the end of the solve.
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.

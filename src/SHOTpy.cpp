@@ -3379,6 +3379,9 @@ PYBIND11_MODULE(SHOTpy, m)
             "otherwise. It is lower when good bounds come earlier, also when the problem is not solved")
         .def("getAveragePrimalDualGap", &Solver::getAveragePrimalDualGap,
             "The primal-dual integral divided by the solution time it is over, i.e., the average gap, in [0, 1]")
+        .def("getPrimalDualIntegralTime", &Solver::getPrimalDualIntegralTime,
+            "The solution time the primal-dual integral is over, in seconds: up to the termination of the solution\n"
+            "process, or up to now while it runs. The gap after the last bound change lasts until this time")
         .def(
             "getBoundHistory",
             [](Solver& self)

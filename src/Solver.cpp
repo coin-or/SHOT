@@ -1754,6 +1754,8 @@ double Solver::getPrimalDualIntegral() { return (env->results->getPrimalDualInte
 
 double Solver::getAveragePrimalDualGap() { return (env->results->getAveragePrimalDualGap()); }
 
+double Solver::getPrimalDualIntegralTime() { return (env->results->getPrimalDualIntegralTime()); }
+
 std::vector<BoundHistoryEvent> Solver::getBoundHistory() { return (env->results->boundHistory.getEvents()); }
 
 bool Solver::hasPrimalSolution() { return (isProblemSolved && env->results->hasPrimalSolution() ? true : false); }
