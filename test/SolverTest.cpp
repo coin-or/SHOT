@@ -2750,6 +2750,8 @@ bool TestSupportingHyperplanesInFixedIntegerNLPSolutions()
         // The hyperplanes are added in the next iteration, also after a MIP problem stopped by the solution limit,
         // since the next optimal MIP solution can otherwise close the gap while they are still on the waiting list
         solver->updateSetting("Dual.HyperplaneCuts.Delay", false);
+        // The rows from probing can give a solution path without fixed-integer NLP solutions
+        solver->updateSetting("Presolve.Probing.MaxConditionalRows", 0);
 
         if(!solver->setProblem("data/synthes1.osil"))
         {

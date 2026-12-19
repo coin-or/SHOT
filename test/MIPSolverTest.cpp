@@ -157,6 +157,8 @@ bool solveWithIntegerCuts(const std::string& filename, double optimalObjective)
     solver->updateSetting("Termination.TimeLimit", 10.0);
     // One thread, so that the solution path does not depend on the other tests that are run at the same time
     solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    // The rows from probing can tighten the relaxation so much that no integer cuts are added within the limits
+    solver->updateSetting("Presolve.Probing.MaxConditionalRows", 0);
 
     try
     {
