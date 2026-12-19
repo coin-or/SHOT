@@ -25,9 +25,10 @@ namespace SHOT
 // Presolve.Probing.MaxRowVisits times for each value. A value whose box shows a contradiction fixes the variable to
 // the other value, e.g., -2 * z <= x <= 2 * z forces x = 0 for z = 0, which contradicts x^2 >= 1, and the variables
 // then get the bounds of the box of that value. If both values are feasible, the variables get the bounds of the union
-// of the two boxes. These bounds hold for every feasible point. Only the binary variables that share a constraint with
-// a variable in a nonlinear term are probed, at most Presolve.Probing.MaxVariables of them, those whose variables are
-// in the most nonlinear terms first.
+// of the two boxes. These bounds hold for every feasible point. With a positive MaxConditionalRows budget, differing
+// bounds in the two boxes can also produce linear constraints between the binary and a continuous variable. Only the
+// binary variables that share a constraint with a variable in a nonlinear term are probed, at most
+// Presolve.Probing.MaxVariables of them, those whose variables are in the most nonlinear terms first.
 class TaskPresolveProbing : public TaskBase
 {
 public:

@@ -3335,6 +3335,122 @@ bool presolveProbingTest()
     return (passed);
 }
 
+bool presolveConditionalProbingTest()
+{
+    for(int budget : { 0, 1, 25 })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Presolve.Probing.Use", true);
+
+        if(budget != 25)
+            solver->updateSetting("Presolve.Probing.MaxConditionalRows", budget);
+
+        if(solver->getSetting<int>("Presolve.Probing.MaxConditionalRows") != budget)
+        {
+            std::cout << "  Unexpected conditional probing row budget.\n";
+            return (false);
+        }
+
+        solver->updateSetting("Presolve.OptimalityBased.Use", false);
+        solver->updateSetting("Presolve.Monotonicity.Use", false);
+        solver->updateSetting(
+            "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "conditional probing";
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 3.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 0.0);
+        auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 4.0);
+        auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        problem->add(Variables { x, y, w, b });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        objective->add(std::make_shared<LinearTerm>(-1.0, y));
+        objective->add(std::make_shared<LinearTerm>(-1.0, b));
+        problem->add(objective);
+
+        // These constraints give x <= 3*b and y >= -2*(1-b). The bound on w already has a linear row.
+        auto addSquare = [&](const VariablePtr& variable, double coefficient, double rhs)
+        {
+            auto C = std::make_shared<QuadraticConstraint>("square_" + variable->name, SHOT_DBL_MIN, rhs);
+            C->add(std::make_shared<QuadraticTerm>(1.0, variable, variable));
+            C->add(std::make_shared<LinearTerm>(coefficient, b));
+            problem->add(C);
+        };
+
+        addSquare(x, -9.0, 0.0);
+        addSquare(y, 4.0, 4.0);
+        addSquare(w, -16.0, 0.0);
+
+        auto existing = std::make_shared<LinearConstraint>("existing", 0.0, SHOT_DBL_MAX);
+        existing->add(std::make_shared<LinearTerm>(-2.0, w));
+        existing->add(std::make_shared<LinearTerm>(8.0, b));
+        problem->add(existing);
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+            return (false);
+
+        int expected = std::min(budget, 2);
+        auto summary = solver->getPresolveSummary().originalProblem;
+        int added = 0;
+
+        for(auto& step : summary.steps)
+        {
+            if(step.type == E_PresolveStepType::Probing)
+                added += step.numberOfAddedConstraints;
+        }
+
+        if(added != expected || problem->numericConstraints.size() != 4)
+        {
+            std::cout << "  Probing added " << added << " rows with budget " << budget << ", expected " << expected
+                      << ".\n";
+            return (false);
+        }
+
+        auto presolved = solver->getPresolvedProblem();
+        auto reformulated = solver->getReformulatedProblem();
+        auto countRows = [](const ProblemPtr& model)
+        {
+            return (std::count_if(model->linearConstraints.begin(), model->linearConstraints.end(),
+                [](const LinearConstraintPtr& C) { return (C->name.rfind("presolve_probe_", 0) == 0); }));
+        };
+
+        if(countRows(presolved) != expected || countRows(reformulated) != expected)
+        {
+            std::cout << "  The conditional rows are missing or duplicated in the presolved or reformulated problem.\n";
+            return (false);
+        }
+
+        for(auto& C : presolved->linearConstraints)
+        {
+            if(C->name.rfind("presolve_probe_", 0) != 0)
+                continue;
+
+            // Both extreme integer points remain feasible. At the fractional point both of the new bounds cut.
+            if(C->calculateFunctionValue(VectorDouble { 0.0, -2.0, 0.0, 0.0 }) > C->valueRHS
+                || C->calculateFunctionValue(VectorDouble { 3.0, 0.0, 4.0, 1.0 }) > C->valueRHS
+                || C->calculateFunctionValue(VectorDouble { 1.8, -1.2, 0.0, 0.5 }) < C->valueRHS + 0.1)
+            {
+                std::cout << "  Invalid or ineffective conditional row: " << C->name << ".\n";
+                return (false);
+            }
+        }
+
+        if(!solver->solveProblem() || !solver->hasPrimalSolution()
+            || std::abs(solver->getPrimalSolution().objValue + 1.0) > 1e-4)
+        {
+            std::cout << "  The conditional probing model did not solve to -1.\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -3413,6 +3529,10 @@ int PresolveTest(int argc, char* argv[])
     case 17:
         std::cout << "Starting test of probing binary variables:\n";
         passed = presolveProbingTest();
+        break;
+    case 18:
+        std::cout << "Starting test of conditional bounds from probing binary variables:\n";
+        passed = presolveConditionalProbingTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

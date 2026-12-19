@@ -210,7 +210,12 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     // Before big-M tightening, which then uses the bounds that probing tightens
     addReduction(
         "Probing", &PresolveRecord::useProbing, [&](const PresolveEditBufferPtr& buffer)
-        { return (std::make_shared<TaskPresolveProbing>(env, presolveRecord, buffer)); }, afterReduction);
+        { return (std::make_shared<TaskPresolveProbing>(env, presolveRecord, buffer)); },
+        [afterReduction, presolveRecord](const PresolveEditResult& result)
+        {
+            afterReduction(result);
+            presolveRecord->numberOfAddedProbingConstraints += result.numberOfAddedConstraints;
+        });
 
     addReduction(
         "BigM", &PresolveRecord::useBigM, [&](const PresolveEditBufferPtr& buffer)

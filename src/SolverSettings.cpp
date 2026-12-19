@@ -546,6 +546,11 @@ void Solver::initializeSettings()
         "other value, e.g., z = 0 in -2 * z <= x <= 2 * z with x^2 >= 1, and otherwise the variables get the bounds "
         "of the union of the two boxes.");
 
+    env->settings->createSetting("Presolve.Probing.MaxConditionalRows", 25,
+        "Maximal number of linear constraints added across all probing rounds from differing continuous variable "
+        "bounds at the two values of a binary variable (0: disabled)",
+        0, SHOT_INT_MAX);
+
     env->settings->createSetting("Presolve.Probing.MaxRowVisits", 1000,
         "Maximal number of constraints propagated for each value of a probed binary variable", 1, SHOT_INT_MAX);
 
