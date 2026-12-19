@@ -69,7 +69,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   violated constraint, or whether it became the incumbent, went into the
   solution pool or was a duplicate, and the file of a saved solution.
   `primalnlp_summary.csv` gives the candidate of each NLP solution, and the
-  run record summarizes the candidates in `primal_candidates`.
+  run record summarizes the candidates in `primal_candidates` ([#447]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1072,6 +1072,7 @@ Changes since SHOT 1.1.
 [#443]: https://github.com/coin-or/SHOT/pull/443
 [#444]: https://github.com/coin-or/SHOT/pull/444
 [#446]: https://github.com/coin-or/SHOT/pull/446
+[#447]: https://github.com/coin-or/SHOT/pull/447
 [#448]: https://github.com/coin-or/SHOT/pull/448
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
