@@ -26,9 +26,6 @@ public:
     ModelingSystemAMPL(EnvironmentPtr envPtr);
     ~ModelingSystemAMPL() override;
 
-    // Adds modeling system specific private settings
-    static void augmentPrivateSettings(SettingsPtr settings);
-
     // Get specific settings from modeling system
     void updateSettings(SettingsPtr settings) override;
 

@@ -13,10 +13,6 @@
 #include "Output.h"
 #include "Settings.h"
 
-#ifdef HAS_AMPL
-#include "ModelingSystem/ModelingSystemAMPL.h"
-#endif
-
 namespace SHOT
 {
 
@@ -1623,9 +1619,11 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Output.ResultPath", empty, "The path where to save the result information", true);
 
-#ifdef HAS_AMPL
-    ModelingSystemAMPL::augmentPrivateSettings(env->settings);
-#endif
+    // Written by the AMPL interface and read when the AMPL .sol file is written, which is possible in every build
+    env->settings->createSetting(
+        "ModelingSystem.AMPL.OptionsHeader", std::string("0\n"), "The AMPL options header for the solution file", true);
+    env->settings->createSetting("ModelingSystem.AMPL.NumberOfOriginalConstraints", 0,
+        "The number of constraints in the original problem submitted to SHOT", 0, SHOT_INT_MAX, true);
 
     env->settings->settingsInitialized = true;
 

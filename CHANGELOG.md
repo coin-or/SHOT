@@ -324,6 +324,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- In a build without the AMPL interface, writing the AMPL .sol result, e.g.,
+  with `getResultsSol()` in SHOTpy, no longer fails with an unknown setting
+  `ModelingSystem.AMPL.OptionsHeader` ([#438]).
 - When Gurobi stops with a sub-optimal result, e.g., when its barrier stalls
   on a convex quadratically constrained problem, the problem is solved again
   with `NumericFocus` 3, as after numerical trouble. Before, the result had no
@@ -1012,6 +1015,7 @@ Changes since SHOT 1.1.
 [#428]: https://github.com/coin-or/SHOT/pull/428
 [#429]: https://github.com/coin-or/SHOT/pull/429
 [#431]: https://github.com/coin-or/SHOT/pull/431
+[#438]: https://github.com/coin-or/SHOT/pull/438
 [#436]: https://github.com/coin-or/SHOT/pull/436
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

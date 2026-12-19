@@ -6,6 +6,7 @@ on:
     paths:
       - 'ThirdParty/**'
       - 'src/**'
+      - 'test/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'scripts/**'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'ThirdParty/**'
       - 'src/**'
+      - 'test/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'scripts/**'
@@ -55,6 +57,15 @@ jobs:
             cmake: '4.1.2'
             name_suffix: ', SCIP'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=/usr -DHAS_IPOPT=OFF -DHAS_PYTHON=OFF
+          # Without the AMPL interface, so that the code for builds without it is compiled and tested. The tests that
+          # read .nl files are not registered.
+          - os: ubuntu-24.04
+            cxx: g++
+            cc: gcc
+            type: Debug
+            cmake: '4.1.2'
+            name_suffix: ', no AMPL'
+            cmake_args: -DHAS_AMPL=OFF
           # With SCIP from Homebrew
           - os: macos-15
             cxx: clang++

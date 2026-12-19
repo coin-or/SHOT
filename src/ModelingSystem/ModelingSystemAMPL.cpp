@@ -766,14 +766,6 @@ ModelingSystemAMPL::ModelingSystemAMPL(EnvironmentPtr envPtr) : IModelingSystem(
 
 ModelingSystemAMPL::~ModelingSystemAMPL() = default;
 
-void ModelingSystemAMPL::augmentPrivateSettings(SettingsPtr settings)
-{
-    settings->createSetting(
-        "ModelingSystem.AMPL.OptionsHeader", std::string("0\n"), "The AMPL options header for the solution file", true);
-    settings->createSetting("ModelingSystem.AMPL.NumberOfOriginalConstraints", 0,
-        "The number of constraints in the original problem submitted to SHOT", 0, SHOT_INT_MAX, true);
-}
-
 void ModelingSystemAMPL::updateSettings([[maybe_unused]] SettingsPtr settings) { }
 
 E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, const std::string& filename)

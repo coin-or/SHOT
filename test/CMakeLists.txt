@@ -841,6 +841,30 @@ if(NOT HAS_IPOPT)
     list(APPEND SHOT_TEST_MIP_SOLVER_EXCLUDED MIPSolver_11_Highs)
 endif()
 
+# These read AMPL .nl files and are not registered in a build without the AMPL interface
+set(SHOT_TEST_AMPL_TESTS
+    Cplex_24
+    Cplex_25
+    DualBound_16
+    DualBound_17
+    DualBound_19
+    Gurobi_18
+    Gurobi_19
+    Gurobi_22
+    MIPSolver_3
+    MIPSolver_4
+    MIPSolver_5
+    MIPSolver_6
+    Model_56
+    Model_58
+    Model_62
+    Solver_2
+    Solver_12
+    Solver_13
+    Solver_15
+    Solver_17
+)
+
 set(SHOT_TEST_MIP_SOLVERS)
 
 foreach(mip_solver Cbc Cplex Gurobi Highs SCIP)
@@ -854,6 +878,10 @@ endforeach()
 # Adds each test
 foreach(cpptest ${cpptests})
     foreach(part ${${cpptest}_parts})
+        if(NOT HAS_AMPL AND ${cpptest}_${part} IN_LIST SHOT_TEST_AMPL_TESTS)
+            continue()
+        endif()
+
         set(test_names ${cpptest}_${part})
 
         if(${cpptest}_${part} IN_LIST SHOT_TEST_MIP_SOLVER_TESTS AND SHOT_TEST_MIP_SOLVERS)
