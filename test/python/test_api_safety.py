@@ -446,6 +446,16 @@ class TestResultsBeforeAndAfterSolving:
         assert history[-1].primalBound == pytest.approx(20.0)
         assert history[-1].globalDualBound == pytest.approx(20.0)
         assert repr(history[-1]).startswith("BoundHistoryEvent(time=")
+        assert "primalSource=" in repr(history[-1])
+
+        # Each change of the primal bound has the source of the solution, and only those
+        previous = -math.inf
+        for event in history:
+            if event.primalBound != previous:
+                assert isinstance(event.primalSource, SHOTpy.PrimalSolutionSource)
+            else:
+                assert event.primalSource is None
+            previous = event.primalBound
 
 
 class TestAliases:

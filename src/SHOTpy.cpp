@@ -3648,6 +3648,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("currentDualBound", &BoundHistoryEvent::currentDualBound,
             "The dual bound of the current dual problem, which need not be valid for a nonconvex problem")
         .def_readonly("iteration", &BoundHistoryEvent::iteration, "The number of iterations at the time")
+        .def_readonly("primalSource", &BoundHistoryEvent::primalSource,
+            "The source of the solution that changed the primal bound at this time, or None if it did not change")
         .def("__repr__",
             [](const BoundHistoryEvent& self)
             {
@@ -3655,7 +3657,8 @@ PYBIND11_MODULE(SHOTpy, m)
 
                 return ("BoundHistoryEvent(time=" + toString(self.time) + ", primalBound=" + toString(self.primalBound)
                     + ", globalDualBound=" + toString(self.globalDualBound) + ", currentDualBound="
-                    + toString(self.currentDualBound) + ", iteration=" + std::to_string(self.iteration) + ")");
+                    + toString(self.currentDualBound) + ", iteration=" + std::to_string(self.iteration)
+                    + ", primalSource=" + py::repr(py::cast(self.primalSource)).cast<std::string>() + ")");
             });
 
     primalSolutionClass

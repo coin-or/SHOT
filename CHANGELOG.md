@@ -39,6 +39,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `Output.BoundHistory.Path=<file>` writes the bounds at each time they
   changed, with the primal-dual gap and integral, as a CSV file; debug runs
   write it to `bounds.csv` ([#444]).
+- The bound history gives the source of the solution at each change of the
+  primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
+  to see which part of SHOT improved the primal bound.
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.

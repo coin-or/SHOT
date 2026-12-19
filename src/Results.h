@@ -50,7 +50,9 @@ public:
     // otherwise puts it in the solution pool if that has room for more than the incumbent
     void useAccuratePrimalSolution();
     double getPrimalBound();
-    void setPrimalBound(double value, bool resetStagnationCounters = true);
+    // Sets the primal bound; the source of the solution that gives it, if any, is recorded in the bound history
+    void setPrimalBound(
+        double value, bool resetStagnationCounters = true, std::optional<E_PrimalSolutionSource> source = std::nullopt);
 
     std::vector<DualSolution> dualSolutions;
     void addDualSolution(DualSolution solution);
@@ -146,7 +148,8 @@ public:
     int getAuxiliaryVariableCounter(E_AuxiliaryVariableType type);
 
 private:
-    void notifyBoundsUpdated(double previousPrimalBound, double previousDualBound, double previousGlobalDualBound);
+    void notifyBoundsUpdated(double previousPrimalBound, double previousDualBound, double previousGlobalDualBound,
+        std::optional<E_PrimalSolutionSource> primalSource = std::nullopt);
 
     // The largest violation of the constraints of the original problem in the point
     double getMaximumConstraintError(const VectorDouble& point);
