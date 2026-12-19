@@ -70,6 +70,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   solution pool or was a duplicate, and the file of a saved solution.
   `primalnlp_summary.csv` gives the candidate of each NLP solution, and the
   run record summarizes the candidates in `primal_candidates` ([#447]).
+- The run record in `summary.json` gives the bounds of each run with the
+  primal-dual integral and the average gap, the time of the first primal bound
+  and the changes of the primal bound by source, also so far for a run that
+  has not ended.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
