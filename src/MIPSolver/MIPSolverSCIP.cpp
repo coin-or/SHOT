@@ -9,6 +9,7 @@
 */
 
 #include "MIPSolverSCIP.h"
+#include "MIPSolutionCheck.h"
 #include "SCIPLPSolver.h"
 
 #include "../DualSolver.h"
@@ -260,6 +261,7 @@ bool MIPSolverSCIP::initializeProblem()
     cachedSolutionHasChanged = true;
     isVariablesFixed = false;
 
+    initializeModelCopy();
     checkParameters();
 
     return (true);
@@ -275,6 +277,9 @@ bool MIPSolverSCIP::addVariable(
         env->output->outputError(" Negative semi-variable branches are not supported by SHOT's SCIP interface.");
         return (false);
     }
+
+    if(modelCopy)
+        modelCopy->setVariable(numberOfVariables, name, type, lowerBound, upperBound, semiBound);
 
     // A semi-variable is zero or in [semiBound, upperBound], so its lower bound is semiBound
     if(isSemiVariable)
@@ -310,12 +315,18 @@ bool MIPSolverSCIP::initializeObjective()
     // The quadratic terms of the objective function are not changed in an instance
     rebuildInstance = true;
 
+    if(modelCopy)
+        modelCopy->clearObjective();
+
     return (true);
 }
 
 bool MIPSolverSCIP::addLinearTermToObjective(double coefficient, int variableIndex)
 {
     objectiveCoefficients.at(variableIndex) += coefficient;
+
+    if(modelCopy)
+        modelCopy->addObjectiveLinearTerm(variableIndex, coefficient);
 
     return (true);
 }
@@ -325,6 +336,9 @@ bool MIPSolverSCIP::addQuadraticTermToObjective(double coefficient, int firstVar
     objectiveQuadraticTerms.push_back(QuadraticTerm { firstVariableIndex, secondVariableIndex, coefficient });
     hasQuadraticObjective = true;
 
+    if(modelCopy)
+        modelCopy->addObjectiveQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
+
     return (true);
 }
 
@@ -332,6 +346,9 @@ bool MIPSolverSCIP::finalizeObjective(bool isMinimize, double constant)
 {
     objectiveConstant = constant;
     isMinimizationProblem = isMinimize;
+
+    if(modelCopy)
+        modelCopy->setObjectiveConstant(constant);
 
     return (true);
 }
@@ -354,6 +371,9 @@ bool MIPSolverSCIP::replaceLinearObjective(const std::vector<PairIndexValue>& te
     objectiveConstant = constant;
     isMinimizationProblem = isMinimize;
 
+    if(modelCopy)
+        modelCopy->replaceLinearObjective(terms, constant);
+
     return (true);
 }
 
@@ -362,12 +382,18 @@ bool MIPSolverSCIP::initializeConstraint()
     currentConstraintTerms.clear();
     currentConstraintQuadraticTerms.clear();
 
+    if(modelCopy)
+        modelCopy->beginRow();
+
     return (true);
 }
 
 bool MIPSolverSCIP::addLinearTermToConstraint(double coefficient, int variableIndex)
 {
     currentConstraintTerms[variableIndex] += coefficient;
+
+    if(modelCopy)
+        modelCopy->addRowLinearTerm(variableIndex, coefficient);
 
     return (true);
 }
@@ -377,11 +403,17 @@ bool MIPSolverSCIP::addQuadraticTermToConstraint(double coefficient, int firstVa
     currentConstraintQuadraticTerms.push_back(QuadraticTerm { firstVariableIndex, secondVariableIndex, coefficient });
     hasQuadraticConstraint = true;
 
+    if(modelCopy)
+        modelCopy->addRowQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
+
     return (true);
 }
 
 bool MIPSolverSCIP::finalizeConstraint(std::string name, double valueLHS, double valueRHS, double constant)
 {
+    if(modelCopy)
+        modelCopy->endRow(name, valueLHS, valueRHS, constant);
+
     VectorInteger indexes;
     VectorDouble coefficients;
 
@@ -476,10 +508,16 @@ int MIPSolverSCIP::addLinearConstraint(
         coefficients.push_back(coefficient);
     }
 
-    if(isGreaterThan)
-        return (addRow(name, indexes, coefficients, -constant, 1e20, allowRepair));
+    int rowIndex = isGreaterThan ? addRow(name, indexes, coefficients, -constant, 1e20, allowRepair)
+                                 : addRow(name, indexes, coefficients, -1e20, -constant, allowRepair);
 
-    return (addRow(name, indexes, coefficients, -1e20, -constant, allowRepair));
+    if(modelCopy)
+    {
+        modelCopy->setRow(rowIndex, name, elements, isGreaterThan ? -constant : -SHOT_DBL_MAX,
+            isGreaterThan ? SHOT_DBL_MAX : -constant);
+    }
+
+    return (rowIndex);
 }
 
 bool MIPSolverSCIP::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIndexes, VectorDouble variableWeights)
@@ -496,6 +534,9 @@ bool MIPSolverSCIP::addSpecialOrderedSet(E_SOSType type, VectorInteger variableI
     }
 
     assert(variableWeights.size() == variableIndexes.size());
+
+    if(modelCopy)
+        modelCopy->addSpecialOrderedSet(type, variableIndexes, variableWeights);
 
     specialOrderedSets.push_back(SpecialOrderedSet { type, std::move(variableIndexes), std::move(variableWeights) });
     modelUpdated = true;
@@ -573,8 +614,13 @@ bool MIPSolverSCIP::createIntegerCut(IntegerCut& integerCut)
         coefficients.push_back(coefficient);
     }
 
-    integerCuts.push_back(addRow(fmt::format("IC{}_4", env->solutionStatistics.numberOfIntegerCuts), indexes,
-        coefficients, 1.0 - cutConstant, 1e20, allowIntegerCutRepair));
+    int cutRowIndex = addRow(fmt::format("IC{}_4", env->solutionStatistics.numberOfIntegerCuts), indexes, coefficients,
+        1.0 - cutConstant, 1e20, allowIntegerCutRepair);
+    integerCuts.push_back(cutRowIndex);
+
+    // The row that excludes the values, and the one the repair may relax
+    if(modelCopy)
+        modelCopy->addIntegerCut(cutRowIndex, integerCut.variableIndexes, integerCut.variableValues);
 
     return (true);
 }
@@ -1525,12 +1571,20 @@ bool MIPSolverSCIP::repairInfeasibility()
             if(row.rhs < 1e20)
             {
                 row.rhs += 1.5 * slackValue;
+
+                if(modelCopy)
+                    modelCopy->setRowUpperBound(index, row.rhs);
+
                 env->output->outputDebug("        Constraint: " + row.name
                     + " repaired with infeasibility = " + std::to_string(1.5 * slackValue));
             }
             else
             {
                 row.lhs -= 1.5 * slackValue;
+
+                if(modelCopy)
+                    modelCopy->setRowLowerBound(index, row.lhs);
+
                 env->output->outputDebug("        Constraint: " + row.name
                     + " repaired with infeasibility = " + std::to_string(-1.5 * slackValue));
             }
@@ -1690,11 +1744,17 @@ void MIPSolverSCIP::setCutOffAsConstraint(double value)
 
         cutOffConstraintIndex = addRow("CUTOFF_C", indexes, coefficients, -1e20, rhs, false);
         cutOffConstraintDefined = true;
+
+        if(modelCopy)
+            modelCopy->setCutOffRow(cutOffConstraintIndex, isMinimizationProblem, value);
     }
     else
     {
         rows[cutOffConstraintIndex].rhs = rhs;
         modelUpdated = true;
+
+        if(modelCopy)
+            modelCopy->setCutOffRowValue(cutOffConstraintIndex, isMinimizationProblem, value);
     }
 
     env->output->outputDebug(fmt::format("        Setting cutoff constraint to {} for {}.", value,
@@ -1747,6 +1807,9 @@ void MIPSolverSCIP::fixVariable(int varIndex, double value) { updateVariableBoun
 
 void MIPSolverSCIP::updateVariableBound(int varIndex, double lowerBound, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableBounds(varIndex, lowerBound, upperBound);
+
     currentLowerBounds.at(varIndex) = lowerBound;
     currentUpperBounds.at(varIndex) = upperBound;
     modelUpdated = true;
@@ -1754,12 +1817,18 @@ void MIPSolverSCIP::updateVariableBound(int varIndex, double lowerBound, double 
 
 void MIPSolverSCIP::updateVariableLowerBound(int varIndex, double lowerBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableLowerBound(varIndex, lowerBound);
+
     currentLowerBounds.at(varIndex) = lowerBound;
     modelUpdated = true;
 }
 
 void MIPSolverSCIP::updateVariableUpperBound(int varIndex, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableUpperBound(varIndex, upperBound);
+
     currentUpperBounds.at(varIndex) = upperBound;
     modelUpdated = true;
 }
@@ -1896,6 +1965,9 @@ bool MIPSolverSCIP::setConstraintUpperBound(int constraintIndex, double upperBou
 {
     rows.at(constraintIndex).rhs = (upperBound >= 1e20) ? 1e20 : upperBound;
     modelUpdated = true;
+
+    if(modelCopy)
+        modelCopy->setRowUpperBound(constraintIndex, upperBound >= 1e20 ? SHOT_DBL_MAX : upperBound);
 
     return (true);
 }

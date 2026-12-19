@@ -18,14 +18,22 @@
 #include "../src/Solver.h"
 #include "../src/Utilities.h"
 
+#include "../src/MIPSolver/IMIPSolver.h"
+#include "../src/MIPSolver/MIPSolutionCheck.h"
+
 #include "../src/Model/ObjectiveFunction.h"
 #include "../src/Model/Problem.h"
+#include "../src/Tasks/TaskAddIntegerCuts.h"
 
 #include "MIPSolverTestCommon.h"
 #include "TestSolverCommon.h"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 
@@ -204,6 +212,249 @@ bool solveWithIntegerCuts(const std::string& filename, double optimalObjective)
 
     return passed;
 }
+// Adds integer cuts that exclude values at the lower bound, in the interior and at the upper bound of two integer
+// variables whose lower bounds are not zero, and requires that the MIP solver finds the optimum of the remaining
+// points. Without the cuts, min y + z with integer y in [1, 3] and z in [-2, 2] has the optimum -1 at (1, -2). The
+// cuts exclude y = 1, z = -2, (2, -1) and (3, -1), so the optimum is 2 at (2, 0) only.
+bool integerCutsAtVariableBounds()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    // Otherwise, the presolve fixes the variables at the optimum, since the objective increases with both
+    solver->updateSetting("Presolve.DualReductions", 0);
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = std::make_shared<Problem>(env);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Integer, 1.0, 3.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Integer, -2.0, 2.0);
+    problem->add({ y, z });
+    auto constraint = std::make_shared<LinearConstraint>("sum", -5.0, SHOT_DBL_MAX);
+    constraint->add(std::make_shared<LinearTerm>(1.0, y));
+    constraint->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(constraint);
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(objective);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return (false);
+
+    env->results->createIteration();
+
+    auto addCut = [&](const VectorInteger& variableIndexes, const VectorInteger& variableValues)
+    {
+        IntegerCut cut;
+        cut.variableIndexes = variableIndexes;
+        cut.variableValues = variableValues;
+        env->dualSolver->addIntegerCut(cut);
+    };
+
+    addCut({ y->getIndex() }, { 1 });
+    addCut({ z->getIndex() }, { -2 });
+    addCut({ y->getIndex(), z->getIndex() }, { 2, -1 });
+    addCut({ y->getIndex(), z->getIndex() }, { 3, -1 });
+
+    TaskAddIntegerCuts(env).run();
+
+    auto backend = env->dualSolver->MIPSolver;
+    backend->setTimeLimit(10.0);
+    backend->setSolutionLimit(2100000000);
+    auto status = backend->solveProblem();
+    auto point = backend->getVariableSolution(0);
+    bool passed = status == E_ProblemSolutionStatus::Optimal && point.size() >= 2
+        && std::abs(point[y->getIndex()] - 2.0) < 1e-6 && std::abs(point[z->getIndex()]) < 1e-6;
+
+    std::cout << "Status " << static_cast<int>(status) << ", objective " << backend->getObjectiveValue();
+
+    if(point.size() >= 2)
+        std::cout << " at (" << point[y->getIndex()] << ", " << point[z->getIndex()] << ")";
+
+    std::cout << '\n';
+
+    return (passed);
+}
+// Checks points with known violations against a copy of a MIP with the variables x in [0, 10], integer y in [0, 5],
+// binary z, semicontinuous s in {0} or [2, 4], and a, b, c in [0, 1] in an SOS1 of a and b and an SOS2 of a, b and c,
+// with the rows x + y <= 4 and 100 x - 100 z <= 0, an integer cut that excludes y = 2, the objective x + 2 y + 1 and
+// the cutoff row x + 2 y + 1 <= 9
+bool checkMIPSolutionCheck()
+{
+    MIPSolutionCheck copy;
+
+    copy.setVariable(0, "x", E_VariableType::Real, 0.0, 10.0);
+    copy.setVariable(1, "y", E_VariableType::Integer, 0.0, 5.0);
+    copy.setVariable(2, "z", E_VariableType::Binary, 0.0, 1.0);
+    copy.setVariable(3, "s", E_VariableType::Semicontinuous, 0.0, 4.0, 2.0);
+    copy.setVariable(4, "a", E_VariableType::Real, 0.0, 1.0);
+    copy.setVariable(5, "b", E_VariableType::Real, 0.0, 1.0);
+    copy.setVariable(6, "c", E_VariableType::Real, 0.0, 1.0);
+
+    copy.addObjectiveLinearTerm(0, 1.0);
+    copy.addObjectiveLinearTerm(1, 2.0);
+    copy.setObjectiveConstant(1.0);
+
+    copy.beginRow();
+    copy.addRowLinearTerm(0, 1.0);
+    copy.addRowLinearTerm(1, 1.0);
+    copy.endRow("sum", -SHOT_DBL_MAX, 4.0);
+
+    copy.setRow(0, "large", { { 0, 100.0 }, { 2, -100.0 } }, -SHOT_DBL_MAX, 0.0);
+    copy.setRow(1, "IC0_4", { { 1, 1.0 } }, -SHOT_DBL_MAX, SHOT_DBL_MAX);
+    copy.addIntegerCut(1, { 1 }, { 2 });
+    copy.setCutOffRow(2, true, 9.0);
+
+    copy.addSpecialOrderedSet(E_SOSType::One, { 4, 5 }, { });
+    // The weights order the SOS2 as a, b, c
+    copy.addSpecialOrderedSet(E_SOSType::Two, { 6, 4, 5 }, { 3.0, 1.0, 2.0 });
+
+    double tolerance = 1e-6;
+    bool passed = true;
+
+    auto check = [&](const std::string& description, const VectorDouble& point, double reportedObjective,
+                     bool checkIntegrality, const std::function<bool(const MIPSolutionViolations&)>& isExpected)
+    {
+        auto violations = copy.check(point, reportedObjective, checkIntegrality, tolerance, 1e-5);
+        bool isPassed = isExpected(violations);
+
+        std::cout << "  " << description << ": rows " << violations.numberOfViolatedRows << " (" << violations.row
+                  << " by " << violations.rowViolation << "), bounds " << violations.numberOfViolatedBounds
+                  << ", fractional " << violations.numberOfFractionalVariables << ", SOS "
+                  << violations.numberOfViolatedSOS << ", integer cuts " << violations.numberOfViolatedIntegerCuts
+                  << ", unchecked rows " << violations.numberOfUncheckedRows << ", objective difference "
+                  << violations.objectiveDifference << (isPassed ? "" : "  FAILED") << '\n';
+
+        passed = passed && isPassed;
+    };
+
+    auto hasNoViolations = [&](const MIPSolutionViolations& V)
+    {
+        return (V.numberOfViolatedRows == 0 && V.numberOfViolatedBounds == 0 && V.numberOfFractionalVariables == 0
+            && V.numberOfViolatedSOS == 0 && V.numberOfViolatedIntegerCuts == 0 && V.numberOfUncheckedRows == 0
+            && V.isObjectiveChecked && V.objectiveDifference <= tolerance);
+    };
+
+    check("Feasible point", { 1.0, 3.0, 1.0, 2.5, 0.0, 1.0, 0.0 }, 8.0, true, hasNoViolations);
+
+    // The violation of x + y <= 4 is relative to the bound, and larger than that of the cutoff row
+    check("Rows violated", { 1.0, 4.0, 1.0, 0.0, 0.0, 0.0, 0.0 }, 10.0, true, [](const MIPSolutionViolations& V)
+        { return (V.numberOfViolatedRows == 2 && std::abs(V.rowViolation - 0.25) < 1e-12 && V.row == "sum"); });
+
+    check("Bound violated", { 11.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 }, 12.0, true,
+        [](const MIPSolutionViolations& V)
+        {
+            return (
+                V.numberOfViolatedBounds == 1 && V.boundVariable == "x" && std::abs(V.boundViolation - 0.1) < 1e-12);
+        });
+
+    // A value within the bound tolerance does not violate the row with the large coefficient
+    check("Point within the bound tolerance", { 0.0, 3.0, -5e-8, 0.0, 0.0, 0.0, 0.0 }, 7.0, true, hasNoViolations);
+
+    check("Fractional integer variable", { 0.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0 }, 6.0, true,
+        [](const MIPSolutionViolations& V)
+        { return (V.numberOfFractionalVariables == 1 && V.integerVariable == "y" && V.numberOfViolatedRows == 0); });
+
+    check("Fractional integer variable in the relaxation", { 0.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0 }, 6.0, false,
+        [](const MIPSolutionViolations& V) { return (V.numberOfFractionalVariables == 0); });
+
+    check("Semicontinuous variable between zero and its semibound", { 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0 }, 1.0, true,
+        [](const MIPSolutionViolations& V) { return (V.numberOfViolatedBounds == 1 && V.boundVariable == "s"); });
+
+    check("Semicontinuous variable between zero and its semibound in the relaxation",
+        { 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0 }, 1.0, false, hasNoViolations);
+
+    // a and b violate the SOS1, and a and c, which are not adjacent, the SOS2
+    check("SOS violated", { 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5 }, 1.0, true,
+        [](const MIPSolutionViolations& V) { return (V.numberOfViolatedSOS == 1); });
+
+    check("SOS1 and SOS2 violated", { 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5 }, 1.0, true,
+        [](const MIPSolutionViolations& V) { return (V.numberOfViolatedSOS == 2); });
+
+    check("Integer cut violated", { 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0 }, 5.0, true,
+        [](const MIPSolutionViolations& V) { return (V.numberOfViolatedIntegerCuts == 1); });
+
+    check("Objective differs", { 1.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0 }, 9.0, true,
+        [](const MIPSolutionViolations& V)
+        {
+            return (std::abs(V.objectiveAtPoint - 8.0) < 1e-12 && std::abs(V.objectiveDifference - 1.0 / 8.0) < 1e-12);
+        });
+
+    // A solver may return only the values of the problem's variables: the rows, SOS constraints and the objective with
+    // the others are not checked
+    check("Point without the last variables", { 1.0, 3.0 }, 0.0, true,
+        [](const MIPSolutionViolations& V)
+        {
+            return (V.numberOfUncheckedRows == 3 && V.numberOfViolatedRows == 0 && V.numberOfViolatedSOS == 0
+                && V.isObjectiveChecked && std::abs(V.objectiveDifference - 1.0) < 1e-12);
+        });
+
+    check("Point without the objective's variables", { 1.0 }, 0.0, true,
+        [](const MIPSolutionViolations& V) { return (!V.isObjectiveChecked && V.objectiveDifference == 0.0); });
+
+    // The infeasibility repair relaxes the integer cut by changing its row, and a new cutoff changes the cutoff row
+    copy.setRowLowerBound(1, -1.0);
+    copy.setCutOffRowValue(2, true, 20.0);
+
+    check("Integer cut relaxed and cutoff increased", { 2.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0 }, 7.0, true,
+        [](const MIPSolutionViolations& V)
+        { return (V.numberOfViolatedIntegerCuts == 0 && V.numberOfViolatedRows == 1 && V.row == "large"); });
+
+    // A changed objective, e.g. in the minimax problem of the interior point search, is used for the objective
+    copy.replaceLinearObjective({ PairIndexValue(0, 3.0) }, 0.0);
+
+    check("Linear objective replaced", { 1.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0 }, 3.0, true,
+        [](const MIPSolutionViolations& V) { return (std::abs(V.objectiveDifference) < 1e-12); });
+
+    return (passed);
+}
+
+// Solves a problem in debug mode, in which the MIP solutions are checked against SHOT's copy of the MIP, and requires
+// that the run record has MIP solutions and that none violates the copy
+bool solveWithMIPSolutionCheck(const std::string& filename)
+{
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_mip_solution_check_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 30.0);
+    solver->updateSetting("Termination.IterationLimit", 30);
+
+    try
+    {
+        if(!solver->setProblem(filename))
+            return (false);
+    }
+    catch(Exception& e)
+    {
+        std::cout << "Error: " << e.what() << '\n';
+        return (false);
+    }
+
+    solver->solveProblem();
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+    {
+        std::cout << filename << ": no run record in " << debugDirectory << '\n';
+        return (false);
+    }
+
+    auto check = record["runs"].back()["mip_solution_check"];
+    int numberOfSolutions = check.value("solutions", 0);
+    int numberOfSolutionsWithViolations = check.value("solutions_with_violations", -1);
+
+    std::cout << filename << ": " << numberOfSolutions << " MIP solutions checked, " << numberOfSolutionsWithViolations
+              << " with violations " << check["first_violations"].dump() << '\n';
+
+    return (numberOfSolutions > 0 && numberOfSolutionsWithViolations == 0);
+}
 } // namespace
 
 int MIPSolverTest(int argc, char* argv[])
@@ -267,6 +518,19 @@ int MIPSolverTest(int argc, char* argv[])
     case 11:
         std::cout << "Starting test of integer cuts in ex1252a.osil." << std::endl;
         passed = solveWithIntegerCuts("data/ex1252a.osil", 128893.741);
+        break;
+    case 12:
+        std::cout << "Starting test of integer cuts at the bounds of integer variables." << std::endl;
+        passed = integerCutsAtVariableBounds();
+        break;
+    case 13:
+        std::cout << "Starting test of checking MIP solutions against SHOT's copy of the MIP." << std::endl;
+        passed = checkMIPSolutionCheck();
+        break;
+    case 14:
+        std::cout << "Starting test of the MIP solution check in debug mode." << std::endl;
+        passed = solveWithMIPSolutionCheck("data/tls2.osil") && solveWithMIPSolutionCheck("data/meanvarxsc.osil")
+            && solveWithMIPSolutionCheck("data/ex1252a.osil");
         break;
     default:
         passed = false;

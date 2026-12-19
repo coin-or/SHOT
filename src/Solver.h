@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "BoundHistory.h"
 #include "Environment.h"
 #include "Enums.h"
 #include "Callback.h"
@@ -40,6 +41,9 @@ private:
 
     void initializeSettings();
     void verifySettings();
+
+    // Writes the bound history to bounds.csv in the debug directory and to Output.BoundHistory.Path
+    void writeBoundHistory();
     void setMIPSolverCompatibilitySettings();
 
     // The conditions of the conditional setting values that hold for the problem and the selected MIP solver
@@ -259,6 +263,16 @@ public:
     double getPrimalBound();
     double getAbsoluteObjectiveGap();
     double getRelativeObjectiveGap();
+
+    // The integral of the primal-dual gap between the primal and the global dual bound over the solution time, in
+    // seconds, up to the termination of the solution process, or up to now while it runs. The gap is 0 for equal
+    // bounds, 1 for an infinite bound or bounds of different signs, and abs(p - d) / max(abs(p), abs(d)) otherwise.
+    double getPrimalDualIntegral();
+    // The primal-dual integral divided by the solution time it is over, i.e., the average primal-dual gap, in [0, 1]
+    double getAveragePrimalDualGap();
+    // The primal, global dual and current dual bounds at each time one of them has changed since the solution time
+    // started. A bound that is missing is SHOT_DBL_MAX or SHOT_DBL_MIN, or NaN for a primal bound before the first one.
+    std::vector<BoundHistoryEvent> getBoundHistory();
 
     bool hasPrimalSolution();
     PrimalSolution getPrimalSolution();

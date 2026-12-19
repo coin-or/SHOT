@@ -237,6 +237,10 @@ void TaskSolveIteration::run()
         auto status = env->dualSolver->MIPSolver->solveProblem();
         env->timing->stopTimer(solverTimer);
 
+        // In debug mode, the solutions are checked against SHOT's copy of the MIP
+        if(auto solver = std::dynamic_pointer_cast<MIPSolverBase>(env->dualSolver->MIPSolver))
+            solver->checkSolutionsAgainstModelCopy(env->results->getCurrentIteration()->iterationNumber);
+
         double usedTime = env->timing->getElapsedTime("Total") - startTime;
 
         if(usedTime > std::max(timeLeft, 0.0) + std::max(5.0, 0.1 * std::max(timeLeft, 0.0)))

@@ -1152,6 +1152,7 @@ bool Solver::solveProblem()
     // The solution time continues until the timer is restarted, e.g., while the results are written, but the
     // primal-dual integral ends here
     env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
+    writeBoundHistory();
 
     this->finalizeSolution();
 
@@ -1177,6 +1178,32 @@ bool Solver::removeCallback(int handle)
         throw std::logic_error("Callbacks cannot be removed while the problem is solved.");
 
     return (env->callbacks->remove(handle));
+}
+
+void Solver::writeBoundHistory()
+{
+    VectorString fileNames;
+
+    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
+    {
+        fs::filesystem::path debugFile(env->settings->getSetting<std::string>("Output.Debug.Path"));
+        debugFile /= "bounds.csv";
+        fileNames.push_back(debugFile.string());
+    }
+
+    if(auto path = env->settings->getSetting<std::string>("Output.BoundHistory.Path"); !path.empty())
+        fileNames.push_back(path);
+
+    if(fileNames.empty())
+        return;
+
+    std::string csv = env->results->getBoundHistoryCSV();
+
+    for(auto& F : fileNames)
+    {
+        if(!Utilities::writeStringToFile(F, csv))
+            env->output->outputWarning(fmt::format(" Could not write the bound history to {}.", F));
+    }
 }
 
 void Solver::finalizeSolution()
@@ -1722,6 +1749,12 @@ double Solver::getPrimalBound() { return (env->results->getPrimalBound()); }
 double Solver::getAbsoluteObjectiveGap() { return (env->results->getAbsoluteGlobalObjectiveGap()); }
 
 double Solver::getRelativeObjectiveGap() { return (env->results->getRelativeGlobalObjectiveGap()); }
+
+double Solver::getPrimalDualIntegral() { return (env->results->getPrimalDualIntegral()); }
+
+double Solver::getAveragePrimalDualGap() { return (env->results->getAveragePrimalDualGap()); }
+
+std::vector<BoundHistoryEvent> Solver::getBoundHistory() { return (env->results->boundHistory.getEvents()); }
 
 bool Solver::hasPrimalSolution() { return (isProblemSolved && env->results->hasPrimalSolution() ? true : false); }
 

@@ -205,6 +205,8 @@ written.
     the value from each, e.g., a recommended value overridden on the command
     line;
   - `messages`: the numbers of warnings and errors, with the first five of each;
+  - `mip_solution_check`: the result of [the check of the MIP
+    solutions](#check-the-mip-solutions);
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -213,6 +215,44 @@ or a hang; the last line of `phases.log` shows where. A file older than the
 run's `started` time is from an earlier run in a reused directory. At most the
 last 100 ended runs are kept. The host name, the user name and other
 environment variables are not written.
+
+## Check the MIP solutions
+
+In debug mode, SHOT keeps its own copy of the MIP that it gives the MIP
+solver: the variables with their types and bounds, the objective, the rows,
+the SOS constraints and the integer cuts, with every later change, such as
+cuts, bound changes, the cutoff and the rows relaxed by the infeasibility
+repair. After each solve of the dual problem in an iteration, every solution
+the MIP solver returns is checked against this copy and not against the
+solver's own model, so that errors in passing the model to the solver are
+found as well:
+
+- the bounds, and for semicontinuous and semi-integer variables whether they
+  are zero or within their bounds, with `Primal.Tolerance.LinearConstraint`;
+- the integrality of the discrete variables, with `Primal.Tolerance.Integer`,
+  unless the discrete variables are relaxed;
+- the rows, with `Primal.Tolerance.LinearConstraint`, at the point projected
+  onto the bounds, as SHOT uses it. A violation is relative to the bound if
+  the bound is larger than one in magnitude;
+- the SOS constraints, and whether the point has the values an integer cut
+  excludes, unless the infeasibility repair has relaxed the cut;
+- the objective value reported by the solver against the objective at the
+  point, with `Dual.MIP.OptimalityTolerance` relative to the objective.
+
+A solution with violations gives a warning that names the solution, the
+iteration, the violated rows, bounds and variables with the largest
+violations, and the two objective values; after ten warnings, the others are
+written at Debug level. Each check also writes one line at Debug level with
+the largest violations, also those within the tolerances. A solver may return
+only the values of the problem's variables, such as HiGHS in its callback:
+rows, SOS constraints and objectives with other variables are then not
+checked, and the line gives their numbers. The run record has the number of
+checked solutions, the number with violations, the largest violations and the
+first five warnings.
+
+The check covers the dual problems of the iterations, not the problems of the
+interior point search, the convex bounding and OBBT, which are solved through
+their own paths.
 
 ## Debug file reference
 
@@ -239,6 +279,7 @@ its MPS files when its COIN-OR libraries support compression.
 | `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, problem, solvers, non-default settings with their sources, and messages | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
 | `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line. Each line starts with the local time (as in `summary.json`) and the seconds since the log was opened, and the phase starts at the same column on every line | The last phase SHOT entered before a crash or hang, how long each phase took, and how long SHOT has been in the last one (compare with the file's modification time) |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
+| `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on and the primal-dual integral up to then; the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`
 

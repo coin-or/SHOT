@@ -421,6 +421,32 @@ class TestResultsBeforeAndAfterSolving:
         assert solver.getGlobalDualBound() == pytest.approx(20.0)
         assert solver.getAbsoluteObjectiveGap() < 1e-3
 
+    def test_primal_dual_integral_and_bound_history(self):
+        import SHOTpy
+
+        solver, problem, x, y = make_problem()
+        assert solver.getBoundHistory() == []
+        assert solver.getPrimalDualIntegral() >= 0.0
+
+        problem.setObjective(x + y, SHOTpy.ObjectiveDirection.Maximize)
+        problem.finalize()
+        assert solver.setProblem(problem)
+        assert solver.solveProblem()
+
+        assert solver.getPrimalDualIntegral() >= 0.0
+        assert 0.0 <= solver.getAveragePrimalDualGap() <= 1.0
+
+        history = solver.getBoundHistory()
+        assert len(history) > 0
+        times = [event.time for event in history]
+        assert times == sorted(times)
+
+        # A missing bound is infinite, with the sign of a bound that excludes nothing when maximizing
+        assert history[0].primalBound == -math.inf
+        assert history[-1].primalBound == pytest.approx(20.0)
+        assert history[-1].globalDualBound == pytest.approx(20.0)
+        assert repr(history[-1]).startswith("BoundHistoryEvent(time=")
+
 
 class TestAliases:
     def test_no_enum_value_is_named_none(self):

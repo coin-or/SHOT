@@ -15,6 +15,7 @@
 #include <limits>
 #include <mutex>
 #include "MIPSolverCallbackBase.h"
+#include "MIPSolutionCheck.h"
 
 #include "../DualSolver.h"
 #include "../SolverVersions.h"
@@ -207,6 +208,7 @@ bool MIPSolverHighs::initializeProblem()
     cachedSolutionHasChanged = true;
     isVariablesFixed = false;
 
+    initializeModelCopy();
     checkParameters();
 
     return (true);
@@ -267,15 +269,28 @@ bool MIPSolverHighs::addVariable(
         break;
     }
 
+    if(modelCopy)
+        modelCopy->setVariable(numberOfVariables, name, type, lowerBound, upperBound, semiBound);
+
     numberOfVariables++;
     return (true);
 }
 
-bool MIPSolverHighs::initializeObjective() { return (true); }
+bool MIPSolverHighs::initializeObjective()
+{
+    if(modelCopy)
+        modelCopy->clearObjective();
+
+    return (true);
+}
 
 bool MIPSolverHighs::addLinearTermToObjective(double coefficient, int variableIndex)
 {
     variableCosts.at(variableIndex) += coefficient;
+
+    if(modelCopy)
+        modelCopy->addObjectiveLinearTerm(variableIndex, coefficient);
+
     return (true);
 }
 
@@ -300,6 +315,9 @@ bool MIPSolverHighs::finalizeObjective(bool isMinimize, double constant)
     }
 
     this->objectiveConstant = constant;
+
+    if(modelCopy)
+        modelCopy->setObjectiveConstant(constant);
 
     return (true);
 }
@@ -337,17 +355,27 @@ bool MIPSolverHighs::replaceLinearObjective(const std::vector<PairIndexValue>& t
         return (false);
     }
 
+    if(modelCopy)
+        modelCopy->replaceLinearObjective(terms, constant);
+
     return (true);
 }
 
 bool MIPSolverHighs::initializeConstraint()
 {
     currentConstraintTerms.clear();
+
+    if(modelCopy)
+        modelCopy->beginRow();
+
     return (true);
 }
 
 bool MIPSolverHighs::addLinearTermToConstraint(double coefficient, int variableIndex)
 {
+    if(modelCopy)
+        modelCopy->addRowLinearTerm(variableIndex, coefficient);
+
     if(currentConstraintTerms.find(variableIndex) == currentConstraintTerms.end())
     {
         currentConstraintTerms.insert(std::make_pair(variableIndex, coefficient));
@@ -389,6 +417,9 @@ bool MIPSolverHighs::finalizeConstraint(std::string name, double valueLHS, doubl
         aMatrixIndex.push_back(variableIndex);
         aMatrixValue.push_back(coefficient);
     }
+
+    if(modelCopy)
+        modelCopy->endRow(name, valueLHS, valueRHS, constant);
 
     allowRepairOfConstraint.push_back(false);
     numberOfConstraints++;
@@ -624,6 +655,12 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
         highsInstance.passRowName(constraintIndex, names[i]);
         allowRepairOfConstraint.push_back(allowRepair);
         constraintIndexes.push_back(constraintIndex);
+
+        if(modelCopy)
+        {
+            modelCopy->setRow(constraintIndex, names[i], elements[i], isGreaterThan ? -constants[i] : -SHOT_DBL_MAX,
+                isGreaterThan ? SHOT_DBL_MAX : -constants[i]);
+        }
     }
 
     return (constraintIndexes);
@@ -659,6 +696,12 @@ int MIPSolverHighs::addLinearConstraint(
     {
         highsInstance.passRowName(highsInstance.getNumRow() - 1, name);
         allowRepairOfConstraint.push_back(allowRepair);
+
+        if(modelCopy)
+        {
+            modelCopy->setRow(highsInstance.getNumRow() - 1, name, elements, isGreaterThan ? -constant : -SHOT_DBL_MAX,
+                isGreaterThan ? SHOT_DBL_MAX : -constant);
+        }
     }
     else
     {
@@ -1277,6 +1320,10 @@ bool MIPSolverHighs::repairInfeasibility()
                 slackValue = rowLower - rowValue;
                 double newLower = rowLower - 1.5 * slackValue;
                 highsInstance.changeRowBounds(constraintIdx, newLower, highsInstance.getLp().row_upper_[constraintIdx]);
+
+                if(modelCopy)
+                    modelCopy->setRowLowerBound(constraintIdx, newLower);
+
                 env->output->outputDebug("        Constraint: " + rowName
                     + " repaired with infeasibility = " + std::to_string(-1.5 * slackValue));
                 wasRelaxed = true;
@@ -1287,6 +1334,10 @@ bool MIPSolverHighs::repairInfeasibility()
                 slackValue = rowValue - rowUpper;
                 double newUpper = rowUpper + 1.5 * slackValue;
                 highsInstance.changeRowBounds(constraintIdx, highsInstance.getLp().row_lower_[constraintIdx], newUpper);
+
+                if(modelCopy)
+                    modelCopy->setRowUpperBound(constraintIdx, newUpper);
+
                 env->output->outputDebug("        Constraint: " + rowName
                     + " repaired with infeasibility = " + std::to_string(1.5 * slackValue));
                 wasRelaxed = true;
@@ -1409,6 +1460,9 @@ void MIPSolverHighs::setCutOffAsConstraint(double cutOff)
         cutOffConstraintDefined = true;
         cutOffConstraintIndex = highsInstance.getNumRow() - 1;
         highsInstance.passRowName(cutOffConstraintIndex, "CUTOFF_C");
+
+        if(modelCopy)
+            modelCopy->setCutOffRow(cutOffConstraintIndex, isMinimizationProblem, cutOff);
     }
     else
     {
@@ -1426,6 +1480,9 @@ void MIPSolverHighs::setCutOffAsConstraint(double cutOff)
             env->output->outputDebug(
                 "        Setting cutoff constraint value to " + Utilities::toString(cutOff) + " for maximization.");
         }
+
+        if(modelCopy)
+            modelCopy->setCutOffRowValue(cutOffConstraintIndex, isMinimizationProblem, cutOff);
     }
 
     return;
@@ -1770,6 +1827,10 @@ bool MIPSolverHighs::createIntegerCut(IntegerCut& integerCut)
             env->output->outputDebug("        Integer cut not added by HiGHS");
             return (false);
         }
+
+        // The last row is the one that excludes the values, and the one the repair may relax
+        if(modelCopy)
+            modelCopy->addIntegerCut(rowIndex - 1, integerCut.variableIndexes, integerCut.variableValues);
     }
     catch(std::exception& e)
     {
@@ -1841,6 +1902,9 @@ void MIPSolverHighs::fixVariable(int varIndex, double value) { updateVariableBou
 
 void MIPSolverHighs::updateVariableBound(int varIndex, double lowerBound, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableBounds(varIndex, lowerBound, upperBound);
+
     variableLowerBounds[varIndex] = lowerBound;
     variableUpperBounds[varIndex] = upperBound;
     highsInstance.changeColBounds(varIndex, lowerBound, upperBound);
@@ -1848,12 +1912,18 @@ void MIPSolverHighs::updateVariableBound(int varIndex, double lowerBound, double
 
 void MIPSolverHighs::updateVariableLowerBound(int varIndex, double lowerBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableLowerBound(varIndex, lowerBound);
+
     variableLowerBounds[varIndex] = lowerBound;
     highsInstance.changeColBounds(varIndex, lowerBound, variableUpperBounds[varIndex]);
 }
 
 void MIPSolverHighs::updateVariableUpperBound(int varIndex, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableUpperBound(varIndex, upperBound);
+
     variableUpperBounds[varIndex] = upperBound;
     highsInstance.changeColBounds(varIndex, variableLowerBounds[varIndex], upperBound);
 }
@@ -1931,6 +2001,9 @@ double MIPSolverHighs::getConstraintUpperBound(int constraintIndex)
 bool MIPSolverHighs::setConstraintUpperBound(int constraintIndex, double upperBound)
 {
     double lowerBound = highsInstance.getLp().row_lower_[constraintIndex];
+
+    if(modelCopy)
+        modelCopy->setRowUpperBound(constraintIndex, upperBound >= 1e20 ? SHOT_DBL_MAX : upperBound);
 
     return (highsInstance.changeRowBounds(
                 constraintIndex, lowerBound, upperBound >= 1e20 ? highsInstance.getInfinity() : upperBound)

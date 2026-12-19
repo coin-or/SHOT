@@ -261,6 +261,7 @@ execute_process(
         "${SHOT_EXECUTABLE}" "${problem}" "--debug=${debug_dir}" "--osrl=${SHOT_TEST_DIR}/solved.osrl"
         Presolve.InitialPOA.Use=false Presolve.OptimalityBased.Use=false Presolve.DualReductions=0
         Model.Reformulation.Complementarity.Formulation=1 Output.Debug.RotateDirectory=false
+        "Output.BoundHistory.Path=${SHOT_TEST_DIR}/bounds.csv"
     WORKING_DIRECTORY "${SHOT_TEST_DIR}"
     RESULT_VARIABLE status
     OUTPUT_VARIABLE output
@@ -294,6 +295,14 @@ endif()
 file(READ "${debug_dir}/phases.log" output)
 require_output("Build MIP model")
 require_output("Solve dual problem in iteration [0-9]+")
+
+# The bound history is written to the debug directory and to Output.BoundHistory.Path
+file(READ "${debug_dir}/bounds.csv" output)
+require_output("^time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral\n")
+file(READ "${SHOT_TEST_DIR}/bounds.csv" bound_history)
+if(NOT bound_history STREQUAL output)
+    message(FATAL_ERROR "The bound history in Output.BoundHistory.Path differs from bounds.csv.")
+endif()
 
 set(archive_dir "${SHOT_TEST_DIR}/rotate")
 file(MAKE_DIRECTORY "${archive_dir}/nested")

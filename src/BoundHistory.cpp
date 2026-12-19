@@ -36,8 +36,10 @@ double BoundHistory::getGapFunctionValue(double primalBound, double dualBound)
 void BoundHistory::record(
     double eventTime, double primalBound, double globalDualBound, double currentDualBound, int iteration)
 {
-    auto isSame
-        = [](double first, double second) { return (first == second || (std::isnan(first) && std::isnan(second))); };
+    // A bound that has not been set (NaN) and one that is SHOT_DBL_MAX or SHOT_DBL_MIN are all missing
+    auto isMissing = [](double value) { return (std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX); };
+    auto isSame = [&isMissing](double first, double second)
+    { return (first == second || (isMissing(first) && isMissing(second))); };
 
     if(!events.empty() && isSame(primalBound, events.back().primalBound)
         && isSame(globalDualBound, events.back().globalDualBound)

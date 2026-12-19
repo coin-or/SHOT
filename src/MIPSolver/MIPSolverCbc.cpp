@@ -10,6 +10,7 @@
 
 #include "MIPSolverCbc.h"
 #include "MIPSolverCallbackBase.h"
+#include "MIPSolutionCheck.h"
 
 #include "../DualSolver.h"
 #include "../SolverVersions.h"
@@ -121,6 +122,7 @@ bool MIPSolverCbc::initializeProblem()
     cachedSolutionHasChanged = true;
     isVariablesFixed = false;
 
+    initializeModelCopy();
     checkParameters();
 
     return (true);
@@ -187,6 +189,9 @@ bool MIPSolverCbc::addVariable(
         return (false);
     }
 
+    if(modelCopy)
+        modelCopy->setVariable(index, name, type, lowerBound, upperBound, semiBound);
+
     variableTypes.push_back(type);
     variableNames.push_back(name);
     variableLowerBounds.push_back(lowerBound);
@@ -195,10 +200,19 @@ bool MIPSolverCbc::addVariable(
     return (true);
 }
 
-bool MIPSolverCbc::initializeObjective() { return (true); }
+bool MIPSolverCbc::initializeObjective()
+{
+    if(modelCopy)
+        modelCopy->clearObjective();
+
+    return (true);
+}
 
 bool MIPSolverCbc::addLinearTermToObjective(double coefficient, int variableIndex)
 {
+    if(modelCopy)
+        modelCopy->addObjectiveLinearTerm(variableIndex, coefficient);
+
     try
     {
         // In case there is already a linear term  for the variable present in the objective we need to take this into
@@ -247,6 +261,9 @@ bool MIPSolverCbc::finalizeObjective(bool isMinimize, double constant)
             isMinimizationProblem = true;
 
         this->objectiveConstant = constant;
+
+        if(modelCopy)
+            modelCopy->setObjectiveConstant(constant);
 
         coinModel->setOptimizationDirection(1.0);
     }
@@ -298,6 +315,9 @@ bool MIPSolverCbc::replaceLinearObjective(const std::vector<PairIndexValue>& ter
         isMinimizationProblem = isMinimize;
         objectiveConstant = constant;
         osiInterface->setDblParam(OsiObjOffset, getCbcObjectiveOffset());
+
+        if(modelCopy)
+            modelCopy->replaceLinearObjective(terms, constant);
     }
     catch(std::exception& e)
     {
@@ -313,6 +333,9 @@ bool MIPSolverCbc::initializeConstraint()
     constraintTermIndexes.clear();
     constraintTermCoefficients.clear();
 
+    if(modelCopy)
+        modelCopy->beginRow();
+
     return (true);
 }
 
@@ -320,6 +343,9 @@ bool MIPSolverCbc::addLinearTermToConstraint(double coefficient, int variableInd
 {
     constraintTermIndexes.push_back(variableIndex);
     constraintTermCoefficients.push_back(coefficient);
+
+    if(modelCopy)
+        modelCopy->addRowLinearTerm(variableIndex, coefficient);
 
     return (true);
 }
@@ -352,6 +378,9 @@ bool MIPSolverCbc::finalizeConstraint(std::string name, double valueLHS, double 
         env->output->outputError("        Cbc exception caught when adding constraint to model: ", e.what());
         return (false);
     }
+
+    if(modelCopy)
+        modelCopy->endRow(name, valueLHS, valueRHS, constant);
 
     allowRepairOfConstraint.push_back(false);
 
@@ -475,6 +504,12 @@ int MIPSolverCbc::addLinearConstraint(
         if(osiInterface->getNumRows() > numConstraintsBefore)
         {
             allowRepairOfConstraint.push_back(allowRepair);
+
+            if(modelCopy)
+            {
+                modelCopy->setRow(osiInterface->getNumRows() - 1, name, elements,
+                    isGreaterThan ? -constant : -SHOT_DBL_MAX, isGreaterThan ? SHOT_DBL_MAX : -constant);
+            }
         }
         else
         {
@@ -549,6 +584,9 @@ bool MIPSolverCbc::addSpecialOrderedSet(E_SOSType type, VectorInteger variableIn
 
         // The sets are added to the Cbc model before it is solved, see addBranchingObjects()
         specialOrderedSets.emplace_back((type == E_SOSType::One) ? 1 : 2, variableIndexes, variableWeights);
+
+        if(modelCopy)
+            modelCopy->addSpecialOrderedSet(type, variableIndexes, variableWeights);
     }
     catch(std::exception& e)
     {
@@ -1485,6 +1523,10 @@ bool MIPSolverCbc::repairInfeasibility()
             {
                 double oldRHS = osiInterface->getRowUpper()[repairConstraints[i]];
                 osiInterface->setRowUpper(repairConstraints[i], oldRHS + 1.5 * slackValue);
+
+                if(modelCopy)
+                    modelCopy->setRowUpperBound(repairConstraints[i], oldRHS + 1.5 * slackValue);
+
                 env->output->outputDebug("        Constraint: " + osiInterface->getRowName(repairConstraints[i])
                     + " repaired with infeasibility = " + std::to_string(1.5 * slackValue));
             }
@@ -1494,6 +1536,9 @@ bool MIPSolverCbc::repairInfeasibility()
                 env->output->outputDebug("        Constraint: " + osiInterface->getRowName(repairConstraints[i])
                     + " repaired with infeasibility = " + std::to_string(-1.5 * slackValue));
                 osiInterface->setRowLower(repairConstraints[i], oldRHS - 1.5 * slackValue);
+
+                if(modelCopy)
+                    modelCopy->setRowLowerBound(repairConstraints[i], oldRHS - 1.5 * slackValue);
             }
 
             numRepairs++;
@@ -1607,6 +1652,9 @@ void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double value)
             cutOffConstraintDefined = true;
             cutOffConstraintIndex = osiInterface->getNumRows() - 1;
 
+            if(modelCopy)
+                modelCopy->setCutOffRow(cutOffConstraintIndex, isMinimizationProblem, value);
+
             modelUpdated = true;
         }
         else
@@ -1625,6 +1673,9 @@ void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double value)
                 env->output->outputDebug(
                     "        Setting cutoff constraint value to " + Utilities::toString(value) + " for maximization.");
             }
+
+            if(modelCopy)
+                modelCopy->setCutOffRowValue(cutOffConstraintIndex, isMinimizationProblem, value);
 
             modelUpdated = true;
         }
@@ -1928,6 +1979,10 @@ bool MIPSolverCbc::createIntegerCut(IntegerCut& integerCut)
             env->output->outputDebug("        Integer cut not added by Cbc");
             return (false);
         }
+
+        // The last row is the one that excludes the values, and the one the repair may relax
+        if(modelCopy)
+            modelCopy->addIntegerCut(rowIndex - 1, integerCut.variableIndexes, integerCut.variableValues);
     }
     catch(CoinError& e)
     {
@@ -2003,6 +2058,9 @@ void MIPSolverCbc::fixVariable(int varIndex, double value) { updateVariableBound
 
 void MIPSolverCbc::updateVariableBound(int varIndex, double lowerBound, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableBounds(varIndex, lowerBound, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound && currentVariableBounds.second == upperBound)
@@ -2025,6 +2083,9 @@ void MIPSolverCbc::updateVariableBound(int varIndex, double lowerBound, double u
 
 void MIPSolverCbc::updateVariableLowerBound(int varIndex, double lowerBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableLowerBound(varIndex, lowerBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound)
@@ -2046,6 +2107,9 @@ void MIPSolverCbc::updateVariableLowerBound(int varIndex, double lowerBound)
 
 void MIPSolverCbc::updateVariableUpperBound(int varIndex, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableUpperBound(varIndex, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.second == upperBound)
@@ -2202,6 +2266,10 @@ double MIPSolverCbc::getConstraintUpperBound(int constraintIndex)
 bool MIPSolverCbc::setConstraintUpperBound(int constraintIndex, double upperBound)
 {
     osiInterface->setRowUpper(constraintIndex, upperBound >= 1e20 ? osiInterface->getInfinity() : upperBound);
+
+    if(modelCopy)
+        modelCopy->setRowUpperBound(constraintIndex, upperBound >= 1e20 ? SHOT_DBL_MAX : upperBound);
+
     return (true);
 }
 

@@ -18,6 +18,13 @@ problems it can cease to be globally valid after cuts or repairs. Use
 The [output guide](UnderstandingOutput.md#bounds-gaps-and-the-asterisk) explains
 the corresponding `*` marker and why iteration and final gaps can differ.
 
+`getPrimalDualIntegral()` is the integral of the primal-dual gap over the
+solution time, in seconds, and `getAveragePrimalDualGap()` is that integral
+divided by the time. They measure how early good bounds came, also when the
+problem is not solved; the [output guide](UnderstandingOutput.md#reading-the-solution-report)
+defines the gap. `getBoundHistory()` gives the primal, global dual and current
+dual bound at each time one of them changed, e.g., to plot the gap over time.
+
 ## Model status and termination
 
 `getModelReturnStatus()` describes what was established about the model;
@@ -60,6 +67,8 @@ assert solver.solveProblem()
 print("Model status:", solver.getModelReturnStatus())
 print("Termination reason:", solver.getTerminationReason())
 print("Global dual bound:", solver.getGlobalDualBound())
+print("Average primal-dual gap:", solver.getAveragePrimalDualGap())
+print("Bound changes:", len(solver.getBoundHistory()))
 if solver.hasPrimalSolution():
     solution = solver.getPrimalSolution()
     print("Feasible objective:", solution.objValue)

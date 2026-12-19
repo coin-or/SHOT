@@ -37,8 +37,9 @@ public:
     // signs, and abs(primal - dual) / max(abs(primal), abs(dual)) otherwise, so it is in [0, 1]
     static double getGapFunctionValue(double primalBound, double dualBound);
 
-    // Adds the bounds at the time if any of them has changed. A time before the last one is moved to it, so that the
-    // times do not decrease. Bounds recorded after finish() continue the history, which is then no longer finished.
+    // Adds the bounds at the time if any of them has changed, where all missing bounds (NaN, SHOT_DBL_MAX and
+    // SHOT_DBL_MIN) are the same. A time before the last one is moved to it, so that the times do not decrease. Bounds
+    // recorded after finish() continue the history, which is then no longer finished.
     void record(double eventTime, double primalBound, double globalDualBound, double currentDualBound, int iteration);
 
     // Ends the integral at the time, e.g., when the solution process has terminated

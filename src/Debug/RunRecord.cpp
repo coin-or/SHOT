@@ -12,6 +12,7 @@
 
 #include "../DualSolver.h"
 #include "../MIPSolver/IMIPSolver.h"
+#include "../MIPSolver/MIPSolutionCheck.h"
 #include "../Model/Problem.h"
 #include "../Output.h"
 #include "../Results.h"
@@ -409,8 +410,32 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     ended.clear();
     exception.clear();
     termination.clear();
+    mipSolutionCheck = MIPSolutionCheckSummary();
 
     env->output->resetMessageSummary();
+}
+
+void RunRecord::addMIPSolutionCheck(
+    const MIPSolutionViolations& violations, bool hasViolations, const std::string& description)
+{
+    auto& S = mipSolutionCheck;
+    S.numberOfSolutions++;
+    S.largestRowViolation = std::max(S.largestRowViolation, violations.rowViolation);
+    S.largestBoundViolation = std::max(S.largestBoundViolation, violations.boundViolation);
+    S.largestIntegralityViolation = std::max(S.largestIntegralityViolation, violations.integralityViolation);
+    S.largestObjectiveDifference = std::max(S.largestObjectiveDifference, violations.objectiveDifference);
+    S.largestNumberOfUncheckedRows = std::max(S.largestNumberOfUncheckedRows, violations.numberOfUncheckedRows);
+
+    if(!violations.isObjectiveChecked)
+        S.numberOfUncheckedObjectives++;
+
+    if(!hasViolations)
+        return;
+
+    S.numberOfSolutionsWithViolations++;
+
+    if(S.firstViolations.size() < 5)
+        S.firstViolations.push_back(description);
 }
 
 void RunRecord::setDebugDirectory(
@@ -503,6 +528,16 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
         { "messages",
             { { "warnings", messages.numberOfWarnings }, { "errors", messages.numberOfErrors },
                 { "first_warnings", messages.firstWarnings }, { "first_errors", messages.firstErrors } } },
+        { "mip_solution_check",
+            { { "solutions", mipSolutionCheck.numberOfSolutions },
+                { "solutions_with_violations", mipSolutionCheck.numberOfSolutionsWithViolations },
+                { "largest_row_violation", mipSolutionCheck.largestRowViolation },
+                { "largest_bound_violation", mipSolutionCheck.largestBoundViolation },
+                { "largest_integrality_violation", mipSolutionCheck.largestIntegralityViolation },
+                { "largest_objective_difference", mipSolutionCheck.largestObjectiveDifference },
+                { "largest_number_of_unchecked_rows", mipSolutionCheck.largestNumberOfUncheckedRows },
+                { "unchecked_objectives", mipSolutionCheck.numberOfUncheckedObjectives },
+                { "first_violations", mipSolutionCheck.firstViolations } } },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },
