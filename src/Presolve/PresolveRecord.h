@@ -92,6 +92,7 @@ struct PresolveRecord
 
     // The time of probing in all rounds, which Presolve.Probing.TimeLimit limits
     double probingTime = 0.0;
+    int numberOfAddedProbingConstraints = 0;
 
     bool isTightenedByOBBT = false;
     bool isTightenedByCallback = false;

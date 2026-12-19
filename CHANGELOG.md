@@ -38,6 +38,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
     nonlinear terms: each is fixed to 0 and to 1 and the bounds are propagated,
     which fixes it when one value is infeasible and otherwise tightens the
     bounds to the union of both cases (`Presolve.Probing.Use`; [#423], [#424]),
+  - can add linear inequalities from continuous variable bounds that differ
+    between the two surviving values of a probed binary variable
+    (`Presolve.Probing.MaxConditionalRows`, up to 25 by default and disabled at 0; [#431]),
   - tightens big-M coefficients of binary variables in nonlinear constraints
     (`Presolve.BigM.Use`; [#380]),
   - substitutes variables defined by a linear equality with one other variable
@@ -999,6 +1002,7 @@ Changes since SHOT 1.1.
 [#427]: https://github.com/coin-or/SHOT/pull/427
 [#428]: https://github.com/coin-or/SHOT/pull/428
 [#429]: https://github.com/coin-or/SHOT/pull/429
+[#431]: https://github.com/coin-or/SHOT/pull/431
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

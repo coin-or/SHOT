@@ -15,12 +15,18 @@
 #include "../Timer.h"
 #include "../Timing.h"
 
+#include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/Problem.h"
 
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <iterator>
+#include <limits>
+#include <map>
 #include <optional>
+#include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -45,6 +51,8 @@ void TaskPresolveProbing::run()
 #endif
 
     int maxVariables = env->settings->getSetting<int>("Presolve.Probing.MaxVariables");
+    int conditionalRowBudget = env->settings->getSetting<int>("Presolve.Probing.MaxConditionalRows")
+        - record->numberOfAddedProbingConstraints;
     int maxRowVisits = env->settings->getSetting<int>("Presolve.Probing.MaxRowVisits");
     double timeLimit = env->settings->getSetting<double>("Presolve.Probing.TimeLimit");
     bool useNonlinear = env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseNonlinear");
@@ -192,6 +200,100 @@ void TaskPresolveProbing::run()
 
     if(maxVariables > 0 && static_cast<int>(candidates.size()) > maxVariables)
         candidates.resize(maxVariables);
+
+    // Store upper bounds on x or -x at each binary value. Two existing rows may already imply the proposed bound
+    // together, even if neither row alone is as strong at both values.
+    using ConditionalSide = std::tuple<int, int, double>; // binary index, continuous index, sign of x
+    std::map<ConditionalSide, std::pair<double, double>> existingBounds;
+
+    if(conditionalRowBudget > 0 && !candidates.empty())
+    {
+        for(auto& C : problem->linearConstraints)
+        {
+            if(C->linearTerms.size() != 2)
+                continue;
+
+            auto x = C->linearTerms[0];
+            auto b = C->linearTerms[1];
+
+            if(x->variable->properties.type != E_VariableType::Real)
+                std::swap(x, b);
+
+            if(x->coefficient == 0.0 || x->variable->properties.type != E_VariableType::Real || !isBinary(b->variable))
+                continue;
+
+            auto recordSide = [&](double side, double sign)
+            {
+                double coefficient = std::abs(x->coefficient);
+                double zero = sign * (side - C->constant) / coefficient;
+                double one = zero - sign * b->coefficient / coefficient;
+
+                if(!std::isfinite(zero) || !std::isfinite(one))
+                    return;
+
+                double xSign = sign * std::copysign(1.0, x->coefficient);
+                auto& [atZero, atOne] = existingBounds
+                                            .try_emplace({ b->variable->getIndex(), x->variable->getIndex(), xSign },
+                                                SHOT_DBL_MAX, SHOT_DBL_MAX)
+                                            .first->second;
+                atZero = std::min(atZero, zero);
+                atOne = std::min(atOne, one);
+            };
+
+            if(C->valueRHS < SHOT_DBL_MAX)
+                recordSide(C->valueRHS, 1.0);
+
+            if(C->valueLHS > SHOT_DBL_MIN)
+                recordSide(C->valueLHS, -1.0);
+        }
+    }
+
+    struct ConditionalBound
+    {
+        double strength;
+        ConditionalSide side;
+        double atZero;
+        double atOne;
+
+        bool operator<(const ConditionalBound& other) const
+        {
+            if(strength != other.strength)
+                return (strength > other.strength);
+
+            return (side < other.side);
+        }
+    };
+
+    std::set<ConditionalBound> conditionalBounds;
+
+    auto collectConditionalBound = [&](const ConditionalSide& side, double atZero, double atOne)
+    {
+        if(conditionalRowBudget <= 0 || !std::isfinite(atZero) || !std::isfinite(atOne))
+            return;
+
+        // Huge bounds, e.g., the default bounds of unbounded variables, would give big-M rows that MIP solvers reject
+        // or solve incorrectly
+        double scale = std::max({ 1.0, std::abs(atZero), std::abs(atOne) });
+        double gap = std::abs(atZero - atOne);
+
+        if(scale >= MIPSolverBase::largeAuxiliaryBound || gap >= MIPSolverBase::largeAuxiliaryBound)
+            return;
+
+        double safety = std::max(margin(scale), 4.0 * std::numeric_limits<double>::epsilon() * scale);
+
+        if(gap <= safety)
+            return;
+
+        if(auto existing = existingBounds.find(side); existing != existingBounds.end()
+            && existing->second.first <= atZero + 2.0 * safety && existing->second.second <= atOne + 2.0 * safety)
+            return;
+
+        // Widen the two endpoints before interpolating, as with unconditional bounds from probing.
+        conditionalBounds.insert({ gap / scale, side, atZero + safety, atOne + safety });
+
+        if(conditionalBounds.size() > static_cast<size_t>(conditionalRowBudget))
+            conditionalBounds.erase(std::prev(conditionalBounds.end()));
+    };
 
     // The bounds of the variables are changed in the trial boxes and restored afterwards, together with the properties
     // that tightening a bound sets, and the counter of contradictions. A trial bound is applied to the variables
@@ -406,6 +508,15 @@ void TaskPresolveProbing::run()
     // The bounds of the box of the value 1, by variable, which are reset after each candidate
     std::vector<std::optional<Interval>> boundsOne(numberOfVariables);
 
+    auto collectBounds = [&](int binaryIndex, int index, const Interval& zero, const Interval& one)
+    {
+        if(conditionalRowBudget > 0 && problem->allVariables[index]->properties.type == E_VariableType::Real)
+        {
+            collectConditionalBound({ binaryIndex, index, 1.0 }, zero.u(), one.u());
+            collectConditionalBound({ binaryIndex, index, -1.0 }, -zero.l(), -one.l());
+        }
+    };
+
     auto probeCandidates = [&]()
     {
         for(auto& [score, binaryIndex] : candidates)
@@ -458,23 +569,36 @@ void TaskPresolveProbing::run()
                 continue;
             }
 
-            // Both values are feasible, so every feasible point is in one of the boxes. A variable changed in only one
-            // of them has its bounds in the other, so it is not tightened.
+            // The interval hull gives unconditional bounds. For a surviving branch that did not touch a variable,
+            // its bound is the one before the probe, including infinity for an artificial bound.
             for(auto& [index, bounds] : *boxOne)
                 boundsOne[index] = bounds;
 
-            for(auto& [index, bounds] : *boxZero)
+            for(auto& [index, zero] : *boxZero)
             {
-                if(index == binaryIndex || !boundsOne[index])
+                if(index == binaryIndex)
                     continue;
 
-                Interval hull(std::min(bounds.l(), boundsOne[index]->l()), std::max(bounds.u(), boundsOne[index]->u()));
-                addBoundEdit(
-                    index, hull, fmt::format("union of the boxes of both values of {} in probing", binary->name));
+                if(boundsOne[index])
+                {
+                    auto one = *boundsOne[index];
+                    Interval hull(std::min(zero.l(), one.l()), std::max(zero.u(), one.u()));
+                    addBoundEdit(
+                        index, hull, fmt::format("union of the boxes of both values of {} in probing", binary->name));
+                    collectBounds(binaryIndex, index, zero, one);
+                    boundsOne[index].reset();
+                }
+                else if(conditionalRowBudget > 0)
+                    collectBounds(binaryIndex, index, zero, problem->allVariables[index]->getBound());
             }
 
-            for(auto& [index, bounds] : *boxOne)
+            for(auto& [index, one] : *boxOne)
+            {
+                if(index != binaryIndex && boundsOne[index] && conditionalRowBudget > 0)
+                    collectBounds(binaryIndex, index, problem->allVariables[index]->getBound(), one);
+
                 boundsOne[index].reset();
+            }
         }
     };
 
@@ -502,6 +626,41 @@ void TaskPresolveProbing::run()
     }
 
     restoreArtificialBounds();
+
+    std::set<std::string> constraintNames;
+
+    if(!conditionalBounds.empty())
+    {
+        for(auto& C : problem->numericConstraints)
+        {
+            if(C->name.rfind("presolve_probe_", 0) == 0)
+                constraintNames.insert(C->name);
+        }
+    }
+
+    auto rowNumber = static_cast<size_t>(record->numberOfAddedProbingConstraints);
+
+    for(auto& bound : conditionalBounds)
+    {
+        auto [binaryIndex, index, sign] = bound.side;
+        // sign*x + (u0 - u1)*b <= u0. Round the coefficient down so the bound at b=1 is not strengthened.
+        double coefficient = std::nextafter(bound.atZero - bound.atOne, -SHOT_DBL_MAX);
+        double rhs = std::nextafter(bound.atZero, SHOT_DBL_MAX);
+
+        if(!std::isfinite(coefficient) || rhs >= SHOT_DBL_MAX)
+            continue;
+
+        std::string name;
+
+        do
+            name = fmt::format("presolve_probe_{}", rowNumber++);
+        while(!constraintNames.insert(name).second);
+
+        auto edit = PresolveEdit::addLinearConstraint(
+            { { index, sign }, { binaryIndex, coefficient } }, SHOT_DBL_MIN, rhs, name);
+        edit.reason = "bound implied by the two values of " + problem->allVariables[binaryIndex]->name;
+        buffer->edits.push_back(std::move(edit));
+    }
 
     buffer->step.numberOfPasses = numberOfProbedVariables;
     buffer->step.time = env->timing->getElapsedTime("Total") - startTime;
