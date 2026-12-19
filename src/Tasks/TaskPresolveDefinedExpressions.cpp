@@ -10,6 +10,7 @@
 
 #include "TaskPresolveDefinedExpressions.h"
 
+#include "../Output.h"
 #include "../Timing.h"
 
 #include "../Model/Problem.h"
