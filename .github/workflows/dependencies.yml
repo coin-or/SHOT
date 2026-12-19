@@ -6,6 +6,7 @@ on:
     paths:
       - 'ThirdParty/**'
       - 'src/**'
+      - 'test/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'scripts/**'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'ThirdParty/**'
       - 'src/**'
+      - 'test/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'scripts/**'
@@ -55,6 +57,16 @@ jobs:
             cmake: '4.1.2'
             name_suffix: ', SCIP'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=/usr -DHAS_IPOPT=OFF -DHAS_PYTHON=OFF
+          # Without the AMPL interface, so that the code for builds without it is compiled. Most C++ tests read .nl
+          # files and are therefore not run; the settings, executable and Python tests skip what needs AMPL.
+          - os: ubuntu-24.04
+            cxx: g++
+            cc: gcc
+            type: Debug
+            cmake: '4.1.2'
+            name_suffix: ', no AMPL'
+            cmake_args: -DHAS_AMPL=OFF
+            ctest_args: -R '^(Settings|Executable|Python)_'
           # With SCIP from Homebrew
           - os: macos-15
             cxx: clang++
