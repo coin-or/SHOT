@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,52 @@ namespace
             return (nullptr);
 
         return (text);
+    }
+
+    // A bound that is missing (NaN, SHOT_DBL_MAX or SHOT_DBL_MIN) is null, since JSON has no infinity
+    nlohmann::ordered_json nullIfMissing(double value)
+    {
+        if(std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX)
+            return (nullptr);
+
+        return (value);
+    }
+
+    // The final bounds of a run, or those so far while it runs, with the primal-dual integral up to the end of the run
+    // or up to now, the time of the first primal bound and the number of changes of the primal bound by the source of
+    // the solution
+    nlohmann::ordered_json getRunBounds(const EnvironmentPtr& env)
+    {
+        auto& results = env->results;
+        auto& history = results->boundHistory;
+
+        nlohmann::ordered_json firstPrimalTime = nullptr;
+        auto primalChangesBySource = nlohmann::ordered_json::object();
+
+        for(auto& E : history.getEvents())
+        {
+            if(firstPrimalTime.is_null() && !nullIfMissing(E.primalBound).is_null())
+                firstPrimalTime = E.time;
+
+            if(E.primalSource)
+            {
+                auto name = BoundHistory::getPrimalSourceName(*E.primalSource);
+                primalChangesBySource[name] = primalChangesBySource.value(name, 0) + 1;
+            }
+        }
+
+        // The time is read once, so that the integral and the average gap are at the same time while the run goes on
+        double integralTime = results->getPrimalDualIntegralTime();
+        double integral = history.getPrimalDualIntegral(integralTime);
+        double averageGap = integralTime > 0.0 ? std::min(1.0, integral / integralTime) : history.getCurrentGap();
+
+        return { { "primal", nullIfMissing(results->currentPrimalBound) },
+            { "global_dual", nullIfMissing(results->globalDualBound) },
+            { "current_dual", nullIfMissing(results->currentDualBound) }, { "primal_dual_integral", integral },
+            { "average_primal_dual_gap", averageGap }, { "integral_time", integralTime },
+            { "integral_is_reliable", !results->hasPrimalBoundPassedGlobalDualBound },
+            { "changes", history.getEvents().size() }, { "first_primal_time", firstPrimalTime },
+            { "primal_changes_by_source", primalChangesBySource } };
     }
 
     // The value of an environment variable, or null if it is not set
@@ -542,8 +589,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
 
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
-        { "termination", nullIfEmpty(termination) }, { "problem", problem }, { "solvers", solvers },
-        { "settings", getSettings(*env->settings, interfaceName) },
+        { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "problem", problem },
+        { "solvers", solvers }, { "settings", getSettings(*env->settings, interfaceName) },
         { "messages",
             { { "warnings", messages.numberOfWarnings }, { "errors", messages.numberOfErrors },
                 { "first_warnings", messages.firstWarnings }, { "first_errors", messages.firstErrors } } },

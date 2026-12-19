@@ -6497,6 +6497,37 @@ bool TestRunRecordOfSeveralRuns()
         passed = false;
     }
 
+    // A solved run has its bounds and the primal-dual integral up to its end. A run that has only set the problem has
+    // the integral so far, and no changes of the primal bound from a solution of its own; the solver keeps the primal
+    // bound of the earlier problem, so that is not checked.
+    if(runs.size() == 4)
+    {
+        auto& bounds = runs[0]["bounds"];
+        double integral = bounds.value("primal_dual_integral", -1.0);
+        double integralTime = bounds.value("integral_time", -1.0);
+        double averageGap = bounds.value("average_primal_dual_gap", -1.0);
+
+        if(!bounds["primal"].is_number() || !bounds["global_dual"].is_number() || integral < 0.0
+            || integral > integralTime + 1e-9 || averageGap < 0.0 || averageGap > 1.0
+            || bounds["first_primal_time"].is_null() || bounds.value("changes", 0) == 0
+            || !bounds.value("integral_is_reliable", false) || bounds["primal_changes_by_source"].empty())
+        {
+            std::cout << "  FAILED: the bounds of a solved run are not complete: " << bounds.dump() << '\n';
+            passed = false;
+        }
+
+        auto& setBounds = runs[3]["bounds"];
+
+        if(!setBounds["primal_changes_by_source"].empty()
+            || setBounds.value("primal_dual_integral", -1.0) > setBounds.value("integral_time", -1.0) + 1e-9
+            || setBounds.value("primal_dual_integral", -1.0) < 0.0)
+        {
+            std::cout << "  FAILED: the bounds of a run that has only set the problem are wrong: " << setBounds.dump()
+                      << '\n';
+            passed = false;
+        }
+    }
+
     if(fs::filesystem::exists(recordFile + ".tmp"))
     {
         std::cout << "  FAILED: the temporary file of the run record was left.\n";

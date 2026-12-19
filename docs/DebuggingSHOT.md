@@ -196,6 +196,12 @@ written.
     `problem read`, `presolved`, `reformulated`, `problem set`, `solving`) and
     the start and end times;
   - `termination` and `exception` texts;
+  - `bounds`: the final primal, global dual and current dual bounds (null when
+    missing), the primal-dual integral with the average gap and the time it is
+    over, whether the integral is reliable (no primal bound passed the global
+    dual bound), the number of bound changes in `bounds.csv`, the time of the
+    first primal bound and the number of changes of the primal bound by the
+    source of the solution. A run that has not ended has the bounds so far;
   - `problem`: file, size, 64-bit FNV-1a hash of the file, name, and the type,
     convexity and size of the original and reformulated problems;
   - `solvers`: the MIP solver with its version and the NLP solver used;
@@ -284,7 +290,7 @@ its MPS files when its COIN-OR libraries support compression.
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
 | `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
 | `sparsitypattern_hessianoflagrangian.txt` / `_ref.txt` | Variable-pairs present in the Lagrangian Hessian | Second-order structure / convexity investigations |
-| `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, problem, solvers, non-default settings with their sources, and messages | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
+| `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, bounds with the primal-dual integral, problem, solvers, non-default settings with their sources, and messages | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
 | `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line. Each line starts with the local time (as in `summary.json`) and the seconds since the log was opened, and the phase starts at the same column on every line | The last phase SHOT entered before a crash or hang, how long each phase took, and how long SHOT has been in the last one (compare with the file's modification time) |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 | `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on, the primal-dual integral up to then and, where the primal bound changed, the source of the solution (e.g., `NLPFixedIntegers`); the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global; which part of SHOT found the solutions that improved the primal bound |
