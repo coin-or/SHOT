@@ -341,6 +341,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX and Gurobi, an integer cut excludes a value at the lower bound of
+  an integer variable also when that bound is not zero. Before, the cut did
+  not exclude the value for a positive lower bound, and excluded other values
+  for a negative one ([#442]).
 - In a build without the AMPL interface, writing the AMPL .sol result, e.g.,
   with `getResultsSol()` in SHOTpy, no longer fails with an unknown setting
   `ModelingSystem.AMPL.OptionsHeader` ([#438]).
@@ -1036,6 +1040,7 @@ Changes since SHOT 1.1.
 [#436]: https://github.com/coin-or/SHOT/pull/436
 [#439]: https://github.com/coin-or/SHOT/pull/439
 [#441]: https://github.com/coin-or/SHOT/pull/441
+[#442]: https://github.com/coin-or/SHOT/pull/442
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
