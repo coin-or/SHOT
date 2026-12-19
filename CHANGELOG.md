@@ -54,7 +54,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
     (`Presolve.Substitution.Use`; [#383]),
   - replaces an expression defined by an equality, e.g., `t = x*y`, by its
     variable in the other constraints and the objective, except in convex ones
-    (`Presolve.DefinedExpressions.Use`, off by default),
+    (`Presolve.DefinedExpressions.Use`, off by default; [#436]),
   - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
     [#382]).
 
@@ -1012,6 +1012,7 @@ Changes since SHOT 1.1.
 [#428]: https://github.com/coin-or/SHOT/pull/428
 [#429]: https://github.com/coin-or/SHOT/pull/429
 [#431]: https://github.com/coin-or/SHOT/pull/431
+[#436]: https://github.com/coin-or/SHOT/pull/436
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
