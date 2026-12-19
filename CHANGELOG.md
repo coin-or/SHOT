@@ -80,7 +80,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   bounds, whether the bound was tightened, set, copied from another problem or
   not applied since it would empty the domain, and the cause, e.g., the
   constraint or the presolve edit. The run record summarizes the changes in
-  `bound_changes`.
+  `bound_changes` ([#452]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1086,6 +1086,7 @@ Changes since SHOT 1.1.
 [#447]: https://github.com/coin-or/SHOT/pull/447
 [#448]: https://github.com/coin-or/SHOT/pull/448
 [#450]: https://github.com/coin-or/SHOT/pull/450
+[#452]: https://github.com/coin-or/SHOT/pull/452
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
