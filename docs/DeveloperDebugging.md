@@ -612,6 +612,12 @@ cut generation.
   right on a fresh problem and wrong after a reformulation, look for a
   `push_back` on a term container that should have been an `add` or should have
   been followed by `invalidateProperties()`.
+- To reproduce what a MIP solver did, solve `dualiter{N}_problem.mps` from
+  the debug directory, not the `.lp` file: the LP format rounds the
+  coefficients, which can be enough to change the result. In one case,
+  Gurobi 10.0.3 ended with a sub-optimal barrier result on the `.mps` file,
+  as in SHOT, but solved the `.lp` file to optimality. Also compare the
+  solver version: 11.0.1 and 13.0.1 solved the same `.mps` file.
 
 ### Fast, targeted crash diagnosis
 
