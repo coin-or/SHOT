@@ -9,6 +9,8 @@
 */
 
 #include "MIPSolverBase.h"
+#include "MIPSolutionCheck.h"
+#include "../Debug/RunRecord.h"
 #include "../Model/Problem.h"
 #include "../DualSolver.h"
 #include "../Iteration.h"
@@ -65,6 +67,123 @@ VectorInteger MIPSolverBase::addLinearConstraints(const std::vector<std::map<int
 }
 
 MIPSolverBase::~MIPSolverBase() { lastSolutions.clear(); }
+
+void MIPSolverBase::initializeModelCopy()
+{
+    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
+        modelCopy = std::make_shared<MIPSolutionCheck>();
+    else
+        modelCopy.reset();
+}
+
+void MIPSolverBase::checkSolutionsAgainstModelCopy(int iteration)
+{
+    if(!modelCopy)
+        return;
+
+    int numberOfSolutions = getNumberOfSolutions();
+
+    if(numberOfSolutions <= 0)
+        return;
+
+    double feasibilityTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
+    double integerTolerance = env->settings->getSetting<double>("Primal.Tolerance.Integer");
+    double objectiveTolerance = env->settings->getSetting<double>("Dual.MIP.OptimalityTolerance");
+    bool checkIntegrality = getDiscreteVariableStatus();
+
+    MIPSolutionViolations largest;
+    int numberOfSolutionsWithViolations = 0;
+    int numberOfObjectivesNotChecked = 0;
+
+    for(int i = 0; i < numberOfSolutions; i++)
+    {
+        auto violations = modelCopy->check(
+            getVariableSolution(i), getObjectiveValue(i), checkIntegrality, feasibilityTolerance, integerTolerance);
+
+        VectorString parts;
+
+        if(violations.numberOfViolatedRows > 0)
+        {
+            parts.push_back(fmt::format("{} rows, most {} by {:.2e}", violations.numberOfViolatedRows, violations.row,
+                violations.rowViolation));
+        }
+
+        if(violations.numberOfViolatedBounds > 0)
+        {
+            parts.push_back(fmt::format("{} bounds, most of {} by {:.2e}", violations.numberOfViolatedBounds,
+                violations.boundVariable, violations.boundViolation));
+        }
+
+        if(violations.numberOfFractionalVariables > 0)
+        {
+            parts.push_back(fmt::format("{} integer variables, most {} by {:.2e}",
+                violations.numberOfFractionalVariables, violations.integerVariable, violations.integralityViolation));
+        }
+
+        if(violations.numberOfViolatedSOS > 0)
+            parts.push_back(fmt::format("{} SOS constraints", violations.numberOfViolatedSOS));
+
+        if(violations.numberOfViolatedIntegerCuts > 0)
+            parts.push_back(fmt::format("{} integer cuts", violations.numberOfViolatedIntegerCuts));
+
+        if(violations.objectiveDifference > objectiveTolerance)
+        {
+            parts.push_back(fmt::format("objective {} instead of {} (relative difference {:.2e})",
+                Utilities::toString(getObjectiveValue(i)), Utilities::toString(violations.objectiveAtPoint),
+                violations.objectiveDifference));
+        }
+
+        std::string description;
+
+        if(!parts.empty())
+        {
+            numberOfSolutionsWithViolations++;
+            description = fmt::format("MIP solution {} of iteration {} violates ", i, iteration);
+
+            for(size_t j = 0; j < parts.size(); j++)
+                description += (j > 0 ? "; " : "") + parts[j];
+
+            // The warnings are limited, since a wrong solution may be returned in every iteration
+            if(numberOfModelCopyWarnings < 10)
+                env->output->outputWarning(" " + description);
+            else if(numberOfModelCopyWarnings == 10)
+                env->output->outputWarning(" Further violations of the MIP solutions are only shown at Debug level.");
+            else
+                env->output->outputDebug("        " + description);
+
+            numberOfModelCopyWarnings++;
+        }
+
+        if(env->runRecord)
+            env->runRecord->addMIPSolutionCheck(violations, !parts.empty(), description);
+
+        largest.rowViolation = std::max(largest.rowViolation, violations.rowViolation);
+        largest.boundViolation = std::max(largest.boundViolation, violations.boundViolation);
+        largest.integralityViolation = std::max(largest.integralityViolation, violations.integralityViolation);
+        largest.objectiveDifference = std::max(largest.objectiveDifference, violations.objectiveDifference);
+        largest.numberOfUncheckedRows = std::max(largest.numberOfUncheckedRows, violations.numberOfUncheckedRows);
+
+        if(!violations.isObjectiveChecked)
+            numberOfObjectivesNotChecked++;
+    }
+
+    std::string notChecked;
+
+    // E.g., when the MIP solver returns only the values of the problem's variables
+    if(largest.numberOfUncheckedRows > 0 || numberOfObjectivesNotChecked > 0)
+    {
+        notChecked = fmt::format("; not checked, since the solutions lack their variables: up to {} rows, the "
+                                 "objective of {} solutions",
+            largest.numberOfUncheckedRows, numberOfObjectivesNotChecked);
+    }
+
+    env->output->outputDebug(fmt::format("        MIP solution check of iteration {} against {} variables and {} "
+                                         "rows: {} solutions, {} with violations; largest violation of a row {:.2e}, "
+                                         "of a bound {:.2e}, of integrality {:.2e}, objective difference {:.2e}{}",
+        iteration, modelCopy->getNumberOfVariables(), modelCopy->getNumberOfRows(), numberOfSolutions,
+        numberOfSolutionsWithViolations, largest.rowViolation, largest.boundViolation, largest.integralityViolation,
+        largest.objectiveDifference, notChecked));
+}
 
 double MIPSolverBase::getObjectiveValue()
 {

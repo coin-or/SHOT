@@ -28,6 +28,7 @@
 namespace SHOT
 {
 struct PerspectiveSwitch;
+class MIPSolutionCheck;
 
 class MIPSolverBase
 {
@@ -44,6 +45,9 @@ private:
     // The position of a variable among the merged constraint terms, or -1, used by mergeConstraintTerms()
     VectorInteger constraintTermPositions;
 
+    // The number of warnings about solutions that violate the copy of the MIP, which are limited
+    int numberOfModelCopyWarnings = 0;
+
     // The tolerance settings that have been moved into the range of the MIP solver and warned about
     std::set<std::string> toleranceSettingsWarned;
 
@@ -53,6 +57,13 @@ private:
     int temporaryBoundsConsecutiveIterations = 0;
 
 protected:
+    // SHOT's own copy of the MIP in debug mode, which the solver interfaces update as they change the model; null
+    // otherwise
+    std::shared_ptr<MIPSolutionCheck> modelCopy;
+
+    // Creates an empty copy in debug mode, called when the solver interface initializes its problem
+    void initializeModelCopy();
+
     // Whether this instance has semicontinuous or semi-integer variables
     bool hasSemiVariables() const;
 
@@ -144,6 +155,11 @@ public:
     static PairDouble getAuxiliaryVariableBoundsForSolver(double lowerBound, double upperBound, double infinity);
 
     virtual ~MIPSolverBase();
+
+    // Checks the solutions of the last solve against SHOT's copy of the MIP in debug mode: their bounds, rows,
+    // integrality, SOS constraints and integer cuts, and the objective value reported for them. Writes one line to
+    // the log at Debug level and a warning for a solution with violations, and adds the results to the run record.
+    void checkSolutionsAgainstModelCopy(int iteration);
 
     virtual bool createHyperplane(HyperplanePtr hyperplane);
 

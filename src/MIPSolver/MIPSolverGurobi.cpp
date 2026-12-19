@@ -9,6 +9,7 @@
 */
 
 #include "MIPSolverGurobi.h"
+#include "MIPSolutionCheck.h"
 
 #include "../DualSolver.h"
 #include "../SolverVersions.h"
@@ -79,6 +80,7 @@ bool MIPSolverGurobi::initializeProblem()
     cachedSolutionHasChanged = true;
     isVariablesFixed = false;
 
+    initializeModelCopy();
     checkParameters();
 
     return (true);
@@ -92,6 +94,10 @@ bool MIPSolverGurobi::addVariable(
 
     if(upperBound > getUnboundedVariableBoundValue())
         upperBound = getUnboundedVariableBoundValue();
+
+    // Before the bounds of a semi-variable are changed below
+    if(modelCopy)
+        modelCopy->setVariable(numberOfVariables, name, type, lowerBound, upperBound, semiBound);
 
     try
     {
@@ -154,6 +160,9 @@ bool MIPSolverGurobi::initializeObjective()
         gurobiModel->update(); // Needed to make sure variables are available
         objectiveQuadraticExpression = GRBQuadExpr(0);
         objectiveLinearExpression = GRBLinExpr(0);
+
+        if(modelCopy)
+            modelCopy->clearObjective();
     }
     catch(GRBException& e)
     {
@@ -170,6 +179,9 @@ bool MIPSolverGurobi::addLinearTermToObjective(double coefficient, int variableI
     try
     {
         objectiveLinearExpression += coefficient * gurobiModel->getVar(variableIndex);
+
+        if(modelCopy)
+            modelCopy->addObjectiveLinearTerm(variableIndex, coefficient);
     }
     catch(GRBException& e)
     {
@@ -187,6 +199,9 @@ bool MIPSolverGurobi::addQuadraticTermToObjective(double coefficient, int firstV
     {
         objectiveQuadraticExpression
             += coefficient * gurobiModel->getVar(firstVariableIndex) * gurobiModel->getVar(secondVariableIndex);
+
+        if(modelCopy)
+            modelCopy->addObjectiveQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
     }
     catch(GRBException& e)
     {
@@ -206,6 +221,9 @@ bool MIPSolverGurobi::finalizeObjective(bool isMinimize, double constant)
     {
         if(constant != 0.0)
             objectiveLinearExpression += constant;
+
+        if(modelCopy)
+            modelCopy->setObjectiveConstant(constant);
 
         if(isMinimize)
         {
@@ -250,6 +268,9 @@ bool MIPSolverGurobi::replaceLinearObjective(const std::vector<PairIndexValue>& 
         gurobiModel->setObjective(objectiveLinearExpression, isMinimize ? GRB_MINIMIZE : GRB_MAXIMIZE);
         isMinimizationProblem = isMinimize;
         modelUpdated = true;
+
+        if(modelCopy)
+            modelCopy->replaceLinearObjective(terms, constant);
     }
     catch(GRBException& e)
     {
@@ -268,6 +289,9 @@ bool MIPSolverGurobi::initializeConstraint()
     constraintQuadraticFirstVariables.clear();
     constraintQuadraticSecondVariables.clear();
 
+    if(modelCopy)
+        modelCopy->beginRow();
+
     return (true);
 }
 
@@ -275,6 +299,9 @@ bool MIPSolverGurobi::addLinearTermToConstraint(double coefficient, int variable
 {
     constraintTermIndexes.push_back(variableIndex);
     constraintTermCoefficients.push_back(coefficient);
+
+    if(modelCopy)
+        modelCopy->addRowLinearTerm(variableIndex, coefficient);
 
     return (true);
 }
@@ -286,6 +313,9 @@ bool MIPSolverGurobi::addQuadraticTermToConstraint(double coefficient, int first
         constraintQuadraticCoefficients.push_back(coefficient);
         constraintQuadraticFirstVariables.push_back(gurobiModel->getVar(firstVariableIndex));
         constraintQuadraticSecondVariables.push_back(gurobiModel->getVar(secondVariableIndex));
+
+        if(modelCopy)
+            modelCopy->addRowQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
     }
     catch(GRBException& e)
     {
@@ -376,6 +406,9 @@ bool MIPSolverGurobi::finalizeConstraint(std::string name, double valueLHS, doub
         env->output->outputError("        Gurobi exception caught when adding constraint to model: ", e.getMessage());
         return (false);
     }
+
+    if(modelCopy)
+        modelCopy->endRow(name, valueLHS, valueRHS, constant);
 
     numberOfConstraints++;
     return (true);
@@ -514,6 +547,12 @@ int MIPSolverGurobi::addLinearConstraint(
         if(gurobiModel->get(GRB_IntAttr_NumConstrs) > numConstraintsBefore)
         {
             allowRepairOfConstraint.push_back(allowRepair);
+
+            if(modelCopy)
+            {
+                modelCopy->setRow(gurobiModel->get(GRB_IntAttr_NumConstrs) - 1, name, elements,
+                    isGreaterThan ? -constant : -SHOT_DBL_MAX, isGreaterThan ? SHOT_DBL_MAX : -constant);
+            }
         }
         else
         {
@@ -554,6 +593,9 @@ bool MIPSolverGurobi::addSpecialOrderedSet(E_SOSType type, VectorInteger variabl
 
         gurobiModel->addSOS(variables.data(), variableWeights.data(), static_cast<int>(variables.size()),
             (type == E_SOSType::One) ? GRB_SOS_TYPE1 : GRB_SOS_TYPE2);
+
+        if(modelCopy)
+            modelCopy->addSpecialOrderedSet(type, variableIndexes, variableWeights);
     }
     catch(GRBException& e)
     {
@@ -592,7 +634,7 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
             }
             else if(variableValue == VAR->lowerBound)
             {
-                expr += variable;
+                expr += (variable - variableValue);
             }
             else
             {
@@ -688,6 +730,13 @@ bool MIPSolverGurobi::createIntegerCut(IntegerCut& integerCut)
         {
             env->output->outputInfo("        Integer cut not added by Gurobi");
             return (false);
+        }
+
+        // The last row is the one that excludes the values, and the one the repair may relax
+        if(modelCopy)
+        {
+            modelCopy->addIntegerCut(
+                gurobiModel->get(GRB_IntAttr_NumConstrs) - 1, integerCut.variableIndexes, integerCut.variableValues);
         }
     }
     catch(GRBException& e)
@@ -1303,8 +1352,18 @@ bool MIPSolverGurobi::repairInfeasibility()
 
             // A >= constraint, e.g. an integer cut, is relaxed by decreasing its right-hand side
             double oldRHS = constraint.get(GRB_DoubleAttr_RHS);
-            constraint.set(
-                GRB_DoubleAttr_RHS, sense == GRB_GREATER_EQUAL ? oldRHS - 1.5 * slackValue : oldRHS + 1.5 * slackValue);
+            double newRHS = sense == GRB_GREATER_EQUAL ? oldRHS - 1.5 * slackValue : oldRHS + 1.5 * slackValue;
+            constraint.set(GRB_DoubleAttr_RHS, newRHS);
+
+            if(modelCopy)
+            {
+                int index = constraint.index();
+
+                if(sense == GRB_GREATER_EQUAL)
+                    modelCopy->setRowLowerBound(index, newRHS);
+                else
+                    modelCopy->setRowUpperBound(index, newRHS);
+            }
 
             numRepairs++;
 
@@ -1426,6 +1485,9 @@ void MIPSolverGurobi::setCutOffAsConstraint(double cutOff)
 
             cutOffConstraintDefined = true;
             cutOffConstraintIndex = gurobiModel->get(GRB_IntAttr_NumConstrs) - 1;
+
+            if(modelCopy)
+                modelCopy->setCutOffRow(cutOffConstraintIndex, isMinimizationProblem, cutOff);
         }
         else
         {
@@ -1454,6 +1516,9 @@ void MIPSolverGurobi::setCutOffAsConstraint(double cutOff)
                 env->output->outputDebug(
                     "        Setting cutoff constraint to " + Utilities::toString(cutOff) + " for minimization.");
             }
+
+            if(modelCopy)
+                modelCopy->setCutOffRowValue(cutOffConstraintIndex, isMinimizationProblem, cutOff);
 
             modelUpdated = true;
         }
@@ -1615,6 +1680,9 @@ void MIPSolverGurobi::fixVariable(int varIndex, double value) { updateVariableBo
 
 void MIPSolverGurobi::updateVariableBound(int varIndex, double lowerBound, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableBounds(varIndex, lowerBound, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound && currentVariableBounds.second == upperBound)
@@ -1639,6 +1707,9 @@ void MIPSolverGurobi::updateVariableBound(int varIndex, double lowerBound, doubl
 
 void MIPSolverGurobi::updateVariableLowerBound(int varIndex, double lowerBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableLowerBound(varIndex, lowerBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound)
@@ -1662,6 +1733,9 @@ void MIPSolverGurobi::updateVariableLowerBound(int varIndex, double lowerBound)
 
 void MIPSolverGurobi::updateVariableUpperBound(int varIndex, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableUpperBound(varIndex, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.second == upperBound)
@@ -1850,6 +1924,9 @@ bool MIPSolverGurobi::setConstraintUpperBound(int constraintIndex, double upperB
     {
         gurobiModel->getConstr(constraintIndex).set(GRB_DoubleAttr_RHS, upperBound >= 1e20 ? GRB_INFINITY : upperBound);
         gurobiModel->update();
+
+        if(modelCopy)
+            modelCopy->setRowUpperBound(constraintIndex, upperBound >= 1e20 ? SHOT_DBL_MAX : upperBound);
         return (true);
     }
     catch(GRBException& e)

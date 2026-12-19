@@ -258,6 +258,9 @@ set(MIPSolver_parts
     9
     10
     11
+    12
+    13
+    14
 )
 set(cpptests ${cpptests} MIPSolver)
 set(DualBound_parts
@@ -734,6 +737,9 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     MIPSolver_9
     MIPSolver_10
     MIPSolver_11
+    MIPSolver_12
+    MIPSolver_13
+    MIPSolver_14
     DualBound_15
     GAMS_2
     GAMS_6
