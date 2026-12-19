@@ -571,6 +571,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   package compiles SHOT's headers. The package now defines `_USE_MATH_DEFINES`
   and sets `/utf-8` for it, which these headers need for `M_PI` and the
   bundled fmt ([#356]).
+- With an external HiGHS 1.16.1 or later, the cutoff of a maximization
+  problem no longer has the wrong sign in HiGHS's LP solver. HiGHS 1.16.1
+  changes the sign of the bound itself, so SHOT's own change cut off the
+  optimum, and gave a wrong dual bound and solution ([#356]).
 
 ## 2.0.0 — 2026-11-11
 
