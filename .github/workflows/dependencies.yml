@@ -267,7 +267,8 @@ jobs:
       # Without the external HiGHS, CMake only warns and builds without HiGHS, whose tests are then not registered
       - name: Check that the external HiGHS is used
         if: contains(matrix.cmake_args, 'USE_EXTERNAL_HIGHS=ON')
-        run: ctest --test-dir build -N -R Highs | grep -E 'Total Tests: [1-9]'
+        run: |
+          ctest --test-dir build -N -R Highs | grep -E 'Total Tests: [1-9]'
       - name: Build
         run: cmake --build build --parallel 3
       - name: Test
