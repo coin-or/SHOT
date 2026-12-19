@@ -35,6 +35,7 @@
 #include "../Tasks/TaskPresolveMonotonicity.h"
 #include "../Tasks/TaskPresolveProbing.h"
 #include "../Tasks/TaskPresolveProportionalVariables.h"
+#include "../Tasks/TaskPresolveDefinedExpressions.h"
 #include "../Tasks/TaskPresolveSubstitution.h"
 #include "../Tasks/TaskPresolveRedundantConstraints.h"
 #include "../Tasks/TaskPresolveStartRound.h"
@@ -199,6 +200,11 @@ PresolveStrategy::PresolveStrategy(EnvironmentPtr envPtr, ProblemPtr problem, Ve
     addReduction(
         "Substitution", &PresolveRecord::useSubstitution, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveSubstitution>(env, presolveRecord, buffer)); }, afterReduction);
+
+    // After substitution, which removes a definition whose variable it can eliminate, so that the definitions kept
+    // replace their expressions elsewhere instead
+    addReduction("DefinedExpressions", &PresolveRecord::useDefinedExpressions, [&](const PresolveEditBufferPtr& buffer)
+        { return (std::make_shared<TaskPresolveDefinedExpressions>(env, presolveRecord, buffer)); });
 
     addReduction("FoldFixedVariables", &PresolveRecord::useFoldFixedVariables, [&](const PresolveEditBufferPtr& buffer)
         { return (std::make_shared<TaskPresolveFoldFixedVariables>(env, presolveRecord, buffer)); });
