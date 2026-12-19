@@ -61,7 +61,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   the candidate, the problem, the solver and its start, the fixed values,
   the status, objective, largest violation, iterations and time, the retry it
   repeats and whether the solution was accepted. The run record summarizes the
-  calls in `nlp_calls`.
+  calls in `nlp_calls` ([#446]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1063,6 +1063,7 @@ Changes since SHOT 1.1.
 [#442]: https://github.com/coin-or/SHOT/pull/442
 [#443]: https://github.com/coin-or/SHOT/pull/443
 [#444]: https://github.com/coin-or/SHOT/pull/444
+[#446]: https://github.com/coin-or/SHOT/pull/446
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
