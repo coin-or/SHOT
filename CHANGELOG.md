@@ -312,6 +312,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- When Gurobi stops with a sub-optimal result, e.g., when its barrier stalls
+  on a convex quadratically constrained problem, the problem is solved again
+  with `NumericFocus` 3, as after numerical trouble. Before, the result had no
+  dual bound, and SHOT stopped with the optimal solution but without proving
+  it ([#429]).
 - With CPLEX, SHOT no longer aborts when presolve reaches the time limit
   before the dual problem is created. The report read the CPLEX version, and
   the solution limit was set, from a CPLEX instance that did not exist yet
@@ -993,6 +998,7 @@ Changes since SHOT 1.1.
 [#425]: https://github.com/coin-or/SHOT/pull/425
 [#427]: https://github.com/coin-or/SHOT/pull/427
 [#428]: https://github.com/coin-or/SHOT/pull/428
+[#429]: https://github.com/coin-or/SHOT/pull/429
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

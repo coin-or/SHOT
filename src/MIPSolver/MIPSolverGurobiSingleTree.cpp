@@ -153,9 +153,13 @@ E_ProblemSolutionStatus MIPSolverGurobiSingleTree::solveProblem()
         MIPSolutionStatus = E_ProblemSolutionStatus::Error;
     }
 
+    // A sub-optimal result has a point but no dual bound, e.g., when the barrier stalls on a convex quadratic
+    // problem, so it is also solved again
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Numeric
         || (MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible
-            && gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE))
+            && gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE)
+        || (MIPSolutionStatus == E_ProblemSolutionStatus::Feasible
+            && gurobiModel->get(GRB_IntAttr_Status) == GRB_SUBOPTIMAL))
         MIPSolutionStatus = resolveWithNumericFocus(MIPSolutionStatus);
 
     // An unbounded exact dual problem means that the problem is unbounded, so no point is needed
