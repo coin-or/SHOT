@@ -233,6 +233,10 @@ jobs:
       # with MSVC.
       - name: Test the installation
         if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON') || runner.os == 'Windows'
+        # The same compilers as SHOT, e.g., MSVC instead of the Clang of LLVM that is also on PATH on Windows
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Runtime
           cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Development

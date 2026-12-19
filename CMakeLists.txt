@@ -1607,11 +1607,13 @@ endif()
 target_link_libraries(SHOTSolver PRIVATE SHOTBuildSettings)
 target_compile_features(SHOTSolver PUBLIC cxx_std_17)
 
-# SHOT's public headers use M_PI, which MSVC defines only with _USE_MATH_DEFINES, and include the bundled fmt, which
-# requires /utf-8 with MSVC. Users of the library, also of the installed one, compile them with the same settings.
+# SHOT's public headers use M_PI, which MSVC's headers define only with _USE_MATH_DEFINES, and include the bundled fmt,
+# which requires UTF-8 string literals. Users of the library, also of the installed one, compile them with these
+# settings. The option is given only to MSVC itself, since Clang uses UTF-8 by default and its GNU-like command line
+# does not accept /utf-8.
 if(MSVC)
     target_compile_definitions(SHOTSolver INTERFACE _USE_MATH_DEFINES)
-    target_compile_options(SHOTSolver INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
+    target_compile_options(SHOTSolver INTERFACE "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>")
 endif()
 target_include_directories(
     SHOTSolver
