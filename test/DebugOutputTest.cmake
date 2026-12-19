@@ -205,8 +205,9 @@ if(output MATCHES "stale marker"
     message(FATAL_ERROR "Debug directory rotation was not disabled by default.")
 endif()
 
-# The run record of the point evaluation, with the sources of the settings. The optimality-based bound tightening is
-# recommended for the nonconvex problem and turned off on the command line.
+# The run record of the point evaluation, with the sources of the settings. The optimality-based bound tightening has
+# a recommended value for the nonconvex problem and is turned off on the command line. The recommended value depends
+# on whether the default MIP solver of the build solves the problem directly.
 require_record("${debug_dir}" 1 schema_version)
 require_record("${debug_dir}" "command line" process interface)
 require_number_of_runs("${debug_dir}" 1)
@@ -224,7 +225,6 @@ require_setting("${debug_dir}" Output.Debug.FlushLog OFF default)
 require_setting("${debug_dir}" Output.Debug.FlushLog "command line" source)
 require_setting("${debug_dir}" Presolve.OptimalityBased.Use OFF value)
 require_setting("${debug_dir}" Presolve.OptimalityBased.Use recommended sources 0 source)
-require_setting("${debug_dir}" Presolve.OptimalityBased.Use ON sources 0 value)
 require_setting("${debug_dir}" Presolve.OptimalityBased.Use "command line" sources 1 source)
 require_record("${debug_dir}" ON runs 0 debug phase_log)
 
