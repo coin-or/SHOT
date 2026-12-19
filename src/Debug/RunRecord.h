@@ -18,6 +18,8 @@
 namespace SHOT
 {
 
+struct MIPSolutionViolations;
+
 // The run record, summary.json in the debug directory: how SHOT was run, with which build, problem and settings, and
 // how far each run came. It is rewritten at each phase, so that it shows where SHOT stopped after a crash or a hang.
 // A run starts when a problem is set, and again when a solved problem is solved once more. The record keeps no
@@ -48,6 +50,11 @@ public:
 
     bool isRunning() const { return (runNumber > 0 && state == "running"); }
 
+    // Adds the check of a MIP solution against SHOT's copy of the MIP, with the description of its violations, if
+    // any
+    void addMIPSolutionCheck(
+        const MIPSolutionViolations& violations, bool hasViolations, const std::string& description);
+
 private:
     std::string processStarted;
     std::string workingDirectory;
@@ -73,6 +80,22 @@ private:
     static constexpr size_t maximumNumberOfRuns = 100;
 
     bool hasWarnedAboutWriting = false;
+
+    // The checks of the MIP solutions of the run, with the largest violations and the first descriptions
+    struct MIPSolutionCheckSummary
+    {
+        int numberOfSolutions = 0;
+        int numberOfSolutionsWithViolations = 0;
+        double largestRowViolation = 0.0;
+        double largestBoundViolation = 0.0;
+        double largestIntegralityViolation = 0.0;
+        double largestObjectiveDifference = 0.0;
+        int largestNumberOfUncheckedRows = 0;
+        int numberOfUncheckedObjectives = 0;
+        VectorString firstViolations;
+    };
+
+    MIPSolutionCheckSummary mipSolutionCheck;
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);
