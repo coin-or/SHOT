@@ -55,6 +55,8 @@ void TaskPresolveInitialize::run()
     record->useProbing = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.Probing.Use");
     record->useProportionalVariables
         = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.ProportionalVariables.Use");
+    record->useDefinedExpressions
+        = isPresolvedCopy && env->settings->getSetting<bool>("Presolve.DefinedExpressions.Use");
 
     // A bound or a cut on a variable substituted by a nonlinear definition, given by a callback in the variables of the
     // original problem, cannot be translated to the variables that replaced it

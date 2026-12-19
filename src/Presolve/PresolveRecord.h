@@ -52,6 +52,7 @@ struct PresolveRecord
     bool useProportionalVariables = false;
     bool useMonotonicity = false;
     bool useSubstitution = false;
+    bool useDefinedExpressions = false;
 
     // Whether substitution also uses a one-sided constraint that defines the only other occurrence of a variable in
     // the objective, i.e., the antiepigraph form min t s.t. t >= f(x) becomes min f(x)
@@ -70,7 +71,7 @@ struct PresolveRecord
     bool useReductions() const
     {
         return (useFoldFixedVariables || useRedundantConstraints || useBigM || useProbing || useProportionalVariables
-            || useMonotonicity || useSubstitution || useCallback);
+            || useMonotonicity || useSubstitution || useDefinedExpressions || useCallback);
     }
 
     // The current round of the reductions, and whether it has changed the problem
@@ -127,6 +128,7 @@ struct PresolveRecord
             summary.numberOfRemovedConstraintSides += S.numberOfRemovedConstraintSides;
             summary.numberOfTightenedCoefficients += S.numberOfTightenedCoefficients;
             summary.numberOfSubstitutedVariables += S.numberOfSubstitutedVariables;
+            summary.numberOfReplacedExpressions += S.numberOfReplacedExpressions;
         }
 
         return (summary);

@@ -258,6 +258,15 @@ void releaseChildren(NonlinearExpressions& children);
 // or products are kept
 NonlinearExpressionPtr flattenNestedSumsAndProducts(const NonlinearExpressionPtr& expression);
 
+// Whether two expressions have the same structure: the same operations with the same constants, the same variables
+// and the children in the same order. Unlike operator==, which compares the children as pointers, this compares
+// separate copies of an expression as equal.
+bool isStructurallyEqual(const NonlinearExpressionPtr& first, const NonlinearExpressionPtr& second);
+
+// The expression e and the factor k of an expression that is k * e, -e or e, e.g., e = exp(x) and k = -2 for
+// -(2 * exp(x)), so that equal expressions with different constant factors are found
+std::pair<NonlinearExpressionPtr, double> splitConstantFactor(const NonlinearExpressionPtr& expression);
+
 class ExpressionConstant : public NonlinearExpression
 {
 public:

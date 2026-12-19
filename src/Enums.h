@@ -58,6 +58,7 @@ enum class E_PresolveStepType
     ProportionalVariables,
     Monotonicity,
     Substitution,
+    DefinedExpressions,
     InitialPOA,
     Probing
 };
