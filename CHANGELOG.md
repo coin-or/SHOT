@@ -32,18 +32,18 @@ for how to add entries. Changes in versions before 2.0 are described in the
   measures how fast the bounds close, also when the problem is not solved
   ([#439]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
-  text or OSrL point in the original and reformulated models.
+  text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.
-  `Output.Debug.FlushLog` flushes the regular log after each message.
+  `Output.Debug.FlushLog` flushes the regular log after each message ([#432]).
 - `Output.Debug.RotateDirectory=true` archives the entire existing debug
-  directory and creates a fresh directory at the requested path.
+  directory and creates a fresh directory at the requested path ([#432]).
 - Debug runs write a run record to `summary.json`: interface, build (with the
   git hash at configure and build time and the versions of all compiled
   backends) and environment, and for each run its state, phase, times,
   problem, solvers, non-default settings with their sources, and warnings and
-  errors.
+  errors ([#440]).
 - Each line of `phases.log` starts with the local time and the seconds since
-  the log was opened.
+  the log was opened ([#440]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1032,9 +1032,11 @@ Changes since SHOT 1.1.
 [#428]: https://github.com/coin-or/SHOT/pull/428
 [#429]: https://github.com/coin-or/SHOT/pull/429
 [#431]: https://github.com/coin-or/SHOT/pull/431
+[#432]: https://github.com/coin-or/SHOT/pull/432
 [#438]: https://github.com/coin-or/SHOT/pull/438
 [#436]: https://github.com/coin-or/SHOT/pull/436
 [#439]: https://github.com/coin-or/SHOT/pull/439
+[#440]: https://github.com/coin-or/SHOT/pull/440
 [#441]: https://github.com/coin-or/SHOT/pull/441
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
