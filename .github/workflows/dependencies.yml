@@ -216,17 +216,23 @@ jobs:
           $solvers = (Get-Content -LiteralPath ThirdParty/versions.json -Raw | ConvertFrom-Json).external_solvers
           $cbc = "$deps/Cbc/$($solvers.Cbc.windows.directory)"
           $ipopt = "$deps/Ipopt/$($solvers.Ipopt.windows.directory)"
-          # SCIP's Windows package. Its Ipopt DLL has the same name and version as the one SHOT uses, which Windows
-          # loads from the directory of the program, before the directories in PATH.
-          $scipArchive = "$deps/scipoptsuite-$env:SCIP_VERSION-win-x64.zip"
-          Invoke-WebRequest -Uri "https://github.com/scipopt/scip/releases/download/v$env:SCIP_VERSION/scipoptsuite-$env:SCIP_VERSION-win-x64.zip" -OutFile $scipArchive
-          if ((Get-FileHash -LiteralPath $scipArchive -Algorithm SHA256).Hash -ne $env:SCIP_WINDOWS_SHA256) {
-            throw "Checksum mismatch for $scipArchive"
+          $solverArgs = "-DCBC_DIR=$cbc -DIPOPT_DIR=$ipopt"
+          # SCIP's Windows package, only for the jobs with SCIP: its bin directory also has a highs.dll of another
+          # version, which the installed SHOT would load from PATH instead of an external HiGHS. Its Ipopt DLL has the
+          # same name and version as the one SHOT uses, which Windows loads from the directory of the program, before
+          # the directories in PATH.
+          if ('${{ matrix.cmake_args }}' -match 'HAS_SCIP=ON') {
+            $scipArchive = "$deps/scipoptsuite-$env:SCIP_VERSION-win-x64.zip"
+            Invoke-WebRequest -Uri "https://github.com/scipopt/scip/releases/download/v$env:SCIP_VERSION/scipoptsuite-$env:SCIP_VERSION-win-x64.zip" -OutFile $scipArchive
+            if ((Get-FileHash -LiteralPath $scipArchive -Algorithm SHA256).Hash -ne $env:SCIP_WINDOWS_SHA256) {
+              throw "Checksum mismatch for $scipArchive"
+            }
+            Expand-Archive -LiteralPath $scipArchive -DestinationPath "$deps/SCIP" -Force
+            $scip = "$deps/SCIP/scipoptsuite-$env:SCIP_VERSION-win-x64"
+            "$scip/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
+            $solverArgs += " -DSCIP_DIR=$scip"
           }
-          Expand-Archive -LiteralPath $scipArchive -DestinationPath "$deps/SCIP" -Force
-          $scip = "$deps/SCIP/scipoptsuite-$env:SCIP_VERSION-win-x64"
-          "$scip/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
-          "SOLVER_ARGS=-DCBC_DIR=$cbc -DIPOPT_DIR=$ipopt -DSCIP_DIR=$scip" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "SOLVER_ARGS=$solverArgs" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       # ccache-action installs ccache on Windows with unzip, which the Git shell of the runner image no longer has
       - name: Install ccache on Windows
         if: runner.os == 'Windows'
