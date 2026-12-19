@@ -16,8 +16,10 @@
 #include "../Output.h"
 #include "../Results.h"
 #include "../Settings.h"
+#include "../SolverVersions.h"
 #include "../Utilities.h"
 #include "SHOTConfig.h"
+#include "SHOTGitHash.h"
 
 #include <nlohmann/json.hpp>
 
@@ -50,6 +52,14 @@ namespace SHOT
 
 namespace
 {
+    nlohmann::ordered_json nullIfEmpty(const std::string& text)
+    {
+        if(text.empty())
+            return (nullptr);
+
+        return (text);
+    }
+
     // The value of an environment variable, or null if it is not set
     nlohmann::ordered_json getEnvironmentVariable(const char* name)
     {
@@ -145,42 +155,76 @@ namespace
 #endif
     }
 
-    // The backends this build is compiled with
-    VectorString getCompiledBackends()
+    // The backends this build is compiled with and their versions, null for a version that is not known
+    nlohmann::ordered_json createCompiledBackends()
     {
-        VectorString backends;
+        nlohmann::ordered_json backends = nlohmann::ordered_json::object();
 
 #ifdef HAS_CBC
-        backends.push_back("Cbc");
+        backends["Cbc"] = { { "version", SolverVersions::getCbcVersion() } };
 #endif
 #ifdef HAS_CPLEX
-        backends.push_back("CPLEX");
+        backends["CPLEX"] = { { "version", SolverVersions::getCplexVersion() } };
 #endif
 #ifdef HAS_GUROBI
-        backends.push_back("Gurobi");
+        backends["Gurobi"] = { { "version", SolverVersions::getGurobiVersion() } };
 #endif
 #ifdef HAS_HIGHS
-        backends.push_back("HiGHS");
+        backends["HiGHS"] = { { "version", SolverVersions::getHighsVersion() } };
 #endif
 #ifdef HAS_SCIP
-        backends.push_back("SCIP");
+        backends["SCIP"] = { { "version", SolverVersions::getSCIPVersion() } };
 #endif
 #ifdef HAS_IPOPT
-        backends.push_back("Ipopt");
+        nlohmann::ordered_json ipopt { { "version", SolverVersions::getIpoptVersion() } };
+
+        auto linkedLinearSolvers = SolverVersions::getIpoptLinearSolvers(true);
+        auto availableLinearSolvers = SolverVersions::getIpoptLinearSolvers(false);
+
+        if(linkedLinearSolvers && availableLinearSolvers)
+        {
+            // The ones not linked into Ipopt can be loaded from a library at runtime, if the library is found
+            VectorString loadableLinearSolvers;
+
+            for(auto& L : *availableLinearSolvers)
+            {
+                if(std::find(linkedLinearSolvers->begin(), linkedLinearSolvers->end(), L) == linkedLinearSolvers->end())
+                    loadableLinearSolvers.push_back(L);
+            }
+
+            ipopt["linear_solvers"] = *linkedLinearSolvers;
+            ipopt["loadable_linear_solvers"] = loadableLinearSolvers;
+        }
+        else
+        {
+            ipopt["linear_solvers"] = nullptr;
+            ipopt["loadable_linear_solvers"] = nullptr;
+        }
+
+        backends["Ipopt"] = ipopt;
 #endif
 #ifdef HAS_UNO
-        backends.push_back("Uno");
+        backends["Uno"] = { { "version", SolverVersions::getUnoVersion() } };
 #endif
 #ifdef HAS_CONOPT
-        backends.push_back("CONOPT");
+        backends["CONOPT"] = { { "version", nullIfEmpty(SolverVersions::getConoptVersion()) } };
 #endif
 #ifdef HAS_GAMS
-        backends.push_back("GAMS");
+        // The version of the GAMS system is known only when GAMS is called
+        backends["GAMS"] = { { "version", nullptr } };
 #endif
 #ifdef HAS_AMPL
-        backends.push_back("AMPL");
+        // The AMPL reader is part of SHOT's sources
+        backends["AMPL"] = { { "version", nullptr } };
 #endif
 
+        return (backends);
+    }
+
+    // Asked once, since the record is written at every phase and, e.g., CONOPT is loaded to give its version
+    const nlohmann::ordered_json& getCompiledBackends()
+    {
+        static const nlohmann::ordered_json backends = createCompiledBackends();
         return (backends);
     }
 
@@ -231,7 +275,7 @@ namespace
         auto result = nlohmann::ordered_json::array();
 
         for(auto type : { E_SettingType::String, E_SettingType::Integer, E_SettingType::Enum, E_SettingType::Double,
-                 E_SettingType::Boolean })
+                E_SettingType::Boolean })
         {
             for(auto& name : settings.getSettingIdentifiers(type))
             {
@@ -343,14 +387,6 @@ namespace
 
         return ("");
     }
-
-    nlohmann::ordered_json nullIfEmpty(const std::string& text)
-    {
-        if(text.empty())
-            return (nullptr);
-
-        return (text);
-    }
 } // namespace
 
 void RunRecord::beginRun(const EnvironmentPtr& env)
@@ -448,7 +484,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
     problem["original"] = getProblemSize(env->problem);
     problem["reformulated"] = getProblemSize(env->reformulatedProblem);
 
-    nlohmann::ordered_json solvers { { "mip", nullptr }, { "nlp", nullIfEmpty(env->results->usedPrimalNLPSolverDescription) } };
+    nlohmann::ordered_json solvers { { "mip", nullptr },
+        { "nlp", nullIfEmpty(env->results->usedPrimalNLPSolverDescription) } };
 
     if(env->dualSolver && env->dualSolver->MIPSolver)
     {
@@ -459,8 +496,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
 
     auto& messages = env->output->getMessageSummary();
 
-    nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase }, { "started", started },
-        { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
+    nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
+        { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "problem", problem }, { "solvers", solvers },
         { "settings", getSettings(*env->settings, interfaceName) },
         { "messages",
@@ -494,15 +531,16 @@ void RunRecord::write(const EnvironmentPtr& env)
         nlohmann::ordered_json record { { "schema_version", 1 },
             { "process",
                 { { "interface", interfaceName }, { "command_line", commandLine },
-                    { "working_directory", workingDirectory },
-                    { "process_id", getProcessId() }, { "started", processStarted },
-                    { "options_files", optionsFiles } } },
+                    { "working_directory", workingDirectory }, { "process_id", getProcessId() },
+                    { "started", processStarted }, { "options_files", optionsFiles } } },
             { "build",
-                { { "version", fmt::format("{}.{}.{}{}", SHOT_VERSION_MAJOR, SHOT_VERSION_MINOR, SHOT_VERSION_PATCH,
-                                   SHOT_VERSION_SUFFIX) },
-                    // The hash is set when CMake configures the build, so it is older after later commits without
-                    // a new configure
-                    { "git_hash_at_configure", SHOT_GITHASH }, { "build_type", nullIfEmpty(buildType) },
+                { { "version",
+                      fmt::format("{}.{}.{}{}", SHOT_VERSION_MAJOR, SHOT_VERSION_MINOR, SHOT_VERSION_PATCH,
+                          SHOT_VERSION_SUFFIX) },
+                    // The hash at configure time is also shown in the console output; it is older than the one at build
+                    // time after later commits without a new configure
+                    { "git_hash_at_configure", SHOT_GITHASH }, { "git_hash_at_build", SHOT_GITHASH_AT_BUILD },
+                    { "build_type", nullIfEmpty(buildType) },
 #ifdef NDEBUG
                     { "assertions", false },
 #else

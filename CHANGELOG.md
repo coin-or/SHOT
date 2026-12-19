@@ -37,9 +37,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Output.Debug.FlushLog` flushes the regular log after each message.
 - `Output.Debug.RotateDirectory=true` archives the entire existing debug
   directory and creates a fresh directory at the requested path.
-- Debug runs write a run record to `summary.json`: interface, build and
-  environment, and for each run its state, phase, times, problem, solvers,
-  non-default settings with their sources, and warnings and errors.
+- Debug runs write a run record to `summary.json`: interface, build (with the
+  git hash at configure and build time and the versions of all compiled
+  backends) and environment, and for each run its state, phase, times,
+  problem, solvers, non-default settings with their sources, and warnings and
+  errors.
 - Each line of `phases.log` starts with the local time and the seconds since
   the log was opened.
 - Presolve reduces a copy of the original problem in rounds, up to

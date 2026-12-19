@@ -18,6 +18,7 @@
 
 #include "../Output.h"
 #include "../Settings.h"
+#include "../SolverVersions.h"
 #include "../Timing.h"
 #include "../Utilities.h"
 
@@ -122,11 +123,6 @@ NLPSolverUno::NLPSolverUno(EnvironmentPtr envPtr, ProblemPtr source) : INLPSolve
     createModel();
     setInitialSettings();
 
-    uno_int major = 0;
-    uno_int minor = 0;
-    uno_int patch = 0;
-    uno_get_version(&major, &minor, &patch);
-
     std::string preset;
 
     switch(static_cast<ES_UnoPreset>(env->settings->getSetting<int>("Subsolver.Uno.Preset")))
@@ -147,7 +143,17 @@ NLPSolverUno::NLPSolverUno(EnvironmentPtr envPtr, ProblemPtr source) : INLPSolve
     /* uno_get_method_description() only describes a strategy that has actually been built, so it is not meaningful
        until the first solve. This is called by TaskSelectPrimalCandidatesFromNLP before any solve, so the
        configured preset is reported instead. */
-    solverDescription = fmt::format("Uno {}.{}.{} (with the {})", major, minor, patch, preset);
+    solverDescription = fmt::format("Uno {} (with the {})", SolverVersions::getUnoVersion(), preset);
+}
+
+std::string SolverVersions::getUnoVersion()
+{
+    uno_int major = 0;
+    uno_int minor = 0;
+    uno_int patch = 0;
+    uno_get_version(&major, &minor, &patch);
+
+    return (fmt::format("{}.{}.{}", major, minor, patch));
 }
 
 NLPSolverUno::~NLPSolverUno()

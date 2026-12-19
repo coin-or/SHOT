@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <utility>
 
 #if IPOPT_VERSION_MAJOR > 3 || (IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14)
 #include "IpLibraryLoader.hpp"
@@ -26,6 +27,7 @@
 
 #include "../Output.h"
 #include "../Settings.h"
+#include "../SolverVersions.h"
 #include "../Timing.h"
 #include "../Utilities.h"
 
@@ -1455,8 +1457,34 @@ std::string NLPSolverIpoptBase::getSolverDescription()
         linearSolver = "default linear solver";
     }
 
-    std::string description = fmt::format("Ipopt {} (with {})", IPOPT_VERSION, linearSolver);
+    std::string description = fmt::format("Ipopt {} (with {})", SolverVersions::getIpoptVersion(), linearSolver);
 
     return (description);
 };
+
+std::string SolverVersions::getIpoptVersion() { return (IPOPT_VERSION); }
+
+std::optional<std::vector<std::string>> SolverVersions::getIpoptLinearSolvers([[maybe_unused]] bool linkedOnly)
+{
+#if IPOPT_VERSION_MAJOR > 3 || (IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14)
+    const std::vector<std::pair<IpoptLinearSolver, std::string>> linearSolvers { { IPOPTLINEARSOLVER_MA27, "ma27" },
+        { IPOPTLINEARSOLVER_MA57, "ma57" }, { IPOPTLINEARSOLVER_MA77, "ma77" }, { IPOPTLINEARSOLVER_MA86, "ma86" },
+        { IPOPTLINEARSOLVER_MA97, "ma97" }, { IPOPTLINEARSOLVER_PARDISO, "pardiso" },
+        { IPOPTLINEARSOLVER_PARDISOMKL, "pardisomkl" }, { IPOPTLINEARSOLVER_SPRAL, "spral" },
+        { IPOPTLINEARSOLVER_WSMP, "wsmp" }, { IPOPTLINEARSOLVER_MUMPS, "mumps" } };
+
+    auto available = IpoptGetAvailableLinearSolvers(linkedOnly ? 1 : 0);
+    std::vector<std::string> names;
+
+    for(auto& [flag, name] : linearSolvers)
+    {
+        if(available & flag)
+            names.push_back(name);
+    }
+
+    return (names);
+#else
+    return (std::nullopt);
+#endif
+}
 } // namespace SHOT

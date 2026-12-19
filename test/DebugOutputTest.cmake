@@ -99,6 +99,23 @@ function(read_record directory result)
     )
 endfunction()
 
+# Requires the JSON type of a value in the run record to match a pattern, e.g., "^(STRING|NULL)$"
+function(require_record_type directory pattern)
+    file(READ "${directory}/summary.json" record)
+    string(
+        JSON
+        type
+        ERROR_VARIABLE
+        json_error
+        TYPE
+        "${record}"
+        ${ARGN}
+    )
+    if(json_error OR NOT type MATCHES "${pattern}")
+        message(FATAL_ERROR "The run record has ${ARGN} of type '${type}', not ${pattern}: ${json_error}\n${record}")
+    endif()
+endfunction()
+
 function(require_record directory expected)
     read_record("${directory}" value ${ARGN})
     if(NOT value STREQUAL "${expected}")
@@ -210,6 +227,34 @@ require_setting("${debug_dir}" Presolve.OptimalityBased.Use recommended sources 
 require_setting("${debug_dir}" Presolve.OptimalityBased.Use ON sources 0 value)
 require_setting("${debug_dir}" Presolve.OptimalityBased.Use "command line" sources 1 source)
 require_record("${debug_dir}" ON runs 0 debug phase_log)
+
+# The hash at build time is set by every build, and each compiled backend has a version, null when it is not known
+read_record("${debug_dir}" hash_at_build build git_hash_at_build)
+if(hash_at_build STREQUAL "")
+    message(FATAL_ERROR "The run record has no git hash at build time.")
+endif()
+file(READ "${debug_dir}/summary.json" record)
+string(JSON number_of_backends LENGTH "${record}" build backends)
+if(number_of_backends EQUAL 0)
+    message(FATAL_ERROR "The run record lists no compiled backends.")
+endif()
+math(EXPR last_backend "${number_of_backends} - 1")
+foreach(index RANGE ${last_backend})
+    string(
+        JSON
+        backend
+        MEMBER
+        "${record}"
+        build
+        backends
+        ${index}
+    )
+    require_record_type("${debug_dir}" "^(STRING|NULL)$" build backends "${backend}" version)
+    if(backend STREQUAL "Ipopt")
+        require_record_type("${debug_dir}" "^(ARRAY|NULL)$" build backends Ipopt linear_solvers)
+        require_record_type("${debug_dir}" "^(ARRAY|NULL)$" build backends Ipopt loadable_linear_solvers)
+    endif()
+endforeach()
 
 execute_process(
     COMMAND

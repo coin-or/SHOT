@@ -939,7 +939,7 @@ std::string getCurrentTimeISO8601()
     auto time = std::chrono::system_clock::to_time_t(now);
     auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
 
-    std::tm localTime {};
+    std::tm localTime { };
 
 #ifdef _WIN32
     localtime_s(&localTime, &time);

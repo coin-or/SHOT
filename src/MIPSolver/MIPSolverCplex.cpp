@@ -11,6 +11,7 @@
 #include "MIPSolverCplex.h"
 
 #include "../DualSolver.h"
+#include "../SolverVersions.h"
 #include "../Iteration.h"
 #include "../Output.h"
 #include "../Results.h"
@@ -2101,12 +2102,15 @@ int MIPSolverCplex::getNumberOfOpenNodes()
 
 int MIPSolverCplex::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 
-std::string MIPSolverCplex::getSolverVersion()
+std::string SolverVersions::getCplexVersion()
 {
     // The CPLEX instance is created only when the problem is finalized, so the version is taken from the headers like
     // for the other MIP solvers; the report also asks for it when the solution process stops before that
     return (fmt::format("{}.{}", CPX_VERSION_VERSION, CPX_VERSION_RELEASE));
 }
+
+std::string MIPSolverCplex::getSolverVersion() { return (SolverVersions::getCplexVersion()); }
+
 double MIPSolverCplex::getConstraintUpperBound(int constraintIndex)
 {
     try

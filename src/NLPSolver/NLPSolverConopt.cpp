@@ -4,6 +4,7 @@
 #include "NLPSolverConopt.h"
 #include "../Model/Problem.h"
 #include "../Output.h"
+#include "../SolverVersions.h"
 #include "../Callback.h"
 #include "../Results.h"
 #include "../Settings.h"
@@ -709,8 +710,16 @@ double NLPSolverConopt::getObjectiveValue()
 }
 std::string NLPSolverConopt::getSolverDescription()
 {
+    return fmt::format("CONOPT {}", SolverVersions::getConoptVersion());
+}
+std::string SolverVersions::getConoptVersion()
+{
+    // On Windows, calling CONOPT before it is loaded ends the process
+    if(!loadConopt())
+        return ("");
+
     auto version = Conopt::version();
-    return fmt::format("CONOPT {}.{}.{}", version[0], version[1], version[2]);
+    return fmt::format("{}.{}.{}", version[0], version[1], version[2]);
 }
 void NLPSolverConopt::saveProblemToFile(std::string filename)
 {

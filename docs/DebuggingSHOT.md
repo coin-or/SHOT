@@ -177,10 +177,16 @@ written.
 - `process`: interface (`command line`, `AMPL (ASL)`, `Python`, `C++ API`,
   `SHOT NLP solver`), command line, working directory, process id, start time
   and the options files read.
-- `build`: version, git hash at configure time, build type, compiler,
-  operating system, architecture and the compiled backends. The hash is set
-  when CMake configures the build, so it is older after later commits without
-  a new configure.
+- `build`: version, git hash at configure time and at build time, build type,
+  compiler, operating system, architecture and the compiled backends. The hash
+  at configure time is the one in the console output; after later commits
+  without a new configure, only the hash at build time is that of the built
+  sources. Each backend has its version, `null` when it is not known (GAMS,
+  whose version depends on the GAMS system, and AMPL, whose reader is part of
+  SHOT). Ipopt also lists the linear solvers linked into it and those it can
+  load from a library at runtime, such as HSL; whether that library is found
+  shows only when Ipopt uses the solver. Both lists are `null` before Ipopt
+  3.14.
 - `environment`: `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`,
   the number of hardware threads and `Dual.MIP.NumberOfThreads`.
 - `runs`: one entry per run. A run starts when a problem is set, and again when
