@@ -9,6 +9,7 @@
 */
 
 #include "MIPSolverCplex.h"
+#include "MIPSolutionCheck.h"
 
 #include "../DualSolver.h"
 #include "../SolverVersions.h"
@@ -112,6 +113,7 @@ bool MIPSolverCplex::initializeProblem()
     isVariablesFixed = false;
     modelUpdated = false;
 
+    initializeModelCopy();
     checkParameters();
 
     return (true);
@@ -125,6 +127,10 @@ bool MIPSolverCplex::addVariable(
 
     if(upperBound > getUnboundedVariableBoundValue())
         upperBound = getUnboundedVariableBoundValue();
+
+    // Before the lower bound of a semi-variable is changed below
+    if(modelCopy)
+        modelCopy->setVariable(numberOfVariables, name, type, lowerBound, upperBound, semiBound);
 
     try
     {
@@ -189,6 +195,9 @@ bool MIPSolverCplex::initializeObjective()
     try
     {
         objExpression = IloExpr(cplexEnv);
+
+        if(modelCopy)
+            modelCopy->clearObjective();
     }
     catch(IloException& e)
     {
@@ -205,6 +214,9 @@ bool MIPSolverCplex::addLinearTermToObjective(double coefficient, int variableIn
     try
     {
         objExpression += coefficient * cplexVars[variableIndex];
+
+        if(modelCopy)
+            modelCopy->addObjectiveLinearTerm(variableIndex, coefficient);
     }
     catch(IloException& e)
     {
@@ -221,6 +233,9 @@ bool MIPSolverCplex::addQuadraticTermToObjective(double coefficient, int firstVa
     try
     {
         objExpression += coefficient * cplexVars[firstVariableIndex] * cplexVars[secondVariableIndex];
+
+        if(modelCopy)
+            modelCopy->addObjectiveQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
     }
     catch(IloException& e)
     {
@@ -240,6 +255,9 @@ bool MIPSolverCplex::finalizeObjective(bool isMinimize, double constant)
     {
         if(constant != 0.0 && !this->hasDualAuxiliaryObjectiveVariable())
             objExpression += constant;
+
+        if(modelCopy)
+            modelCopy->setObjectiveConstant(constant);
 
         if(isMinimize)
         {
@@ -294,6 +312,9 @@ bool MIPSolverCplex::replaceLinearObjective(const std::vector<PairIndexValue>& t
         cplexObjectiveExpression = expression;
         objectiveFunctionReplacedWithZero = false;
         isMinimizationProblem = isMinimize;
+
+        if(modelCopy)
+            modelCopy->replaceLinearObjective(terms, constant);
     }
     catch(IloException& e)
     {
@@ -309,6 +330,9 @@ bool MIPSolverCplex::initializeConstraint()
     try
     {
         constrExpression = IloExpr(cplexEnv);
+
+        if(modelCopy)
+            modelCopy->beginRow();
     }
     catch(IloException& e)
     {
@@ -325,6 +349,9 @@ bool MIPSolverCplex::addLinearTermToConstraint(double coefficient, int variableI
     try
     {
         constrExpression += coefficient * cplexVars[variableIndex];
+
+        if(modelCopy)
+            modelCopy->addRowLinearTerm(variableIndex, coefficient);
     }
     catch(IloException& e)
     {
@@ -341,6 +368,9 @@ bool MIPSolverCplex::addQuadraticTermToConstraint(double coefficient, int firstV
     try
     {
         constrExpression += coefficient * cplexVars[firstVariableIndex] * cplexVars[secondVariableIndex];
+
+        if(modelCopy)
+            modelCopy->addRowQuadraticTerm(firstVariableIndex, secondVariableIndex, coefficient);
     }
     catch(IloException& e)
     {
@@ -384,6 +414,9 @@ bool MIPSolverCplex::finalizeConstraint(std::string name, double valueLHS, doubl
     }
 
     constrExpression.end();
+
+    if(modelCopy)
+        modelCopy->endRow(name, valueLHS, valueRHS, constant);
 
     numberOfConstraints++;
     return (true);
@@ -568,6 +601,12 @@ int MIPSolverCplex::addLinearConstraint(
             {
                 cplexConstrs.add(tmpRange);
                 allowRepairOfConstraint.push_back(allowRepair);
+
+                if(modelCopy)
+                {
+                    modelCopy->setRow(static_cast<int>(cplexConstrs.getSize()) - 1, name, elements,
+                        isGreaterThan ? -constant : -SHOT_DBL_MAX, isGreaterThan ? SHOT_DBL_MAX : -constant);
+                }
             }
             else
             {
@@ -589,6 +628,12 @@ int MIPSolverCplex::addLinearConstraint(
             {
                 cplexConstrs.add(tmpRange);
                 allowRepairOfConstraint.push_back(allowRepair);
+
+                if(modelCopy)
+                {
+                    modelCopy->setRow(static_cast<int>(cplexConstrs.getSize()) - 1, name, elements,
+                        isGreaterThan ? -constant : -SHOT_DBL_MAX, isGreaterThan ? SHOT_DBL_MAX : -constant);
+                }
             }
             else
             {
@@ -660,6 +705,9 @@ bool MIPSolverCplex::addSpecialOrderedSet(E_SOSType type, VectorInteger variable
         env->output->outputError("        Error when adding special ordered set constraint", e.getMessage());
         return (false);
     }
+
+    if(modelCopy)
+        modelCopy->addSpecialOrderedSet(type, variableIndexes, variableWeights);
 
     return (true);
 }
@@ -1226,6 +1274,9 @@ bool MIPSolverCplex::repairInfeasibility()
                     double newRHS = cplexConstrs[i].getUB() + 1.5 * infeas[i];
 
                     cplexConstrs[i].setUB(newRHS);
+
+                    if(modelCopy)
+                        modelCopy->setRowUpperBound(i, newRHS);
                 }
                 else if(infeas[i] < -1e-10) // Should not happen for generated cuts
                 {
@@ -1234,6 +1285,9 @@ bool MIPSolverCplex::repairInfeasibility()
                         + " repaired with infeasibility = " + std::to_string(infeas[i]));
                     double newLHS = cplexConstrs[i].getLB() + 1.5 * infeas[i];
                     cplexConstrs[i].setLB(newLHS);
+
+                    if(modelCopy)
+                        modelCopy->setRowLowerBound(i, newLHS);
                 }
             }
 
@@ -1500,6 +1554,9 @@ void MIPSolverCplex::setCutOffAsConstraint(double cutOff)
 
             cutOffConstraintIndex = static_cast<int>(cplexConstrs.getSize()) - 1;
 
+            if(modelCopy)
+                modelCopy->setCutOffRow(cutOffConstraintIndex, isMinimizationProblem, cutOff);
+
             modelUpdated = true;
 
             cutOffConstraintDefined = true;
@@ -1528,6 +1585,9 @@ void MIPSolverCplex::setCutOffAsConstraint(double cutOff)
                 env->output->outputDebug(
                     "        Setting cutoff constraint to " + Utilities::toString(cutOff) + " for minimization.");
             }
+
+            if(modelCopy)
+                modelCopy->setCutOffRowValue(cutOffConstraintIndex, isMinimizationProblem, cutOff);
 
             modelUpdated = true;
         }
@@ -1769,6 +1829,9 @@ void MIPSolverCplex::fixVariable(int varIndex, double value) { updateVariableBou
 
 void MIPSolverCplex::updateVariableBound(int varIndex, double lowerBound, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableBounds(varIndex, lowerBound, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound && currentVariableBounds.second == upperBound)
@@ -1789,6 +1852,9 @@ void MIPSolverCplex::updateVariableBound(int varIndex, double lowerBound, double
 
 void MIPSolverCplex::updateVariableLowerBound(int varIndex, double lowerBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableLowerBound(varIndex, lowerBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.first == lowerBound)
@@ -1809,6 +1875,9 @@ void MIPSolverCplex::updateVariableLowerBound(int varIndex, double lowerBound)
 
 void MIPSolverCplex::updateVariableUpperBound(int varIndex, double upperBound)
 {
+    if(modelCopy)
+        modelCopy->setVariableUpperBound(varIndex, upperBound);
+
     auto currentVariableBounds = getCurrentVariableBounds(varIndex);
 
     if(currentVariableBounds.second == upperBound)
@@ -2051,6 +2120,13 @@ bool MIPSolverCplex::createIntegerCut(IntegerCut& integerCut)
             integerCuts.push_back(numConstraintsBefore + static_cast<int>(index));
             cplexConstrs.add(cut5);
             allowRepairOfConstraint.push_back(allowIntegerCutRepair);
+
+            // The row that excludes the values, and the one the repair may relax
+            if(modelCopy)
+            {
+                modelCopy->addIntegerCut(static_cast<int>(cplexConstrs.getSize()) - 1, integerCut.variableIndexes,
+                    integerCut.variableValues);
+            }
         }
 
         auto addedConstraints = cplexInstance.getNrows() - numConstraintsBefore;
@@ -2131,6 +2207,9 @@ bool MIPSolverCplex::setConstraintUpperBound(int constraintIndex, double upperBo
     {
         cplexConstrs[constraintIndex].setUB(upperBound >= 1e20 ? IloInfinity : upperBound);
         modelUpdated = true;
+
+        if(modelCopy)
+            modelCopy->setRowUpperBound(constraintIndex, upperBound >= 1e20 ? SHOT_DBL_MAX : upperBound);
         return (true);
     }
     catch(IloException& e)

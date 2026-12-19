@@ -1116,6 +1116,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolutionLimitStrategyIncrease.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverBase.h
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverBase.cpp
+    ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolutionCheck.h
+    ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolutionCheck.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverCapabilities.h
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverCapabilities.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyBase.h
