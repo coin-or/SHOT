@@ -53,6 +53,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   with `Presolve.Parallel` and `Presolve.Threads`, each thread with its own
   instance of the MIP solver. The bounds only depend on the number of threads
   ([#385]).
+- Feasibility-based bound tightening bounds a square term and a linear term of
+  the same variable in a constraint together, as `a*x^2 + b*x`, which gives
+  tighter bounds for the other variables of the constraint and for the
+  variable itself, also when its values lie in two intervals
+  (`Presolve.FeasibilityBased.UseQuadraticGroups`; [#427]).
 - A callback at the new location `Presolve` (`PresolveContext`,
   `SHOTpy.CallbackLocation.Presolve`) can reduce the presolved problem in each
   round: tighten bounds, fix variables, remove constraints or their sides, add
@@ -982,6 +987,7 @@ Changes since SHOT 1.1.
 [#423]: https://github.com/coin-or/SHOT/pull/423
 [#424]: https://github.com/coin-or/SHOT/pull/424
 [#425]: https://github.com/coin-or/SHOT/pull/425
+[#427]: https://github.com/coin-or/SHOT/pull/427
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

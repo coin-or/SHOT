@@ -20,8 +20,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <exception>
 #include <functional>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -2127,8 +2129,11 @@ namespace
     template <typename TermsType> class OtherTermsBounds
     {
     public:
-        OtherTermsBounds(const TermsType& terms, const Interval& otherTypesBound)
-            : terms(terms), otherTypesBound(otherTypesBound)
+        // The bound of a term can be given by a function, e.g., for a term that is bounded together with a term of
+        // another type
+        OtherTermsBounds(const TermsType& terms, const Interval& otherTypesBound,
+            std::function<Interval(size_t)> termBound = nullptr)
+            : terms(terms), otherTypesBound(otherTypesBound), termBound(std::move(termBound))
         {
             while(numberOfLeaves < terms.size())
                 numberOfLeaves *= 2;
@@ -2196,6 +2201,7 @@ namespace
     private:
         const TermsType& terms;
         Interval otherTypesBound;
+        std::function<Interval(size_t)> termBound;
 
         size_t numberOfLeaves = 1;
         std::vector<Interval> nodes; // Node k is the sum of nodes 2k and 2k+1, and the leaves are the term bounds
@@ -2211,7 +2217,7 @@ namespace
 
             try
             {
-                leaf = terms[termIndex]->getBounds();
+                leaf = termBound ? termBound(termIndex) : terms[termIndex]->getBounds();
                 failedTerms.erase(termIndex);
             }
             catch(IntervalError&)
@@ -2266,6 +2272,233 @@ namespace
             }
         }
     };
+
+    // A univariate quadratic a * x^2 + b * x in a constraint, from a square term and a linear term of the same
+    // variable. Bounding the two terms separately overestimates their sum, e.g., x^2 - 2x for x in [0, 2] is in
+    // [-1, 0], while the sum of the bounds of the terms is [-4, 4].
+    struct QuadraticGroup
+    {
+        VariablePtr variable;
+        double squareCoefficient;
+        double linearCoefficient;
+        size_t linearIndex;
+        size_t quadraticIndex;
+    };
+
+    // The groups of the variables with exactly one square term and one linear term in the constraint
+    std::vector<QuadraticGroup> findQuadraticGroups(
+        const LinearTerms& linearTerms, const QuadraticTerms& quadraticTerms)
+    {
+        std::vector<QuadraticGroup> groups;
+
+        // The index of the term of a variable, or the number of terms when the variable has several
+        std::map<VariablePtr, size_t> squareIndexes;
+
+        for(size_t j = 0; j < quadraticTerms.size(); j++)
+        {
+            auto& T = quadraticTerms[j];
+
+            if(T->firstVariable != T->secondVariable || Utilities::isAlmostZero(T->coefficient))
+                continue;
+
+            if(auto [position, isInserted] = squareIndexes.emplace(T->firstVariable, j); !isInserted)
+                position->second = quadraticTerms.size();
+        }
+
+        if(squareIndexes.empty())
+            return (groups);
+
+        std::map<VariablePtr, size_t> linearIndexes;
+
+        for(size_t i = 0; i < linearTerms.size(); i++)
+        {
+            auto& T = linearTerms[i];
+
+            if(Utilities::isAlmostZero(T->coefficient) || squareIndexes.count(T->variable) == 0)
+                continue;
+
+            if(auto [position, isInserted] = linearIndexes.emplace(T->variable, i); !isInserted)
+                position->second = linearTerms.size();
+        }
+
+        for(auto& [variable, i] : linearIndexes)
+        {
+            size_t j = squareIndexes[variable];
+
+            if(i < linearTerms.size() && j < quadraticTerms.size())
+                groups.push_back({ variable, quadraticTerms[j]->coefficient, linearTerms[i]->coefficient, i, j });
+        }
+
+        return (groups);
+    }
+
+    // The bound of a * x^2 + b * x over the bound of x, from its values at the ends and at the stationary point
+    // -b / (2a), intersected with the sum of the bounds of the two terms, which is also valid. The bounds are not
+    // rounded outwards, so the values are widened by a margin for their rounding errors. A value that is not finite,
+    // e.g., at a very large end, gives the sum of the bounds of the terms.
+    Interval getQuadraticGroupBound(double a, double b, const Interval& variableBound, const Interval& termsBound)
+    {
+        double lowerEnd = variableBound.l();
+        double upperEnd = variableBound.u();
+
+        if(std::isnan(lowerEnd) || std::isnan(upperEnd))
+            return (termsBound);
+
+        double minimum = std::numeric_limits<double>::infinity();
+        double maximum = -std::numeric_limits<double>::infinity();
+        bool isFinite = true;
+
+        auto addValue = [&](double x)
+        {
+            double square = a * x * x;
+            double value = square + b * x;
+
+            if(!std::isfinite(value))
+            {
+                isFinite = false;
+                return;
+            }
+
+            double margin = 1e-12 * (std::abs(square) + std::abs(b * x));
+            minimum = std::min(minimum, value - margin);
+            maximum = std::max(maximum, value + margin);
+        };
+
+        bool isUnbounded = false;
+
+        if(lowerEnd > SHOT_DBL_MIN)
+            addValue(lowerEnd);
+        else
+            isUnbounded = true;
+
+        if(upperEnd < SHOT_DBL_MAX)
+            addValue(upperEnd);
+        else
+            isUnbounded = true;
+
+        double stationaryPoint = -b / (2.0 * a);
+
+        if(stationaryPoint > lowerEnd && stationaryPoint < upperEnd)
+            addValue(stationaryPoint);
+
+        if(!isFinite || minimum > maximum)
+            return (termsBound);
+
+        // The square term dominates at an infinite end
+        if(isUnbounded && a > 0.0)
+            maximum = std::numeric_limits<double>::infinity();
+        else if(isUnbounded)
+            minimum = -std::numeric_limits<double>::infinity();
+
+        // A bound of the terms that is not a number is not used
+        double lower = std::isnan(termsBound.l()) ? minimum : std::max(minimum, termsBound.l());
+        double upper = std::isnan(termsBound.u()) ? maximum : std::min(maximum, termsBound.u());
+
+        if(lower > upper)
+            return (termsBound);
+
+        return (Interval(lower, upper));
+    }
+
+    // The bound of x from a * x^2 + b * x in the bound, which is a * (x + c)^2 - a * c^2 with c = b / (2a). So
+    // (x + c)^2 is in an interval [s, t], and x in [-c - sqrt(t), -c - sqrt(s)] or [-c + sqrt(s), -c + sqrt(t)]. The
+    // hull of the intervals that intersect the bound of x is returned, with a margin for rounding errors. When neither
+    // does, or t is negative beyond a tolerance, isInfeasible is set and the bound of x is returned. A side of the
+    // bound at or beyond maximumBound is regarded as infinite, since, e.g., its square root would give a finite-looking
+    // but meaningless bound.
+    Interval getQuadraticGroupVariableBound(double a, double b, const Interval& bound, const Interval& variableBound,
+        double maximumBound, bool& isInfeasible)
+    {
+        isInfeasible = false;
+
+        double infinity = std::numeric_limits<double>::infinity();
+        double lowerBound = (bound.l() <= -maximumBound) ? -infinity : bound.l();
+        double upperBound = (bound.u() >= maximumBound) ? infinity : bound.u();
+
+        double c = b / (2.0 * a);
+        double shift = a * c * c;
+
+        if(std::isnan(lowerBound) || std::isnan(upperBound) || !std::isfinite(c) || !std::isfinite(shift))
+            return (variableBound);
+
+        // (x + c)^2 = c^2 + d for a value d of the bound divided by a
+        double valueLower = lowerBound / a;
+        double valueUpper = upperBound / a;
+
+        if(a < 0.0)
+            std::swap(valueLower, valueUpper);
+
+        double squareLower = c * c + valueLower;
+        double squareUpper = c * c + valueUpper;
+
+        if(std::isnan(squareLower) || std::isnan(squareUpper))
+            return (variableBound);
+
+        if(squareUpper < 0.0)
+        {
+            // The side of the bound beyond the extreme value -a * c^2 of the group, by a tolerance relative to the
+            // values as in Variable::tightenBounds(), and converted to the square by dividing with a
+            double side = (a > 0.0) ? upperBound : lowerBound;
+            double tolerance = 1e-6 * std::max({ 1.0, std::abs(side), std::abs(shift) }) / std::abs(a);
+
+            if(squareUpper < -tolerance)
+            {
+                isInfeasible = true;
+                return (variableBound);
+            }
+
+            squareUpper = 0.0;
+            valueUpper = -c * c;
+        }
+
+        // The roots of x^2 + 2c * x - d = 0, i.e., -c - sqrt(c^2 + d) and -c + sqrt(c^2 + d), in increasing order. One
+        // of them is the difference of two values close to c when d is small compared to c^2, e.g., when the square
+        // coefficient is small compared to the linear one, so it is computed from the product -d of the roots instead.
+        auto getRoots = [&](double value, double square)
+        {
+            if(square <= 0.0)
+                return (std::make_pair(-c, -c));
+
+            if(!std::isfinite(square))
+                return (std::make_pair(-infinity, infinity));
+
+            double largerRoot = -(c + std::copysign(std::sqrt(square), c));
+            double smallerRoot = -value / largerRoot;
+
+            return (std::make_pair(std::min(largerRoot, smallerRoot), std::max(largerRoot, smallerRoot)));
+        };
+
+        auto [innerLeft, innerRight] = getRoots(valueLower, squareLower);
+        auto [outerLeft, outerRight] = getRoots(valueUpper, squareUpper);
+        auto margin = [](double value) { return (1e-9 * (1.0 + std::abs(value))); };
+
+        auto leftPiece = std::make_pair(outerLeft - margin(outerLeft), innerLeft + margin(innerLeft));
+        auto rightPiece = std::make_pair(innerRight - margin(innerRight), outerRight + margin(outerRight));
+
+        // As in Variable::tightenBounds(), an interval is only regarded as outside the bound of x beyond a tolerance
+        auto tolerance = [](double value) { return (1e-6 * std::max(1.0, std::abs(value))); };
+
+        double lower = infinity;
+        double upper = -infinity;
+
+        for(auto& [pieceLower, pieceUpper] : { leftPiece, rightPiece })
+        {
+            if(pieceLower > variableBound.u() + tolerance(variableBound.u())
+                || pieceUpper < variableBound.l() - tolerance(variableBound.l()))
+                continue;
+
+            lower = std::min(lower, pieceLower);
+            upper = std::max(upper, pieceUpper);
+        }
+
+        if(lower > upper)
+        {
+            isInfeasible = true;
+            return (variableBound);
+        }
+
+        return (Interval(lower, upper));
+    }
 } // namespace
 
 bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd)
@@ -2274,13 +2507,132 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
 
     try
     {
+        double maxUpperBound = env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound");
+
+        // A square term and a linear term of the same variable are bounded together, both when they are among the
+        // other terms and when they tighten the variable. The group is the leaf of its linear term among the linear
+        // terms, and of its square term among the quadratic terms, and is left out of the sum of the other type.
+        std::vector<QuadraticGroup> quadraticGroups;
+        std::vector<int> linearTermGroups;
+        std::vector<int> quadraticTermGroups;
+
+        if(constraint->properties.hasLinearTerms && constraint->properties.hasQuadraticTerms
+            && env->settings->getSetting<bool>("Presolve.FeasibilityBased.UseQuadraticGroups"))
+        {
+            auto quadraticConstraint = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
+            quadraticGroups
+                = findQuadraticGroups(quadraticConstraint->linearTerms, quadraticConstraint->quadraticTerms);
+
+            if(!quadraticGroups.empty())
+            {
+                linearTermGroups.assign(quadraticConstraint->linearTerms.size(), -1);
+                quadraticTermGroups.assign(quadraticConstraint->quadraticTerms.size(), -1);
+
+                for(size_t g = 0; g < quadraticGroups.size(); g++)
+                {
+                    linearTermGroups[quadraticGroups[g].linearIndex] = static_cast<int>(g);
+                    quadraticTermGroups[quadraticGroups[g].quadraticIndex] = static_cast<int>(g);
+                }
+            }
+        }
+
+        auto getGroupBound = [&](const QuadraticGroup& G)
+        {
+            auto quadraticConstraint = std::dynamic_pointer_cast<QuadraticConstraint>(constraint);
+            Interval termsBound = quadraticConstraint->linearTerms[G.linearIndex]->getBounds();
+            termsBound += quadraticConstraint->quadraticTerms[G.quadraticIndex]->getBounds();
+
+            return (
+                getQuadraticGroupBound(G.squareCoefficient, G.linearCoefficient, G.variable->getBound(), termsBound));
+        };
+
+        // The bound of the linear terms that are not in a group
+        auto getLinearTermsBound = [&]()
+        {
+            auto& terms = std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms;
+
+            if(quadraticGroups.empty())
+                return (terms.getBounds());
+
+            Interval bound(0.0);
+
+            for(size_t i = 0; i < terms.size(); i++)
+            {
+                if(linearTermGroups[i] < 0)
+                    bound += terms[i]->getBounds();
+            }
+
+            return (bound);
+        };
+
+        // The bound of the quadratic terms that are not in a group
+        auto getQuadraticTermsBound = [&]()
+        {
+            auto& terms = std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms;
+
+            if(quadraticGroups.empty())
+                return (terms.getBounds());
+
+            Interval bound(0.0);
+
+            for(size_t j = 0; j < terms.size(); j++)
+            {
+                if(quadraticTermGroups[j] < 0)
+                    bound += terms[j]->getBounds();
+            }
+
+            return (bound);
+        };
+
+        // The bound of the linear and quadratic terms, with the groups bounded together
+        auto getLinearAndQuadraticTermsBound = [&]()
+        {
+            Interval bound(0.0);
+
+            if(constraint->properties.hasLinearTerms)
+                bound += getLinearTermsBound();
+
+            if(constraint->properties.hasQuadraticTerms)
+                bound += getQuadraticTermsBound();
+
+            for(auto& G : quadraticGroups)
+                bound += getGroupBound(G);
+
+            return (bound);
+        };
+
+        // Tightens the variable of a group with the bound of the group
+        auto tightenWithGroup = [&](const QuadraticGroup& G, const Interval& groupBound)
+        {
+            bool isInfeasible = false;
+            Interval variableBound = getQuadraticGroupVariableBound(G.squareCoefficient, G.linearCoefficient,
+                groupBound, G.variable->getBound(), maxUpperBound, isInfeasible);
+
+            if(isInfeasible)
+            {
+                numberOfBoundContradictions++;
+                env->output->outputDebug(fmt::format("  Bound [{},{}] of {}*{}^2{:+}*{} in constraint {} cannot be "
+                                                     "reached in the domain of {} and is not applied.",
+                    groupBound.l(), groupBound.u(), G.squareCoefficient, G.variable->name, G.linearCoefficient,
+                    G.variable->name, constraint->name, G.variable->name));
+
+                return;
+            }
+
+            if(G.variable->tightenBounds(variableBound))
+            {
+                boundsUpdated = true;
+                env->output->outputDebug(fmt::format(
+                    "  bound tightened using a quadratic and a linear term in constraint {}.", constraint->name));
+            }
+        };
+
         if(constraint->properties.hasLinearTerms)
         {
             Interval otherTermsBound(constraint->constant);
 
             if(constraint->properties.hasQuadraticTerms)
-                otherTermsBound
-                    += std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms.getBounds();
+                otherTermsBound += getQuadraticTermsBound();
 
             if(constraint->properties.hasMonomialTerms)
                 otherTermsBound
@@ -2295,7 +2647,19 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
                     += std::dynamic_pointer_cast<NonlinearConstraint>(constraint)->nonlinearExpression->getBounds();
 
             auto& terms = std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms;
-            OtherTermsBounds otherTermsBounds(terms, otherTermsBound);
+
+            std::function<Interval(size_t)> getTermBound = nullptr;
+
+            if(!quadraticGroups.empty())
+            {
+                getTermBound = [&](size_t i)
+                {
+                    return (linearTermGroups[i] < 0 ? terms[i]->getBounds()
+                                                    : getGroupBound(quadraticGroups[linearTermGroups[i]]));
+                };
+            }
+
+            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, getTermBound);
 
             for(size_t i = 0; i < terms.size(); i++)
             {
@@ -2311,6 +2675,13 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
                 otherTermsBounds.saveVariableBounds(i);
 
                 Interval termBound = Interval(constraint->valueLHS, constraint->valueRHS) - newBound;
+
+                if(!quadraticGroups.empty() && linearTermGroups[i] >= 0)
+                {
+                    tightenWithGroup(quadraticGroups[linearTermGroups[i]], termBound);
+                    otherTermsBounds.updateTightenedVariables();
+                    continue;
+                }
 
                 termBound = termBound / T->coefficient;
 
@@ -2330,7 +2701,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
             Interval otherTermsBound(constraint->constant);
 
             if(constraint->properties.hasLinearTerms)
-                otherTermsBound += std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms.getBounds();
+                otherTermsBound += getLinearTermsBound();
 
             if(constraint->properties.hasMonomialTerms)
                 otherTermsBound
@@ -2345,8 +2716,19 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
                     += std::dynamic_pointer_cast<NonlinearConstraint>(constraint)->nonlinearExpression->getBounds();
 
             auto& terms = std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms;
-            double maxUpperBound = env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound");
-            OtherTermsBounds otherTermsBounds(terms, otherTermsBound);
+
+            std::function<Interval(size_t)> getTermBound = nullptr;
+
+            if(!quadraticGroups.empty())
+            {
+                getTermBound = [&](size_t j)
+                {
+                    return (quadraticTermGroups[j] < 0 ? terms[j]->getBounds()
+                                                       : getGroupBound(quadraticGroups[quadraticTermGroups[j]]));
+                };
+            }
+
+            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, getTermBound);
 
             for(size_t i = 0; i < terms.size(); i++)
             {
@@ -2362,6 +2744,13 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
                 otherTermsBounds.saveVariableBounds(i);
 
                 Interval termBound = Interval(constraint->valueLHS, constraint->valueRHS) - newBound;
+
+                if(!quadraticGroups.empty() && quadraticTermGroups[i] >= 0)
+                {
+                    tightenWithGroup(quadraticGroups[quadraticTermGroups[i]], termBound);
+                    otherTermsBounds.updateTightenedVariables();
+                    continue;
+                }
 
                 termBound = termBound / T->coefficient;
 
@@ -2410,12 +2799,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
         {
             Interval otherTermsBound(constraint->constant);
 
-            if(constraint->properties.hasLinearTerms)
-                otherTermsBound += std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms.getBounds();
-
-            if(constraint->properties.hasQuadraticTerms)
-                otherTermsBound
-                    += std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms.getBounds();
+            otherTermsBound += getLinearAndQuadraticTermsBound();
 
             if(constraint->properties.hasSignomialTerms)
                 otherTermsBound
@@ -2478,12 +2862,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
         {
             Interval otherTermsBound(constraint->constant);
 
-            if(constraint->properties.hasLinearTerms)
-                otherTermsBound += std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms.getBounds();
-
-            if(constraint->properties.hasQuadraticTerms)
-                otherTermsBound
-                    += std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms.getBounds();
+            otherTermsBound += getLinearAndQuadraticTermsBound();
 
             if(constraint->properties.hasMonomialTerms)
                 otherTermsBound
@@ -2547,12 +2926,7 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
         {
             Interval otherTermsBound(constraint->constant);
 
-            if(constraint->properties.hasLinearTerms)
-                otherTermsBound += std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms.getBounds();
-
-            if(constraint->properties.hasQuadraticTerms)
-                otherTermsBound
-                    += std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms.getBounds();
+            otherTermsBound += getLinearAndQuadraticTermsBound();
 
             if(constraint->properties.hasMonomialTerms)
                 otherTermsBound

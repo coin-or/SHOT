@@ -108,6 +108,7 @@ bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
 bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
+bool ModelTestQuadraticGroupBoundTightening();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -545,6 +546,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 90:
         passed = ModelTestBoundTighteningSkipsUnchangedConstraints();
+        break;
+    case 91:
+        passed = ModelTestQuadraticGroupBoundTightening();
         break;
     default:
         passed = false;
@@ -8504,6 +8508,9 @@ bool ModelTestBoundTighteningMatchesReference()
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
+            // The reference bounds the terms separately
+            env->settings->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
+
             auto problem = CreateRandomBoundTighteningProblem(
                 env, seed, S.numberOfVariables, S.numberOfConstraints, S.maxNumberOfTerms);
             auto referenceProblem = CreateRandomBoundTighteningProblem(
@@ -8560,6 +8567,9 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
             auto referenceEnv = referenceSolver->getEnvironment();
             DisableBoundTighteningTimeLimit(referenceEnv);
 
+            // The reference bounds the terms separately
+            env->settings->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
+
             auto problem = std::make_shared<Problem>(env);
             auto referenceProblem = std::make_shared<Problem>(referenceEnv);
 
@@ -8590,6 +8600,7 @@ bool ModelTestBoundTighteningMatchesReferenceOnInstances()
                 auto env = solver->getEnvironment();
                 DisableBoundTighteningTimeLimit(env);
                 solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+                solver->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", false);
                 solver->updateSetting("Presolve.InitialPOA.Use", false);
 
                 // The reference copies the bounds to the original problem, which SHOT only does when the bounds of the
@@ -8766,6 +8777,165 @@ bool ModelTestBoundTighteningSkipsUnchangedConstraints()
         std::cout << "  FAILED: the end of the chain has the bounds [" << last->lowerBound << ", " << last->upperBound
                   << "] instead of [0, 1].\n";
         passed = false;
+    }
+
+    return passed;
+}
+
+// Bound tightening bounds a square term and a linear term of the same variable in a constraint together, as
+// a * x^2 + b * x, both among the other terms of a constraint and when it tightens the variable with the bound of the
+// other terms. The constraints have two such groups and a product of their variables. The bounds must also be at least
+// as tight as when the terms are bounded separately.
+bool ModelTestQuadraticGroupBoundTightening()
+{
+    bool passed = true;
+
+    struct Bounds
+    {
+        double lower;
+        double upper;
+    };
+
+    // The constraint is L <= a_x * x^2 + b_x * x + a_z * z^2 + b_z * z + x * z - y + e * exp(g) <= U
+    struct Case
+    {
+        std::string description;
+        double squareCoefficientX, linearCoefficientX, squareCoefficientZ, linearCoefficientZ, expCoefficient;
+        double valueLHS, valueRHS;
+        Bounds x, z, y, g;
+        std::map<std::string, Bounds> expected;
+        bool isInfeasible = false;
+    };
+
+    std::vector<Case> cases = {
+        // x^2 - 2x is in [-1, 0] for x in [0, 2] and z^2 - 4z in [-4, 0] for z in [0, 4], and x * z in [0, 8], so
+        // y >= -5, while the separate bounds of the terms give y >= -20
+        { "two groups and a product bound another variable", 1.0, -2.0, 1.0, -4.0, 0.0, SHOT_DBL_MIN, 0.0, { 0.0, 2.0 },
+            { 0.0, 4.0 }, { -30.0, 30.0 }, { 0.0, 0.0 }, { { "y", { -5.0, 30.0 } } } },
+        // With z = y = 0, x^2 - 2x <= -0.75, i.e., (x - 1)^2 <= 0.25, so x in [0.5, 1.5]
+        { "a group bounds its variable from both sides", 1.0, -2.0, 1.0, -4.0, 0.0, SHOT_DBL_MIN, -0.75,
+            { -10.0, 10.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { 0.5, 1.5 } } } },
+        // x^2 - 2x >= 3 gives x <= -1 or x >= 3, and only the second interval intersects x in [0, 5]
+        { "a group with values of its variable in two intervals", 1.0, -2.0, 1.0, -4.0, 0.0, 3.0, SHOT_DBL_MAX,
+            { 0.0, 5.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { 3.0, 5.0 } } } },
+        // Both intervals intersect x in [-5, 5], so their hull is the bound of x
+        { "a group with both intervals in the bound of its variable", 1.0, -2.0, 1.0, -4.0, 0.0, 3.0, SHOT_DBL_MAX,
+            { -5.0, 5.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { -5.0, 5.0 } } } },
+        // -x^2 + 4x >= 3 gives (x - 2)^2 <= 1, so x in [1, 3]
+        { "a group with a negative square coefficient", -1.0, 4.0, 1.0, -4.0, 0.0, 3.0, SHOT_DBL_MAX, { -10.0, 10.0 },
+            { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { 1.0, 3.0 } } } },
+        // (x - 1)^2 <= 1e-10, so x in [1 - 1e-5, 1 + 1e-5]
+        { "a group near a double root", 1.0, -2.0, 1.0, -4.0, 0.0, SHOT_DBL_MIN, -1.0 + 1e-10, { -10.0, 10.0 },
+            { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { 1.0 - 1e-5, 1.0 + 1e-5 } } } },
+        // 1e-4 * x^2 + x <= 1e-3 gives x <= -c + sqrt(c^2 + 10) with c = 5000, i.e., x <= 9.9999990000002e-4, which
+        // loses its precision when computed as a difference of two values close to c
+        { "a group with a small square coefficient", 1e-4, 1.0, 1.0, -4.0, 0.0, SHOT_DBL_MIN, 1e-3, { -10.0, 10.0 },
+            { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { { "x", { -10.0, 9.9999990000002e-4 } } } },
+        // x^2 - 2x >= -1 for all x, so x^2 - 2x <= -2 cannot be fulfilled
+        { "a group whose bound cannot be reached", 1.0, -2.0, 1.0, -4.0, 0.0, SHOT_DBL_MIN, -2.0, { -10.0, 10.0 },
+            { 0.0, 0.0 }, { 0.0, 0.0 }, { 0.0, 0.0 }, { }, true },
+        // exp(g) <= y - (x^2 - 2x) with y <= 0, x in [0, 2] and z = 0, so exp(g) <= 1 and g <= 0, while the separate
+        // bounds of the terms give exp(g) <= 4
+        { "a group among the other terms of a nonlinear expression", 1.0, -2.0, 1.0, -4.0, 1.0, SHOT_DBL_MIN, 0.0,
+            { 0.0, 2.0 }, { 0.0, 0.0 }, { -10.0, 0.0 }, { -5.0, 5.0 }, { { "g", { -5.0, 0.0 } } } },
+    };
+
+    for(auto& C : cases)
+    {
+        // The bounds of x, z, y and g, and the number of contradictions, with and without the groups
+        std::map<bool, std::vector<Bounds>> bounds;
+        std::map<bool, int> contradictions;
+
+        for(bool useGroups : { false, true })
+        {
+            auto solver = createTestSolver();
+            auto env = solver->getEnvironment();
+            env->settings->updateSetting("Presolve.FeasibilityBased.UseQuadraticGroups", useGroups);
+
+            auto problem = std::make_shared<Problem>(env);
+            auto x = std::make_shared<Variable>("x", E_VariableType::Real, C.x.lower, C.x.upper);
+            auto z = std::make_shared<Variable>("z", E_VariableType::Real, C.z.lower, C.z.upper);
+            auto y = std::make_shared<Variable>("y", E_VariableType::Real, C.y.lower, C.y.upper);
+            auto g = std::make_shared<Variable>("g", E_VariableType::Real, C.g.lower, C.g.upper);
+            problem->add(Variables { x, z, y, g });
+
+            auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+            objective->add(std::make_shared<LinearTerm>(1.0, y));
+            problem->add(objective);
+
+            auto constraint = std::make_shared<NonlinearConstraint>("c", C.valueLHS, C.valueRHS);
+            constraint->add(std::make_shared<QuadraticTerm>(C.squareCoefficientX, x, x));
+            constraint->add(std::make_shared<LinearTerm>(C.linearCoefficientX, x));
+            constraint->add(std::make_shared<QuadraticTerm>(C.squareCoefficientZ, z, z));
+            constraint->add(std::make_shared<LinearTerm>(C.linearCoefficientZ, z));
+            constraint->add(std::make_shared<QuadraticTerm>(1.0, x, z));
+            constraint->add(std::make_shared<LinearTerm>(-1.0, y));
+
+            if(C.expCoefficient != 0.0)
+            {
+                constraint->add(
+                    std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(C.expCoefficient),
+                        std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(g))));
+            }
+
+            problem->add(constraint);
+            problem->finalize();
+
+            auto result = FeasibilityBasedBoundTightening::run(problem);
+
+            std::cout << "\nSub-test: " << C.description << (useGroups ? "" : ", terms bounded separately") << "\n";
+            std::cout << "  x: [" << x->lowerBound << ", " << x->upperBound << "], z: [" << z->lowerBound << ", "
+                      << z->upperBound << "], y: [" << y->lowerBound << ", " << y->upperBound << "], g: ["
+                      << g->lowerBound << ", " << g->upperBound
+                      << "], contradictions: " << result.numberOfContradictions << "\n";
+
+            for(auto& V : { x, z, y, g })
+                bounds[useGroups].push_back({ V->lowerBound, V->upperBound });
+
+            contradictions[useGroups] = result.numberOfContradictions;
+        }
+
+        if(C.isInfeasible)
+        {
+            if(contradictions[true] == 0)
+            {
+                std::cout << "  FAILED: expected a contradiction.\n";
+                passed = false;
+            }
+
+            continue;
+        }
+
+        if(contradictions[true] != 0 || contradictions[false] != 0)
+        {
+            std::cout << "  FAILED: expected no contradiction.\n";
+            passed = false;
+        }
+
+        std::vector<std::string> names { "x", "z", "y", "g" };
+        constexpr double tolerance = 1e-6;
+
+        for(size_t k = 0; k < names.size(); k++)
+        {
+            auto& withGroups = bounds[true][k];
+            auto& separately = bounds[false][k];
+
+            if(withGroups.lower < separately.lower - tolerance || withGroups.upper > separately.upper + tolerance)
+            {
+                std::cout << "  FAILED: the bound of " << names[k] << " is looser than when the terms are bounded "
+                          << "separately.\n";
+                passed = false;
+            }
+
+            if(auto expected = C.expected.find(names[k]); expected != C.expected.end()
+                && (std::abs(withGroups.lower - expected->second.lower) > tolerance
+                    || std::abs(withGroups.upper - expected->second.upper) > tolerance))
+            {
+                std::cout << "  FAILED: expected " << names[k] << " in [" << expected->second.lower << ", "
+                          << expected->second.upper << "].\n";
+                passed = false;
+            }
+        }
     }
 
     return passed;

@@ -384,6 +384,10 @@ void Solver::initializeSettings()
     env->settings->createSetting("Presolve.FeasibilityBased.UseNonlinear", true,
         "Perform feasibility-based bound tightening on nonlinear expressions");
 
+    env->settings->createSetting("Presolve.FeasibilityBased.UseQuadraticGroups", true,
+        "Bound a square term and a linear term of the same variable in a constraint together, as a * x^2 + b * x, "
+        "which gives tighter bounds than bounding the terms separately");
+
     VectorString enumPresolveDualReductions;
     enumPresolveDualReductions.push_back("None");
     enumPresolveDualReductions.push_back("Keeping all optimal solutions");
