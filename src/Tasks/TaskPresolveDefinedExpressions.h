@@ -21,9 +21,10 @@ namespace SHOT
 
 // Finds equalities d * x_k + q * h(y) = c whose only linear term is x_k and whose nonlinear part is a single quadratic,
 // monomial or signomial term or a nonlinear expression h(y), and whose h(y) also occurs in another constraint or the
-// objective. Each such h(y) is then replaced by (c - d * x_k) / q there, e.g., x_7 = x_3 * x_4 makes x_3 * x_4 + x_1 <= 10
-// the linear x_7 + x_1 <= 10, and the equality is kept. When several equalities define the same h(y), the first one
-// is used, so the others become linear equalities between the defined variables. The feasible set is unchanged.
+// objective. Each such h(y) is then replaced by (c - d * x_k) / q there, e.g., x_7 = x_3 * x_4 makes
+// x_3 * x_4 + x_1 <= 10 the linear x_7 + x_1 <= 10, and the equality is kept. When several equalities define the same
+// h(y), the first one is used, so the others become linear equalities between the defined variables. The feasible set
+// is unchanged.
 class TaskPresolveDefinedExpressions : public TaskBase
 {
 public:
