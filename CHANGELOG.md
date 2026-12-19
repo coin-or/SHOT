@@ -31,6 +31,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It
   measures how fast the bounds close, also when the problem is not solved
   ([#439]).
+- `getPrimalDualIntegral()`, `getAveragePrimalDualGap()` and
+  `getBoundHistory()` of `Solver`, in C++ and SHOTpy, give the primal-dual
+  integral and the bounds at each time they changed.
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models.
 - Debug runs write flushed phase markers to `phases.log`.

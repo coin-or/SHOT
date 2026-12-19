@@ -6297,6 +6297,11 @@ bool TestPrimalDualIntegral()
         fmt::format(
             "the average gap {} of a solved problem is not in (0, 1)", env->results->getAveragePrimalDualGap()));
 
+    expect(solver->getPrimalDualIntegral() == env->results->getPrimalDualIntegral()
+            && solver->getAveragePrimalDualGap() == env->results->getAveragePrimalDualGap()
+            && solver->getBoundHistory().size() == env->results->boundHistory.getEvents().size(),
+        "the getters of the solver do not give the primal-dual integral and the bound history of the results");
+
     std::string osrl = solver->getResultsOSrL();
     expect(osrl.find("\"PrimalDualIntegral\"") != std::string::npos
             && osrl.find("\"AveragePrimalDualGap\"") != std::string::npos,

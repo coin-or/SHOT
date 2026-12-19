@@ -1723,6 +1723,12 @@ double Solver::getAbsoluteObjectiveGap() { return (env->results->getAbsoluteGlob
 
 double Solver::getRelativeObjectiveGap() { return (env->results->getRelativeGlobalObjectiveGap()); }
 
+double Solver::getPrimalDualIntegral() { return (env->results->getPrimalDualIntegral()); }
+
+double Solver::getAveragePrimalDualGap() { return (env->results->getAveragePrimalDualGap()); }
+
+std::vector<BoundHistoryEvent> Solver::getBoundHistory() { return (env->results->boundHistory.getEvents()); }
+
 bool Solver::hasPrimalSolution() { return (isProblemSolved && env->results->hasPrimalSolution() ? true : false); }
 
 PrimalSolution Solver::getPrimalSolution()
