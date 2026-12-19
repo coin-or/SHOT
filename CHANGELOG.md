@@ -300,6 +300,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ([#384]).
 - Problems that the MIP solver solves directly, e.g., MILP or MIQCQP problems,
   are also presolved. Before, presolve was skipped for them ([#384], [#407]).
+- With several versions of Gurobi installed in the standard locations, CMake
+  uses the newest instead of the one whose folder name sorts first, e.g.,
+  Gurobi 13.0.1 instead of 10.0.3. `GUROBI_DIR` still selects a version.
 
 ### Fixed
 

@@ -442,8 +442,9 @@ but SHOT only needs their SDK/headers+libraries at compile time:
 - **Gurobi 10.0 or newer**: auto-detected (`cmake/FindGUROBI.cmake`) under
   `/opt/gurobi*/linux64` (Linux) or `/Library/gurobi*/mac64`,
   `/Library/gurobi*/macos_universal2`, `/Library/gurobi*/macos_arm64`
-  (macOS) — these are Gurobi's own standard installer locations; override
-  with `-DGUROBI_DIR=<path>` if installed elsewhere. For a Windows MSVC build,
+  (macOS) — these are Gurobi's own standard installer locations. With several
+  versions installed, the newest is used; override with `-DGUROBI_DIR=<path>`
+  to use another version or one installed elsewhere. For a Windows MSVC build,
   see “Adding Gurobi” above.
 
 If you don't have one of these, just turn it off explicitly (see below) —
