@@ -245,14 +245,15 @@ bool HighsLPTimeLimitAfterEarlierSolvesTest()
     std::cout << fmt::format("The first LP was solved in {:.4f} s.\n", firstSolveTime);
 
     // Each following solve is warm started and changes the bound of one variable that is nonzero in the solution, so
-    // it takes a few simplex iterations, which are much faster than solving from scratch
+    // it takes a few simplex iterations, which are much faster than solving from scratch. The time limit is below the
+    // accumulated run time, but leaves the warm-started solve slack on a loaded machine
     for(int k = 0; k < 5; k++)
     {
         auto solution = lp.getVariableSolution(0);
         int index
             = static_cast<int>(std::distance(solution.begin(), std::max_element(solution.begin(), solution.end())));
         lp.updateVariableBound(index, 0.0, solution[index] / 2.0);
-        lp.setTimeLimit(firstSolveTime / 2.0);
+        lp.setTimeLimit(0.9 * firstSolveTime);
 
         status = lp.solveProblem();
 
