@@ -41,7 +41,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   write it to `bounds.csv` ([#444]).
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
-  to see which part of SHOT improved the primal bound.
+  to see which part of SHOT improved the primal bound ([#448]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.
@@ -1067,6 +1067,7 @@ Changes since SHOT 1.1.
 [#443]: https://github.com/coin-or/SHOT/pull/443
 [#444]: https://github.com/coin-or/SHOT/pull/444
 [#446]: https://github.com/coin-or/SHOT/pull/446
+[#448]: https://github.com/coin-or/SHOT/pull/448
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
