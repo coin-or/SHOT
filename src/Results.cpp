@@ -129,7 +129,7 @@ E_PrimalCandidateOutcome Results::addPrimalSolution(PrimalSolution solution)
     if(isPrimalImprovement)
     {
         this->primalSolution = solution.point;
-        this->setPrimalBound(solution.objValue, isIncumbent);
+        this->setPrimalBound(solution.objValue, isIncumbent, solution.sourceType);
 
         if(this->primalSolutions.size() == 1)
             env->output->outputDebug(fmt::format(
@@ -314,7 +314,7 @@ void Results::useAccuratePrimalSolution()
 
     primalSolutions.insert(primalSolutions.begin(), solution);
     primalSolution = solution.point;
-    setPrimalBound(solution.objValue, false);
+    setPrimalBound(solution.objValue, false, solution.sourceType);
 }
 
 Results::~Results()
@@ -1734,7 +1734,7 @@ double Results::getPrimalBound()
         return (SHOT_DBL_MIN);
 }
 
-void Results::setPrimalBound(double value, bool resetStagnationCounters)
+void Results::setPrimalBound(double value, bool resetStagnationCounters, std::optional<E_PrimalSolutionSource> source)
 {
     const double previousPrimalBound = currentPrimalBound;
     const double previousDualBound = currentDualBound;
@@ -1816,7 +1816,7 @@ void Results::setPrimalBound(double value, bool resetStagnationCounters)
         env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate = 0;
     }
 
-    notifyBoundsUpdated(previousPrimalBound, previousDualBound, previousGlobalDualBound);
+    notifyBoundsUpdated(previousPrimalBound, previousDualBound, previousGlobalDualBound, source);
 }
 
 double Results::getCurrentDualBound() { return (this->currentDualBound); }
@@ -1879,13 +1879,14 @@ void Results::resetDualBounds(bool resetGlobal)
     notifyBoundsUpdated(previousPrimalBound, previousDualBound, previousGlobalDualBound);
 }
 
-void Results::notifyBoundsUpdated(double previousPrimalBound, double previousDualBound, double previousGlobalDualBound)
+void Results::notifyBoundsUpdated(double previousPrimalBound, double previousDualBound, double previousGlobalDualBound,
+    std::optional<E_PrimalSolutionSource> primalSource)
 {
     // Also the bounds from before the first iteration are recorded, e.g., a dual bound from bound tightening
     if(env->timing)
     {
         boundHistory.record(env->timing->getElapsedTime("Total"), currentPrimalBound, globalDualBound, currentDualBound,
-            getNumberOfIterations());
+            getNumberOfIterations(), primalSource);
     }
 
     // setProblem() initializes the bounds before the first iteration. That is not a solve event.
@@ -1969,28 +1970,31 @@ std::string Results::getBoundHistoryCSV()
         return (fmt::format("{}", value));
     };
 
-    std::string csv = "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral\n";
+    std::string csv = "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource\n";
 
     double integral = 0.0;
     double previousTime = 0.0;
     double previousGap = 1.0;
 
     // The integral is summed in the same order as in BoundHistory, so that the last row has its value
-    auto addRow = [&](double rowTime, double primalBound, double globalDual, double currentDual, int iteration)
+    // The source of the primal solution is empty where the primal bound did not change, and in the last row
+    auto addRow = [&](double rowTime, double primalBound, double globalDual, double currentDual, int iteration,
+                      std::optional<E_PrimalSolutionSource> primalSource)
     {
         integral += previousGap * (rowTime - previousTime);
         previousTime = rowTime;
         previousGap = BoundHistory::getGapFunctionValue(primalBound, globalDual);
 
-        csv += fmt::format("{},{},{},{},{},{},{}\n", rowTime, toText(primalBound, missingPrimalBound),
+        csv += fmt::format("{},{},{},{},{},{},{},{}\n", rowTime, toText(primalBound, missingPrimalBound),
             toText(globalDual, -missingPrimalBound), toText(currentDual, -missingPrimalBound), iteration, previousGap,
-            integral);
+            integral, primalSource ? BoundHistory::getPrimalSourceName(*primalSource) : "");
     };
 
     for(auto& E : boundHistory.getEvents())
-        addRow(E.time, E.primalBound, E.globalDualBound, E.currentDualBound, E.iteration);
+        addRow(E.time, E.primalBound, E.globalDualBound, E.currentDualBound, E.iteration, E.primalSource);
 
-    addRow(getPrimalDualIntegralTime(), currentPrimalBound, globalDualBound, currentDualBound, getNumberOfIterations());
+    addRow(getPrimalDualIntegralTime(), currentPrimalBound, globalDualBound, currentDualBound, getNumberOfIterations(),
+        std::nullopt);
 
     return (csv);
 }

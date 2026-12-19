@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace SHOT
 {
@@ -33,8 +34,37 @@ double BoundHistory::getGapFunctionValue(double primalBound, double dualBound)
     return (std::min(1.0, std::abs(primalBound - dualBound) / std::max(std::abs(primalBound), std::abs(dualBound))));
 }
 
-void BoundHistory::record(
-    double eventTime, double primalBound, double globalDualBound, double currentDualBound, int iteration)
+std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
+{
+    switch(source)
+    {
+    case E_PrimalSolutionSource::Rootsearch:
+        return ("Rootsearch");
+    case E_PrimalSolutionSource::RootsearchFixedIntegers:
+        return ("RootsearchFixedIntegers");
+    case E_PrimalSolutionSource::NLPFixedIntegers:
+        return ("NLPFixedIntegers");
+    case E_PrimalSolutionSource::NLPRelaxed:
+        return ("NLPRelaxed");
+    case E_PrimalSolutionSource::MIPSolutionPool:
+        return ("MIPSolutionPool");
+    case E_PrimalSolutionSource::LPFixedIntegers:
+        return ("LPFixedIntegers");
+    case E_PrimalSolutionSource::MIPCallback:
+        return ("MIPCallback");
+    case E_PrimalSolutionSource::InteriorPointSearch:
+        return ("InteriorPointSearch");
+    case E_PrimalSolutionSource::ConvexBounding:
+        return ("ConvexBounding");
+    case E_PrimalSolutionSource::ExternalPrimalSolution:
+        return ("ExternalPrimalSolution");
+    }
+
+    return ("Unknown");
+}
+
+void BoundHistory::record(double eventTime, double primalBound, double globalDualBound, double currentDualBound,
+    int iteration, std::optional<E_PrimalSolutionSource> primalSource)
 {
     // A bound that has not been set (NaN) and one that is SHOT_DBL_MAX or SHOT_DBL_MIN are all missing
     auto isMissing = [](double value) { return (std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX); };
@@ -46,6 +76,12 @@ void BoundHistory::record(
         && isSame(currentDualBound, events.back().currentDualBound))
         return;
 
+    // A source is only kept for a change of the primal bound, which is missing before the first bounds
+    double previousPrimalBound = events.empty() ? std::numeric_limits<double>::quiet_NaN() : events.back().primalBound;
+
+    if(isSame(primalBound, previousPrimalBound))
+        primalSource.reset();
+
     eventTime = std::max(eventTime, lastTime);
 
     integral += lastGap * (eventTime - lastTime);
@@ -53,7 +89,7 @@ void BoundHistory::record(
     lastGap = getGapFunctionValue(primalBound, globalDualBound);
     endTime.reset();
 
-    events.push_back({ eventTime, primalBound, globalDualBound, currentDualBound, iteration });
+    events.push_back({ eventTime, primalBound, globalDualBound, currentDualBound, iteration, primalSource });
 }
 
 void BoundHistory::finish(double finishTime) { endTime = std::max(finishTime, lastTime); }

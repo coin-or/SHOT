@@ -6242,6 +6242,33 @@ bool TestBoundHistory()
     expect(history.getEvents().empty() && !history.isFinished() && history.getPrimalDualIntegral(2.0) == 2.0,
         "clearing does not forget the bounds");
 
+    // The source of a primal solution is only kept where the primal bound changes
+    BoundHistory sources;
+    sources.record(1.0, notSet, 5.0, 5.0, 0, E_PrimalSolutionSource::NLPFixedIntegers);
+    sources.record(2.0, 10.0, 5.0, 5.0, 1, E_PrimalSolutionSource::MIPSolutionPool);
+    sources.record(3.0, 10.0, 6.0, 6.0, 2, E_PrimalSolutionSource::NLPFixedIntegers);
+    sources.record(4.0, 9.0, 6.0, 6.0, 3, E_PrimalSolutionSource::NLPFixedIntegers);
+    sources.record(5.0, 8.0, 7.0, 7.0, 4);
+
+    auto& sourceEvents = sources.getEvents();
+    expect(sourceEvents.size() == 5, "the history with sources does not have five changes");
+
+    if(sourceEvents.size() == 5)
+    {
+        expect(!sourceEvents[0].primalSource.has_value(), "a missing primal bound has a source");
+        expect(sourceEvents[1].primalSource == E_PrimalSolutionSource::MIPSolutionPool,
+            "the source of the first primal bound is not kept");
+        expect(!sourceEvents[2].primalSource.has_value(), "a change of only the dual bound has a primal source");
+        expect(sourceEvents[3].primalSource == E_PrimalSolutionSource::NLPFixedIntegers,
+            "the source of a better primal bound is not kept");
+        expect(!sourceEvents[4].primalSource.has_value(), "a primal bound without a source has one");
+    }
+
+    expect(BoundHistory::getPrimalSourceName(E_PrimalSolutionSource::NLPFixedIntegers) == "NLPFixedIntegers"
+            && BoundHistory::getPrimalSourceName(E_PrimalSolutionSource::ExternalPrimalSolution)
+                == "ExternalPrimalSolution",
+        "the names of the sources of primal solutions are not those of the enumeration");
+
     return passed;
 }
 
@@ -6278,6 +6305,17 @@ bool TestPrimalDualIntegral()
 
         for(size_t i = 1; i < events.size(); i++)
             expect(events[i].time >= events[i - 1].time, "the times of the bounds of " + name + " decrease");
+
+        // Every primal bound comes from a solution, so each change of it has the source of the solution
+        for(size_t i = 0; i < events.size(); i++)
+        {
+            double previousPrimal = i == 0 ? std::numeric_limits<double>::quiet_NaN() : events[i - 1].primalBound;
+            bool primalChanged = !isSame(events[i].primalBound, previousPrimal);
+
+            expect(events[i].primalSource.has_value() == primalChanged,
+                fmt::format(
+                    "the change {} of the bounds of {} {} a primal source", i, name, primalChanged ? "lacks" : "has"));
+        }
 
         if(!events.empty())
         {
@@ -6513,7 +6551,7 @@ bool TestBoundHistoryFile()
         return (false);
     }
 
-    expect(lines[0] == "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral",
+    expect(lines[0] == "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource",
         "the header of the bound history is " + lines[0]);
 
     // A row for each change of the bounds and one at the end time
@@ -6523,9 +6561,17 @@ bool TestBoundHistoryFile()
 
     double previousTime = 0.0;
     VectorString lastFields;
+    auto& events = env->results->boundHistory.getEvents();
 
     for(size_t i = 1; i < lines.size(); i++)
     {
+        // The last field, the source of the primal solution, may be empty, which getline does not give as a field
+        if(std::count(lines[i].begin(), lines[i].end(), ',') != 7)
+        {
+            expect(false, "the row " + lines[i] + " does not have 8 fields");
+            continue;
+        }
+
         VectorString fields;
         std::stringstream stream(lines[i]);
         std::string field;
@@ -6533,11 +6579,12 @@ bool TestBoundHistoryFile()
         while(std::getline(stream, field, ','))
             fields.push_back(field);
 
-        if(fields.size() != 7)
-        {
-            expect(false, "the row " + lines[i] + " does not have 7 fields");
-            continue;
-        }
+        std::string source = lines[i].substr(lines[i].rfind(',') + 1);
+        std::string expectedSource = i <= events.size() && events[i - 1].primalSource
+            ? BoundHistory::getPrimalSourceName(*events[i - 1].primalSource)
+            : "";
+        expect(source == expectedSource,
+            fmt::format("the source of the primal solution in the row {} is not '{}'", lines[i], expectedSource));
 
         double rowTime = std::stod(fields[0]);
         expect(rowTime >= previousTime, "the times of the bound history decrease at " + lines[i]);
@@ -6549,7 +6596,7 @@ bool TestBoundHistoryFile()
     expect(lines.size() > 1 && lines[1].find(",inf,") != std::string::npos,
         "the first row " + lines[1] + " does not have a missing primal bound");
 
-    if(lastFields.size() == 7)
+    if(lastFields.size() >= 7)
     {
         double endTime = env->results->boundHistory.getEndTime();
         double integral = env->results->getPrimalDualIntegral();
