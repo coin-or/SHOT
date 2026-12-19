@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- The solution report and the OSrL file give the primal-dual integral, i.e.,
+  the integral of the primal-dual gap over the solution time, and the average
+  gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It
+  measures how fast the bounds close, also when the problem is not solved
+  ([#439]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models.
 - Debug runs write flushed phase markers to `phases.log`.
@@ -1017,6 +1022,7 @@ Changes since SHOT 1.1.
 [#431]: https://github.com/coin-or/SHOT/pull/431
 [#438]: https://github.com/coin-or/SHOT/pull/438
 [#436]: https://github.com/coin-or/SHOT/pull/436
+[#439]: https://github.com/coin-or/SHOT/pull/439
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

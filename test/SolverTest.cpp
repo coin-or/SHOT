@@ -20,6 +20,7 @@
 #include "../src/TaskHandler.h"
 #include "../src/Timing.h"
 #include "../src/Utilities.h"
+#include "../src/BoundHistory.h"
 #include "../src/Callback.h"
 #include "../src/Model/Simplifications.h"
 
@@ -6161,6 +6162,193 @@ bool TestPerspectiveObjectiveCuts()
     return passed;
 }
 
+bool TestBoundHistory()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    auto isClose = [](double first, double second) { return (std::abs(first - second) <= 1e-12); };
+    double notSet = std::numeric_limits<double>::quiet_NaN();
+    double infinite = std::numeric_limits<double>::infinity();
+
+    // The gap function is symmetric, so it is the same for minimization and maximization problems
+    expect(BoundHistory::getGapFunctionValue(10.0, 10.0) == 0.0, "equal bounds do not give the gap 0");
+    expect(BoundHistory::getGapFunctionValue(0.0, 0.0) == 0.0, "bounds that are both 0 do not give the gap 0");
+    expect(isClose(BoundHistory::getGapFunctionValue(10.0, 5.0), 0.5), "the gap of 10 and 5 is not 0.5");
+    expect(isClose(BoundHistory::getGapFunctionValue(5.0, 10.0), 0.5), "the gap of 5 and 10 is not 0.5");
+    expect(isClose(BoundHistory::getGapFunctionValue(-10.0, -5.0), 0.5), "the gap of -10 and -5 is not 0.5");
+    expect(BoundHistory::getGapFunctionValue(5.0, -5.0) == 1.0, "bounds of different signs do not give the gap 1");
+    expect(BoundHistory::getGapFunctionValue(5.0, 0.0) == 1.0, "a bound 0 and a bound 5 do not give the gap 1");
+    expect(BoundHistory::getGapFunctionValue(SHOT_DBL_MAX, 5.0) == 1.0, "SHOT_DBL_MAX does not give the gap 1");
+    expect(BoundHistory::getGapFunctionValue(5.0, SHOT_DBL_MIN) == 1.0, "SHOT_DBL_MIN does not give the gap 1");
+    expect(BoundHistory::getGapFunctionValue(infinite, 5.0) == 1.0, "an infinite bound does not give the gap 1");
+    expect(BoundHistory::getGapFunctionValue(notSet, 5.0) == 1.0, "a bound that is not set does not give the gap 1");
+
+    BoundHistory history;
+    expect(history.getPrimalDualIntegral(2.0) == 2.0, "the gap is not 1 before any bounds are recorded");
+
+    // Gap 1 on [0, 2], 0.5 on [2, 4] and 0 from 4
+    history.record(1.0, notSet, SHOT_DBL_MIN, SHOT_DBL_MIN, 0);
+    history.record(2.0, 10.0, 5.0, 5.0, 1);
+    expect(isClose(history.getPrimalDualIntegral(3.0), 2.5), "the integral after the last bounds is wrong");
+    history.record(4.0, 10.0, 10.0, 10.0, 2);
+    expect(isClose(history.getPrimalDualIntegral(5.0), 3.0), "the integral of a known sequence of bounds is wrong");
+    expect(history.getCurrentGap() == 0.0, "the gap of the last bounds is not 0");
+
+    history.record(4.5, 10.0, 10.0, 10.0, 3);
+    expect(history.getEvents().size() == 3, "bounds that have not changed are recorded");
+
+    // A time before the last one is moved to it
+    history.record(3.0, 10.0, 10.0, 9.0, 3);
+    expect(history.getEvents().size() == 4 && history.getEvents().back().time == 4.0,
+        "a time before the last one is not moved to it");
+    expect(isClose(history.getPrimalDualIntegral(5.0), 3.0), "a time before the last one changes the integral");
+
+    history.finish(6.0);
+    expect(history.isFinished() && history.getEndTime() == 6.0, "the end time is not kept");
+
+    history.record(7.0, 10.0, 8.0, 8.0, 4);
+    expect(!history.isFinished(), "bounds recorded after the end do not continue the history");
+    expect(isClose(history.getPrimalDualIntegral(8.0), 3.2), "the integral after continuing the history is wrong");
+
+    history.clear();
+    expect(history.getEvents().empty() && !history.isFinished() && history.getPrimalDualIntegral(2.0) == 2.0,
+        "clearing does not forget the bounds");
+
+    return passed;
+}
+
+bool TestPrimalDualIntegral()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    auto isSame
+        = [](double first, double second) { return (first == second || (std::isnan(first) && std::isnan(second))); };
+
+    // The history ends at termination, its times do not decrease and it ends with the reported bounds
+    auto checkHistory = [&](const EnvironmentPtr& env, const std::string& name)
+    {
+        auto& history = env->results->boundHistory;
+        auto& events = history.getEvents();
+        double endTime = history.getEndTime();
+        double integral = env->results->getPrimalDualIntegral();
+
+        expect(history.isFinished(), "the history has not ended when " + name + " is solved");
+        expect(!events.empty(), "no bounds are recorded for " + name);
+        expect(integral >= 0.0 && integral <= endTime + 1e-9,
+            fmt::format("the integral {} of {} is not in [0, {}]", integral, name, endTime));
+
+        for(size_t i = 1; i < events.size(); i++)
+            expect(events[i].time >= events[i - 1].time, "the times of the bounds of " + name + " decrease");
+
+        if(!events.empty())
+        {
+            expect(events.back().time <= endTime, "bounds of " + name + " are recorded after the end time");
+            expect(isSame(events.back().primalBound, env->results->currentPrimalBound)
+                    && isSame(events.back().globalDualBound, env->results->globalDualBound)
+                    && isSame(events.back().currentDualBound, env->results->currentDualBound),
+                "the last recorded bounds of " + name + " are not the reported ones");
+        }
+    };
+
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    auto env = solver->getEnvironment();
+
+    if(!solver->setProblem("data/tls2.osil") || !solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve tls2.osil." << std::endl;
+        return (false);
+    }
+
+    checkHistory(env, "tls2");
+
+    expect(env->results->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal, "tls2 is not solved");
+    expect(env->results->getAveragePrimalDualGap() < 1.0 && env->results->getAveragePrimalDualGap() > 0.0,
+        fmt::format(
+            "the average gap {} of a solved problem is not in (0, 1)", env->results->getAveragePrimalDualGap()));
+
+    std::string osrl = solver->getResultsOSrL();
+    expect(osrl.find("\"PrimalDualIntegral\"") != std::string::npos
+            && osrl.find("\"AveragePrimalDualGap\"") != std::string::npos,
+        "the primal-dual integral is not in the OSrL");
+
+    // A new problem starts a new history, with the time of the new solution
+    if(!solver->setProblem("data/tls2.osil"))
+    {
+        std::cout << "  FAILED: could not set tls2.osil again." << std::endl;
+        return (false);
+    }
+
+    expect(!env->results->boundHistory.isFinished(), "setting a new problem does not start a new history");
+
+    for(auto& event : env->results->boundHistory.getEvents())
+    {
+        expect(event.time <= env->timing->getElapsedTime("Total") + 1e-9,
+            "the history of a new problem has bounds from the earlier solution time");
+    }
+
+    // Without a primal solution the gap is 1 throughout, so the integral is the solution time
+    auto infeasibleSolver = createTestSolver();
+    auto infeasibleEnv = infeasibleSolver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(infeasibleEnv);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -10.0, 10.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, b });
+
+    // x >= 1 together with x + b <= -1 has no feasible point
+    auto c1 = std::make_shared<LinearConstraint>("c1", 1.0, SHOT_DBL_MAX);
+    c1->add(std::make_shared<LinearTerm>(1.0, x));
+    auto c2 = std::make_shared<LinearConstraint>("c2", SHOT_DBL_MIN, -1.0);
+    c2->add(std::make_shared<LinearTerm>(1.0, x));
+    c2->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(c1);
+    problem->add(c2);
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(objective);
+    problem->finalize();
+
+    if(!infeasibleSolver->setProblem(problem))
+    {
+        std::cout << "  FAILED: could not set the infeasible problem." << std::endl;
+        return (false);
+    }
+
+    infeasibleSolver->solveProblem();
+    checkHistory(infeasibleEnv, "the infeasible problem");
+
+    double endTime = infeasibleEnv->results->boundHistory.getEndTime();
+    expect(std::abs(infeasibleEnv->results->getPrimalDualIntegral() - endTime) <= 1e-9 * std::max(1.0, endTime),
+        fmt::format("the integral {} of an infeasible problem is not the solution time {}",
+            infeasibleEnv->results->getPrimalDualIntegral(), endTime));
+    // The integral is a sum over the intervals between the bounds, so it can differ from the time by rounding
+    expect(std::abs(infeasibleEnv->results->getAveragePrimalDualGap() - 1.0) <= 1e-9,
+        "the average gap of an infeasible problem is not 1");
+
+    return passed;
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -6481,6 +6669,16 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the guarantee of the bounds of a Presolve callback" << std::endl;
         passed = TestPresolveCallbackBoundGuarantee();
         std::cout << "Finished test for the guarantee of the bounds of a Presolve callback." << std::endl;
+        break;
+    case 64:
+        std::cout << "Starting test for the bound history and its primal-dual integral" << std::endl;
+        passed = TestBoundHistory();
+        std::cout << "Finished test for the bound history and its primal-dual integral." << std::endl;
+        break;
+    case 65:
+        std::cout << "Starting test for the primal-dual integral of solved problems" << std::endl;
+        passed = TestPrimalDualIntegral();
+        std::cout << "Finished test for the primal-dual integral of solved problems." << std::endl;
         break;
     default:
         passed = false;

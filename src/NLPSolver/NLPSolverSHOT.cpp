@@ -267,8 +267,9 @@ E_NLPSolutionStatus NLPSolverSHOT::solveProblemInstance()
     }
 
     // The nested solver can have been created long before it is used, e.g., for the final polish, and its time limit
-    // is for this solve
+    // is for this solve, as are the bounds of its primal-dual integral
     solver->getEnvironment()->timing->restartTimer("Total");
+    solver->getEnvironment()->results->boundHistory.clear();
 
     if(!solver->solveProblem())
         return E_NLPSolutionStatus::Error;
