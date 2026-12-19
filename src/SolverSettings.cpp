@@ -925,6 +925,10 @@ void Solver::initializeSettings()
     env->settings->createSettingGroup("Output", "", "Solver output",
         "These settings control how much and what output is shown to the user from the solver.");
 
+    env->settings->createSetting("Output.BoundHistory.Path", std::string(),
+        "A CSV file to write the primal and dual bounds over the solution time and the primal-dual integral to when "
+        "the problem has been solved, none if empty");
+
     env->settings->createSetting("Output.Console.DualSolver.Show", false, "Show output from dual solver on console");
 
     VectorString enumIterationDetail;

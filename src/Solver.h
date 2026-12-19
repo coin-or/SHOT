@@ -41,6 +41,9 @@ private:
 
     void initializeSettings();
     void verifySettings();
+
+    // Writes the bound history to bounds.csv in the debug directory and to Output.BoundHistory.Path
+    void writeBoundHistory();
     void setMIPSolverCompatibilitySettings();
 
     // The conditions of the conditional setting values that hold for the problem and the selected MIP solver

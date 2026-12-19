@@ -34,6 +34,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `getPrimalDualIntegral()`, `getAveragePrimalDualGap()` and
   `getBoundHistory()` of `Solver`, in C++ and SHOTpy, give the primal-dual
   integral and the bounds at each time they changed.
+- `Output.BoundHistory.Path=<file>` writes the bounds at each time they
+  changed, with the primal-dual gap and integral, as a CSV file; debug runs
+  write it to `bounds.csv`.
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models.
 - Debug runs write flushed phase markers to `phases.log`.

@@ -6218,6 +6218,11 @@ bool TestBoundHistory()
     history.record(4.5, 10.0, 10.0, 10.0, 3);
     expect(history.getEvents().size() == 3, "bounds that have not changed are recorded");
 
+    BoundHistory missingBounds;
+    missingBounds.record(1.0, notSet, notSet, notSet, 0);
+    missingBounds.record(2.0, SHOT_DBL_MAX, SHOT_DBL_MIN, SHOT_DBL_MIN, 0);
+    expect(missingBounds.getEvents().size() == 1, "missing bounds of different values are recorded as changes");
+
     // A time before the last one is moved to it
     history.record(3.0, 10.0, 10.0, 9.0, 3);
     expect(history.getEvents().size() == 4 && history.getEvents().back().time == 4.0,
@@ -6251,8 +6256,10 @@ bool TestPrimalDualIntegral()
         }
     };
 
-    auto isSame
-        = [](double first, double second) { return (first == second || (std::isnan(first) && std::isnan(second))); };
+    // A bound that has not been set (NaN) and one that is SHOT_DBL_MAX or SHOT_DBL_MIN are all missing
+    auto isMissing = [](double value) { return (std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX); };
+    auto isSame = [&isMissing](double first, double second)
+    { return (first == second || (isMissing(first) && isMissing(second))); };
 
     // The history ends at termination, its times do not decrease and it ends with the reported bounds
     auto checkHistory = [&](const EnvironmentPtr& env, const std::string& name)
@@ -6462,6 +6469,99 @@ bool TestRunRecordOfSeveralRuns()
     fs::filesystem::remove_all(debugDirectory, error);
 
     return (passed);
+}
+
+bool TestBoundHistoryFile()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    std::string fileName = "bound_history_test.csv";
+    std::remove(fileName.c_str());
+
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Output.BoundHistory.Path", fileName);
+    auto env = solver->getEnvironment();
+
+    if(!solver->setProblem("data/tls2.osil") || !solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve tls2.osil." << std::endl;
+        return (false);
+    }
+
+    std::ifstream file(fileName);
+    VectorString lines;
+    std::string line;
+
+    while(std::getline(file, line))
+        lines.push_back(line);
+
+    if(lines.empty())
+    {
+        std::cout << "  FAILED: the bound history was not written to " << fileName << "." << std::endl;
+        return (false);
+    }
+
+    expect(lines[0] == "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral",
+        "the header of the bound history is " + lines[0]);
+
+    // A row for each change of the bounds and one at the end time
+    expect(lines.size() == env->results->boundHistory.getEvents().size() + 2,
+        fmt::format("the bound history has {} rows for {} changes", lines.size() - 1,
+            env->results->boundHistory.getEvents().size()));
+
+    double previousTime = 0.0;
+    VectorString lastFields;
+
+    for(size_t i = 1; i < lines.size(); i++)
+    {
+        VectorString fields;
+        std::stringstream stream(lines[i]);
+        std::string field;
+
+        while(std::getline(stream, field, ','))
+            fields.push_back(field);
+
+        if(fields.size() != 7)
+        {
+            expect(false, "the row " + lines[i] + " does not have 7 fields");
+            continue;
+        }
+
+        double rowTime = std::stod(fields[0]);
+        expect(rowTime >= previousTime, "the times of the bound history decrease at " + lines[i]);
+        previousTime = rowTime;
+        lastFields = fields;
+    }
+
+    // The problem is minimized, so the primal bound is missing before the first solution
+    expect(lines.size() > 1 && lines[1].find(",inf,") != std::string::npos,
+        "the first row " + lines[1] + " does not have a missing primal bound");
+
+    if(lastFields.size() == 7)
+    {
+        double endTime = env->results->boundHistory.getEndTime();
+        double integral = env->results->getPrimalDualIntegral();
+
+        expect(std::abs(std::stod(lastFields[0]) - endTime) <= 1e-9 * std::max(1.0, endTime),
+            "the last row is not at the end time " + std::to_string(endTime));
+        expect(std::abs(std::stod(lastFields[6]) - integral) <= 1e-9 * std::max(1.0, integral),
+            "the integral of the last row is not the primal-dual integral " + std::to_string(integral));
+    }
+
+    file.close();
+    std::remove(fileName.c_str());
+
+    return passed;
 }
 
 int SolverTest(int argc, char* argv[])
@@ -6799,6 +6899,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the run record of several runs" << std::endl;
         passed = TestRunRecordOfSeveralRuns();
         std::cout << "Finished test for the run record of several runs." << std::endl;
+        break;
+    case 67:
+        std::cout << "Starting test for the bound history file" << std::endl;
+        passed = TestBoundHistoryFile();
+        std::cout << "Finished test for the bound history file." << std::endl;
         break;
     default:
         passed = false;
