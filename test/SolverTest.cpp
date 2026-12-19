@@ -23,6 +23,7 @@
 #include "../src/BoundHistory.h"
 #include "../src/Callback.h"
 #include "../src/Debug/NLPCallLog.h"
+#include "../src/Debug/PrimalCandidateLog.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Model/Variables.h"
@@ -6667,6 +6668,7 @@ bool TestNLPCallLog()
     second.iterations = 30;
     second.time = 1.0;
     second.isAccepted = false;
+    second.primalCandidate = 7;
     callLog.add(second);
 
     auto& summary = callLog.getSummary();
@@ -6701,7 +6703,8 @@ bool TestNLPCallLog()
         std::cout << '\n';
     }
 
-    if(lines.size() != 5 || lines[0].size() != 19 || lines[0][0] != "run" || lines[0][18] != "accepted")
+    if(lines.size() != 5 || lines[0].size() != 20 || lines[0][0] != "run" || lines[0][18] != "accepted"
+        || lines[0][19] != "primal_candidate")
         fail("the file does not have a header and a line per call.");
     else
     {
@@ -6724,7 +6727,7 @@ bool TestNLPCallLog()
             fail("the retry does not have its values.");
         }
 
-        if(lines[3][18] != "no" || lines[4][0] != "2")
+        if(lines[3][18] != "no" || lines[3][19] != "7" || lines[4][0] != "2")
             fail("the rejected solution or the run of the second run is wrong.");
     }
 
@@ -6813,6 +6816,394 @@ bool TestNLPCallSummaryOfSolve()
         if(calls.value("calls", 0) != numberOfCalls || calls["slowest"].is_null()
             || calls.value("accepted_solutions", 0) == 0)
             fail("the run record does not summarize the NLP calls.");
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
+// The primal candidate log writes one line per candidate with the run, quotes a detail with a comma, names the file of
+// a saved solution, and summarizes the candidates of a run by outcome and by source. Setting the directory again
+// starts a new file.
+bool TestPrimalCandidateLog()
+{
+    bool passed = true;
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_primal_candidate_log_");
+    auto filename = debugDirectory + "/primal_candidates.csv";
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    PrimalCandidateLog candidateLog;
+    candidateLog.setDirectory(debugDirectory);
+    candidateLog.beginRun(1);
+
+    PrimalCandidate rejected;
+    rejected.iteration = 2;
+    rejected.source = E_PrimalSolutionSource::Rootsearch;
+    rejected.objectiveValue = 3.25;
+    rejected.outcome = E_PrimalCandidateOutcome::NonlinearConstraintViolated;
+    rejected.detail = "c1, the first: 2.000e-03 > 1e-06";
+    rejected.isRounded = true;
+    rejected.maximumIntegerError = 0.25;
+
+    PrimalCandidate incumbent;
+    incumbent.iteration = 3;
+    incumbent.source = E_PrimalSolutionSource::NLPFixedIntegers;
+    incumbent.objectiveValue = 4.5;
+    incumbent.isAccepted = true;
+    incumbent.outcome = E_PrimalCandidateOutcome::NewIncumbent;
+    incumbent.isProjectedOntoBounds = true;
+    incumbent.solutionNumber = 1;
+
+    PrimalCandidate duplicate = incumbent;
+    duplicate.outcome = E_PrimalCandidateOutcome::Duplicate;
+    duplicate.isProjectedOntoBounds = false;
+    duplicate.solutionNumber = 0;
+
+    if(candidateLog.add(rejected) != 1 || candidateLog.add(incumbent) != 2 || candidateLog.add(duplicate) != 3)
+        fail("the candidates are not numbered from one.");
+
+    auto& summary = candidateLog.getSummary();
+
+    if(summary.numberOfCandidates != 3 || summary.numberOfAcceptedCandidates != 2
+        || summary.numberOfProjectedCandidates != 1 || summary.numberOfRoundedCandidates != 1
+        || summary.numberOfCandidatesByOutcome.at("nonlinear constraint violated") != 1
+        || summary.numberOfCandidatesByOutcome.at("new incumbent") != 1
+        || summary.numberOfCandidatesByOutcome.at("duplicate") != 1
+        || summary.numberOfCandidatesBySource.at("line search") != std::make_pair(1, 0)
+        || summary.numberOfCandidatesBySource.at("NLP fixed") != std::make_pair(2, 2))
+    {
+        fail("the summary does not have the expected values.");
+    }
+
+    // The summary and the numbering of a new run start again, while its candidates are added to the same file
+    candidateLog.beginRun(2);
+
+    if(candidateLog.add(rejected) != 1 || candidateLog.getSummary().numberOfCandidates != 1)
+        fail("the summary or the numbering of the second run does not start again.");
+
+    auto lines = ReadCSVFile(filename);
+
+    for(auto& line : lines)
+    {
+        for(size_t i = 0; i < line.size(); i++)
+            std::cout << (i > 0 ? " | " : "  ") << line[i];
+
+        std::cout << '\n';
+    }
+
+    if(lines.size() != 5 || lines[0].size() != 12 || lines[0][0] != "run" || lines[0][6] != "outcome"
+        || lines[0][11] != "solution_file")
+    {
+        fail("the file does not have a header and a line per candidate.");
+    }
+    else
+    {
+        for(auto& line : lines)
+        {
+            if(line.size() != lines[0].size())
+                fail("a line does not have a field per column.");
+        }
+
+        if(lines[1][2] != "2" || lines[1][3] != "line search" || lines[1][4] != "3.25" || lines[1][5] != "no"
+            || lines[1][6] != "nonlinear constraint violated" || lines[1][7] != rejected.detail || lines[1][8] != "no"
+            || lines[1][9] != "yes" || lines[1][10] != "2.500e-01" || !lines[1][11].empty())
+        {
+            fail("the rejected candidate does not have its values.");
+        }
+
+        if(lines[2][5] != "yes" || lines[2][6] != "new incumbent" || lines[2][8] != "yes"
+            || lines[2][11] != "primal_solpt1.txt")
+        {
+            fail("the accepted candidate does not have its values.");
+        }
+
+        if(lines[3][6] != "duplicate" || !lines[3][11].empty() || lines[4][0] != "2" || lines[4][1] != "1")
+            fail("the duplicate or the candidate of the second run is wrong.");
+    }
+
+    // Another directory starts another file, and an empty directory stops the writing
+    auto otherDirectory = Utilities::createTemporaryDirectory("SHOT_primal_candidate_log_other_");
+    candidateLog.setDirectory(otherDirectory);
+    candidateLog.add(rejected);
+    candidateLog.setDirectory("");
+    candidateLog.add(rejected);
+
+    if(ReadCSVFile(otherDirectory + "/primal_candidates.csv").size() != 2 || ReadCSVFile(filename).size() != 5)
+        fail("another directory does not start another file, or an empty one does not stop the writing.");
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+    fs::filesystem::remove_all(otherDirectory, error);
+
+    return (passed);
+}
+
+// The primal solver gives each candidate in debug mode the reason for rejecting it, with the violated constraint, or
+// what it did with an accepted one: a new incumbent, a solution added to the solution pool, one not saved since the
+// pool is full, or a duplicate
+bool TestPrimalCandidateOutcomes()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_primal_candidate_outcomes_");
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Output.SaveNumberOfSolutions", 2);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "primalcandidates";
+
+    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 2.0);
+    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, 0.0, 2.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x1, x2, b1, b2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, x2));
+    objective->add(std::make_shared<LinearTerm>(5.0, b1));
+    objective->add(std::make_shared<LinearTerm>(6.0, b2));
+    problem->add(objective);
+
+    // x1 <= 2 b1 and x2 <= 2 b2
+    auto e1 = std::make_shared<LinearConstraint>("e1", SHOT_DBL_MIN, 0.0);
+    e1->add(std::make_shared<LinearTerm>(1.0, x1));
+    e1->add(std::make_shared<LinearTerm>(-2.0, b1));
+    problem->add(e1);
+
+    auto e2 = std::make_shared<LinearConstraint>("e2", SHOT_DBL_MIN, 0.0);
+    e2->add(std::make_shared<LinearTerm>(1.0, x2));
+    e2->add(std::make_shared<LinearTerm>(-2.0, b2));
+    problem->add(e2);
+
+    // x1^2 + x2^2 <= 4
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 4.0);
+    c1->add(
+        std::make_shared<ExpressionSum>(std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x1)),
+            std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(x2))));
+    problem->add(c1);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    // A callback rejects the external points
+    solver->registerCallback<PrimalCandidateCheckContext>(
+        [](PrimalCandidateCheckContext& context)
+        {
+            if(context.getSource() == E_PrimalSolutionSource::ExternalPrimalSolution)
+                context.rejectCandidate();
+        });
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    // The candidates of setting the problem, if any, are after the header
+    auto filename = debugDirectory + "/primal_candidates.csv";
+    size_t numberOfEarlierLines = std::max(ReadCSVFile(filename).size(), size_t(1));
+
+    auto check = [&](VectorDouble point, E_PrimalSolutionSource source)
+    {
+        PrimalSolution solution;
+        solution.point = point;
+        solution.sourceType = source;
+        solution.objValue = -point[0] - point[1] + 5.0 * point[2] + 6.0 * point[3];
+        solution.iterFound = 1;
+        env->primalSolver->checkPrimalSolutionPoint(solution);
+    };
+
+    auto mip = E_PrimalSolutionSource::MIPCallback;
+
+    check({ 0.0, 1.9, 0.0, 1.0 }, mip); // 4.1, the first incumbent
+    check({ 0.0, 1.9, 0.0, 1.0 }, mip); // the same point
+    check({ 0.0, 1.0, 0.0, 1.0 }, mip); // 5, worse than the incumbent
+    check({ 0.0, 2.5, 0.0, 1.0 }, mip); // 4 after projecting x2 to its bound, a new incumbent
+    check({ 0.0, 0.5, 0.0, 1.0 }, mip); // 5.5, worse than the solutions in the full pool
+    check({ 2e-6, 1.9, 1e-6, 1.0 - 1e-6 }, E_PrimalSolutionSource::Rootsearch); // e1 is violated with b1 = 0
+    check({ 1.0, 0.0, 0.0, 0.0 }, mip); // e1 is violated
+    check({ 2.0, 2.0, 1.0, 1.0 }, mip); // c1, a quadratic constraint, is violated
+    env->primalSolver->addPrimalSolutionCandidate(
+        VectorDouble { 0.0, 1.5, 0.0, 1.0 }, E_PrimalSolutionSource::ExternalPrimalSolution, 0);
+
+    auto lines = ReadCSVFile(filename);
+
+    for(size_t i = numberOfEarlierLines; i < lines.size(); i++)
+    {
+        for(size_t j = 0; j < lines[i].size(); j++)
+            std::cout << (j > 0 ? " | " : "  ") << lines[i][j];
+
+        std::cout << '\n';
+    }
+
+    // The outcome, whether the candidate is accepted, the start of the detail and the solution file of each candidate
+    std::vector<std::tuple<std::string, std::string, std::string, std::string>> expected { { "new incumbent", "yes", "",
+                                                                                               "primal_solpt1.txt" },
+        { "duplicate", "yes", "", "" }, { "added to pool", "yes", "incumbent 4.1", "primal_solpt2.txt" },
+        { "new incumbent", "yes", "incumbent 4.1", "primal_solpt3.txt" }, { "pool full", "yes", "incumbent 4", "" },
+        { "integers not snappable", "no", "e1: ", "" }, { "linear constraint violated", "no", "e1: ", "" },
+        { "quadratic constraint violated", "no", "c1: ", "" },
+        { "rejected by callback", "no", "PrimalCandidateCheck", "" } };
+
+    if(lines.size() != numberOfEarlierLines + expected.size())
+    {
+        fail("the file does not have a line per candidate.");
+        return (false);
+    }
+
+    for(size_t i = 0; i < expected.size(); i++)
+    {
+        auto& line = lines[numberOfEarlierLines + i];
+        auto& [outcome, accepted, detail, solutionFile] = expected[i];
+
+        if(line.size() != 12 || line[6] != outcome || line[5] != accepted || line[7].rfind(detail, 0) != 0
+            || line[11] != solutionFile)
+        {
+            fail("candidate " + std::to_string(i + 1) + " is not " + outcome + ".");
+        }
+        else if(!solutionFile.empty() && !fs::filesystem::exists(debugDirectory + "/" + solutionFile))
+            fail("the solution file " + solutionFile + " does not exist.");
+    }
+
+    // The projected point has the objective value at its bound
+    auto& projected = lines[numberOfEarlierLines + 3];
+
+    if(projected.size() == 12 && (projected[4] != "4" || projected[8] != "yes"))
+        fail("the projected candidate does not have the objective value at the bound or is not marked projected.");
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
+// A problem solved in debug mode has a line per primal solution candidate in primal_candidates.csv, the run record
+// summarizes the same candidates, and an NLP call whose solution was given to the primal solver refers to its line
+bool TestPrimalCandidateSummaryOfSolve()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_primal_candidate_summary_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    if(!solver->setProblem("data/tls2.osil"))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto lines = ReadCSVFile(debugDirectory + "/primal_candidates.csv");
+    int numberOfCandidates = static_cast<int>(lines.size()) - 1;
+    int numberOfAcceptedCandidates = 0;
+    int numberOfSavedSolutions = 0;
+
+    for(int i = 1; i <= numberOfCandidates; i++)
+    {
+        auto& line = lines[i];
+
+        if(line.size() != lines[0].size() || line[1] != std::to_string(i))
+        {
+            fail("line " + std::to_string(i) + " does not have its fields or its number.");
+            continue;
+        }
+
+        if(line[5] == "yes")
+            numberOfAcceptedCandidates++;
+
+        if(!line[11].empty())
+        {
+            numberOfSavedSolutions++;
+
+            if(!fs::filesystem::exists(debugDirectory + "/" + line[11]))
+                fail("the solution file " + line[11] + " does not exist.");
+        }
+    }
+
+    std::cout << "  " << numberOfCandidates << " candidates, " << numberOfAcceptedCandidates << " accepted, "
+              << numberOfSavedSolutions << " saved, " << env->solutionStatistics.numberOfFoundPrimalSolutions
+              << " found\n";
+
+    if(numberOfCandidates <= 0 || numberOfSavedSolutions != env->solutionStatistics.numberOfFoundPrimalSolutions)
+        fail("the file does not have a line per candidate with the saved solutions.");
+
+    // Each NLP solution given to the primal solver refers to its candidate, which comes from the NLP solver and has
+    // the same acceptance
+    auto calls = ReadCSVFile(debugDirectory + "/primalnlp_summary.csv");
+    int numberOfReferences = 0;
+
+    for(size_t i = 1; i < calls.size(); i++)
+    {
+        if(calls[i].size() != 20 || calls[i][19].empty())
+            continue;
+
+        numberOfReferences++;
+        int candidate = std::stoi(calls[i][19]);
+
+        if(candidate < 1 || candidate > numberOfCandidates || lines[candidate][3] != "NLP fixed"
+            || lines[candidate][5] != calls[i][18])
+        {
+            fail("NLP call " + calls[i][1] + " does not refer to its candidate.");
+        }
+    }
+
+    if(numberOfReferences == 0)
+        fail("no NLP call refers to a candidate.");
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+        fail("there is no run record.");
+    else
+    {
+        auto candidates = record["runs"].back()["primal_candidates"];
+
+        std::cout << "  Run record: " << candidates.dump() << '\n';
+
+        int numberBySource = 0;
+
+        for(auto& source : candidates["sources"])
+            numberBySource += source.value("candidates", 0);
+
+        if(candidates.value("candidates", 0) != numberOfCandidates
+            || candidates.value("accepted", 0) != numberOfAcceptedCandidates || numberBySource != numberOfCandidates)
+        {
+            fail("the run record does not summarize the candidates.");
+        }
     }
 
     solver.reset();
@@ -7173,6 +7564,21 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the NLP call summary of a solve" << std::endl;
         passed = TestNLPCallSummaryOfSolve();
         std::cout << "Finished test for the NLP call summary of a solve." << std::endl;
+        break;
+    case 70:
+        std::cout << "Starting test for the primal candidate log" << std::endl;
+        passed = TestPrimalCandidateLog();
+        std::cout << "Finished test for the primal candidate log." << std::endl;
+        break;
+    case 71:
+        std::cout << "Starting test for the outcomes of primal candidates" << std::endl;
+        passed = TestPrimalCandidateOutcomes();
+        std::cout << "Finished test for the outcomes of primal candidates." << std::endl;
+        break;
+    case 72:
+        std::cout << "Starting test for the primal candidate summary of a solve" << std::endl;
+        passed = TestPrimalCandidateSummaryOfSolve();
+        std::cout << "Finished test for the primal candidate summary of a solve." << std::endl;
         break;
     default:
         passed = false;

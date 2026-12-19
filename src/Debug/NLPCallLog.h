@@ -62,6 +62,9 @@ struct NLPCall
 
     // Whether the solution was accepted as a primal solution, if it was given to the primal solver
     std::optional<bool> isAccepted;
+
+    // The number of the solution as a candidate in primal_candidates.csv, or 0 if it was not given to the primal solver
+    int primalCandidate = 0;
 };
 
 // The NLP calls of a run, written to primalnlp_summary.csv in the debug directory with one line per call, and

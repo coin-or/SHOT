@@ -189,6 +189,23 @@ enum class E_PrimalSolutionSource
     ExternalPrimalSolution
 };
 
+// What the primal solver did with a solution candidate: the first ones reject it, the others accept it
+enum class E_PrimalCandidateOutcome
+{
+    RejectedByCallback,
+    IntegersNotSnappable,
+    SpecialOrderedSetsViolated,
+    ObjectiveNotFinite,
+    LinearConstraintViolated,
+    QuadraticConstraintViolated,
+    NonlinearConstraintViolated,
+    NewIncumbent,
+    MoreAccurateIncumbent,
+    AddedToPool,
+    Duplicate,
+    PoolFull
+};
+
 enum class E_ProblemConvexity
 {
     NotSet,

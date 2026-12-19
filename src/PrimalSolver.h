@@ -13,6 +13,8 @@
 #include "Enums.h"
 #include "Structs.h"
 
+#include "Debug/PrimalCandidateLog.h"
+
 namespace SHOT
 {
 
@@ -37,7 +39,12 @@ public:
     // Returns whether the last queued candidate was accepted, or false if there were no candidates.
     bool checkPrimalSolutionCandidates();
 
+    // Checks the point and adds it as a primal solution if it fulfills the checks. In debug mode, the candidate is
+    // written to primal_candidates.csv with the reason for rejecting it or what was done with it.
     bool checkPrimalSolutionPoint(PrimalSolution primalSol);
+
+    // The number of the last candidate written to primal_candidates.csv in the run, or 0
+    int getLastCandidateNumber() const { return (lastCandidateNumber); }
 
     void addFixedNLPCandidate(
         VectorDouble pt, E_PrimalNLPSource source, double objVal, int iter, PairIndexValue maxConstrDev);
@@ -65,8 +72,17 @@ public:
 private:
     EnvironmentPtr env;
 
-    // Whether the point fulfills the linear, quadratic and nonlinear constraints to the primal tolerances
-    bool areConstraintsFulfilled(const VectorDouble& point);
+    int lastCandidateNumber = 0;
+
+    // Whether the point fulfills the linear, quadratic and nonlinear constraints to the primal tolerances. Otherwise,
+    // the most violated constraint of the first kind that is not fulfilled is described in violation.
+    bool areConstraintsFulfilled(const VectorDouble& point, std::string& violation);
+
+    // Checks the point as checkPrimalSolutionPoint(primalSol) and gives the outcome in candidate
+    bool checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCandidate& candidate);
+
+    // Adds the candidate to the run record in debug mode
+    void recordCandidate(const PrimalCandidate& candidate);
 
     // Gives the variables eliminated by presolve their values in a point that SHOT has made
     void recoverEliminatedVariables(VectorDouble& point, E_PrimalSolutionSource source) const;
