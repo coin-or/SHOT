@@ -3364,7 +3364,8 @@ bool presolveConditionalProbingTest()
         auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, 0.0);
         auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 4.0);
         auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
-        problem->add(Variables { x, y, w, b });
+        auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, SHOT_DBL_MAX);
+        problem->add(Variables { x, y, w, b, v });
 
         auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
         objective->add(std::make_shared<LinearTerm>(1.0, x));
@@ -3389,6 +3390,12 @@ bool presolveConditionalProbingTest()
         existing->add(std::make_shared<LinearTerm>(-2.0, w));
         existing->add(std::make_shared<LinearTerm>(8.0, b));
         problem->add(existing);
+
+        // v = 0 at b = 0 and v is unbounded at b = 1, which would give a row with a huge coefficient
+        auto unbounded = std::make_shared<QuadraticConstraint>("unbounded", SHOT_DBL_MIN, 0.0);
+        unbounded->add(std::make_shared<LinearTerm>(1.0, v));
+        unbounded->add(std::make_shared<QuadraticTerm>(-1.0, v, b));
+        problem->add(unbounded);
         problem->finalize();
 
         if(!solver->setProblem(problem))
@@ -3404,7 +3411,7 @@ bool presolveConditionalProbingTest()
                 added += step.numberOfAddedConstraints;
         }
 
-        if(added != expected || problem->numericConstraints.size() != 4)
+        if(added != expected || problem->numericConstraints.size() != 5)
         {
             std::cout << "  Probing added " << added << " rows with budget " << budget << ", expected " << expected
                       << ".\n";
@@ -3431,9 +3438,9 @@ bool presolveConditionalProbingTest()
                 continue;
 
             // Both extreme integer points remain feasible. At the fractional point both of the new bounds cut.
-            if(C->calculateFunctionValue(VectorDouble { 0.0, -2.0, 0.0, 0.0 }) > C->valueRHS
-                || C->calculateFunctionValue(VectorDouble { 3.0, 0.0, 4.0, 1.0 }) > C->valueRHS
-                || C->calculateFunctionValue(VectorDouble { 1.8, -1.2, 0.0, 0.5 }) < C->valueRHS + 0.1)
+            if(C->calculateFunctionValue(VectorDouble { 0.0, -2.0, 0.0, 0.0, 0.0 }) > C->valueRHS
+                || C->calculateFunctionValue(VectorDouble { 3.0, 0.0, 4.0, 1.0, 0.0 }) > C->valueRHS
+                || C->calculateFunctionValue(VectorDouble { 1.8, -1.2, 0.0, 0.5, 0.0 }) < C->valueRHS + 0.1)
             {
                 std::cout << "  Invalid or ineffective conditional row: " << C->name << ".\n";
                 return (false);

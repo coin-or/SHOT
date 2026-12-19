@@ -15,6 +15,7 @@
 #include "../Timer.h"
 #include "../Timing.h"
 
+#include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/Problem.h"
 
 #include <algorithm>
@@ -267,15 +268,20 @@ void TaskPresolveProbing::run()
 
     auto collectConditionalBound = [&](const ConditionalSide& side, double atZero, double atOne)
     {
-        if(conditionalRowBudget <= 0 || !std::isfinite(atZero) || !std::isfinite(atOne) || atZero <= SHOT_DBL_MIN
-            || atZero >= SHOT_DBL_MAX || atOne <= SHOT_DBL_MIN || atOne >= SHOT_DBL_MAX)
+        if(conditionalRowBudget <= 0 || !std::isfinite(atZero) || !std::isfinite(atOne))
             return;
 
+        // Huge bounds, e.g., the default bounds of unbounded variables, would give big-M rows that MIP solvers reject
+        // or solve incorrectly
         double scale = std::max({ 1.0, std::abs(atZero), std::abs(atOne) });
         double gap = std::abs(atZero - atOne);
+
+        if(scale >= MIPSolverBase::largeAuxiliaryBound || gap >= MIPSolverBase::largeAuxiliaryBound)
+            return;
+
         double safety = std::max(margin(scale), 4.0 * std::numeric_limits<double>::epsilon() * scale);
 
-        if(!std::isfinite(gap) || gap <= safety)
+        if(gap <= safety)
             return;
 
         if(auto existing = existingBounds.find(side); existing != existingBounds.end()

@@ -1726,7 +1726,9 @@ static bool CheckAuxiliaryVariableValues(
             bool isOriginalConstraint = std::any_of(problem->numericConstraints.begin(),
                 problem->numericConstraints.end(), [&C](auto& O) { return (O->name == C->name); });
 
-            if(isOriginalConstraint)
+            // Rows added by probing are cuts, which the points do not need to fulfill, and not definitions of
+            // auxiliary variables
+            if(isOriginalConstraint || C->name.rfind("presolve_probe_", 0) == 0)
                 continue;
 
             auto value = C->calculateNumericValue(point);
