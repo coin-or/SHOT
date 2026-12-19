@@ -586,6 +586,7 @@ namespace
             total.numberOfAddedConstraints += step.numberOfAddedConstraints;
             total.numberOfTightenedCoefficients += step.numberOfTightenedCoefficients;
             total.numberOfSubstitutedVariables += step.numberOfSubstitutedVariables;
+            total.numberOfReplacedExpressions += step.numberOfReplacedExpressions;
             total.numberOfAddedLinearizations += step.numberOfAddedLinearizations;
             total.numberOfContradictions += step.numberOfContradictions;
 
@@ -698,6 +699,7 @@ void Report::outputPresolveReport(const PresolveProblemSummary& summary, const P
 
         addPresolveChange(changes, total.numberOfFoldedVariables, "variable folded", "variables folded");
         addPresolveChange(changes, total.numberOfSubstitutedVariables, "variable substituted", "variables substituted");
+        addPresolveChange(changes, total.numberOfReplacedExpressions, "expression replaced", "expressions replaced");
         addPresolveChange(changes, total.numberOfRemovedConstraints, "constraint removed", "constraints removed");
         addPresolveChange(
             changes, total.numberOfRemovedConstraintSides, "constraint side removed", "constraint sides removed");
@@ -828,6 +830,10 @@ void Report::outputPresolveDetails(const std::vector<PresolveStep>& steps, bool 
         case E_PresolveStepType::Substitution:
             tightened = "";
             work = fmt::format("{} substituted", S.numberOfSubstitutedVariables);
+            break;
+        case E_PresolveStepType::DefinedExpressions:
+            tightened = "";
+            work = fmt::format("{} replaced", S.numberOfReplacedExpressions);
             break;
         case E_PresolveStepType::Probing:
             work = fmt::format("{} probed", S.numberOfPasses);

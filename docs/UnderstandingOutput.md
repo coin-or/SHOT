@@ -114,7 +114,12 @@ Set `Output.Console.LogLevel=1` for the detailed step table, or
   A **Substitution** row (`Presolve.Substitution`) counts the continuous
   variables defined by a nonlinear equality, e.g., `t = x^2 + y^2`, that were
   replaced by their definition in the other constraints and the objective,
-  together with the removed equality. A **Presolve callback** row shows the
+  together with the removed equality. A **Defined expressions** row
+  (`Presolve.DefinedExpressions`, off by default) counts the occurrences of an expression
+  defined by an equality, e.g., `t = x*y`, that were replaced by its variable
+  in the other constraints and the objective; the equality is kept. Convex
+  constraints and objectives, and quadratic terms in a convex or concave
+  quadratic form, are not changed. A **Presolve callback** row shows the
   actions of a `Presolve` callback: the variables whose bounds it tightened
   and, as **Work**, the constraints and sides it removed and the constraints
   it added.

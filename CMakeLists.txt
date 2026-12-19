@@ -295,6 +295,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveProportionalVariables.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveDefinedExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveOptimalityBasedBoundTighteningRound.h"
@@ -1191,6 +1192,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveMonotonicity.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveSubstitution.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveDefinedExpressions.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveDefinedExpressions.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveCallback.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveStartRound.cpp

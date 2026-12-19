@@ -41,7 +41,11 @@ enum class E_PresolveEditType
                           // objective, and the equality is removed. With the reduction class AllOptima, the side of a
                           // one-sided constraint is c, and x_variableIndex is only in it and in the objective, which
                           // it makes worse when moved away from the side.
-    AddLinearConstraint // the linear constraint lowerBound <= sum of the terms <= upperBound is added
+    AddLinearConstraint, // the linear constraint lowerBound <= sum of the terms <= upperBound is added
+    ReplaceDefinedExpression // the equality coefficient * x_variableIndex + q * h(y) = c, with h a single quadratic,
+                             // monomial or signomial term or a nonlinear expression, defines h(y) = (c - coefficient
+                             // * x_variableIndex) / q, which replaces h(y) where it occurs in the other constraints and
+                             // the objective, and the equality is kept
 };
 
 // What an edit guarantees, and so where its results may be used:
@@ -204,6 +208,18 @@ struct PresolveEdit
         return (edit);
     }
 
+    // The edit finds the occurrences of the expression of the definition itself, and replaces them in the functions
+    // that are not convex, except quadratic terms in a convex or concave quadratic form, so that no convex structure
+    // is lost
+    static PresolveEdit replaceDefinedExpression(int variableIndex, NumericConstraintPtr definingConstraint)
+    {
+        PresolveEdit edit;
+        edit.type = E_PresolveEditType::ReplaceDefinedExpression;
+        edit.constraint = std::move(definingConstraint);
+        edit.variableIndex = variableIndex;
+        return (edit);
+    }
+
     // The defining constraint is removed only if the substitution is applied
     static PresolveEdit substituteVariable(int variableIndex, int representativeIndex, double factor, double offset,
         NumericConstraintPtr definingConstraint = nullptr)
@@ -256,6 +272,9 @@ struct PresolveEditResult
     int numberOfChangedCoefficients = 0;
     int numberOfSubstitutedVariables = 0;
     int numberOfAddedConstraints = 0;
+
+    // The occurrences of defined expressions replaced by their variables
+    int numberOfReplacedExpressions = 0;
 
     // The fixed variables whose nonlinear terms were folded, and the functions changed by it
     int numberOfFoldedVariables = 0;
