@@ -2648,18 +2648,18 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
 
             auto& terms = std::dynamic_pointer_cast<LinearConstraint>(constraint)->linearTerms;
 
-            std::function<Interval(size_t)> termBound = nullptr;
+            std::function<Interval(size_t)> getTermBound = nullptr;
 
             if(!quadraticGroups.empty())
             {
-                termBound = [&](size_t i)
+                getTermBound = [&](size_t i)
                 {
                     return (linearTermGroups[i] < 0 ? terms[i]->getBounds()
                                                     : getGroupBound(quadraticGroups[linearTermGroups[i]]));
                 };
             }
 
-            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, termBound);
+            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, getTermBound);
 
             for(size_t i = 0; i < terms.size(); i++)
             {
@@ -2717,18 +2717,18 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
 
             auto& terms = std::dynamic_pointer_cast<QuadraticConstraint>(constraint)->quadraticTerms;
 
-            std::function<Interval(size_t)> termBound = nullptr;
+            std::function<Interval(size_t)> getTermBound = nullptr;
 
             if(!quadraticGroups.empty())
             {
-                termBound = [&](size_t j)
+                getTermBound = [&](size_t j)
                 {
                     return (quadraticTermGroups[j] < 0 ? terms[j]->getBounds()
                                                        : getGroupBound(quadraticGroups[quadraticTermGroups[j]]));
                 };
             }
 
-            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, termBound);
+            OtherTermsBounds otherTermsBounds(terms, otherTermsBound, getTermBound);
 
             for(size_t i = 0; i < terms.size(); i++)
             {
