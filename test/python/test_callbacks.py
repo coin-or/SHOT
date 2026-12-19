@@ -282,6 +282,8 @@ class TestContextClasses:
             "primalBound",
             "relativeGap",
             "absoluteGap",
+            "primalDualIntegral",
+            "averagePrimalDualGap",
             "solutionStatistics",
             "originalProblem",
             "presolvedProblem",
@@ -623,6 +625,30 @@ class TestContextLifetime:
         # What was copied out of the context is still usable
         assert len(points[0]) == 7
         assert all(isinstance(v, float) for v in points[0])
+
+
+class TestPrimalDualIntegralInCallbacks:
+    """The primal-dual integral so far is in every context, and grows with the solution time."""
+
+    def test_integral_in_bounds_updated(self, solver, env):
+        import SHOTpy
+
+        values = []
+
+        def callback(ctx):
+            values.append((ctx.elapsedTime, ctx.primalDualIntegral, ctx.averagePrimalDualGap))
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        solver.setProblem(build_ex1223b(env))
+        solver.registerCallback(SHOTpy.CallbackLocation.BoundsUpdated, callback)
+        solver.solveProblem()
+
+        assert values, "Callback was never called"
+        integrals = [integral for _, integral, _ in values]
+        assert integrals == sorted(integrals)
+        assert all(0.0 <= integral <= elapsed + 1e-9 for elapsed, integral, _ in values)
+        assert all(0.0 <= average <= 1.0 for _, _, average in values)
+        assert solver.getPrimalDualIntegral() >= integrals[-1]
 
 
 class TestNewPrimalSolutionCallback:

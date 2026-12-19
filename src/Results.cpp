@@ -1933,12 +1933,16 @@ double Results::getPrimalDualIntegral() { return (boundHistory.getPrimalDualInte
 
 double Results::getAveragePrimalDualGap()
 {
+    // The time is read once, since the integral and the time would otherwise be at different times while the solution
+    // process runs
     double integralTime = getPrimalDualIntegralTime();
 
     if(integralTime <= 0.0)
         return (boundHistory.getCurrentGap());
 
-    return (getPrimalDualIntegral() / integralTime);
+    // The gap is at most 1, but the integral is a sum over the intervals between the bounds, which can exceed the time
+    // by rounding
+    return (std::min(1.0, boundHistory.getPrimalDualIntegral(integralTime) / integralTime));
 }
 
 std::string Results::getBoundHistoryCSV()

@@ -33,7 +33,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ([#439]).
 - `getPrimalDualIntegral()`, `getAveragePrimalDualGap()` and
   `getBoundHistory()` of `Solver`, in C++ and SHOTpy, give the primal-dual
-  integral and the bounds at each time they changed.
+  integral and the bounds at each time they changed. Callback contexts give
+  the integral so far (`primalDualIntegral` and `averagePrimalDualGap` in
+  SHOTpy).
 - `Output.BoundHistory.Path=<file>` writes the bounds at each time they
   changed, with the primal-dual gap and integral, as a CSV file; debug runs
   write it to `bounds.csv`.

@@ -134,6 +134,12 @@ public:
     /// The absolute gap between the current dual bound and the primal bound
     double getAbsoluteGap() const;
 
+    /// The integral of the gap between the primal and the global dual bound over the solution time so far, in seconds
+    double getPrimalDualIntegral() const;
+
+    /// The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]
+    double getAveragePrimalDualGap() const;
+
     /// A copy of the statistics of the solution process
     SolutionStatistics getSolutionStatistics() const;
 
@@ -209,6 +215,8 @@ private:
     double primalBound;
     double relativeGap;
     double absoluteGap;
+    double primalDualIntegral = 0.0;
+    double averagePrimalDualGap = 1.0;
     bool primalSolutionAvailable = false;
     bool terminationPending = false;
     bool finalizing = false;

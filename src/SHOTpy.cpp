@@ -3972,6 +3972,11 @@ PYBIND11_MODULE(SHOTpy, m)
             "The relative gap between the current dual bound and the primal bound")
         .def_property_readonly("absoluteGap", &CallbackContext::getAbsoluteGap,
             "The absolute gap between the current dual bound and the primal bound")
+        .def_property_readonly("primalDualIntegral", &CallbackContext::getPrimalDualIntegral,
+            "The integral of the gap between the primal and the global dual bound over the solution time so far,\n"
+            "in seconds")
+        .def_property_readonly("averagePrimalDualGap", &CallbackContext::getAveragePrimalDualGap,
+            "The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]")
         .def_property_readonly("solutionStatistics", &CallbackContext::getSolutionStatistics,
             "A copy of the statistics of the solution process")
         .def_property_readonly(
