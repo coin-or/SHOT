@@ -34,6 +34,7 @@ TaskCreateMIPProblem::~TaskCreateMIPProblem() = default;
 
 void TaskCreateMIPProblem::run()
 {
+    env->output->outputPhase("Build MIP model");
     env->output->outputDebug(" Creating MIP problem");
 
     if(!createProblem(this->MIPSolver, this->sourceProblem))

@@ -26,6 +26,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- `--evaluate-point=<file>` reports objective values and violations for a named
+  text or OSrL point in the original and reformulated models.
+- Debug runs write flushed phase markers to `phases.log`.
+  `Output.Debug.FlushLog` flushes the regular log after each message.
+- `Output.Debug.RotateDirectory=true` archives the entire existing debug
+  directory and creates a fresh directory at the requested path.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a

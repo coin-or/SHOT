@@ -50,6 +50,9 @@ bool TaskHandler::getNextTask(TaskPtr& task)
 
     task = (nextTask->second);
 
+    if(env->output->isPhaseLogActive())
+        env->output->outputPhase("Task " + nextTask->first);
+
     // The solution is finalized from the FinalizeSolution task until SHOT terminates, unless a final reduction cut in
     // it returns to the main loop
     finalizing = (nextTask->first == "FinalizeSolution" || (finalizing && nextTask->first == "Terminate"));

@@ -936,6 +936,11 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Output.Debug.Enable", false, "Use debug functionality");
 
+    env->settings->createSetting(
+        "Output.Debug.RotateDirectory", false, "Rename an existing debug directory before starting a new run");
+
+    env->settings->createSetting("Output.Debug.FlushLog", false, "Flush the log after every line");
+
     env->settings->createSetting("Output.Debug.Path", empty, "The folder where to save the debug information", false);
 
     env->settings->createSetting(

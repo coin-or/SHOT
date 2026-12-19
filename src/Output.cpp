@@ -39,6 +39,40 @@ bool Output::isDebugActive() const { return (logger->should_log(spdlog::level::d
 
 void Output::flush() { logger->flush(); }
 
+void Output::setFlushLog(bool enable)
+{
+    flushLog = enable;
+    logger->flush_on(flushLog ? spdlog::level::trace : spdlog::level::warn);
+}
+
+void Output::setPhaseLog(const std::string& filename)
+{
+    phaseLogger.reset();
+
+    if(filename.empty())
+        return;
+
+    try
+    {
+        auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename, true);
+        phaseLogger = std::make_shared<spdlog::logger>("phases", sink);
+        phaseLogger->set_pattern("%v");
+        phaseLogger->flush_on(spdlog::level::info);
+    }
+    catch(const spdlog::spdlog_ex& e)
+    {
+        outputWarning(fmt::format(" Could not open phase log: {}", e.what()));
+    }
+}
+
+bool Output::isPhaseLogActive() const { return (phaseLogger != nullptr); }
+
+void Output::outputPhase(std::string_view phase)
+{
+    if(phaseLogger)
+        phaseLogger->info("{}", phase);
+}
+
 Output::Output()
 {
 
@@ -192,6 +226,7 @@ void Output::setConsoleSink(std::shared_ptr<spdlog::sinks::sink> newSink)
 
 void Output::setFileSink(std::string filename)
 {
+    logFile = filename;
     fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(filename, true);
     fileSink->set_pattern("%v");
     fileSink->set_level(consoleSink->level());
@@ -200,7 +235,7 @@ void Output::setFileSink(std::string filename)
     logger = std::make_shared<spdlog::logger>("multi_sink", sinks.begin(), sinks.end());
 
     logger->set_pattern("%v");
-    logger->flush_on(spdlog::level::warn);
+    setFlushLog(flushLog);
 }
 
 int OutputStream::overflow(int c)

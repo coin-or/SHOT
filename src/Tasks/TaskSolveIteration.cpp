@@ -230,6 +230,9 @@ void TaskSolveIteration::run()
 
         env->dualSolver->MIPSolver->setTimeLimit(timeLeft);
 
+        if(env->output->isPhaseLogActive())
+            env->output->outputPhase(fmt::format("Solve dual problem in iteration {}", currIter->iterationNumber));
+
         env->timing->startTimer(solverTimer);
         auto status = env->dualSolver->MIPSolver->solveProblem();
         env->timing->stopTimer(solverTimer);

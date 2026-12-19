@@ -636,6 +636,7 @@ void Problem::updateProperties()
     env->output->outputTrace("Updating variables");
     updateVariables();
     env->output->outputTrace("Updating convexity");
+    env->output->outputPhase("Detect model convexity");
     updateConvexity();
 
     properties.numberOfVariables = static_cast<int>(allVariables.size());
@@ -971,6 +972,7 @@ void Problem::finalize()
     bool extractQuadraticTerms = (env->settings->getSetting<int>("Model.Reformulation.Quadratics.ExtractStrategy")
         >= static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractTermsToSame));
 
+    env->output->outputPhase("Simplify model expressions");
     simplifyNonlinearExpressions(
         shared_from_this(), extractMonomialTerms, extractSignomialTerms, extractQuadraticTerms);
 

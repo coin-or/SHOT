@@ -31,6 +31,9 @@ void TaskPresolveOptimalityBasedBoundTighteningRound::run()
 {
     record->OBBTRound++;
 
+    if(env->output->isPhaseLogActive())
+        env->output->outputPhase(fmt::format("Optimality-based bound tightening round {}", record->OBBTRound));
+
     TaskPerformOptimalityBasedBoundTightening taskPerformOBBT(env, record->problem, record->startingPoint);
     taskPerformOBBT.round = record->OBBTRound;
     taskPerformOBBT.timeOfEarlierRounds = record->OBBTTime;
