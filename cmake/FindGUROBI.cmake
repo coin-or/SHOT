@@ -19,6 +19,13 @@ file(
     "C:\\gurobi*\\win64"
 )
 
+# The newest of several installed versions is found first, e.g., gurobi1301 before gurobi1003 and gurobi952
+list(
+    SORT GUROBI_SEARCH_PATHS
+    COMPARE NATURAL
+    ORDER DESCENDING
+)
+
 # If GUROBI_DIR is explicitly set, prioritize it
 if(GUROBI_DIR)
     find_path(
