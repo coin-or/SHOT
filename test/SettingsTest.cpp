@@ -381,13 +381,14 @@ bool TestSolverWrapperPriorityRouting()
 
 bool TestUserOverridesConvexityRecommendation()
 {
-    bool passed = true;
     std::cout << "Starting user-override-of-convexity-recommendation test:" << std::endl;
 
 #ifndef HAS_AMPL
     std::cout << "  SKIP: AMPL (.nl) support not compiled in." << std::endl;
     return true;
 #else
+    bool passed = true;
+
     std::unique_ptr<Solver> solver = createTestSolver();
     auto env = solver->getEnvironment();
 
@@ -642,13 +643,14 @@ bool TestConditionalValueRegistration()
 // not for a problem that the reformulation makes convex or with Strategy.UseRecommendedSettings = false
 bool TestRecommendedSettingsForProblems()
 {
-    bool passed = true;
     std::cout << "Starting recommended settings test:" << std::endl;
 
 #ifndef HAS_AMPL
     std::cout << "  SKIP: AMPL (.nl) support not compiled in." << std::endl;
     return true;
 #else
+    bool passed = true;
+
     auto readProblem = [&](const std::string& problemFile, bool useRecommendedSettings)
     {
         auto solver = createTestSolver();
