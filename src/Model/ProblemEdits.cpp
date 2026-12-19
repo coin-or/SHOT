@@ -2013,10 +2013,11 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             nonlinearConstraints.end());
     }
 
-    // A constraint whose quadratic, monomial and signomial terms have all been folded is linear, and is replaced by a
-    // linear constraint, as the lists of constraints of each kind assume. One with a nonlinear expression is converted
-    // when the expressions are simplified below.
-    if(result.numberOfFoldedVariables > 0)
+    // A constraint without quadratic, monomial and signomial terms is linear, and is replaced by a linear constraint,
+    // as the lists of constraints of each kind assume. The terms can be removed by folding, and by a substitution whose
+    // terms cancel those of the representative, e.g., x * z - y * z with x = y. One with a nonlinear expression is
+    // converted when the expressions are simplified below.
+    if(result.numberOfFoldedVariables > 0 || result.numberOfSubstitutedVariables > 0)
         convertConstraintsWithoutNonlinearTerms();
 
     // The same update as when the problem was finalized. The expressions are only simplified if they have changed,
