@@ -434,6 +434,8 @@ other GAMS solvers do with their `solvetrace` option: a line at the start, at
 each change of the primal bound, every
 `Output.SolveTrace.TimeFrequency` seconds (5 by default) and at the end, e.g.,
 for PAVER, which computes the primal, dual and primal-dual integrals from it.
+The bounds are written to full precision, as in the CSV file, so that each
+change of the primal bound has its own value.
 In GAMS, set the two settings in the options file `shot.opt`.
 
 Counts distinguish dual solves, interior-point LPs, fixed-integer NLPs, and

@@ -8473,6 +8473,55 @@ bool TestSolveTrace()
         }
     }
 
+    // Primal bounds that differ only after the tenth significant digit, e.g., when a solution with the same objective
+    // value up to rounding replaces another one, give incumbent lines with different values that read back exactly
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        auto& history = env->results->boundHistory;
+
+        VectorDouble primalBounds = { 1234567.4865412531, 1234567.4865535652, 1234567.4865412531 };
+        double dualBound = 1234569.9421678329;
+
+        history.clear();
+        history.record(1.0, SHOT_DBL_MAX, SHOT_DBL_MIN, SHOT_DBL_MIN, 0);
+
+        for(size_t i = 0; i < primalBounds.size(); i++)
+            history.record(2.0 + i, primalBounds[i], dualBound, dualBound, 1);
+
+        history.finish(10.0);
+
+        std::stringstream trace(env->results->getSolveTrace("solve_trace_test.trc", 0.0));
+        std::string line;
+        size_t incumbentLines = 0;
+
+        while(std::getline(trace, line))
+        {
+            VectorString fields;
+            std::stringstream stream(line);
+            std::string field;
+
+            while(std::getline(stream, field, ','))
+                fields.push_back(field.substr(field.find_first_not_of(' ')));
+
+            if(fields.size() != 6 || fields[1] != "I")
+                continue;
+
+            if(incumbentLines < primalBounds.size())
+            {
+                expect(std::stod(fields[4]) == primalBounds[incumbentLines] && std::stod(fields[5]) == dualBound,
+                    fmt::format("the incumbent line {} does not have the bounds {} and {}", line,
+                        primalBounds[incumbentLines], dualBound));
+            }
+
+            incumbentLines++;
+        }
+
+        expect(incumbentLines == primalBounds.size(),
+            fmt::format("the solve trace has {} incumbent lines for {} close primal bounds", incumbentLines,
+                primalBounds.size()));
+    }
+
     return passed;
 }
 
