@@ -131,7 +131,13 @@ optimum SHOT keeps, and every violation after such an edit has excluded the
 reference, since the bounds and constraints that follow can depend on it. An
 edit that keeps every feasible point (`equivalent`) that excludes a reference
 no such edit has excluded is a violation, also in a problem with dual
-reductions. With `Output.Debug.StopOnReferenceViolation=true`, the first
+reductions. With `Output.Debug.ReferenceSolutionIsOptimal=true`, the reference
+is an optimal solution, so that an `all optima` edit that excludes it is a
+violation too, while `one optimum` and `cutoff` edits stay suspicious. When
+SHOT terminates, a primal bound better than the reference by more than the
+objective gap shows that the reference is not optimal: SHOT warns that the
+violations of the `all optima` edits may be correct. With
+`Output.Debug.StopOnReferenceViolation=true`, the first
 violation that is not suspicious stops SHOT with an error that names the stage
 and the reason, e.g., for the test runner or `git bisect`. A variable that
 presolve has substituted keeps its value in the reference, so the
@@ -330,11 +336,15 @@ written.
     smallest absolute coefficient;
   - `reference_solution`: the checks of `Output.Debug.ReferenceSolution` (see
     [Check a known solution](#check-a-known-solution)): the file, its status
-    (`valid`, `invalid` or `unreadable`) and objective value, whether it was
-    lifted to the reformulated problem, the error if a violation stopped SHOT,
-    and for each stage the checks, the violations, the suspicious violations,
-    the skipped checks, the largest violation and the first one; `null`
-    without a reference;
+    (`valid`, `invalid` or `unreadable`) and objective value, whether it is
+    given as optimal (`optimal`) and why the primal bound shows that it is not
+    (`optimality_disproof`), whether it was lifted to the reformulated
+    problem, the error if a violation stopped SHOT, and for each stage the
+    checks, the violations, the suspicious violations, the skipped checks, the
+    largest violation, the first one, and the reduction class of the presolve
+    edit behind it (`first_violation_class`, e.g., `equivalent`; for a
+    violation that no single edit of a presolve step made, the weakest class
+    of the step's edits); `null` without a reference;
   - `timers`: the time of every timer of the solution report, in seconds;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.

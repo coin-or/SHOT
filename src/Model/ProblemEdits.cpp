@@ -1156,25 +1156,26 @@ namespace
 
 } // namespace
 
-std::string describePresolveEditCause(const PresolveEdit& edit)
+std::string getPresolveReductionClassName(E_PresolveReductionClass reductionClass)
 {
-    std::string reductionClass;
-
-    switch(edit.reductionClass)
+    switch(reductionClass)
     {
     case E_PresolveReductionClass::Equivalent:
-        reductionClass = "equivalent";
-        break;
+        return ("equivalent");
     case E_PresolveReductionClass::AllOptima:
-        reductionClass = "all optima";
-        break;
+        return ("all optima");
     case E_PresolveReductionClass::OneOptimum:
-        reductionClass = "one optimum";
-        break;
+        return ("one optimum");
     case E_PresolveReductionClass::Cutoff:
-        reductionClass = "cutoff";
-        break;
+        return ("cutoff");
     }
+
+    return ("");
+}
+
+std::string describePresolveEditCause(const PresolveEdit& edit)
+{
+    auto reductionClass = getPresolveReductionClassName(edit.reductionClass);
 
     return (edit.reason.empty() ? reductionClass : edit.reason + " (" + reductionClass + ")");
 }
