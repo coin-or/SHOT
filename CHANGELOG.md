@@ -46,7 +46,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   reference, and with a reference of the dual bound (`ReferenceDualBound`) the
   dual integral. They are in the report, the OSrL file, `bounds.csv`, the run
   record, the API and the callback contexts, and SHOT warns when a bound
-  passes a reference.
+  passes a reference ([#470]).
 - Callback contexts give the solution time that the primal-dual integral so
   far is over (`getPrimalDualIntegralTime()`, `primalDualIntegralTime` in
   SHOTpy), read once with the integral and the average gap ([#459]).
@@ -1200,6 +1200,7 @@ Changes since SHOT 1.1.
 [#467]: https://github.com/coin-or/SHOT/pull/467
 [#468]: https://github.com/coin-or/SHOT/pull/468
 [#469]: https://github.com/coin-or/SHOT/pull/469
+[#470]: https://github.com/coin-or/SHOT/pull/470
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
