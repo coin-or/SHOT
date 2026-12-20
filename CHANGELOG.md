@@ -41,7 +41,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   write it to `bounds.csv` ([#444]).
 - Callback contexts give the solution time that the primal-dual integral so
   far is over (`getPrimalDualIntegralTime()`, `primalDualIntegralTime` in
-  SHOTpy), read once with the integral and the average gap.
+  SHOTpy), read once with the integral and the average gap ([#459]).
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
@@ -1134,6 +1134,7 @@ Changes since SHOT 1.1.
 [#455]: https://github.com/coin-or/SHOT/pull/455
 [#457]: https://github.com/coin-or/SHOT/pull/457
 [#458]: https://github.com/coin-or/SHOT/pull/458
+[#459]: https://github.com/coin-or/SHOT/pull/459
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
