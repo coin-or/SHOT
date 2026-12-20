@@ -702,21 +702,13 @@ public:
     // The convexity and the rule beyond the composition rules that gave it, or an empty rule
     inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
+        // The terms of the argument: those of a sum, or the argument itself, e.g., a single square
         NonlinearExpressions children;
-        auto isValid = true;
 
-        if(std::dynamic_pointer_cast<ExpressionUnary>(child) != nullptr)
-        {
-            children.add(std::static_pointer_cast<ExpressionUnary>(child)->child);
-        }
-        else if(child->getType() == E_NonlinearExpressionTypes::Sum)
-        {
+        if(child->getType() == E_NonlinearExpressionTypes::Sum)
             children = std::dynamic_pointer_cast<ExpressionGeneral>(child)->children;
-        }
         else
-        {
-            isValid = false;
-        }
+            children.add(child);
 
         // A term counts as a (Euclidean-norm-compatible) square if it is either a bare Square(affine), or a
         // Product of a non-negative Constant and a Square(affine) -- e.g. GAMS's "0.5*sqr(...)" parses as
@@ -748,14 +740,23 @@ public:
             return false;
         };
 
+        // A nonnegative constant is the square of its square root, e.g., sqrt(x^2 + 1), and at least one term is a
+        // square
+        auto isValid = false;
+
         for(auto& C : children)
         {
+            if(C->getType() == E_NonlinearExpressionTypes::Constant && C->getBounds().l() >= 0)
+                continue;
+
             if(!(isNonnegativelyScaledSquare(C) && C->getBounds().l() >= 0
                    && (C->getConvexity() == E_Convexity::Convex)))
             {
                 isValid = false;
                 break;
             }
+
+            isValid = true;
         }
 
         if(isValid)
@@ -1076,6 +1077,10 @@ public:
 
         auto cosBounds = cos(childBounds);
 
+        // sin is concave where it is nonnegative and convex where it is nonpositive, and increasing where cos is
+        // nonnegative and decreasing where it is nonpositive on the whole interval. A concave function that is
+        // increasing (decreasing) of a concave (convex) function is concave, and a convex function that is increasing
+        // (decreasing) of a convex (concave) function is convex.
         if(sinBounds.l() >= 0)
         {
             if(childConvexity == E_Convexity::Linear)
@@ -1084,7 +1089,7 @@ public:
             if(childConvexity == E_Convexity::Convex && cosBounds.u() <= 0)
                 return E_Convexity::Concave;
 
-            if(childConvexity == E_Convexity::Concave && cosBounds.u() >= 0)
+            if(childConvexity == E_Convexity::Concave && cosBounds.l() >= 0)
                 return E_Convexity::Concave;
         }
         else if(sinBounds.u() <= 0)
@@ -1095,7 +1100,7 @@ public:
             if(childConvexity == E_Convexity::Concave && cosBounds.u() <= 0)
                 return E_Convexity::Convex;
 
-            if(childConvexity == E_Convexity::Convex && cosBounds.u() >= 0)
+            if(childConvexity == E_Convexity::Convex && cosBounds.l() >= 0)
                 return E_Convexity::Convex;
         }
 
@@ -1176,15 +1181,17 @@ public:
 
         auto sinBounds = sin(childBounds);
 
+        // cos is concave where it is nonnegative and convex where it is nonpositive, and increasing where sin is
+        // nonpositive and decreasing where it is nonnegative on the whole interval, with the composition rules of sin
         if(cosBounds.l() >= 0)
         {
             if(childConvexity == E_Convexity::Linear)
                 return E_Convexity::Concave;
 
-            if(childConvexity == E_Convexity::Convex && sinBounds.u() <= 0)
+            if(childConvexity == E_Convexity::Concave && sinBounds.u() <= 0)
                 return E_Convexity::Concave;
 
-            if(childConvexity == E_Convexity::Concave && sinBounds.u() >= 0)
+            if(childConvexity == E_Convexity::Convex && sinBounds.l() >= 0)
                 return E_Convexity::Concave;
         }
         else if(cosBounds.u() <= 0)
@@ -1192,10 +1199,10 @@ public:
             if(childConvexity == E_Convexity::Linear)
                 return E_Convexity::Convex;
 
-            if(childConvexity == E_Convexity::Concave && sinBounds.u() <= 0)
+            if(childConvexity == E_Convexity::Convex && sinBounds.u() <= 0)
                 return E_Convexity::Convex;
 
-            if(childConvexity == E_Convexity::Convex && sinBounds.u() >= 0)
+            if(childConvexity == E_Convexity::Concave && sinBounds.l() >= 0)
                 return E_Convexity::Convex;
         }
 
@@ -1282,17 +1289,22 @@ public:
         if(2.0 * (childBounds.u() - childBounds.l()) > M_PI)
             return E_Convexity::Unknown;
 
+        // The interval is inside one branch (k * pi - pi / 2, k * pi + pi / 2) of tan, without a pole at an end
+        double branch = std::floor((childBounds.l() + M_PI / 2.0) / M_PI);
+
+        if(childBounds.l() <= branch * M_PI - M_PI / 2.0 || childBounds.u() >= branch * M_PI + M_PI / 2.0)
+            return E_Convexity::Unknown;
+
         auto tanBounds = intervalTan(childBounds);
 
         if(tanBounds.l() * tanBounds.u() < 0)
             return E_Convexity::Unknown;
 
-        if(tanBounds.l() >= 0 && childConvexity == E_Convexity::Convex)
-
+        // tan is increasing, convex where it is nonnegative and concave where it is nonpositive
+        if(tanBounds.l() >= 0 && (childConvexity == E_Convexity::Convex || childConvexity == E_Convexity::Linear))
             return E_Convexity::Convex;
 
-        if(tanBounds.u() <= 0 && childConvexity == E_Convexity::Concave)
-
+        if(tanBounds.u() <= 0 && (childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear))
             return E_Convexity::Concave;
 
         return E_Convexity::Unknown;
@@ -1346,10 +1358,13 @@ public:
         auto childConvexity = child->getConvexity();
         auto childBounds = child->getBounds();
 
-        if(childConvexity == E_Convexity::Concave && childBounds.l() >= -1.0 && childBounds.u() <= 0.0)
+        // arcsin is increasing, concave on [-1, 0] and convex on [0, 1]
+        if((childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear) && childBounds.l() >= -1.0
+            && childBounds.u() <= 0.0)
             return E_Convexity::Concave;
 
-        if(childConvexity == E_Convexity::Convex && childBounds.l() >= 0.0 && childBounds.u() <= 1.0)
+        if((childConvexity == E_Convexity::Convex || childConvexity == E_Convexity::Linear) && childBounds.l() >= 0.0
+            && childBounds.u() <= 1.0)
             return E_Convexity::Convex;
 
         return E_Convexity::Unknown;
@@ -1403,10 +1418,14 @@ public:
         auto childConvexity = child->getConvexity();
         auto childBounds = child->getBounds();
 
-        if(childConvexity == E_Convexity::Convex && childBounds.l() >= -1.0 && childBounds.u() <= 0.0)
+        // arccos is decreasing, convex on [-1, 0] and concave on [0, 1], so it is convex of a concave function and
+        // concave of a convex function
+        if((childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear) && childBounds.l() >= -1.0
+            && childBounds.u() <= 0.0)
             return E_Convexity::Convex;
 
-        if(childConvexity == E_Convexity::Concave && childBounds.l() >= 0.0 && childBounds.u() <= 1.0)
+        if((childConvexity == E_Convexity::Convex || childConvexity == E_Convexity::Linear) && childBounds.l() >= 0.0
+            && childBounds.u() <= 1.0)
             return E_Convexity::Concave;
 
         return E_Convexity::Unknown;
