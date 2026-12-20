@@ -126,6 +126,9 @@ private:
     void write(const EnvironmentPtr& env);
 };
 
+// The name of the transformation that introduces auxiliary variables of the type, as in the solution report
+DllExport std::string getAuxiliaryVariableTransformationName(E_AuxiliaryVariableType type);
+
 // The log of the bound changes of the environment, or nothing if it has no run record
 inline std::shared_ptr<BoundChangeLog> getBoundChangeLog(const EnvironmentPtr& env)
 {

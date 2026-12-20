@@ -1418,12 +1418,7 @@ void Problem::recordBoundChange(const Variable& variable, double oldLowerBound, 
     if(!reference || !reference->isActive() || boundChangeLog->isTemporary())
         return;
 
-    // After presolve has given a problem bounds that only hold for some optimal solutions, its later bounds can follow
-    // from them, and the presolved problem passes them on to the reformulated and original problems
-    bool holdsForSomeOptima
-        = hasNonGlobalBounds() || (env->presolvedProblem && env->presolvedProblem->hasNonGlobalBounds());
-
-    reference->checkBoundChange(env, change, variable.getIndex(), holdsForSomeOptima, boundChangeLog->getStage(),
+    reference->checkBoundChange(env, change, variable.getIndex(), boundChangeLog->getStage(),
         boundChangeLog->getTechnique(), boundChangeLog->getCause());
 }
 

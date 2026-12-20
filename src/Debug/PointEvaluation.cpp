@@ -271,10 +271,12 @@ PointEvaluation evaluatePoint(const ProblemPtr& problem, const VectorDouble& poi
 std::optional<VectorDouble> liftPointToReformulatedProblem(
     const EnvironmentPtr& env, const VectorDouble& originalPoint, std::string& reason, VectorString& notes)
 {
-    if(!env->presolvedProblem || !env->reformulatedProblem || env->presolvedProblem->hasEliminatedVariables()
+    // A variable that presolve has eliminated keeps its index as an unused variable, and every substitution follows
+    // from an equality that a feasible point fulfills, so the point is also one of the presolved problem
+    if(!env->presolvedProblem || !env->reformulatedProblem
         || env->presolvedProblem->allVariables.size() != originalPoint.size())
     {
-        reason = "no forward mapping after presolve substitutions";
+        reason = "the presolved problem has other variables";
         return (std::nullopt);
     }
 
