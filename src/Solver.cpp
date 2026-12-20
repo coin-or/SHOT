@@ -1202,6 +1202,7 @@ bool Solver::solveProblem()
     // primal-dual integral ends here
     env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
     writeBoundHistory();
+    writeSolveTrace();
 
     this->finalizeSolution();
 
@@ -1253,6 +1254,20 @@ void Solver::writeBoundHistory()
         if(!Utilities::writeStringToFile(F, csv))
             env->output->outputWarning(fmt::format(" Could not write the bound history to {}.", F));
     }
+}
+
+void Solver::writeSolveTrace()
+{
+    auto path = env->settings->getSetting<std::string>("Output.SolveTrace.Path");
+
+    if(path.empty())
+        return;
+
+    std::string trace
+        = env->results->getSolveTrace(path, env->settings->getSetting<double>("Output.SolveTrace.TimeFrequency"));
+
+    if(!Utilities::writeStringToFile(path, trace))
+        env->output->outputWarning(fmt::format(" Could not write the solve trace to {}.", path));
 }
 
 void Solver::finalizeSolution()

@@ -1989,7 +1989,11 @@ double MIPSolverHighs::getDualObjectiveValue()
 
 void MIPSolverHighs::checkParameters() { }
 
-int MIPSolverHighs::getNumberOfExploredNodes() { return (static_cast<int>(highsInstance.getInfo().mip_node_count)); }
+int MIPSolverHighs::getNumberOfExploredNodes()
+{
+    // HiGHS gives -1 when no MIP problem has been solved, e.g., for an LP problem
+    return (std::max(0, static_cast<int>(highsInstance.getInfo().mip_node_count)));
+}
 
 int MIPSolverHighs::getNumberOfThreads() { return (getNumberOfThreadsSetting()); }
 

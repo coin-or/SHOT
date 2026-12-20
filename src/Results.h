@@ -105,6 +105,11 @@ public:
     // on, and the integral the one up to it.
     std::string getBoundHistoryCSV();
 
+    // The bound history in the format of a GAMS solve trace file with the given name: a line at the start (S), at
+    // each change of the primal bound (I), every timeFrequency seconds (T, none if 0) and at the end (E), with the
+    // number of explored nodes, the time, the primal and the global dual bound, or na for a missing bound
+    std::string getSolveTrace(const std::string& fileName, double timeFrequency);
+
     void createIteration();
     IterationPtr getCurrentIteration();
     IterationPtr getPreviousIteration();
