@@ -488,6 +488,10 @@ void GurobiCallbackSingleTree::callback()
                         env->dualSolver->addGeneratedIntegerCut(IC);
                         addedIntegerCuts++;
                     }
+                    else
+                    {
+                        env->dualSolver->recordIntegerCut(IC, "not created");
+                    }
                 }
 
                 if(addedIntegerCuts > 0)
@@ -516,17 +520,28 @@ void GurobiCallbackSingleTree::callback()
 
 bool GurobiCallbackSingleTree::createHyperplane(HyperplanePtr hyperplane)
 {
+    auto mainMIPSolver = std::dynamic_pointer_cast<MIPSolverBase>(env->dualSolver->MIPSolver);
+    std::optional<std::pair<std::map<int, double>, double>> optionalHyperplanes;
+
+    // Writes the cut to the cut log in the debug mode
+    auto recordCut = [&](const std::string& name, const std::string& status)
+    {
+        if(mainMIPSolver)
+            mainMIPSolver->recordCut(hyperplane, optionalHyperplanes, name, true, status);
+    };
+
     try
     {
         auto currIter = env->results->getCurrentIteration(); // The unsolved new iteration
-        auto optionalHyperplanes = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+        optionalHyperplanes = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
 
         if(!optionalHyperplanes)
         {
+            recordCut("", "no terms");
             return (false);
         }
 
-        auto tmpPair = optionalHyperplanes.value();
+        auto& tmpPair = optionalHyperplanes.value();
 
         if(auto numericHyperplane = std::dynamic_pointer_cast<NumericHyperplane>(hyperplane))
         {
@@ -539,6 +554,7 @@ bool GurobiCallbackSingleTree::createHyperplane(HyperplanePtr hyperplane)
                         + env->reformulatedProblem->getVariable(E.first)->name + " = "
                         + std::to_string(numericHyperplane->generatedPoint.at(E.first)));
 
+                    recordCut("", "not finite");
                     return (false);
                 }
             }
@@ -553,6 +569,7 @@ bool GurobiCallbackSingleTree::createHyperplane(HyperplanePtr hyperplane)
                                              "found in linear terms for "
                         + env->reformulatedProblem->getVariable(E.first)->name);
 
+                    recordCut("", "not finite");
                     return (false);
                 }
             }
@@ -574,13 +591,15 @@ bool GurobiCallbackSingleTree::createHyperplane(HyperplanePtr hyperplane)
             expr += P.second * vars[P.first];
         }
 
-        addAndRecordLazy(expr, GRB_LESS_EQUAL, -tmpPair.second, "HP");
+        auto name = addAndRecordLazy(expr, GRB_LESS_EQUAL, -tmpPair.second, "HP");
+        recordCut(name, "added");
 
         env->dualSolver->addGeneratedHyperplane(hyperplane);
     }
     catch(GRBException& e)
     {
         env->output->outputError("        Gurobi error when creating lazy hyperplane", e.getMessage());
+        recordCut("", "rejected by the solver");
         return (false);
     }
 
@@ -711,12 +730,13 @@ bool GurobiCallbackSingleTree::createIntegerCut(IntegerCut& integerCut)
     return (true);
 }
 
-void GurobiCallbackSingleTree::addAndRecordLazy(const GRBLinExpr& expr, char sense, double rhs, const std::string& type)
+std::string GurobiCallbackSingleTree::addAndRecordLazy(
+    const GRBLinExpr& expr, char sense, double rhs, const std::string& type)
 {
     addLazy(expr, sense, rhs);
 
     if(!env->settings->getSetting<bool>("Output.Debug.Enable"))
-        return;
+        return ("");
 
     LazyConstraint constraint;
     constraint.sense = sense;
@@ -743,6 +763,8 @@ void GurobiCallbackSingleTree::addAndRecordLazy(const GRBLinExpr& expr, char sen
     file << line.str();
 
     lazyConstraints.push_back(constraint);
+
+    return (constraint.name);
 }
 
 void GurobiCallbackSingleTree::addLazyConstraint(std::vector<SolutionPoint> candidatePoints)

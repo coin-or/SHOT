@@ -12,6 +12,7 @@
 
 #include "../Environment.h"
 #include "BoundChangeLog.h"
+#include "CutLog.h"
 #include "NLPCallLog.h"
 #include "PrimalCandidateLog.h"
 
@@ -64,6 +65,8 @@ public:
     int addPrimalCandidate(const PrimalCandidate& candidate) { return (primalCandidateLog.add(candidate)); }
     // The log of the bound changes, which writes bounds_changes.csv
     std::shared_ptr<BoundChangeLog> getBoundChangeLog() const { return (boundChangeLog); }
+    // The log of the cuts, which writes cuts.csv and the points in cutpoints/
+    CutLog& getCutLog() { return (cutLog); }
 
 private:
     std::string processStarted;
@@ -109,6 +112,7 @@ private:
     NLPCallLog nlpCallLog;
     PrimalCandidateLog primalCandidateLog;
     std::shared_ptr<BoundChangeLog> boundChangeLog = std::make_shared<BoundChangeLog>();
+    CutLog cutLog;
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);

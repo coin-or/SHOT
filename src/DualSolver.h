@@ -91,6 +91,10 @@ public:
 
     void addIntegerCut(IntegerCut integerCut);
     void addGeneratedIntegerCut(IntegerCut integerCut);
+
+    // Writes an integer cut to the cut log in the debug mode. The status is added, or not created if the MIP solver
+    // interface did not create it, e.g., for nonbinary variables in the single-tree strategy.
+    void recordIntegerCut(const IntegerCut& integerCut, const std::string& status);
     bool hasIntegerCutBeenAdded(const IntegerCut& integerCut);
 
     std::vector<GeneratedHyperplanePtr> generatedHyperplanes;

@@ -225,6 +225,10 @@ written.
     `bounds_changes.csv`): their number, the temporary ones that were only
     counted, and the number of each kind, in each problem and from each
     technique (the stage outside a task);
+  - `cuts`: the cuts of the run (see `cuts.csv`): their number, the lazy
+    ones, the generating points written, the number of each kind and with
+    each status, and the cut with the largest ratio of the largest to the
+    smallest absolute coefficient;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -299,6 +303,7 @@ its MPS files when its COIN-OR libraries support compression.
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 | `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on, the primal-dual integral up to then and, where the primal bound changed, the source of the solution (e.g., `NLPFixedIntegers`); the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global; which part of SHOT found the solutions that improved the primal bound |
 | `bounds_changes.csv` | One line per change of a **variable** bound in the original, presolved or reformulated problem, flushed after each: `run`, `change` (from one in each run), `problem`, `stage` (`setup`, `presolve` or `solve`), `round` (the last OBBT or presolve round started), `technique` (the task that made it, e.g., `FBBT`, `OBBT`, `OBBTFBBT`, `Probing`, `Monotonicity`, `PerformIncumbentOBBT`; empty outside a task), `variable`, `old_lb`, `old_ub`, `new_lb`, `new_ub` (exact values), `kind` and `cause`. The kind is `tightened` by bound tightening, `contradiction` for a bound that would empty the domain and was not applied (as new bounds), `set` through the problem, which can also loosen a bound, or `copied` from another problem. The cause is the constraint for feasibility-based bound tightening, the side of the relaxation for OBBT, the reason and reduction class of a presolve edit, and the source problem of a copy. Changes below 1e-9 relative to the bound are left out, and the bounds that probing sets in its trial boxes are only counted. Building a problem, e.g., reading it or reformulating it, is not a change | Which technique, constraint or presolve edit gave a variable a wrong bound, and whether a bound only holds for some optimal solutions (`one optimum`, `all optima`, `cutoff`) |
+| `cuts.csv` + `cutpoints/{N}.txt` | One line per cut given to the dual MIP solver, or one that could not be given to it, flushed after each: `run`, `cut` (from one in each run), SHOT `iteration`, `task` (e.g., `AddHPs`, or `SolveIter` for a lazy cut of the single-tree strategy), `name` (the row in `dualiter{N}_problem.lp`, or the lazy constraint in `lazycuts.txt` with Gurobi; empty for the lazy cuts of Cplex and for integer cuts), `kind` (`hyperplane`, `objective hyperplane`, `perspective cut`, `objective perspective cut`, `external` or `integer cut`), `source` (e.g., `LP relaxed root search`, `MIP optimal solution point`, `fixed integer NLP solution`), whether it is `lazy`, the `constraint` of a hyperplane and its `constraint_value` (the normalized value, about zero for a supporting hyperplane, positive for a cutting plane and zero or slightly negative for a nearly active constraint in a fixed-integer NLP solution) at the generating `point`, the number of `terms`, the smallest and largest absolute coefficient (`min_coefficient`, `max_coefficient`) and the `rhs` of the cut as given to the solver, i.e., after scaling, whether it is `global` (valid for the whole problem, which a cut of a nonconvex constraint is not) and the `status`: `added`, `rejected by the solver`, `not finite` (a NaN or infinite coefficient, shown in the line), `no terms` or, for an integer cut, `not created` (e.g., for nonbinary variables in single-tree). The generating point is written once to `cutpoints/{N}.txt`, with a variable name and value per line, and cuts from the same point have the same number; the point of an integer cut has only its discrete variables. The cuts that convex bounding copies to its own MIP problem are not written | Which cut cut off a known solution (evaluate the cuts named in the LP file at it), from which point and constraint a cut came, where the coefficients of the cuts grow large, and which cuts the solver did not take |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`
 
@@ -382,7 +387,10 @@ run:
    of the known solution in `bounds_changes.csv`; the first line whose new
    bounds exclude the known value names the technique, round and cause, e.g.,
    a constraint of feasibility-based bound tightening or a presolve edit that
-   only keeps one optimum.
+   only keeps one optimum. If no bound excludes it, evaluate the cuts in
+   `dualiter{N}_problem.lp` (or `lazycuts.txt`) at the solution; the line of
+   the first violated cut in `cuts.csv` gives its constraint, source and
+   generating point, and whether it is `global`.
 5. **No primal (feasible) solution found** → check
    `interiorpoint_notused_*.txt` first (a bad/rejected interior point often
    means ESH cuts never got seeded properly), then look for

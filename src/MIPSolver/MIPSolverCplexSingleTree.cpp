@@ -532,6 +532,10 @@ bool CplexCallback::handleCandidate(const IloCplex::Callback::Context& context)
                 env->dualSolver->addGeneratedIntegerCut(IC);
                 addedIntegerCuts++;
             }
+            else
+            {
+                env->dualSolver->recordIntegerCut(IC, "not created");
+            }
         }
 
         if(addedIntegerCuts > 0)
@@ -664,13 +668,22 @@ bool CplexCallback::createHyperplane(HyperplanePtr hyperplane, bool isNodeCandid
 {
     auto currIter = env->results->getCurrentIteration(); // The unsolved new iteration
     auto optionalHyperplanes = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+    auto mainMIPSolver = std::dynamic_pointer_cast<MIPSolverBase>(env->dualSolver->MIPSolver);
+
+    // Writes the cut to the cut log in the debug mode. The lazy cuts of Cplex have no names.
+    auto recordCut = [&](const std::string& status)
+    {
+        if(mainMIPSolver)
+            mainMIPSolver->recordCut(hyperplane, optionalHyperplanes, "", true, status);
+    };
 
     if(!optionalHyperplanes)
     {
+        recordCut("no terms");
         return (false);
     }
 
-    auto tmpPair = optionalHyperplanes.value();
+    auto& tmpPair = optionalHyperplanes.value();
 
     if(auto numericHyperplane = std::dynamic_pointer_cast<NumericHyperplane>(hyperplane))
     {
@@ -683,6 +696,7 @@ bool CplexCallback::createHyperplane(HyperplanePtr hyperplane, bool isNodeCandid
                     + env->reformulatedProblem->getVariable(E.first)->name + " = "
                     + std::to_string(numericHyperplane->generatedPoint.at(E.first)));
 
+                recordCut("not finite");
                 return (false);
             }
         }
@@ -697,6 +711,7 @@ bool CplexCallback::createHyperplane(HyperplanePtr hyperplane, bool isNodeCandid
                                          "found in linear terms for "
                     + env->reformulatedProblem->getVariable(E.first)->name);
 
+                recordCut("not finite");
                 return (false);
             }
         }
@@ -728,12 +743,14 @@ bool CplexCallback::createHyperplane(HyperplanePtr hyperplane, bool isNodeCandid
 
         rejectionConstraints.push_back({ std::move(terms), -IloInfinity, -tmpPair.second, isLocal });
         statistics.submittedHyperplanes++;
+        recordCut("added");
 
         env->dualSolver->addGeneratedHyperplane(hyperplane);
     }
     catch(IloException& e)
     {
         env->output->outputError("        Error when creating hyperplane in Cplex", e.getMessage());
+        recordCut("rejected by the solver");
         return (false);
     }
 

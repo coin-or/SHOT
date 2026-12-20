@@ -461,6 +461,7 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     nlpCallLog.beginRun(runNumber);
     primalCandidateLog.beginRun(runNumber);
     boundChangeLog->beginRun(runNumber);
+    cutLog.beginRun(runNumber);
 
     env->output->resetMessageSummary();
 }
@@ -503,6 +504,7 @@ void RunRecord::setDebugDirectory(
     nlpCallLog.setDirectory(debugDirectory);
     primalCandidateLog.setDirectory(debugDirectory);
     boundChangeLog->setDirectory(debugDirectory);
+    cutLog.setDirectory(debugDirectory);
 
     write(env);
 }
@@ -591,6 +593,13 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
 
     auto& boundChanges = boundChangeLog->getSummary();
 
+    auto& cuts = cutLog.getSummary();
+    nlohmann::ordered_json largestCoefficientRatio = nullptr;
+
+    if(cuts.cutWithLargestCoefficientRatio > 0)
+        largestCoefficientRatio
+            = { { "ratio", cuts.largestCoefficientRatio }, { "cut", cuts.cutWithLargestCoefficientRatio } };
+
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "problem", problem },
@@ -623,6 +632,10 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
             { { "changes", boundChanges.numberOfChanges }, { "temporary", boundChanges.numberOfTemporaryChanges },
                 { "kinds", boundChanges.numberOfChangesByKind }, { "problems", boundChanges.numberOfChangesByProblem },
                 { "techniques", boundChanges.numberOfChangesByTechnique } } },
+        { "cuts",
+            { { "cuts", cuts.numberOfCuts }, { "lazy", cuts.numberOfLazyCuts }, { "points", cuts.numberOfPoints },
+                { "kinds", cuts.numberOfCutsByKind }, { "statuses", cuts.numberOfCutsByStatus },
+                { "largest_coefficient_ratio", largestCoefficientRatio } } },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },

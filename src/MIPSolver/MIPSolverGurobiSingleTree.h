@@ -55,7 +55,8 @@ private:
     void addExternalDualBoundLazyConstraint();
 
     // Adds a lazy constraint, and in debug mode also records it and writes it to lazycuts.txt in the debug directory
-    void addAndRecordLazy(const GRBLinExpr& expr, char sense, double rhs, const std::string& type);
+    // Returns the name of the cut in lazycuts.txt in the debug mode, and otherwise an empty name
+    std::string addAndRecordLazy(const GRBLinExpr& expr, char sense, double rhs, const std::string& type);
 };
 
 class MIPSolverGurobiSingleTree : public MIPSolverGurobi

@@ -53,6 +53,8 @@ void TaskAddIntegerCuts::run()
         {
             if(env->dualSolver->MIPSolver->createIntegerCut(IC))
                 env->dualSolver->addGeneratedIntegerCut(IC);
+            else
+                env->dualSolver->recordIntegerCut(IC, "not created");
 
             numAdded++;
         }
