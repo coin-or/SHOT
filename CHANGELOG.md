@@ -316,6 +316,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- The bundled HiGHS is updated to 1.16.1, which fixes MIP presolve and
+  solver bugs that could give a wrong infeasible or a suboptimal optimal result.
+  Its MIP solver no longer uses the cutoff, which SHOT gives as
+  `objective_bound`; its LP solver still does ([#465]).
 - Feasibility-based bound tightening stops after a pass that improves no bound
   of a continuous variable by more than 0.1% of its domain
   (`Presolve.FeasibilityBased.MinImprovement.Relative`), instead of tightening
@@ -1166,6 +1170,7 @@ Changes since SHOT 1.1.
 [#461]: https://github.com/coin-or/SHOT/pull/461
 [#463]: https://github.com/coin-or/SHOT/pull/463
 [#464]: https://github.com/coin-or/SHOT/pull/464
+[#465]: https://github.com/coin-or/SHOT/pull/465
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
