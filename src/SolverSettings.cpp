@@ -929,6 +929,13 @@ void Solver::initializeSettings()
         "A CSV file to write the primal and dual bounds over the solution time and the primal-dual integral to when "
         "the problem has been solved, none if empty");
 
+    env->settings->createSetting("Output.SolveTrace.Path", std::string(),
+        "A GAMS solve trace file to write the primal and global dual bounds over the solution time to when the problem "
+        "has been solved, none if empty");
+
+    env->settings->createSetting("Output.SolveTrace.TimeFrequency", 5.0,
+        "Interval (s) of the lines written at a time frequency (T) to the solve trace, none if 0", 0.0, SHOT_DBL_MAX);
+
     env->settings->createSetting("Output.Console.DualSolver.Show", false, "Show output from dual solver on console");
 
     VectorString enumIterationDetail;

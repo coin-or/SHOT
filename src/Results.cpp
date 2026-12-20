@@ -2016,6 +2016,95 @@ std::string Results::getBoundHistoryCSV()
     return (csv);
 }
 
+std::string Results::getSolveTrace(const std::string& fileName, double timeFrequency)
+{
+    auto isMissing = [](double value) { return (std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX); };
+
+    std::string instanceName = env->problem ? env->problem->name : "";
+
+    std::string trace = fmt::format("* solvetrace file {}: ID = SHOT Instance = {}\n", fileName, instanceName);
+    trace += "* fields are lineNum, seriesID, node, seconds, bestFound, bestBound\n";
+
+    int lineNumber = 1;
+
+    auto addLine = [&](char seriesID, long long nodes, double lineTime, double primalBound, double dualBound)
+    {
+        trace += fmt::format("{}, {}, {}, {:g}, {}, {}\n", lineNumber, seriesID, nodes, lineTime,
+            isMissing(primalBound) ? "na" : fmt::format("{:.10g}", primalBound),
+            isMissing(dualBound) ? "na" : fmt::format("{:.10g}", dualBound));
+        lineNumber++;
+    };
+
+    // The nodes explored in the iterations before an iteration, since the nodes of an iteration are counted when its
+    // MIP problem has been solved
+    std::vector<std::pair<int, long long>> nodesBeforeIteration;
+    long long nodeCount = 0;
+
+    for(auto& I : iterations)
+    {
+        nodesBeforeIteration.emplace_back(I->iterationNumber, nodeCount);
+        nodeCount += std::max(0, I->numberOfExploredNodes);
+    }
+
+    auto getNodes = [&nodesBeforeIteration, nodeCount](int iteration)
+    {
+        for(auto& [number, nodes] : nodesBeforeIteration)
+        {
+            if(number >= iteration)
+                return (nodes);
+        }
+
+        return (nodeCount);
+    };
+
+    auto& events = boundHistory.getEvents();
+    double endTime = getPrimalDualIntegralTime();
+
+    // The bounds are constant between the changes, so the lines at a time frequency have the bounds of the last
+    // change before them
+    double startTime = events.empty() ? endTime : events.front().time;
+    double nextTime = startTime + timeFrequency;
+
+    auto addTimeLines = [&](double untilTime, const BoundHistoryEvent& lastEvent)
+    {
+        if(timeFrequency <= 0.0)
+            return;
+
+        for(; nextTime < untilTime; nextTime += timeFrequency)
+            addLine('T', getNodes(lastEvent.iteration), nextTime, lastEvent.primalBound, lastEvent.globalDualBound);
+    };
+
+    for(size_t i = 0; i < events.size(); i++)
+    {
+        if(i == 0)
+        {
+            addLine('S', 0, events[i].time, events[i].primalBound, events[i].globalDualBound);
+            continue;
+        }
+
+        addTimeLines(events[i].time, events[i - 1]);
+
+        bool primalChanged = events[i].primalBound != events[i - 1].primalBound
+            && !(isMissing(events[i].primalBound) && isMissing(events[i - 1].primalBound));
+
+        if(primalChanged)
+        {
+            addLine(
+                'I', getNodes(events[i].iteration), events[i].time, events[i].primalBound, events[i].globalDualBound);
+        }
+    }
+
+    if(events.empty())
+        addLine('S', 0, endTime, currentPrimalBound, globalDualBound);
+    else
+        addTimeLines(endTime, events.back());
+
+    addLine('E', nodeCount, endTime, currentPrimalBound, globalDualBound);
+    trace += "* solvetrace file closed\n";
+
+    return (trace);
+}
+
 E_ModelReturnStatus Results::getModelReturnStatus()
 {
     if(isRelativeObjectiveGapToleranceMet() || isAbsoluteObjectiveGapToleranceMet())

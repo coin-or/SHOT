@@ -427,7 +427,14 @@ says that the integral is not reliable. The OSrL file has the same values as
 `Output.BoundHistory.Path=<file>`, or in debug mode as `bounds.csv`, SHOT
 writes the bounds at each time they changed, with the gap, the integral and
 the source of each solution that improved the primal bound, as a CSV file,
-e.g., to plot the gap over time.
+e.g., to plot the gap over time. With `Output.SolveTrace.Path=<file>`, SHOT
+writes the primal and global dual bounds as a GAMS
+[solve trace](https://www.gams.com/latest/docs/UG_SolverUsage.html), as the
+other GAMS solvers do with their `solvetrace` option: a line at the start, at
+each change of the primal bound, every
+`Output.SolveTrace.TimeFrequency` seconds (5 by default) and at the end, e.g.,
+for PAVER, which computes the primal, dual and primal-dual integrals from it.
+In GAMS, set the two settings in the options file `shot.opt`.
 
 Counts distinguish dual solves, interior-point LPs, fixed-integer NLPs, and
 accepted primal solutions. These need not equal the number of printed rows.
