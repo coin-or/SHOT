@@ -399,6 +399,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   dual problem is not solved again with the same cutoff first. The number of
   these cut resets is in the solution statistics (`NumberOfCutResetsPerformed`
   in the OSrL file) ([#455]).
+- A problem set on a solver that has solved another problem is solved from the
+  start. Before, it kept the primal solutions, bounds, iterations and cuts of
+  the earlier problem, and a second solve could loop in the interior point
+  search.
 - With CPLEX and Gurobi, an integer cut excludes a value at the lower bound of
   an integer variable also when that bound is not zero. Before, the cut did
   not exclude the value for a positive lower bound, and excluded other values

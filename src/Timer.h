@@ -65,6 +65,13 @@ public:
         isRunning = false;
     }
 
+    // Stops the timer and sets its time to zero
+    inline void reset()
+    {
+        isRunning = false;
+        timeElapsed = 0.0;
+    }
+
     // Returns false if the timer was already running
     inline bool start()
     {
