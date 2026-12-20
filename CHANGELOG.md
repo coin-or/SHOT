@@ -402,7 +402,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A problem set on a solver that has solved another problem is solved from the
   start. Before, it kept the primal solutions, bounds, iterations and cuts of
   the earlier problem, and a second solve could loop in the interior point
-  search.
+  search ([#457]).
 - With CPLEX and Gurobi, an integer cut excludes a value at the lower bound of
   an integer variable also when that bound is not zero. Before, the cut did
   not exclude the value for a positive lower bound, and excluded other values
@@ -1124,6 +1124,7 @@ Changes since SHOT 1.1.
 [#452]: https://github.com/coin-or/SHOT/pull/452
 [#453]: https://github.com/coin-or/SHOT/pull/453
 [#455]: https://github.com/coin-or/SHOT/pull/455
+[#457]: https://github.com/coin-or/SHOT/pull/457
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
