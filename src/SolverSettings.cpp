@@ -929,6 +929,18 @@ void Solver::initializeSettings()
         "A CSV file to write the primal and dual bounds over the solution time and the primal-dual integral to when "
         "the problem has been solved, none if empty");
 
+    // An infinite value is the default, as for Dual.MIP.CutOff.InitialValue, so that an options file with all settings,
+    // e.g., usedsettings.opt in the debug directory, does not give a reference
+    env->settings->createSetting("Output.BoundHistory.ReferencePrimalBound", SHOT_DBL_MAX,
+        "The optimal or best known objective value, which the primal integral is the integral of the gap of the primal "
+        "bound to; none if infinite, and then the objective value of a valid Output.Debug.ReferenceSolution",
+        SHOT_DBL_MIN, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Output.BoundHistory.ReferenceDualBound", SHOT_DBL_MAX,
+        "The optimal objective value or the best known dual bound, which the dual integral is the integral of the gap "
+        "of the global dual bound to; none if infinite",
+        SHOT_DBL_MIN, SHOT_DBL_MAX);
+
     env->settings->createSetting("Output.SolveTrace.Path", std::string(),
         "A GAMS solve trace file to write the primal and global dual bounds over the solution time to when the problem "
         "has been solved, none if empty");

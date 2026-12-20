@@ -97,14 +97,28 @@ namespace
 
         // The time is read once, so that the integral and the average gap are at the same time while the run goes on
         double integralTime = results->getPrimalDualIntegralTime();
-        double integral = history.getPrimalDualIntegral(integralTime);
-        double averageGap = integralTime > 0.0 ? std::min(1.0, integral / integralTime) : history.getCurrentGap();
+
+        // The integrals against the references, and the references, are null without a reference
+        auto nullIfEmpty = [](std::optional<double> value) -> nlohmann::ordered_json
+        {
+            if(!value)
+                return (nullptr);
+
+            return (*value);
+        };
 
         return { { "primal", nullIfMissing(results->currentPrimalBound) },
             { "global_dual", nullIfMissing(results->globalDualBound) },
-            { "current_dual", nullIfMissing(results->currentDualBound) }, { "primal_dual_integral", integral },
-            { "average_primal_dual_gap", averageGap }, { "integral_time", integralTime },
-            { "integral_is_reliable", !results->hasPrimalBoundPassedGlobalDualBound },
+            { "current_dual", nullIfMissing(results->currentDualBound) },
+            { "primal_dual_integral", history.getPrimalDualIntegral(integralTime) },
+            { "average_primal_dual_gap", results->getAveragePrimalDualGap(integralTime) },
+            { "integral_time", integralTime }, { "integral_is_reliable", results->isDualBoundIntegralReliable() },
+            { "reference_primal", nullIfEmpty(history.getPrimalReference()) },
+            { "primal_integral", nullIfEmpty(history.getPrimalIntegral(integralTime)) },
+            { "average_primal_gap", nullIfEmpty(results->getAveragePrimalGap(integralTime)) },
+            { "reference_dual", nullIfEmpty(history.getDualReference()) },
+            { "dual_integral", nullIfEmpty(history.getDualIntegral(integralTime)) },
+            { "average_dual_gap", nullIfEmpty(results->getAverageDualGap(integralTime)) },
             { "changes", history.getEvents().size() }, { "first_primal_time", firstPrimalTime },
             { "primal_changes_by_source", primalChangesBySource } };
     }

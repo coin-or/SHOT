@@ -3382,6 +3382,17 @@ PYBIND11_MODULE(SHOTpy, m)
         .def("getPrimalDualIntegralTime", &Solver::getPrimalDualIntegralTime,
             "The solution time the primal-dual integral is over, in seconds: up to the termination of the solution\n"
             "process, or up to now while it runs. The gap after the last bound change lasts until this time")
+        .def("getPrimalIntegral", &Solver::getPrimalIntegral,
+            "The integral of the gap between the primal bound and Output.BoundHistory.ReferencePrimalBound, or the\n"
+            "objective value of a valid Output.Debug.ReferenceSolution, over the same time as the primal-dual\n"
+            "integral and with the same gap, which is 0 when the primal bound is better. None without a reference")
+        .def("getAveragePrimalGap", &Solver::getAveragePrimalGap,
+            "The primal integral divided by the solution time it is over, in [0, 1]; None without a reference")
+        .def("getDualIntegral", &Solver::getDualIntegral,
+            "The integral of the gap between the global dual bound and Output.BoundHistory.ReferenceDualBound, as\n"
+            "for the primal integral, which is 0 when the dual bound is past the reference. None without a reference")
+        .def("getAverageDualGap", &Solver::getAverageDualGap,
+            "The dual integral divided by the solution time it is over, in [0, 1]; None without a reference")
         .def(
             "getBoundHistory",
             [](Solver& self)
@@ -3988,6 +3999,14 @@ PYBIND11_MODULE(SHOTpy, m)
             "The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]")
         .def_property_readonly("primalDualIntegralTime", &CallbackContext::getPrimalDualIntegralTime,
             "The solution time the primal-dual integral so far is over, in seconds")
+        .def_property_readonly("primalIntegral", &CallbackContext::getPrimalIntegral,
+            "The integral of the gap between the primal bound and its reference so far, None without a reference")
+        .def_property_readonly("averagePrimalGap", &CallbackContext::getAveragePrimalGap,
+            "The primal integral so far divided by the solution time so far, None without a reference")
+        .def_property_readonly("dualIntegral", &CallbackContext::getDualIntegral,
+            "The integral of the gap between the global dual bound and its reference so far, None without a reference")
+        .def_property_readonly("averageDualGap", &CallbackContext::getAverageDualGap,
+            "The dual integral so far divided by the solution time so far, None without a reference")
         .def_property_readonly("solutionStatistics", &CallbackContext::getSolutionStatistics,
             "A copy of the statistics of the solution process")
         .def_property_readonly(

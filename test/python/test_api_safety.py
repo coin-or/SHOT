@@ -467,6 +467,32 @@ class TestResultsBeforeAndAfterSolving:
                 assert event.primalSource is None
             previous = event.primalBound
 
+    def test_reference_integrals(self):
+        import SHOTpy
+
+        solver, problem, x, y = make_problem()
+        problem.setObjective(x + y, SHOTpy.ObjectiveDirection.Maximize)
+        problem.finalize()
+        assert solver.setProblem(problem)
+        assert solver.getPrimalIntegral() is None
+        assert solver.getDualIntegral() is None
+
+        # The optimum 20 as both references, set after the problem
+        solver.updateSetting("Output.BoundHistory.ReferencePrimalBound", 20.0)
+        solver.updateSetting("Output.BoundHistory.ReferenceDualBound", 20.0)
+
+        integrals = []
+        solver.registerCallback(
+            SHOTpy.CallbackLocation.BoundsUpdated, lambda context: integrals.append(context.primalIntegral)
+        )
+        assert solver.solveProblem()
+
+        assert 0.0 <= solver.getPrimalIntegral() <= solver.getPrimalDualIntegral() + 1e-9
+        assert 0.0 <= solver.getDualIntegral() <= solver.getPrimalDualIntegral() + 1e-9
+        assert 0.0 <= solver.getAveragePrimalGap() <= 1.0
+        assert 0.0 <= solver.getAverageDualGap() <= 1.0
+        assert all(integral is not None for integral in integrals)
+
 
 class TestAliases:
     def test_no_enum_value_is_named_none(self):

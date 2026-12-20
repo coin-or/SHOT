@@ -650,6 +650,26 @@ std::string Results::getResultsOSrL()
     otherNode->SetAttribute("description", "The primal-dual integral divided by the solution time");
     otherResultsNode->InsertEndChild(otherNode);
 
+    // The integrals against the references, only when the reference is given
+    auto addReferenceIntegral = [&](const char* name, std::optional<double> value, const char* description)
+    {
+        if(!value)
+            return;
+
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", name);
+        otherNode->SetAttribute("value", *value);
+        otherNode->SetAttribute("description", description);
+        otherResultsNode->InsertEndChild(otherNode);
+    };
+
+    addReferenceIntegral("PrimalIntegral", getPrimalIntegral(),
+        "The integral of the gap function between the primal bound and its reference over the solution time (s)");
+    addReferenceIntegral("AveragePrimalGap", getAveragePrimalGap(), "The primal integral divided by the solution time");
+    addReferenceIntegral("DualIntegral", getDualIntegral(),
+        "The integral of the gap function between the global dual bound and its reference over the solution time (s)");
+    addReferenceIntegral("AverageDualGap", getAverageDualGap(), "The dual integral divided by the solution time");
+
     otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "NumberOfLPProblems");
     otherNode->SetAttribute("value", env->solutionStatistics.numberOfProblemsLP);
@@ -1901,6 +1921,7 @@ void Results::notifyBoundsUpdated(double previousPrimalBound, double previousDua
     {
         boundHistory.record(env->timing->getElapsedTime("Total"), currentPrimalBound, globalDualBound, currentDualBound,
             getNumberOfIterations(), primalSource);
+        warnOfPassedReferences();
     }
 
     // setProblem() initializes the bounds before the first iteration. That is not a solve event.
@@ -1969,6 +1990,110 @@ double Results::getAveragePrimalDualGap(double integralTime)
     return (std::min(1.0, boundHistory.getPrimalDualIntegral(integralTime) / integralTime));
 }
 
+void Results::setBoundHistoryReferences()
+{
+    // A reference is given by a finite value of its setting
+    auto getReference = [this](const std::string& name) -> std::optional<double>
+    {
+        double value = env->settings->getSetting<double>(name);
+
+        if(std::abs(value) >= SHOT_DBL_MAX)
+            return (std::nullopt);
+
+        return (value);
+    };
+
+    auto primalReference = getReference("Output.BoundHistory.ReferencePrimalBound");
+
+    if(!primalReference)
+    {
+        if(auto referenceSolution = getReferenceSolution(env); referenceSolution && referenceSolution->isActive())
+            primalReference = referenceSolution->getObjectiveValue();
+    }
+
+    // A best known objective value is the optimal value only if a dual bound meets it, so it is never used as the
+    // reference of the dual bound
+    auto dualReference = getReference("Output.BoundHistory.ReferenceDualBound");
+
+    bool isMinimization
+        = !env->problem || !env->problem->objectiveFunction || env->problem->objectiveFunction->properties.isMinimize;
+
+    boundHistory.setReferences(primalReference, dualReference, isMinimization);
+
+    hasWarnedOfPassedPrimalReference = false;
+    hasWarnedOfPassedDualReference = false;
+    hasWarnedOfDualBoundPastPrimalReference = false;
+    warnOfPassedReferences();
+}
+
+void Results::warnOfPassedReferences()
+{
+    if(boundHistory.hasPrimalBoundPassedPrimalReference() && !hasWarnedOfPassedPrimalReference)
+    {
+        hasWarnedOfPassedPrimalReference = true;
+        env->output->outputWarning(
+            fmt::format("        The primal bound {} is better than the reference primal bound {}, "
+                        "so the reference is not optimal and its gap counts as 0.",
+                currentPrimalBound, *boundHistory.getPrimalReference()));
+    }
+
+    if(boundHistory.hasDualBoundPassedDualReference() && !hasWarnedOfPassedDualReference)
+    {
+        hasWarnedOfPassedDualReference = true;
+        env->output->outputWarning(
+            fmt::format("        The global dual bound {} is past the reference dual bound {}, so "
+                        "either the reference or the dual bound is wrong, and its gap counts "
+                        "as 0.",
+                globalDualBound, *boundHistory.getDualReference()));
+    }
+
+    if(boundHistory.hasDualBoundPassedPrimalReference() && !hasWarnedOfDualBoundPastPrimalReference)
+    {
+        hasWarnedOfDualBoundPastPrimalReference = true;
+        env->output->outputWarning(
+            fmt::format("        The global dual bound {} is past the reference primal bound {}, so "
+                        "either the dual bound is not valid or the reference is not the value "
+                        "of a feasible solution.",
+                globalDualBound, *boundHistory.getPrimalReference()));
+    }
+}
+
+std::optional<double> Results::getPrimalIntegral()
+{
+    return (boundHistory.getPrimalIntegral(getPrimalDualIntegralTime()));
+}
+
+std::optional<double> Results::getAveragePrimalGap() { return (getAveragePrimalGap(getPrimalDualIntegralTime())); }
+
+std::optional<double> Results::getAveragePrimalGap(double integralTime)
+{
+    auto integral = boundHistory.getPrimalIntegral(integralTime);
+
+    if(!integral || integralTime <= 0.0)
+        return (boundHistory.getCurrentPrimalReferenceGap());
+
+    return (std::min(1.0, *integral / integralTime));
+}
+
+std::optional<double> Results::getDualIntegral() { return (boundHistory.getDualIntegral(getPrimalDualIntegralTime())); }
+
+std::optional<double> Results::getAverageDualGap() { return (getAverageDualGap(getPrimalDualIntegralTime())); }
+
+std::optional<double> Results::getAverageDualGap(double integralTime)
+{
+    auto integral = boundHistory.getDualIntegral(integralTime);
+
+    if(!integral || integralTime <= 0.0)
+        return (boundHistory.getCurrentDualReferenceGap());
+
+    return (std::min(1.0, *integral / integralTime));
+}
+
+bool Results::isDualBoundIntegralReliable()
+{
+    return (!hasPrimalBoundPassedGlobalDualBound && !boundHistory.hasDualBoundPassedPrimalReference());
+}
+
 std::string Results::getBoundHistoryCSV()
 {
     bool isMinimization
@@ -1987,24 +2112,50 @@ std::string Results::getBoundHistoryCSV()
         return (fmt::format("{}", value));
     };
 
-    std::string csv = "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource\n";
+    std::string csv = "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource,"
+                      "primalGap,primalIntegral,dualGap,dualIntegral\n";
+
+    auto primalReference = boundHistory.getPrimalReference();
+    auto dualReference = boundHistory.getDualReference();
 
     double integral = 0.0;
+    double primalIntegral = 0.0;
+    double dualIntegral = 0.0;
     double previousTime = 0.0;
     double previousGap = 1.0;
+    double previousPrimalGap = 1.0;
+    double previousDualGap = 1.0;
 
-    // The integral is summed in the same order as in BoundHistory, so that the last row has its value
+    // The integrals are summed in the same order as in BoundHistory, so that the last row has their values
     // The source of the primal solution is empty where the primal bound did not change, and in the last row
+    // The gaps to the references and their integrals are empty without a reference
     auto addRow = [&](double rowTime, double primalBound, double globalDual, double currentDual, int iteration,
                       std::optional<E_PrimalSolutionSource> primalSource)
     {
         integral += previousGap * (rowTime - previousTime);
+        primalIntegral += previousPrimalGap * (rowTime - previousTime);
+        dualIntegral += previousDualGap * (rowTime - previousTime);
         previousTime = rowTime;
         previousGap = BoundHistory::getGapFunctionValue(primalBound, globalDual);
 
-        csv += fmt::format("{},{},{},{},{},{},{},{}\n", rowTime, toText(primalBound, missingPrimalBound),
+        std::string primalColumns = ",";
+        std::string dualColumns = ",";
+
+        if(primalReference)
+        {
+            previousPrimalGap = BoundHistory::getPrimalReferenceGap(primalBound, *primalReference, isMinimization);
+            primalColumns = fmt::format("{},{}", previousPrimalGap, primalIntegral);
+        }
+
+        if(dualReference)
+        {
+            previousDualGap = BoundHistory::getDualReferenceGap(globalDual, *dualReference, isMinimization);
+            dualColumns = fmt::format("{},{}", previousDualGap, dualIntegral);
+        }
+
+        csv += fmt::format("{},{},{},{},{},{},{},{},{},{}\n", rowTime, toText(primalBound, missingPrimalBound),
             toText(globalDual, -missingPrimalBound), toText(currentDual, -missingPrimalBound), iteration, previousGap,
-            integral, primalSource ? BoundHistory::getPrimalSourceName(*primalSource) : "");
+            integral, primalSource ? BoundHistory::getPrimalSourceName(*primalSource) : "", primalColumns, dualColumns);
     };
 
     for(auto& E : boundHistory.getEvents())

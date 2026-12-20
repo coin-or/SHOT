@@ -6280,6 +6280,92 @@ bool TestBoundHistory()
                 == "ExternalPrimalSolution",
         "the names of the sources of primal solutions are not those of the enumeration");
 
+    // The gaps to the references are those of the gap function, and 0 for a bound that passes its reference
+    expect(BoundHistory::getPrimalReferenceGap(9.0, 10.0, true) == 0.0
+            && isClose(BoundHistory::getPrimalReferenceGap(12.5, 10.0, true), 0.2)
+            && isClose(BoundHistory::getPrimalReferenceGap(9.0, 10.0, false), 0.1)
+            && BoundHistory::getPrimalReferenceGap(11.0, 10.0, false) == 0.0
+            && BoundHistory::getPrimalReferenceGap(SHOT_DBL_MAX, 10.0, true) == 1.0
+            && BoundHistory::getPrimalReferenceGap(notSet, 10.0, true) == 1.0,
+        "the gaps of primal bounds to their reference are wrong");
+    expect(BoundHistory::getDualReferenceGap(11.0, 10.0, true) == 0.0
+            && isClose(BoundHistory::getDualReferenceGap(5.0, 10.0, true), 0.5)
+            && isClose(BoundHistory::getDualReferenceGap(12.5, 10.0, false), 0.2)
+            && BoundHistory::getDualReferenceGap(9.0, 10.0, false) == 0.0
+            && BoundHistory::getDualReferenceGap(SHOT_DBL_MIN, 10.0, true) == 1.0
+            && BoundHistory::getDualReferenceGap(SHOT_DBL_MAX, 10.0, false) == 1.0,
+        "the gaps of dual bounds to their reference are wrong");
+
+    // Without references there are no reference integrals
+    BoundHistory references;
+    references.record(1.0, notSet, SHOT_DBL_MIN, SHOT_DBL_MIN, 0);
+    references.record(2.0, 20.0, 5.0, 5.0, 1);
+    references.record(4.0, 12.5, 10.0, 10.0, 2);
+    expect(!references.getPrimalIntegral(5.0) && !references.getDualIntegral(5.0)
+            && !references.getCurrentPrimalReferenceGap() && !references.getCurrentDualReferenceGap(),
+        "a history without references has reference integrals");
+
+    // References set after the bounds are recorded give the integrals over the bounds so far. The primal gap is 1 on
+    // [0, 2], 0.5 on [2, 4] and 0.2 from 4, and the dual gap 1 on [0, 2], 0.5 on [2, 4] and 0 from 4
+    references.setReferences(10.0, 10.0, true);
+    expect(references.getPrimalIntegral(5.0) && isClose(*references.getPrimalIntegral(5.0), 3.2),
+        "the primal integral of the bounds recorded before the reference is wrong");
+    expect(references.getDualIntegral(5.0) && isClose(*references.getDualIntegral(5.0), 3.0),
+        "the dual integral of the bounds recorded before the reference is wrong");
+    expect(isClose(references.getPrimalDualIntegral(5.0), 3.7), "the references change the primal-dual integral");
+    expect(!references.hasPrimalBoundPassedPrimalReference() && !references.hasDualBoundPassedDualReference()
+            && !references.hasDualBoundPassedPrimalReference(),
+        "bounds that do not pass the references are found to pass them");
+
+    // A primal bound better than its reference has the gap 0 and shows that the reference was not optimal
+    references.record(6.0, 9.0, 10.0, 10.0, 3);
+    expect(isClose(*references.getPrimalIntegral(7.0), 3.4) && references.getCurrentPrimalReferenceGap() == 0.0,
+        "the primal integral after passing the reference is wrong");
+    expect(references.hasPrimalBoundPassedPrimalReference() && !references.hasDualBoundPassedPrimalReference(),
+        "a primal bound that passes its reference is not found");
+
+    // A dual bound past the reference of the primal bound is not valid, and past its own reference has the gap 0
+    references.record(8.0, 9.0, 11.0, 11.0, 4);
+    expect(references.hasDualBoundPassedPrimalReference() && references.hasDualBoundPassedDualReference()
+            && isClose(*references.getDualIntegral(9.0), 3.0),
+        "a dual bound past the references is not found");
+
+    // Setting the same references again gives the same integrals, as summed when the bounds were recorded
+    double primalIntegral = *references.getPrimalIntegral(9.0);
+    double dualIntegral = *references.getDualIntegral(9.0);
+    references.setReferences(10.0, 10.0, true);
+    expect(isClose(*references.getPrimalIntegral(9.0), primalIntegral)
+            && isClose(*references.getDualIntegral(9.0), dualIntegral)
+            && references.hasDualBoundPassedPrimalReference(),
+        "the integrals computed again with the references differ from those summed when recording");
+
+    // Only the reference that is given has an integral
+    references.setReferences(std::nullopt, 10.0, true);
+    expect(!references.getPrimalIntegral(9.0) && references.getDualIntegral(9.0)
+            && !references.hasDualBoundPassedPrimalReference(),
+        "a history with only a dual reference has a primal integral");
+
+    // A bound within the tolerance of its reference does not pass it
+    BoundHistory tolerance;
+    tolerance.setReferences(10.0, 10.0, true);
+    tolerance.record(1.0, 10.0 - 1e-9, 10.0 + 1e-9, 10.0 + 1e-9, 1);
+    expect(!tolerance.hasPrimalBoundPassedPrimalReference() && !tolerance.hasDualBoundPassedDualReference()
+            && !tolerance.hasDualBoundPassedPrimalReference(),
+        "bounds within the tolerance of the references are found to pass them");
+
+    // For a maximization problem, a better primal bound is larger and a dual bound past the reference smaller
+    BoundHistory maximization;
+    maximization.setReferences(10.0, 10.0, false);
+    maximization.record(1.0, 8.0, 12.5, 12.5, 1);
+    maximization.record(2.0, 11.0, 9.0, 9.0, 2);
+    expect(isClose(*maximization.getPrimalIntegral(3.0), 1.0 + 0.2) && isClose(*maximization.getDualIntegral(3.0), 1.2)
+            && maximization.hasPrimalBoundPassedPrimalReference() && maximization.hasDualBoundPassedPrimalReference(),
+        "the reference integrals of a maximization problem are wrong");
+
+    references.clear();
+    expect(!references.getPrimalReference() && !references.getDualReference() && !references.getPrimalIntegral(1.0),
+        "clearing does not forget the references");
+
     return passed;
 }
 
@@ -6427,6 +6513,142 @@ bool TestPrimalDualIntegral()
     // The integral is a sum over the intervals between the bounds, so it can differ from the time by rounding
     expect(std::abs(infeasibleEnv->results->getAveragePrimalDualGap() - 1.0) <= 1e-9,
         "the average gap of an infeasible problem is not 1");
+
+    return passed;
+}
+
+// The primal and dual integrals against references of the bounds, in the report, the OSrL, bounds.csv and the API
+bool TestReferenceIntegrals()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    auto solve = [](const std::optional<double>& primalReference,
+                     const std::optional<double>& dualReference) -> std::shared_ptr<Solver>
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+
+        if(!solver->setProblem("data/tls2.osil"))
+            return (nullptr);
+
+        // The references are read when the problem is solved, so they can be set after the problem
+        if(primalReference)
+            solver->updateSetting("Output.BoundHistory.ReferencePrimalBound", *primalReference);
+
+        if(dualReference)
+            solver->updateSetting("Output.BoundHistory.ReferenceDualBound", *dualReference);
+
+        if(!solver->solveProblem())
+            return (nullptr);
+
+        return (solver);
+    };
+
+    // The last row of bounds.csv, split at the commas
+    auto getLastCSVRow = [](const std::shared_ptr<Solver>& solver)
+    {
+        auto csv = solver->getEnvironment()->results->getBoundHistoryCSV();
+        auto lines = Utilities::splitStringByCharacter(csv, '\n');
+        std::vector<std::string> columns;
+
+        if(lines.empty())
+            return (columns);
+
+        std::stringstream row(lines.back().empty() && lines.size() > 1 ? lines[lines.size() - 2] : lines.back());
+
+        for(std::string column; std::getline(row, column, ',');)
+            columns.push_back(column);
+
+        // A last empty column is not returned by getline
+        while(columns.size() < 12)
+            columns.emplace_back();
+
+        return (columns);
+    };
+
+    auto unreferenced = solve(std::nullopt, std::nullopt);
+
+    if(!unreferenced)
+    {
+        std::cout << "  FAILED: could not solve tls2.osil." << std::endl;
+        return (false);
+    }
+
+    double optimum = unreferenced->getPrimalBound();
+    auto unreferencedRow = getLastCSVRow(unreferenced);
+
+    expect(!unreferenced->getPrimalIntegral() && !unreferenced->getAveragePrimalGap()
+            && !unreferenced->getDualIntegral() && !unreferenced->getAverageDualGap(),
+        "a problem solved without references has reference integrals");
+    expect(unreferenced->getResultsOSrL().find("\"PrimalIntegral\"") == std::string::npos,
+        "the OSrL has a primal integral without a reference");
+    expect(unreferencedRow.size() == 12 && unreferencedRow[8].empty() && unreferencedRow[11].empty(),
+        "the reference columns of bounds.csv are not empty without a reference");
+
+    // With the optimum as both references, the reference gaps are at most the primal-dual gap
+    auto optimal = solve(optimum, optimum);
+
+    if(!optimal)
+    {
+        std::cout << "  FAILED: could not solve tls2.osil with the references." << std::endl;
+        return (false);
+    }
+
+    auto env = optimal->getEnvironment();
+    double integral = optimal->getPrimalDualIntegral();
+    auto primalIntegral = optimal->getPrimalIntegral();
+    auto dualIntegral = optimal->getDualIntegral();
+
+    expect(primalIntegral && dualIntegral, "the reference integrals are missing with references");
+
+    if(primalIntegral && dualIntegral)
+    {
+        expect(*primalIntegral > 0.0 && *primalIntegral <= integral + 1e-9,
+            fmt::format("the primal integral {} is not in (0, {}]", *primalIntegral, integral));
+        expect(*dualIntegral > 0.0 && *dualIntegral <= integral + 1e-9,
+            fmt::format("the dual integral {} is not in (0, {}]", *dualIntegral, integral));
+        expect(optimal->getAveragePrimalGap() && *optimal->getAveragePrimalGap() >= 0.0
+                && *optimal->getAveragePrimalGap() <= 1.0 && optimal->getAverageDualGap()
+                && *optimal->getAverageDualGap() >= 0.0 && *optimal->getAverageDualGap() <= 1.0,
+            "the average reference gaps are not in [0, 1]");
+
+        auto row = getLastCSVRow(optimal);
+        expect(row.size() == 12 && !row[9].empty() && !row[11].empty()
+                && std::abs(std::stod(row[9]) - *primalIntegral) <= 1e-9 * std::max(1.0, *primalIntegral)
+                && std::abs(std::stod(row[11]) - *dualIntegral) <= 1e-9 * std::max(1.0, *dualIntegral),
+            "the last row of bounds.csv does not have the reference integrals");
+    }
+
+    expect(env->results->isDualBoundIntegralReliable()
+            && !env->results->boundHistory.hasPrimalBoundPassedPrimalReference()
+            && !env->results->boundHistory.hasDualBoundPassedDualReference(),
+        "the optimum as the reference is found to be passed");
+
+    std::string osrl = optimal->getResultsOSrL();
+    expect(osrl.find("\"PrimalIntegral\"") != std::string::npos && osrl.find("\"AverageDualGap\"") != std::string::npos,
+        "the reference integrals are not in the OSrL");
+
+    // A primal reference worse than the optimum is passed, and its gap is 0 at the end
+    auto worse = solve(optimum + 1.0, std::nullopt);
+    expect(worse && worse->getPrimalIntegral() && !worse->getDualIntegral()
+            && worse->getEnvironment()->results->boundHistory.hasPrimalBoundPassedPrimalReference()
+            && worse->getEnvironment()->results->boundHistory.getCurrentPrimalReferenceGap() == 0.0,
+        "a primal reference worse than the optimum is not passed");
+
+    // A primal reference better than the optimum is passed by the valid dual bound, which then looks invalid
+    auto better = solve(optimum - 1.0, std::nullopt);
+    expect(better && better->getEnvironment()->results->boundHistory.hasDualBoundPassedPrimalReference()
+            && !better->getEnvironment()->results->isDualBoundIntegralReliable(),
+        "a dual bound past the primal reference does not make the integrals unreliable");
 
     return passed;
 }
@@ -6600,7 +6822,9 @@ bool TestBoundHistoryFile()
         return (false);
     }
 
-    expect(lines[0] == "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource",
+    expect(lines[0]
+            == "time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource,primalGap,"
+               "primalIntegral,dualGap,dualIntegral",
         "the header of the bound history is " + lines[0]);
 
     // A row for each change of the bounds and one at the end time
@@ -6614,10 +6838,11 @@ bool TestBoundHistoryFile()
 
     for(size_t i = 1; i < lines.size(); i++)
     {
-        // The last field, the source of the primal solution, may be empty, which getline does not give as a field
-        if(std::count(lines[i].begin(), lines[i].end(), ',') != 7)
+        // The last fields, the gaps to the references and their integrals, are empty without references, which
+        // getline does not give as fields
+        if(std::count(lines[i].begin(), lines[i].end(), ',') != 11 || lines[i].substr(lines[i].size() - 4) != ",,,,")
         {
-            expect(false, "the row " + lines[i] + " does not have 8 fields");
+            expect(false, "the row " + lines[i] + " does not have 12 fields with the last four empty");
             continue;
         }
 
@@ -6628,7 +6853,7 @@ bool TestBoundHistoryFile()
         while(std::getline(stream, field, ','))
             fields.push_back(field);
 
-        std::string source = lines[i].substr(lines[i].rfind(',') + 1);
+        std::string source = fields.size() > 7 ? fields[7] : "";
         std::string expectedSource = i <= events.size() && events[i - 1].primalSource
             ? BoundHistory::getPrimalSourceName(*events[i - 1].primalSource)
             : "";
@@ -9214,6 +9439,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the reference solution through presolve" << std::endl;
         passed = TestReferenceSolutionPresolve();
         std::cout << "Finished test for the reference solution through presolve." << std::endl;
+        break;
+    case 83:
+        std::cout << "Starting test for the primal and dual integrals against references" << std::endl;
+        passed = TestReferenceIntegrals();
+        std::cout << "Finished test for the primal and dual integrals against references." << std::endl;
         break;
     default:
         passed = false;
