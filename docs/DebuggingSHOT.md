@@ -265,6 +265,17 @@ written.
     dual bound), the number of bound changes in `bounds.csv`, the time of the
     first primal bound and the number of changes of the primal bound by the
     source of the solution. A run that has not ended has the bounds so far;
+  - `result`: the termination reason (`NotTerminated` while the run goes on)
+    and the model status (`null` until then), whether the dual bound is
+    global, the absolute and relative gaps with their tolerances, the largest
+    constraint error of the incumbent with `Termination.ConstraintTolerance`,
+    the time and iteration limits, and the counts of the solution process: the
+    iterations, the primal solutions found and in the pool, the dual problems
+    of each type, the fixed-integer NLP problems, the explored and open nodes,
+    the hyperplanes from convex and nonconvex constraints and the integer cuts,
+    the repairs, cut resets and reduction cuts, the iterations and time of the
+    last bound updates and the stagnation counters, and the exhaustive search of
+    the discrete combinations, if it was run;
   - `problem`: file, size, 64-bit FNV-1a hash of the file, name, and the type,
     convexity and size of the original and reformulated problems;
   - `solvers`: the MIP solver with its version and the NLP solver used;
@@ -274,6 +285,14 @@ written.
     the value from each, e.g., a recommended value overridden on the command
     line;
   - `messages`: the numbers of warnings and errors, with the first five of each;
+  - `presolve`: for the original and the reformulated problem, whether
+    presolve was performed, its outcome, rounds, totals of the reductions,
+    objective bounds and time, and each step with its round, counts, stop
+    reason and time, as in the presolve table of the console;
+  - `reformulation`: the number of transformations of each kind, as in the
+    solution report;
+  - `iteration_rows`: the rows of `iterations.csv` in the run, the hidden ones
+    and the number of each kind;
   - `mip_solution_check`: the result of [the check of the MIP
     solutions](#check-the-mip-solutions);
   - `nlp_calls`: the fixed-integer NLP calls of the run (see
@@ -299,8 +318,31 @@ written.
     and for each stage the checks, the violations, the suspicious violations,
     the skipped checks, the largest violation and the first one; `null`
     without a reference;
+  - `timers`: the time of every timer of the solution report, in seconds;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
+
+To find where two runs diverge, e.g., on two branches or with two settings,
+compare their debug directories:
+
+```bash
+python3 scripts/compare_runs.py <first directory> <second directory>
+```
+
+It lists the differences between the last runs in `summary.json` and the
+first differing row of each CSV file both directories have, in the order of
+the solution process: `bounds_changes.csv`, `iterations.csv`, `cuts.csv`,
+`primal_candidates.csv`, `primalnlp_summary.csv` and `bounds.csv`. Times, the
+`printed` column of `iterations.csv` (which depends on the time since the last
+printed row) and the parts of the run record that describe how SHOT was run
+(settings, solvers, messages, start and end times, files) are left out, so the
+first difference shown is one of solver behavior. `--include-times` and
+`--include-record` compare them too, `--run N` compares run `N` of both
+directories, `--tolerance` compares numbers with a relative tolerance and
+`--all` lists all differences of `summary.json`. The exit status is 0 if the
+runs agree and 1 if they differ. Use `Dual.MIP.NumberOfThreads=1`, and avoid
+time limits and the time frequency of the fixed-integer NLP calls
+(`Primal.FixedInteger.Frequency.Time`), which make runs differ by their speed.
 
 A run whose state is still `running` after SHOT has stopped ended in a crash
 or a hang; the last line of `phases.log` shows where. A file older than the
@@ -368,9 +410,10 @@ its MPS files when its COIN-OR libraries support compression.
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
 | `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
 | `sparsitypattern_hessianoflagrangian.txt` / `_ref.txt` | Variable-pairs present in the Lagrangian Hessian | Second-order structure / convexity investigations |
-| `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, bounds with the primal-dual integral, problem, solvers, non-default settings with their sources, and messages | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
+| `summary.json` | The run record: interface, build, environment, and for each run its state, phase, times, bounds with the primal-dual integral, result with the termination values and counts, problem, solvers, non-default settings with their sources, messages, presolve and reformulation summaries, the summaries of the other files, and the timers | How SHOT was run and how far it came; see [the run record](#read-the-run-record-first) |
 | `phases.log` | Model preparation, presolve rounds, reformulation and task entries, flushed after each line. Each line starts with the local time (as in `summary.json`) and the seconds since the log was opened, and the phase starts at the same column on every line | The last phase SHOT entered before a crash or hang, how long each phase took, and how long SHOT has been in the last one (compare with the file's modification time) |
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
+| `iterations.csv` | One line per row of the iteration table, also the rows that the console hides at `Output.Console.Iteration.Detail` and those of the interior point search, flushed after each: `run`, `row` (from one in each run), SHOT `iteration`, `number` (the first column of the console, e.g., the number of the NLP problem for its rows), `type` (e.g., `MILP-O`, `NLP`), `kind` (`dual solution`, `dual callback`, `dual integer fixed`, `dual repair`, `dual reduction cut`, `primal NLP`, `bound tightening` or `interior point`), whether it was `printed` in the console, `time`, `cuts_added` and `cuts_total` (the relaxed constraints of a repair, the tightened variables of bound tightening), `dual_bound`, `primal_bound` (the cutoff of a reduction cut), `absolute_gap`, `relative_gap`, whether the dual bound is `global`, the `objective` of the solution of the iteration with its `max_constraint` and `max_constraint_error`, and the `explored_nodes` and `open_nodes`. Values are exact, a missing bound is `inf` or `-inf`, and values that do not apply are empty; the interior point search gives the values of its minimax problem | The whole iteration table without rerunning at a higher detail, and the first iteration where two runs differ (`scripts/compare_runs.py`) |
 | `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on, the primal-dual integral up to then and, where the primal bound changed, the source of the solution (e.g., `NLPFixedIntegers`); the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global; which part of SHOT found the solutions that improved the primal bound |
 | `bounds_changes.csv` | One line per change of a **variable** bound in the original, presolved or reformulated problem, flushed after each: `run`, `change` (from one in each run), `problem`, `stage` (`setup`, `presolve` or `solve`), `round` (the last OBBT or presolve round started), `technique` (the task that made it, e.g., `FBBT`, `OBBT`, `OBBTFBBT`, `Probing`, `Monotonicity`, `PerformIncumbentOBBT`; empty outside a task), `variable`, `old_lb`, `old_ub`, `new_lb`, `new_ub` (exact values), `kind` and `cause`. The kind is `tightened` by bound tightening, `contradiction` for a bound that would empty the domain and was not applied (as new bounds), `set` through the problem, which can also loosen a bound, or `copied` from another problem. The cause is the constraint for feasibility-based bound tightening, the side of the relaxation for OBBT, the reason and reduction class of a presolve edit, and the source problem of a copy. Changes below 1e-9 relative to the bound are left out, and the bounds that probing sets in its trial boxes are only counted. Building a problem, e.g., reading it or reformulating it, is not a change | Which technique, constraint or presolve edit gave a variable a wrong bound, and whether a bound only holds for some optimal solutions (`one optimum`, `all optima`, `cutoff`) |
 | `point_evaluation.csv` | Written with `--evaluate-point`: one line per item of the evaluated point, with the columns `problem` (`original` or `reformulated`), `kind` (`objective`, `variable`, `current bounds` for the variables of the original problem with its tightened bounds, `integrality`, `constraint`, and, only if violated, `semivariable domain`, `SOS1` or `SOS2` with the number of the set as name; `inconclusive` when the point cannot be lifted to the reformulated problem, with the reason as name), `name`, `value`, `lower`, `upper` (exact values, `inf` for a missing bound, empty if not applicable) and `violation` (zero if satisfied, not scaled by the tolerances) | The value of every constraint and variable at a known solution, e.g., sorted by violation, and which bounds tightened during presolve exclude it |
