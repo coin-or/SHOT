@@ -395,7 +395,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   continuous values of the MIP solution is solved again from the values of
   the discrete variables only, as after other NLP solver failures. Which of
   the two the NLP solver reports can depend on the platform, so that before,
-  SHOT sometimes found no primal solution on Windows.
+  SHOT sometimes found no primal solution on Windows ([#458]).
 - When the repair of an infeasible dual problem of a nonconvex problem fails,
   e.g., since the MIP solver does not solve the relaxation within
   `Dual.MIP.InfeasibilityRepair.TimeLimit`, SHOT removes the cuts of the
@@ -1125,6 +1125,7 @@ Changes since SHOT 1.1.
 [#452]: https://github.com/coin-or/SHOT/pull/452
 [#453]: https://github.com/coin-or/SHOT/pull/453
 [#455]: https://github.com/coin-or/SHOT/pull/455
+[#458]: https://github.com/coin-or/SHOT/pull/458
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
