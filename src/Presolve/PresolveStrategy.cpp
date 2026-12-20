@@ -19,6 +19,7 @@
 #include "../TaskHandler.h"
 #include "../Timing.h"
 
+#include "../Model/OSiLWriter.h"
 #include "../Model/Problem.h"
 
 #include "../Tasks/TaskBoundTighteningCallback.h"
@@ -298,6 +299,13 @@ void PresolveStrategy::run()
 
     env->solutionStatistics.presolveTime = env->timing->getElapsedTime("Presolve");
     env->report->outputPresolveReport(summary, record->problem);
+
+    // The problem that is solved, in a format that SHOT and other solvers read
+    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
+    {
+        writeDebugProblemOSiL(env, record->problem,
+            record->problem->properties.isReformulated ? "reformulatedproblem.osil" : "presolvedproblem.osil");
+    }
 }
 
 } // namespace SHOT

@@ -995,6 +995,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.h
+    ${PROJECT_SOURCE_DIR}/src/Model/OSiLWriter.h
+    ${PROJECT_SOURCE_DIR}/src/Model/OSiLWriter.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.cpp
 )

@@ -365,6 +365,7 @@ its MPS files when its COIN-OR libraries support compression.
 | `<inputname>.osil`/`.gms`/`.nl` | Verbatim copy of the input file | You're debugging the run you think you are |
 | `originalproblem.txt` | SHOT's parsed view of the **original** problem: objective, constraints (each tagged with detected curvature, e.g. `[L-convex]`, `[Q-convex]`, `[NL-convex]`), then variables with type/bounds | Whether SHOT parsed/classified the model as you intended |
 | `reformulatedproblem.txt` | The problem **after** reformulation (convexification of bilinear/signomial terms, epigraph splitting, auxiliary variables like `s_sq_q_evd_*`) | What SHOT is actually solving as the dual problem — compare against `originalproblem.txt` when reformulation looks wrong |
+| `presolvedproblem.osil` / `reformulatedproblem.osil` | The problem after presolve and the reformulated problem after its own presolve, i.e., the problems SHOT solves, as OSiL files that SHOT and, e.g., SCIP read. The names of the variables and constraints are kept, and the reformulated problem has its auxiliary variables. A maximized objective function is minimized with the opposite sign in the reformulated problem, so its optimal value has the opposite sign. A problem with a construct OSiL cannot express, e.g., a coefficient that is not finite, is not written, and a warning names the construct | Whether presolve or a reformulation kept the optimum: solve the files with SHOT or another solver and compare the optimal values with that of the input file |
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
 | `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
 | `sparsitypattern_hessianoflagrangian.txt` / `_ref.txt` | Variable-pairs present in the Lagrangian Hessian | Second-order structure / convexity investigations |
@@ -450,7 +451,11 @@ run:
    3) so you know which debug files to expect.
 2. **Model looks wrong / unexpected reformulation** → compare
    `originalproblem.txt` against `reformulatedproblem.txt`; check the
-   curvature tags and look for unexpected auxiliary variables.
+   curvature tags and look for unexpected auxiliary variables. To see
+   whether presolve or the reformulation changed the optimal value, solve
+   `presolvedproblem.osil` and `reformulatedproblem.osil` with another
+   solver, e.g., `scip -c "read <dir>/reformulatedproblem.osil opt quit"`,
+   and compare with the optimal value of the input file.
 3. **Dual bound not improving / stalling** → read `dualiter{N}_mostdev.txt`
    for increasing `N`; if the same constraint index keeps showing up, open
    the matching `dualiter{N}_problem.lp` to see the relaxation SHOT is
