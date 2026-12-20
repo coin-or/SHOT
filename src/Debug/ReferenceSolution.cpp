@@ -96,6 +96,8 @@ namespace
 void ReferenceSolution::initialize(const EnvironmentPtr& env)
 {
     filename = env->settings->getSetting<std::string>("Output.Debug.ReferenceSolution");
+    isGivenAsOptimal = env->settings->getSetting<bool>("Output.Debug.ReferenceSolutionIsOptimal");
+    optimalityDisproof.clear();
     status = "none";
     statusDescription.clear();
     liftDescription.clear();
@@ -194,9 +196,9 @@ void ReferenceSolution::initialize(const EnvironmentPtr& env)
         boundChangeLog->setReferenceChecked(true);
 
     env->output->outputInfo(fmt::format(
-        " The reference solution {} is feasible, with the objective value {}, and is checked in the stages of the "
+        " The reference solution {} is feasible, with the objective value {}{}, and is checked in the stages of the "
         "solution process.{}",
-        filename, objectiveValue, fileNote));
+        filename, objectiveValue, isGivenAsOptimal ? ", which is given as optimal" : "", fileNote));
 }
 
 void ReferenceSolution::checkReformulatedProblem(const EnvironmentPtr& env)
@@ -291,11 +293,8 @@ void ReferenceSolution::checkReformulatedProblem(const EnvironmentPtr& env)
                 }
             }
 
-            if(isExcludedBySomeOptima)
-                description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
-
-            addViolation(
-                env, "reformulation", description, V.amount, tolerance, isExcludedBySomeOptima || isExcludedByCutoff);
+            description += describeExclusion(std::nullopt);
+            addViolation(env, "reformulation", description, V.amount, tolerance, isSuspiciousExclusion(std::nullopt));
         }
     }
     catch(const std::exception& e)
@@ -381,19 +380,11 @@ void ReferenceSolution::checkBoundChange(const EnvironmentPtr& env, const BoundC
             source, change.variable, change.problem, change.newLowerBound, change.newUpperBound, value);
 
     // A presolve edit that only keeps some optimal solutions can exclude a feasible reference
-    bool isEditForSomeOptima = activeReductionClass && isForSomeOptima(*activeReductionClass);
+    description += describeExclusion(activeReductionClass);
+    addViolation(env, "bounds", description, newViolation, tolerance, isSuspiciousExclusion(activeReductionClass),
+        activeReductionClass);
 
-    if(isExcludedByCutoff)
-        description += ", after a bound for the points better than an objective cutoff excluded the reference";
-    else if(isEditForSomeOptima)
-        description += ", by a presolve edit that only keeps some optimal solutions";
-    else if(isExcludedBySomeOptima)
-        description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
-
-    addViolation(env, "bounds", description, newViolation, tolerance,
-        isEditForSomeOptima || isExcludedBySomeOptima || isExcludedByCutoff);
-
-    if(isEditForSomeOptima)
+    if(activeReductionClass && canExcludeReference(*activeReductionClass))
         isExcludedBySomeOptima = true;
 }
 
@@ -435,29 +426,24 @@ void ReferenceSolution::checkPresolveEdits(const EnvironmentPtr& env, const Prob
     auto isApplied = [&result](size_t i)
     { return (i < result.statuses.size() && result.statuses[i] == E_PresolveEditStatus::Applied); };
 
-    bool hasEditForSomeOptima = false;
+    // The weakest reduction class of the applied edits, which a violation that no single edit made is blamed on
+    std::optional<E_PresolveReductionClass> weakestReductionClass;
 
     for(size_t i = 0; i < edits.size(); i++)
     {
-        if(isApplied(i) && isForSomeOptima(edits[i].reductionClass))
-            hasEditForSomeOptima = true;
+        if(isApplied(i) && (!weakestReductionClass || edits[i].reductionClass > *weakestReductionClass))
+            weakestReductionClass = edits[i].reductionClass;
     }
 
     // A violation by an edit that only keeps some optimal solutions is suspicious, as are those that follow it
-    auto addPresolveViolation
-        = [&](std::string description, double violation, double tolerance, bool isByEditForSomeOptima)
+    auto addPresolveViolation = [&](std::string description, double violation, double tolerance,
+                                    std::optional<E_PresolveReductionClass> reductionClass)
     {
-        if(isByEditForSomeOptima)
-            description += ", by a presolve edit that only keeps some optimal solutions";
-        else if(isExcludedBySomeOptima)
-            description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
-        else if(isExcludedByCutoff)
-            description += ", after a bound for the points better than an objective cutoff excluded the reference";
+        description += describeExclusion(reductionClass);
+        addViolation(
+            env, "presolve", description, violation, tolerance, isSuspiciousExclusion(reductionClass), reductionClass);
 
-        addViolation(env, "presolve", description, violation, tolerance,
-            isByEditForSomeOptima || isExcludedBySomeOptima || isExcludedByCutoff);
-
-        if(isByEditForSomeOptima)
+        if(reductionClass && canExcludeReference(*reductionClass))
             isExcludedBySomeOptima = true;
     };
 
@@ -483,7 +469,7 @@ void ReferenceSolution::checkPresolveEdits(const EnvironmentPtr& env, const Prob
                             "which has {}",
                     source, describePresolveEditCause(edit), problem->allVariables[edit.variableIndex]->name,
                     problemName, value + difference, value),
-                difference, tolerance, isForSomeOptima(edit.reductionClass));
+                difference, tolerance, edit.reductionClass);
         }
     }
 
@@ -535,14 +521,14 @@ void ReferenceSolution::checkPresolveEdits(const EnvironmentPtr& env, const Prob
                 fmt::format("{}, {}, {} the constraint {} {} the {} problem, which the reference violates by {}",
                     source, describePresolveEditCause(edit), isAddedBy(edit, C) ? "adds" : "changes", C->name,
                     isAddedBy(edit, C) ? "to" : "in", problemName, error),
-                error, tolerance, isForSomeOptima(edit.reductionClass));
+                error, tolerance, edit.reductionClass);
         }
         else
         {
             addPresolveViolation(fmt::format("{} changes the {} problem, after which the reference violates the "
                                              "constraint {} by {}",
                                      source, problemName, C->name, error),
-                error, tolerance, hasEditForSomeOptima);
+                error, tolerance, weakestReductionClass);
         }
     }
 
@@ -636,6 +622,30 @@ void ReferenceSolution::checkTermination(const EnvironmentPtr& env)
     auto& stage = stages["termination"];
     auto reason = env->results->terminationReason;
 
+    // A primal bound that is better than a reference that is given as optimal shows that it is not, whatever the
+    // result, and that the violations by presolve edits that keep all optimal solutions need not be errors
+    double gapTolerance = std::max(env->settings->getSetting<double>("Termination.ObjectiveGap.Absolute"),
+        env->settings->getSetting<double>("Termination.ObjectiveGap.Relative") * std::abs(objectiveValue));
+
+    if(isGivenAsOptimal && env->results->hasPrimalSolution())
+    {
+        double primalBound = env->results->getPrimalBound();
+        double improvement = isMinimize ? objectiveValue - primalBound : primalBound - objectiveValue;
+
+        if(improvement > gapTolerance)
+        {
+            optimalityDisproof = fmt::format(
+                "the primal bound {} is better than the objective value {} of the reference by more than the "
+                "objective gap",
+                primalBound, objectiveValue);
+
+            env->output->outputWarning(fmt::format(" The reference solution is given as optimal, but {}, so the "
+                                                   "violations by presolve edits that keep all optimal solutions may "
+                                                   "be correct.",
+                optimalityDisproof));
+        }
+    }
+
     // Only a result that SHOT reports as optimal or infeasible is wrong for a better feasible reference
     if(reason == E_TerminationReason::InfeasibleProblem)
     {
@@ -665,21 +675,20 @@ void ReferenceSolution::checkTermination(const EnvironmentPtr& env)
 
     double primalBound = env->results->getPrimalBound();
     double difference = isMinimize ? primalBound - objectiveValue : objectiveValue - primalBound;
-    double tolerance = std::max(env->settings->getSetting<double>("Termination.ObjectiveGap.Absolute"),
-        env->settings->getSetting<double>("Termination.ObjectiveGap.Relative") * std::abs(objectiveValue));
 
-    if(difference <= tolerance)
+    if(difference <= gapTolerance)
         return;
 
     addViolation(env, "termination",
         fmt::format("the reference has the objective value {}, which is better than the primal bound {} by more than "
                     "the objective gap",
             objectiveValue, primalBound),
-        difference, tolerance);
+        difference, gapTolerance);
 }
 
 void ReferenceSolution::addViolation(const EnvironmentPtr& env, const std::string& stage,
-    const std::string& description, double violation, double tolerance, bool isSuspicious)
+    const std::string& description, double violation, double tolerance, bool isSuspicious,
+    std::optional<E_PresolveReductionClass> reductionClass)
 {
     auto& summary = stages[stage];
     isSuspicious = isSuspicious || violation <= tolerance + suspiciousViolation;
@@ -702,6 +711,9 @@ void ReferenceSolution::addViolation(const EnvironmentPtr& env, const std::strin
 
     summary.firstViolation = description;
 
+    if(reductionClass)
+        summary.firstViolationClass = getPresolveReductionClassName(*reductionClass);
+
     if(!env->settings->getSetting<bool>("Output.Debug.StopOnReferenceViolation"))
     {
         env->output->outputWarning(
@@ -717,6 +729,34 @@ void ReferenceSolution::addViolation(const EnvironmentPtr& env, const std::strin
 
     if(env->tasks)
         env->tasks->terminate();
+}
+
+bool ReferenceSolution::canExcludeReference(E_PresolveReductionClass reductionClass) const
+{
+    return (isForSomeOptima(reductionClass)
+        && !(isGivenAsOptimal && reductionClass == E_PresolveReductionClass::AllOptima));
+}
+
+bool ReferenceSolution::isSuspiciousExclusion(const std::optional<E_PresolveReductionClass>& reductionClass) const
+{
+    return ((reductionClass && canExcludeReference(*reductionClass)) || isExcludedBySomeOptima || isExcludedByCutoff);
+}
+
+std::string ReferenceSolution::describeExclusion(const std::optional<E_PresolveReductionClass>& reductionClass) const
+{
+    if(reductionClass && canExcludeReference(*reductionClass))
+        return (", by a presolve edit that only keeps some optimal solutions");
+
+    if(isExcludedBySomeOptima)
+        return (", after a presolve edit that only keeps some optimal solutions excluded the reference");
+
+    if(isExcludedByCutoff)
+        return (", after a bound for the points better than an objective cutoff excluded the reference");
+
+    if(reductionClass && isForSomeOptima(*reductionClass))
+        return (", by a presolve edit that keeps all optimal solutions, and the reference is given as optimal");
+
+    return ("");
 }
 
 ScopedReferenceCutoff::ScopedReferenceCutoff(std::shared_ptr<ReferenceSolution> referenceSolution, double cutoff)
