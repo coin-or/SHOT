@@ -410,11 +410,13 @@ file(
 </instanceData></osil>
 ]=]
 )
+# A variable that presolve substitutes keeps its value, so the point is also evaluated in the reformulated problem
 set(substitution_dir "${SHOT_TEST_DIR}/substitution")
 run_shot(0 "${osrl}" "--debug=${substitution_dir}" Presolve.ProportionalVariables.Use=true)
-require_output("Reformulated problem: inconclusive [(]no forward mapping after presolve substitutions[)]")
+require_output("Proportional variables: +1 variable substituted")
+require_output("Reformulated problem [(]current bounds[)]")
 file(READ "${substitution_dir}/point_evaluation.csv" output)
-require_output("\nreformulated,inconclusive,no forward mapping after presolve substitutions,,,,0\n")
+require_output("\nreformulated,variable,y,")
 
 # Minimizing x fixes x at its lower bound by a dual reduction, so the feasible point with x = 1 violates the
 # reformulated problem, and the report says why

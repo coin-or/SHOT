@@ -8595,6 +8595,161 @@ bool TestResultsAndIterations()
     return (passed);
 }
 
+// A known solution is checked through presolve: it is lifted past a substitution, an edit that only keeps some optimal
+// solutions makes its violations and those that follow suspicious, and a constraint that cuts it off is found with the
+// presolve step and edit that added it
+bool TestReferenceSolutionPresolve()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto directory = Utilities::createTemporaryDirectory("SHOT_reference_presolve_");
+
+    // A feasible point that is not optimal, with w = 0.5, which presolve fixes at 0 since w only makes the objective
+    // worse, while z = x is substituted
+    auto referenceFile = directory + "/reference.txt";
+
+    {
+        std::ofstream file(referenceFile);
+        file << "x 0\ny 0\nz 0\nw 0.5\n";
+    }
+
+    auto printStages = [](const std::shared_ptr<ReferenceSolution>& reference)
+    {
+        std::cout << "  Reference " << reference->getStatus() << ": " << reference->getStatusDescription() << '\n';
+
+        for(auto& [name, stage] : reference->getStages())
+        {
+            std::cout << "    " << name << ": " << stage.numberOfChecks << " checks, " << stage.numberOfViolations
+                      << " violations, " << stage.numberOfSuspiciousViolations << " suspicious, "
+                      << stage.numberOfSkippedChecks << " skipped" << (stage.firstViolation.empty() ? "" : ": ")
+                      << stage.firstViolation << '\n';
+        }
+    };
+
+    auto getStage = [](const std::shared_ptr<ReferenceSolution>& reference, const std::string& name)
+    {
+        auto stage = reference->getStages().find(name);
+        return (stage == reference->getStages().end() ? ReferenceSolution::Stage() : stage->second);
+    };
+
+    // The optimal solution has x = z = -3, y = -sqrt(5 - exp(-3)) and w = 0. The callback adds y <= -1, which every
+    // optimal solution fulfills but the reference does not, with the guarantee given. Without monotonicity, no
+    // reduction of SHOT excludes the reference before.
+    auto solve = [&](std::optional<E_PresolveReductionClass> guarantee)
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Output.Debug.ReferenceSolution", referenceFile);
+
+        if(guarantee)
+        {
+            auto reductionClass = *guarantee;
+            solver->updateSetting("Presolve.Monotonicity.Use", false);
+
+            solver->registerCallback<PresolveContext>(
+                [reductionClass](PresolveContext& context)
+                {
+                    if(context.getRound() == 1)
+                        context.addLinearConstraint({ 1 }, { 1.0 }, SHOT_DBL_MIN, -1.0, reductionClass);
+                });
+        }
+
+        if(!solver->setProblem(MakePresolveCallbackProblem(solver->getEnvironment())))
+            solver.reset();
+        else
+            solver->solveProblem();
+
+        return (solver);
+    };
+
+    // No stage cuts off the reference: it is lifted past the substitution, and the fixings of x and w only keep some
+    // optimal solutions, so the bounds and the reformulated problem that exclude the reference are suspicious
+    {
+        auto solver = solve(std::nullopt);
+
+        if(!solver)
+            return (false);
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        if(!solver->getEnvironment()->presolvedProblem->hasEliminatedVariables())
+            fail("presolve does not substitute z = x.");
+
+        if(!reference->isActive() || !reference->isLifted())
+            fail("the reference is not lifted to the reformulated problem past the substitution.");
+
+        for(auto& [name, stage] : reference->getStages())
+        {
+            if(stage.numberOfViolations > 0)
+                fail("the stage " + name + " cuts off the reference.");
+        }
+
+        for(auto& name : { "presolve", "dual bound", "termination" })
+        {
+            if(getStage(reference, name).numberOfChecks <= 0)
+                fail(std::string("the stage ") + name + " is not checked.");
+        }
+
+        for(auto& name : { "bounds", "reformulation" })
+        {
+            if(getStage(reference, name).numberOfSuspiciousViolations <= 0)
+                fail(std::string("the fixings are not suspicious violations at the stage ") + name + ".");
+        }
+    }
+
+    // A constraint that is to keep every feasible point is a violation of the step that adds it, and an equal one that
+    // only keeps some optimal solutions is suspicious, as are the bounds that follow from it
+    {
+        auto solver = solve(E_PresolveReductionClass::Equivalent);
+
+        if(!solver)
+            return (false);
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        auto stage = getStage(reference, "presolve");
+
+        if(stage.numberOfViolations != 1 || stage.firstViolation.find("adds the constraint") == std::string::npos
+            || stage.firstViolation.find("(equivalent)") == std::string::npos)
+        {
+            fail("the constraint that cuts off the reference is not found with the edit that adds it.");
+        }
+    }
+
+    {
+        auto solver = solve(E_PresolveReductionClass::AllOptima);
+
+        if(!solver)
+            return (false);
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        for(auto& [name, stage] : reference->getStages())
+        {
+            if(stage.numberOfViolations > 0)
+                fail("the stage " + name
+                    + " has a violation after a constraint that only keeps some optimal solutions.");
+        }
+
+        if(getStage(reference, "presolve").numberOfSuspiciousViolations != 1)
+            fail("the constraint that only keeps some optimal solutions is not a suspicious violation.");
+    }
+
+    std::error_code error;
+    fs::filesystem::remove_all(directory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -9005,6 +9160,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the results and iterations in the debug directory" << std::endl;
         passed = TestResultsAndIterations();
         std::cout << "Finished test for the results and iterations in the debug directory." << std::endl;
+        break;
+    case 82:
+        std::cout << "Starting test for the reference solution through presolve" << std::endl;
+        passed = TestReferenceSolutionPresolve();
+        std::cout << "Finished test for the reference solution through presolve." << std::endl;
         break;
     default:
         passed = false;

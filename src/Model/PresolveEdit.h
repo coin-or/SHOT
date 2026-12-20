@@ -283,4 +283,7 @@ struct PresolveEditResult
     bool isInfeasible = false;
 };
 
+// The reason of an edit with its reduction class, e.g., the cause of the bound changes it makes in the bound change log
+std::string describePresolveEditCause(const PresolveEdit& edit);
+
 } // namespace SHOT

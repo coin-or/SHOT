@@ -64,8 +64,9 @@ The report gives the objective and lists the violations above the configured
 domains and SOS restrictions. The original model is checked against its input
 bounds, and violations of its current tightened bounds are reported separately.
 The reformulated check computes auxiliary values and reports selector ties.
-If presolve eliminated variables by substitution, the reformulated check is
-inconclusive. If presolve applied dual reductions, which keep only some optimal
+A variable that presolve has eliminated by substitution keeps its value, since
+it is an unused variable of the reformulated problem. If presolve applied dual
+reductions, which keep only some optimal
 solutions, the report says so: a feasible point can then violate the
 reformulated problem, so rerun with `Presolve.DualReductions=0` to check
 feasibility only. A successfully evaluated point can be infeasible and still produce
@@ -98,9 +99,17 @@ Debug mode is not needed. Otherwise these stages are checked:
   boxes of probing are not checked, nor are the bounds of optimality-based bound
   tightening with an objective cutoff when the reference is worse than the
   cutoff;
+- `presolve`: the constraints of the presolved problem after each presolve
+  step that applies edits, and each affine substitution at the reference. A
+  constraint that the reference violates after the step, but not before, names
+  the step and, for a constraint that an edit changed or added, the edit with
+  its reason and reduction class;
 - `reformulation`: the reference with the values of the auxiliary variables
   calculated from their definitions, in the reformulated problem with its
-  current bounds;
+  current bounds. A violated constraint names the transformations of the
+  auxiliary variables in it, and a violated bound of an auxiliary variable the
+  transformation that introduced it, e.g., `square terms partitioning`. Bounds
+  are compared relative to the value, as for the bound changes;
 - `cuts`: each cut given to the dual MIP solver, also the lazy ones, with its
   name and line in `cuts.csv` and, in debug mode, the first
   `dualiter{N}_problem.lp` with the cut as a row, where it can be evaluated at
@@ -114,15 +123,20 @@ Debug mode is not needed. Otherwise these stages are checked:
 
 The first violation of each stage is a warning. A violation of at most 1e-6
 above the tolerance is suspicious, since a reference from another solver has
-errors of its own, and is only shown at the info level. So is a violation in a
-problem with bounds that presolve has given it for some optimal solutions only,
-e.g., by dual reductions or a fixing that keeps one optimum: these can exclude
-a feasible reference that is not the optimum SHOT keeps. With
-`Output.Debug.StopOnReferenceViolation=true`, the first violation that is not
-suspicious stops SHOT with an error that names the stage and the reason, e.g.,
-for the test runner or `git bisect`. The reformulated problem, the cuts and
-the dual bound are not checked if presolve has substituted variables, since
-the reference cannot be mapped to the reformulated problem then. The checks of
+errors of its own, and is only shown at the info level. So is a violation by a
+presolve edit whose reduction class only keeps some optimal solutions
+(`all optima` or `one optimum`, e.g., a dual reduction or a fixing that keeps
+one optimum), since it can exclude a feasible reference that is not the
+optimum SHOT keeps, and every violation after such an edit has excluded the
+reference, since the bounds and constraints that follow can depend on it. An
+edit that keeps every feasible point (`equivalent`) that excludes a reference
+no such edit has excluded is a violation, also in a problem with dual
+reductions. With `Output.Debug.StopOnReferenceViolation=true`, the first
+violation that is not suspicious stops SHOT with an error that names the stage
+and the reason, e.g., for the test runner or `git bisect`. A variable that
+presolve has substituted keeps its value in the reference, so the
+reformulated problem, the cuts and the dual bound are also checked after
+substitutions. The checks of
 each stage are in `reference_solution` in the run record. In debug mode,
 `reference_evaluation.csv` has the reference as `point_evaluation.csv` has an
 evaluated point: every objective, variable, constraint and violated

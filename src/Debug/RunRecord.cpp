@@ -480,56 +480,6 @@ namespace
         return ("unknown");
     }
 
-    // The names of the transformations of the solution report
-    std::string getTransformationName(E_AuxiliaryVariableType type)
-    {
-        switch(type)
-        {
-        case E_AuxiliaryVariableType::None:
-            return ("none");
-        case E_AuxiliaryVariableType::NonlinearObjectiveFunction:
-            return ("epigraph");
-        case E_AuxiliaryVariableType::NonlinearExpressionPartitioning:
-            return ("nonlinear expression partitioning");
-        case E_AuxiliaryVariableType::MonomialTermsPartitioning:
-            return ("monomial terms partitioning");
-        case E_AuxiliaryVariableType::SignomialTermsPartitioning:
-            return ("signomial terms partitioning");
-        case E_AuxiliaryVariableType::SquareTermsPartitioning:
-            return ("square terms partitioning");
-        case E_AuxiliaryVariableType::ContinuousBilinear:
-            return ("continuous bilinear term extraction");
-        case E_AuxiliaryVariableType::BinaryBilinear:
-            return ("binary bilinear term reformulation");
-        case E_AuxiliaryVariableType::BinaryContinuousBilinear:
-            return ("binary/continuous bilinear term reformulation");
-        case E_AuxiliaryVariableType::IntegerBilinear:
-            return ("integer bilinear term reformulation");
-        case E_AuxiliaryVariableType::BinaryMonomial:
-            return ("binary monomial term reformulation");
-        case E_AuxiliaryVariableType::AbsoluteValue:
-            return ("absolute value reformulation");
-        case E_AuxiliaryVariableType::AbsoluteValueSign:
-            return ("absolute value sign (binary)");
-        case E_AuxiliaryVariableType::EigenvalueDecomposition:
-            return ("quadratic eigenvalue decomposition");
-        case E_AuxiliaryVariableType::LDLDecomposition:
-            return ("quadratic LDL decomposition");
-        case E_AuxiliaryVariableType::IntegerDiscretization:
-            return ("integer discretization");
-        case E_AuxiliaryVariableType::LinearArgument:
-            return ("linear arguments of nonlinear expressions");
-        case E_AuxiliaryVariableType::QuadraticArgument:
-            return ("quadratic arguments of nonlinear expressions");
-        case E_AuxiliaryVariableType::Complementarity:
-            return ("complementarity constraints (binary)");
-        case E_AuxiliaryVariableType::ComplementaritySOS1:
-            return ("complementarity constraints (SOS1)");
-        }
-
-        return ("unknown");
-    }
-
     std::string getBoundTighteningOutcomeName(E_BoundTighteningOutcome outcome)
     {
         switch(outcome)
@@ -707,7 +657,7 @@ namespace
             if(count <= 0)
                 continue;
 
-            transformations[getTransformationName(type)] = count;
+            transformations[getAuxiliaryVariableTransformationName(type)] = count;
             total += count;
         }
 
@@ -735,6 +685,55 @@ namespace
         return ("");
     }
 } // namespace
+
+std::string getAuxiliaryVariableTransformationName(E_AuxiliaryVariableType type)
+{
+    switch(type)
+    {
+    case E_AuxiliaryVariableType::None:
+        return ("none");
+    case E_AuxiliaryVariableType::NonlinearObjectiveFunction:
+        return ("epigraph");
+    case E_AuxiliaryVariableType::NonlinearExpressionPartitioning:
+        return ("nonlinear expression partitioning");
+    case E_AuxiliaryVariableType::MonomialTermsPartitioning:
+        return ("monomial terms partitioning");
+    case E_AuxiliaryVariableType::SignomialTermsPartitioning:
+        return ("signomial terms partitioning");
+    case E_AuxiliaryVariableType::SquareTermsPartitioning:
+        return ("square terms partitioning");
+    case E_AuxiliaryVariableType::ContinuousBilinear:
+        return ("continuous bilinear term extraction");
+    case E_AuxiliaryVariableType::BinaryBilinear:
+        return ("binary bilinear term reformulation");
+    case E_AuxiliaryVariableType::BinaryContinuousBilinear:
+        return ("binary/continuous bilinear term reformulation");
+    case E_AuxiliaryVariableType::IntegerBilinear:
+        return ("integer bilinear term reformulation");
+    case E_AuxiliaryVariableType::BinaryMonomial:
+        return ("binary monomial term reformulation");
+    case E_AuxiliaryVariableType::AbsoluteValue:
+        return ("absolute value reformulation");
+    case E_AuxiliaryVariableType::AbsoluteValueSign:
+        return ("absolute value sign (binary)");
+    case E_AuxiliaryVariableType::EigenvalueDecomposition:
+        return ("quadratic eigenvalue decomposition");
+    case E_AuxiliaryVariableType::LDLDecomposition:
+        return ("quadratic LDL decomposition");
+    case E_AuxiliaryVariableType::IntegerDiscretization:
+        return ("integer discretization");
+    case E_AuxiliaryVariableType::LinearArgument:
+        return ("linear arguments of nonlinear expressions");
+    case E_AuxiliaryVariableType::QuadraticArgument:
+        return ("quadratic arguments of nonlinear expressions");
+    case E_AuxiliaryVariableType::Complementarity:
+        return ("complementarity constraints (binary)");
+    case E_AuxiliaryVariableType::ComplementaritySOS1:
+        return ("complementarity constraints (SOS1)");
+    }
+
+    return ("unknown");
+}
 
 void RunRecord::beginRun(const EnvironmentPtr& env)
 {

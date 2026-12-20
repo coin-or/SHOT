@@ -37,8 +37,9 @@ PointEvaluation evaluatePoint(const ProblemPtr& problem, const VectorDouble& poi
     double nonlinearTolerance, double integerTolerance,
     const std::vector<std::pair<double, double>>& variableBounds = { });
 // The point of the original problem with the values of the auxiliary variables of the reformulated problem, calculated
-// from their definitions. Empty if the point cannot be lifted, e.g., after presolve has substituted variables, with the
-// reason. The notes are, e.g., the choices made at selector ties.
+// from their definitions; a variable eliminated by presolve keeps its value. Empty if the point cannot be lifted, e.g.,
+// if an auxiliary variable cannot be calculated, with the reason. The notes are, e.g., the choices made at selector
+// ties.
 std::optional<VectorDouble> liftPointToReformulatedProblem(
     const EnvironmentPtr& env, const VectorDouble& originalPoint, std::string& reason, VectorString& notes);
 // A table of evaluated points in the debug directory, with the columns problem, kind, name, value, lower, upper and
