@@ -39,6 +39,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `Output.BoundHistory.Path=<file>` writes the bounds at each time they
   changed, with the primal-dual gap and integral, as a CSV file; debug runs
   write it to `bounds.csv` ([#444]).
+- With a reference of the primal bound, e.g., the optimal or best known
+  objective value (`Output.BoundHistory.ReferencePrimalBound`), or the
+  objective value of a valid `Output.Debug.ReferenceSolution`, SHOT gives the
+  primal integral, the integral of the gap between the primal bound and the
+  reference, and with a reference of the dual bound (`ReferenceDualBound`) the
+  dual integral. They are in the report, the OSrL file, `bounds.csv`, the run
+  record, the API and the callback contexts, and SHOT warns when a bound
+  passes a reference.
 - Callback contexts give the solution time that the primal-dual integral so
   far is over (`getPrimalDualIntegralTime()`, `primalDualIntegralTime` in
   SHOTpy), read once with the integral and the average gap ([#459]).

@@ -423,10 +423,28 @@ their bounds came. The integral is over the globally valid dual bound, so for a
 nonconvex problem without one it equals the solution time. If a primal bound has
 passed the dual bound, which shows that the dual bound was not valid, the report
 says that the integral is not reliable. The OSrL file has the same values as
-`PrimalDualIntegral` and `AveragePrimalDualGap`. With
+`PrimalDualIntegral` and `AveragePrimalDualGap`.
+
+With a reference value of the primal bound, e.g., the optimal or best known
+objective value from a library, set as
+`Output.BoundHistory.ReferencePrimalBound=<value>`, the report also gives the
+primal integral: the integral of the same gap function between the primal bound
+and the reference, the standard measure for primal heuristics. Without it, the
+objective value of a valid `Output.Debug.ReferenceSolution` is the reference.
+`Output.BoundHistory.ReferenceDualBound=<value>` gives the dual integral of the
+global dual bound in the same way; a best known objective value is not the
+optimal value unless a dual bound meets it, so it is only given as the dual
+reference when it is. A bound that is better than its reference has the gap 0,
+and SHOT warns, since the reference was then not optimal, or the dual bound not
+valid. A global dual bound past the reference of the primal bound, which is the
+objective value of a feasible solution, makes the primal-dual and dual
+integrals not reliable. The OSrL file has the values as `PrimalIntegral`,
+`AveragePrimalGap`, `DualIntegral` and `AverageDualGap`, only when the
+reference is given. With
 `Output.BoundHistory.Path=<file>`, or in debug mode as `bounds.csv`, SHOT
-writes the bounds at each time they changed, with the gap, the integral and
-the source of each solution that improved the primal bound, as a CSV file,
+writes the bounds at each time they changed, with the gap, the integral, the
+source of each solution that improved the primal bound and, with the references,
+the gaps to them and their integrals, as a CSV file,
 e.g., to plot the gap over time. With `Output.SolveTrace.Path=<file>`, SHOT
 writes the primal and global dual bounds as a GAMS
 [solve trace](https://www.gams.com/latest/docs/UG_SolverUsage.html), as the

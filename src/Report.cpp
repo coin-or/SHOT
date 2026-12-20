@@ -1373,8 +1373,32 @@ void Report::outputSolutionReport()
     env->output->outputInfo(fmt::format(" Primal-dual integral / average gap:             {:.4g} s / {:.4g} %.",
         env->results->getPrimalDualIntegral(), 100.0 * env->results->getAveragePrimalDualGap()));
 
-    if(env->results->hasPrimalBoundPassedGlobalDualBound)
-        env->output->outputInfo(" The primal-dual integral is not reliable, since the dual bound was not valid.");
+    if(auto primalIntegral = env->results->getPrimalIntegral())
+    {
+        env->output->outputInfo(fmt::format(" Primal integral / average gap:                  {:.4g} s / {:.4g} %.",
+            *primalIntegral, 100.0 * env->results->getAveragePrimalGap().value_or(1.0)));
+    }
+
+    if(auto dualIntegral = env->results->getDualIntegral())
+    {
+        env->output->outputInfo(fmt::format(" Dual integral / average gap:                    {:.4g} s / {:.4g} %.",
+            *dualIntegral, 100.0 * env->results->getAverageDualGap().value_or(1.0)));
+    }
+
+    if(!env->results->isDualBoundIntegralReliable())
+    {
+        env->output->outputInfo(fmt::format(" The primal-dual {}not reliable, since {}.",
+            env->results->getDualIntegral() ? "and dual integrals are " : "integral is ",
+            env->results->hasPrimalBoundPassedGlobalDualBound
+                ? "the dual bound was not valid"
+                : "the dual bound passed the reference primal bound, or the reference is not feasible"));
+    }
+
+    if(env->results->boundHistory.hasPrimalBoundPassedPrimalReference())
+        env->output->outputInfo(" The primal bound passed the reference primal bound, which is thus not optimal.");
+
+    if(env->results->boundHistory.hasDualBoundPassedDualReference())
+        env->output->outputInfo(" The global dual bound passed the reference dual bound.");
 
     env->output->outputInfo("");
 

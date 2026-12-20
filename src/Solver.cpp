@@ -1095,6 +1095,10 @@ bool Solver::solveProblem()
             return (false);
     }
 
+    // The references of the primal and dual integrals can be set after setProblem(), and the integrals of the bounds
+    // recorded since then are computed again with them
+    env->results->setBoundHistoryReferences();
+
     // Cut callbacks can be registered or removed after setProblem(). They need a tree strategy to add their
     // restrictions during the search, whereas a complete MILP can be solved directly without them.
     bool useDirectMILP = !env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection);
@@ -1819,6 +1823,14 @@ double Solver::getPrimalDualIntegral() { return (env->results->getPrimalDualInte
 double Solver::getAveragePrimalDualGap() { return (env->results->getAveragePrimalDualGap()); }
 
 double Solver::getPrimalDualIntegralTime() { return (env->results->getPrimalDualIntegralTime()); }
+
+std::optional<double> Solver::getPrimalIntegral() { return (env->results->getPrimalIntegral()); }
+
+std::optional<double> Solver::getAveragePrimalGap() { return (env->results->getAveragePrimalGap()); }
+
+std::optional<double> Solver::getDualIntegral() { return (env->results->getDualIntegral()); }
+
+std::optional<double> Solver::getAverageDualGap() { return (env->results->getAverageDualGap()); }
 
 std::vector<BoundHistoryEvent> Solver::getBoundHistory() { return (env->results->boundHistory.getEvents()); }
 

@@ -26,13 +26,17 @@ CSV_FILES = [
 ]
 
 # Columns that depend on the time; printed depends on the time since the last printed row
-TIME_COLUMNS = {"time", "integral", "printed"}
+TIME_COLUMNS = {"time", "integral", "primalIntegral", "dualIntegral", "printed"}
 
 # Keys of a run that depend on the time
 TIME_KEYS = {
     "timers",
     "primal_dual_integral",
     "average_primal_dual_gap",
+    "primal_integral",
+    "average_primal_gap",
+    "dual_integral",
+    "average_dual_gap",
     "integral_is_reliable",
     "slowest",
     "hidden",

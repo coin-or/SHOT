@@ -280,6 +280,17 @@ public:
     // The solution time the primal-dual integral is over, in seconds: up to the termination of the solution process,
     // or up to now while it runs. The gap after the last change in the bound history lasts until this time.
     double getPrimalDualIntegralTime();
+    // The integral of the gap between the primal bound and Output.BoundHistory.ReferencePrimalBound, or the objective
+    // value of a valid Output.Debug.ReferenceSolution, over the same time as the primal-dual integral, with the same
+    // gap function, which is 0 when the primal bound is better than the reference. Missing without a reference.
+    std::optional<double> getPrimalIntegral();
+    // The primal integral divided by the solution time it is over, in [0, 1]; missing without a reference
+    std::optional<double> getAveragePrimalGap();
+    // The integral of the gap between the global dual bound and Output.BoundHistory.ReferenceDualBound, as for the
+    // primal integral, which is 0 when the dual bound is past the reference. Missing without a reference.
+    std::optional<double> getDualIntegral();
+    // The dual integral divided by the solution time it is over, in [0, 1]; missing without a reference
+    std::optional<double> getAverageDualGap();
     // The primal, global dual and current dual bounds at each time one of them has changed since the solution time
     // started. A bound that is missing is SHOT_DBL_MAX or SHOT_DBL_MIN, or NaN for a primal bound before the first one.
     std::vector<BoundHistoryEvent> getBoundHistory();
