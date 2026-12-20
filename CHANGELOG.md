@@ -124,7 +124,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   reason for the convexity of each quadratic and nonlinear constraint and of
   the objective function: the check that decided it, e.g., the eigenvalues of
   the quadratic terms or a recognized form such as a perspective, or the
-  subexpression where the detection stopped.
+  subexpression where the detection stopped ([#467]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1175,6 +1175,7 @@ Changes since SHOT 1.1.
 [#463]: https://github.com/coin-or/SHOT/pull/463
 [#464]: https://github.com/coin-or/SHOT/pull/464
 [#465]: https://github.com/coin-or/SHOT/pull/465
+[#467]: https://github.com/coin-or/SHOT/pull/467
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
