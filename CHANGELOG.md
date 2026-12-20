@@ -429,6 +429,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With HiGHS, the repair of an infeasible dual problem uses the best
+  relaxation found when it reaches its time limit, and solves the relaxation
+  again without presolve when presolve gives no solution. Before, the repair
+  failed in both cases, e.g., when the problem had many integer cuts, so that
+  SHOT removed the cuts of the nonconvex constraints instead ([#466]).
 - A fixed-integer NLP problem that ends in local infeasibility from the
   continuous values of the MIP solution is solved again from the values of
   the discrete variables only, as after other NLP solver failures. Which of
@@ -1175,6 +1180,7 @@ Changes since SHOT 1.1.
 [#463]: https://github.com/coin-or/SHOT/pull/463
 [#464]: https://github.com/coin-or/SHOT/pull/464
 [#465]: https://github.com/coin-or/SHOT/pull/465
+[#466]: https://github.com/coin-or/SHOT/pull/466
 [#467]: https://github.com/coin-or/SHOT/pull/467
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

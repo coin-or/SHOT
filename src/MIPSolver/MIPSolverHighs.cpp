@@ -1155,140 +1155,122 @@ E_ProblemSolutionStatus MIPSolverHighs::resolveInfeasibleOrUnbounded(E_ProblemSo
 
 bool MIPSolverHighs::repairInfeasibility()
 {
-    // TODO: this needs to be checked at some stage
-
     if(env->dualSolver->generatedHyperplanes.size() == 0)
         return (false);
 
     try
     {
-        // Create a copy of the model for the feasibility relaxation. The options, e.g., the time limit of the repair
-        // (Dual.MIP.InfeasibilityRepair.TimeLimit), the number of threads and the tolerances, are copied as well, since
-        // the relaxation is a MIP problem that can otherwise take any time
-        Highs feasModel;
-        feasModel.passOptions(highsInstance.getOptions());
-        feasModel.setOptionValue("output_flag", false);
-        feasModel.passModel(highsInstance.getModel());
-
-        // HiGHS's feasibility relaxation replaces the costs by the penalties of the violations, but keeps the
-        // objective sense, so for a maximization problem it would maximize the violations
-        feasModel.changeObjectiveSense(ObjSense::kMinimize);
-
-        // Remove the cutoff (similar to Gurobi's cutoff removal). The bound is on the minimized objective, also for a
-        // maximization problem, so a bound of minus infinity there would cut off every solution
-        feasModel.setOptionValue("objective_bound", kHighsInf);
-
         int numOrigConstraints = env->reformulatedProblem->properties.numberOfLinearConstraints;
         int numCurrConstraints = highsInstance.getNumRow();
 
+        // The cuts that may be relaxed, with decreasing penalties for newer cuts
         VectorInteger repairConstraints;
-        int numConstraintsToRepair = 0;
-
-        // Build the local_rhs_penalty array for feasibilityRelaxation
-        // -1.0 means the constraint cannot be violated, positive value is the penalty
-        VectorDouble localRhsPenalty(numCurrConstraints, -1.0);
+        VectorDouble penalties;
 
         for(int i = numOrigConstraints; i < numCurrConstraints; i++)
         {
             if(allowRepairOfConstraint[i])
             {
                 repairConstraints.push_back(i);
-                // Use decreasing penalties for newer constraints
-                localRhsPenalty[i] = 1.0 / (((double)i) - numOrigConstraints + 1.0);
-                numConstraintsToRepair++;
+                penalties.push_back(1.0 / (static_cast<double>(i - numOrigConstraints) + 1.0));
             }
         }
 
-        if(numConstraintsToRepair == 0)
+        if(repairConstraints.empty())
         {
             env->output->outputDebug("        No constraints available for repair.");
             return (false);
         }
 
-        // Guard against a limitation in HiGHS's elasticityFilter (used internally by
-        // feasibilityRelaxation below): it assumes that solving the elastic problem always
-        // results in an Optimal or Unbounded model status, but if the constraints that are
-        // *not* eligible for repair (i.e. that keep a -1 local penalty) are contradictory on
-        // their own, the elastic problem stays Infeasible and HiGHS hits an assertion instead
-        // of returning gracefully. Detect that case up front by fully relaxing the repairable
-        // rows and checking that what remains is at least LP-feasible; if it is not, there is
-        // nothing the repair can fix.
+        // The relaxation is a copy of the problem where each finite side of a repairable row has a nonnegative slack,
+        // and the penalized slacks are minimized. HiGHS's own feasibility relaxation is not used, since it gives no
+        // solution when it reaches the time limit, although any feasible solution of the relaxation repairs the
+        // problem. The options, e.g., the time limit of the repair (Dual.MIP.InfeasibilityRepair.TimeLimit), the number
+        // of threads and the tolerances, are copied as well
+        HighsModel relaxationModel = highsInstance.getModel();
+        relaxationModel.lp_.sense_ = ObjSense::kMinimize;
+        relaxationModel.lp_.offset_ = 0.0;
+        std::fill(relaxationModel.lp_.col_cost_.begin(), relaxationModel.lp_.col_cost_.end(), 0.0);
+        relaxationModel.hessian_.clear();
+
+        Highs relaxation;
+        relaxation.passOptions(highsInstance.getOptions());
+        relaxation.setOptionValue("output_flag", false);
+        // The cutoff is on the objective of the problem, not on the violations
+        relaxation.setOptionValue("objective_bound", kHighsInf);
+        relaxation.setOptionValue("objective_target", -kHighsInf);
+        relaxation.passModel(relaxationModel);
+
+        double infinity = relaxation.getInfinity();
+        const auto& rowLower = relaxationModel.lp_.row_lower_;
+        const auto& rowUpper = relaxationModel.lp_.row_upper_;
+
+        // The row and side (true for the lower side) of each slack, which raises the activity of the row for its lower
+        // side and lowers it for its upper side
+        std::vector<std::pair<int, bool>> slackRows;
+        VectorDouble slackCosts;
+        VectorInteger slackStarts;
+        VectorInteger slackIndexes;
+        VectorDouble slackCoefficients;
+
+        for(size_t i = 0; i < repairConstraints.size(); i++)
         {
-            Highs feasibilityCheckModel;
-            feasibilityCheckModel.passOptions(feasModel.getOptions());
-            feasibilityCheckModel.setOptionValue("output_flag", false);
+            int row = repairConstraints[i];
 
-            // Only the feasibility is checked. With the repairable rows relaxed, the objective can be unbounded, and
-            // HiGHS's presolve then reports the problem as infeasible or unbounded
-            auto checkModel = feasModel.getModel();
-            std::fill(checkModel.lp_.col_cost_.begin(), checkModel.lp_.col_cost_.end(), 0.0);
-            checkModel.lp_.offset_ = 0.0;
-            feasibilityCheckModel.passModel(checkModel);
-
-            double checkInfinity = feasibilityCheckModel.getInfinity();
-
-            for(int constraintIdx : repairConstraints)
-                feasibilityCheckModel.changeRowBounds(constraintIdx, -checkInfinity, checkInfinity);
-
-            feasibilityCheckModel.run();
-            auto checkStatus = feasibilityCheckModel.getModelStatus();
-
-            if(checkStatus != HighsModelStatus::kOptimal && checkStatus != HighsModelStatus::kUnbounded)
+            for(bool isLowerSide : { true, false })
             {
-                env->output->outputDebug("        Could not repair the infeasible dual problem.");
-                return (false);
+                double side = isLowerSide ? rowLower[row] : rowUpper[row];
+
+                if(std::abs(side) >= infinity)
+                    continue;
+
+                slackRows.emplace_back(row, isLowerSide);
+                slackCosts.push_back(penalties[i]);
+                slackStarts.push_back(static_cast<int>(slackIndexes.size()));
+                slackIndexes.push_back(row);
+                slackCoefficients.push_back(isLowerSide ? 1.0 : -1.0);
             }
         }
 
-        // Saves the relaxation weights to a file
-        if(env->settings->getSetting<bool>("Output.Debug.Enable"))
+        if(slackRows.empty())
         {
-            VectorString constraints(repairConstraints.size());
-            VectorDouble relaxParameters(repairConstraints.size());
-
-            for(size_t i = 0; i < repairConstraints.size(); i++)
-            {
-                std::string rowName;
-                feasModel.getRowName(repairConstraints[i], rowName);
-                constraints[i] = rowName;
-                relaxParameters[i] = localRhsPenalty[repairConstraints[i]];
-            }
-
-            auto filename = fmt::format("{}/dualiter{}_infeasrelaxweights.txt",
-                env->settings->getSetting<std::string>("Output.Debug.Path"),
-                env->results->getCurrentIteration()->iterationNumber - 1);
-
-            Utilities::saveVariablePointVectorToFile(relaxParameters, constraints, filename);
-        }
-
-        // Store original row bounds before relaxation
-        VectorDouble origRowLower = feasModel.getLp().row_lower_;
-        VectorDouble origRowUpper = feasModel.getLp().row_upper_;
-
-        // Use HiGHS's built-in feasibility relaxation
-        // global_lower_penalty = -1: cannot violate variable lower bounds
-        // global_upper_penalty = -1: cannot violate variable upper bounds
-        // global_rhs_penalty = 0: use local penalties for constraint RHS
-        // local_rhs_penalty: per-constraint penalties (-1 = cannot violate, positive = penalty)
-        auto status = feasModel.feasibilityRelaxation(-1.0, -1.0, 0.0, nullptr, nullptr, localRhsPenalty.data());
-
-        if(status != HighsStatus::kOk)
-        {
-            env->output->outputDebug("        Could not repair the infeasible dual problem.");
+            env->output->outputDebug("        No constraints available for repair.");
             return (false);
         }
 
-        // Saves the relaxation model to file (after relaxation)
+        int numberOfColumns = relaxation.getNumCol();
+        int numberOfSlacks = static_cast<int>(slackRows.size());
+        VectorDouble slackLower(numberOfSlacks, 0.0);
+        VectorDouble slackUpper(numberOfSlacks, infinity);
+
+        relaxation.addCols(numberOfSlacks, slackCosts.data(), slackLower.data(), slackUpper.data(),
+            static_cast<HighsInt>(slackIndexes.size()), slackStarts.data(), slackIndexes.data(),
+            slackCoefficients.data());
+
+        if(relaxationModel.lp_.isMip())
+        {
+            std::vector<HighsVarType> slackTypes(numberOfSlacks, HighsVarType::kContinuous);
+            relaxation.changeColsIntegrality(numberOfColumns, numberOfColumns + numberOfSlacks - 1, slackTypes.data());
+        }
+
+        // Saves the relaxation weights and the relaxation to files
         if(env->settings->getSetting<bool>("Output.Debug.Enable"))
         {
+            VectorString constraints(repairConstraints.size());
+
+            for(size_t i = 0; i < repairConstraints.size(); i++)
+                highsInstance.getRowName(repairConstraints[i], constraints[i]);
+
             auto filename
                 = fmt::format("{}/dualiter{}_infeasrelax", env->settings->getSetting<std::string>("Output.Debug.Path"),
                     env->results->getCurrentIteration()->iterationNumber - 1);
 
+            Utilities::saveVariablePointVectorToFile(penalties, constraints, filename + "weights.txt");
+
             try
             {
-                feasModel.writeModel(filename + ".lp");
-                feasModel.writeModel(filename + ".mps");
+                relaxation.writeModel(filename + ".lp");
+                relaxation.writeModel(filename + ".mps");
             }
             catch(std::exception& e)
             {
@@ -1296,55 +1278,96 @@ bool MIPSolverHighs::repairInfeasibility()
             }
         }
 
-        // Get the row values from the relaxed solution
-        auto rowValues = feasModel.getSolution().row_value;
+        double repairTimeLimit = 0.0;
+        relaxation.getOptionValue("time_limit", repairTimeLimit);
+
+        std::string presolve;
+        relaxation.getOptionValue("presolve", presolve);
+
+        // HiGHS's presolve can make the relaxation look infeasible, or reject every solution, when its solutions
+        // violate a row by more than the feasibility tolerance in the problem that was given, e.g., with many big-M
+        // rows of integer cuts. The relaxation is then solved again without presolve in the time that is left, so the
+        // first solve with presolve gets at most half the time
+        bool canSolveWithoutPresolve = presolve != "off";
+
+        if(canSolveWithoutPresolve)
+            relaxation.setOptionValue("time_limit", 0.5 * repairTimeLimit);
+
+        auto solveRelaxation = [&](bool withPresolve)
+        {
+            relaxation.zeroAllClocks();
+            relaxation.run();
+
+            env->output->outputDebug(fmt::format("        Infeasibility repair {} presolve: {}, {} in {:.2f} s.",
+                withPresolve ? "with" : "without", relaxation.modelStatusToString(relaxation.getModelStatus()),
+                relaxation.getInfo().primal_solution_status == kSolutionStatusFeasible ? "with a solution"
+                                                                                       : "without a solution",
+                relaxation.getRunTime()));
+
+            return (relaxation.getInfo().primal_solution_status == kSolutionStatusFeasible);
+        };
+
+        bool hasSolution = solveRelaxation(presolve != "off");
+
+        if(!hasSolution && canSolveWithoutPresolve)
+        {
+            double timeLeft = repairTimeLimit - relaxation.getRunTime();
+
+            if(timeLeft > 0.0)
+            {
+                relaxation.setOptionValue("presolve", "off");
+                relaxation.setOptionValue("time_limit", timeLeft);
+                relaxation.clearSolver();
+                hasSolution = solveRelaxation(false);
+            }
+        }
+
+        if(!hasSolution)
+        {
+            env->output->outputDebug("        Could not repair the infeasible dual problem.");
+            return (false);
+        }
+
+        // Relaxes each row by one and a half times its slack
+        auto columnValues = relaxation.getSolution().col_value;
         int numRepairs = 0;
 
-        for(int i = 0; i < numConstraintsToRepair; i++)
+        for(int i = 0; i < numberOfSlacks; i++)
         {
-            int constraintIdx = repairConstraints[i];
-            double rowValue = rowValues[constraintIdx];
-            double rowLower = origRowLower[constraintIdx];
-            double rowUpper = origRowUpper[constraintIdx];
+            double slackValue = columnValues[numberOfColumns + i];
+
+            if(slackValue <= 1e-6)
+                continue;
+
+            auto [row, isLowerSide] = slackRows[i];
 
             std::string rowName;
-            highsInstance.getRowName(constraintIdx, rowName);
+            highsInstance.getRowName(row, rowName);
 
-            // Check if constraint was violated and compute the slack
-            bool wasRelaxed = false;
-            double slackValue = 0.0;
-
-            if(rowLower > -highsInstance.getInfinity() / 2 && rowValue < rowLower - 1e-6)
+            if(isLowerSide)
             {
-                // Lower bound was violated
-                slackValue = rowLower - rowValue;
-                double newLower = rowLower - 1.5 * slackValue;
-                highsInstance.changeRowBounds(constraintIdx, newLower, highsInstance.getLp().row_upper_[constraintIdx]);
+                double newLower = rowLower[row] - 1.5 * slackValue;
+                highsInstance.changeRowBounds(row, newLower, highsInstance.getLp().row_upper_[row]);
 
                 if(modelCopy)
-                    modelCopy->setRowLowerBound(constraintIdx, newLower);
+                    modelCopy->setRowLowerBound(row, newLower);
 
                 env->output->outputDebug("        Constraint: " + rowName
                     + " repaired with infeasibility = " + std::to_string(-1.5 * slackValue));
-                wasRelaxed = true;
             }
-            else if(rowUpper < highsInstance.getInfinity() / 2 && rowValue > rowUpper + 1e-6)
+            else
             {
-                // Upper bound was violated
-                slackValue = rowValue - rowUpper;
-                double newUpper = rowUpper + 1.5 * slackValue;
-                highsInstance.changeRowBounds(constraintIdx, highsInstance.getLp().row_lower_[constraintIdx], newUpper);
+                double newUpper = rowUpper[row] + 1.5 * slackValue;
+                highsInstance.changeRowBounds(row, highsInstance.getLp().row_lower_[row], newUpper);
 
                 if(modelCopy)
-                    modelCopy->setRowUpperBound(constraintIdx, newUpper);
+                    modelCopy->setRowUpperBound(row, newUpper);
 
                 env->output->outputDebug("        Constraint: " + rowName
                     + " repaired with infeasibility = " + std::to_string(1.5 * slackValue));
-                wasRelaxed = true;
             }
 
-            if(wasRelaxed)
-                numRepairs++;
+            numRepairs++;
         }
 
         env->results->getCurrentIteration()->numberOfInfeasibilityRepairedConstraints = numRepairs;
