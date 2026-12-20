@@ -525,8 +525,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
         // The continuous values of a MIP solution can be far from where the NLP solver is able to converge, e.g., at
         // the artificial bounds of unbounded variables, so a failure is retried with only the discrete variables in
-        // the starting point
-        if(solvestatus == E_NLPSolutionStatus::Error && useContinuousWarmstart
+        // the starting point. This includes local infeasibility, which depends on the starting point and the rounding
+        // of the warm start: the same fixed NLP problem can end in local infeasibility on one platform and in a failed
+        // restoration phase on another.
+        if((solvestatus == E_NLPSolutionStatus::Error || solvestatus == E_NLPSolutionStatus::Infeasible)
+            && useContinuousWarmstart
             && env->timing->getElapsedTime("Total") < env->settings->getSetting<double>("Termination.TimeLimit"))
         {
             env->output->outputDebug(
