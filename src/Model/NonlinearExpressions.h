@@ -284,7 +284,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return false; };
 
-    inline FactorableFunction getFactorableFunction() override { return constant; };
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override { return stream << constant; };
 
@@ -326,7 +326,7 @@ public:
         return (variable->calculate(intervalVector));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return *(variable->factorableFunctionVariable); };
+    FactorableFunction getFactorableFunction() override;
 
     inline Interval getBounds() const override { return (variable->getBound()); };
 
@@ -466,7 +466,7 @@ public:
 
     inline bool tightenBounds(Interval bound) override { return (child->tightenBounds(-bound)); };
 
-    inline FactorableFunction getFactorableFunction() override { return (-child->getFactorableFunction()); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -572,7 +572,7 @@ public:
         return (child->tightenBounds(1.0 / bound));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (1 / child->getFactorableFunction()); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -679,7 +679,7 @@ public:
         return (child->tightenBounds(interval));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (sqrt(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -810,7 +810,7 @@ public:
 
     inline bool tightenBounds(Interval bound) override { return (child->tightenBounds(exp(bound))); };
 
-    inline FactorableFunction getFactorableFunction() override { return (log(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -880,7 +880,7 @@ public:
         return (child->tightenBounds(Interval(newLower, std::log(bound.u()))));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (exp(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -966,10 +966,7 @@ public:
         return (child->tightenBounds(Interval(-roots.u(), roots.u())));
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        return (child->getFactorableFunction() * child->getFactorableFunction());
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1043,7 +1040,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (sin(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1143,7 +1140,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (cos(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1256,7 +1253,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (tan(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1323,7 +1320,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (asin(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1380,7 +1377,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (acos(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1438,7 +1435,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (atan(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1495,7 +1492,7 @@ public:
 
     inline bool tightenBounds([[maybe_unused]] Interval bound) override { return (false); };
 
-    inline FactorableFunction getFactorableFunction() override { return (fabs(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1602,7 +1599,7 @@ public:
         return (child->tightenBounds(Interval(std::asinh(bound.l()), std::asinh(bound.u()))));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (CppAD::sinh(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1690,7 +1687,7 @@ public:
         return (child->tightenBounds(Interval(-magnitudeUpper, magnitudeUpper)));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (CppAD::cosh(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1779,7 +1776,7 @@ public:
         return (child->tightenBounds(Interval(lower, upper)));
     };
 
-    inline FactorableFunction getFactorableFunction() override { return (CppAD::tanh(child->getFactorableFunction())); }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1875,10 +1872,7 @@ public:
         return child->tightenBounds(Interval(newLower, newUpper));
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        return (0.5 * (1.0 + CppAD::erf(child->getFactorableFunction() / std::sqrt(2.0))));
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -1953,22 +1947,7 @@ public:
         return (child->tightenBounds(Interval(inverse(bound.l()), inverse(bound.u()))));
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        // The function is sign(x) * |x|^c. The derivative of the power is not finite in zero, so one is added to the
-        // base there, which gives the value and the derivative zero since sign(0) is zero. The conditional expression
-        // only selects between constants: the sparse derivatives of CppAD (subgraph_jac_rev and the sparsity pattern
-        // of the Hessian) do not follow a variable through the branches of a conditional expression, which gave
-        // gradients of zero for a negative x when the branches were sign(x) * |x|^c for each sign.
-        FactorableFunction x = child->getFactorableFunction();
-        FactorableFunction zero = 0.0;
-        FactorableFunction one = 1.0;
-
-        FactorableFunction absoluteValue = CppAD::abs(x);
-        FactorableFunction base = absoluteValue + CppAD::CondExpEq(absoluteValue, zero, one, zero);
-
-        return (CppAD::sign(x) * CppAD::pow(base, exponent));
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -2100,10 +2079,7 @@ public:
         return (firstTightened || secondTightened);
     }
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        return (firstChild->getFactorableFunction() / secondChild->getFactorableFunction());
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -2667,24 +2643,7 @@ public:
         return (false);
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        // Special logic for integer powers
-        if(secondChild->getType() == E_NonlinearExpressionTypes::Constant)
-        {
-            auto constantValue = std::dynamic_pointer_cast<ExpressionConstant>(secondChild)->constant;
-
-            double intpart;
-
-            if(std::modf(constantValue, &intpart) == 0.0)
-            {
-                int power = (int)constantValue;
-                return (CppAD::pow(firstChild->getFactorableFunction(), power));
-            }
-        }
-
-        return (pow(firstChild->getFactorableFunction(), secondChild->getFactorableFunction()));
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -3142,17 +3101,7 @@ public:
         return (tightened);
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        FactorableFunction funct;
-
-        for(auto& C : children)
-        {
-            funct += C->getFactorableFunction();
-        }
-
-        return (funct);
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
@@ -3363,26 +3312,7 @@ public:
         return (tightened);
     };
 
-    inline FactorableFunction getFactorableFunction() override
-    {
-        FactorableFunction funct;
-
-        std::vector<FactorableFunction> factors(children.size());
-
-        for(size_t i = 0; i < children.size(); i++)
-        {
-            factors[i] = children[i]->getFactorableFunction();
-        }
-
-        funct = factors[0];
-
-        for(size_t i = 1; i < children.size(); i++)
-        {
-            funct = funct * factors[i];
-        }
-
-        return (funct);
-    }
+    FactorableFunction getFactorableFunction() override;
 
     inline std::ostream& print(std::ostream& stream) const override
     {
