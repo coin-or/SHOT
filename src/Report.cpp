@@ -21,6 +21,8 @@
 #include "TaskHandler.h"
 #include "Timing.h"
 #include "Utilities.h"
+#include "SHOTConfig.h"
+#include "SHOTGitHash.h"
 
 #include "Model/Problem.h"
 
@@ -390,15 +392,16 @@ void Report::outputSolverHeader()
 
     env->output->outputInfo("");
 
+    // The hash of the sources that were built, which is newer than the one at configure time after later commits
     if(SHOT_VERSION_PATCH[0] != '0')
     {
         env->output->outputInfo(fmt::format(" Version: {}.{}.{}{}. Git hash: {}. Released: {}.", SHOT_VERSION_MAJOR,
-            SHOT_VERSION_MINOR, SHOT_VERSION_PATCH, SHOT_VERSION_SUFFIX, SHOT_GITHASH, __DATE__));
+            SHOT_VERSION_MINOR, SHOT_VERSION_PATCH, SHOT_VERSION_SUFFIX, SHOT_GITHASH_AT_BUILD, __DATE__));
     }
     else
     {
         env->output->outputInfo(fmt::format(" Version: {}.{}{}. Git hash: {}. Released: {}.", SHOT_VERSION_MAJOR,
-            SHOT_VERSION_MINOR, SHOT_VERSION_SUFFIX, SHOT_GITHASH, __DATE__));
+            SHOT_VERSION_MINOR, SHOT_VERSION_SUFFIX, SHOT_GITHASH_AT_BUILD, __DATE__));
     }
 
     env->output->outputInfo("");

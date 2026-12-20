@@ -445,6 +445,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The console header gives the git hash of the sources that were built.
+  Before, it gave the hash when CMake last configured, which is older after
+  later commits.
 - With HiGHS, the repair of an infeasible dual problem uses the best
   relaxation found when it reaches its time limit, and solves the relaxation
   again without presolve when presolve gives no solution. Before, the repair
