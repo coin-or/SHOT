@@ -34,6 +34,24 @@ double BoundHistory::getGapFunctionValue(double primalBound, double dualBound)
     return (std::min(1.0, std::abs(primalBound - dualBound) / std::max(std::abs(primalBound), std::abs(dualBound))));
 }
 
+double BoundHistory::getPrimalReferenceGap(double primalBound, double reference, bool isMinimization)
+{
+    if(isMinimization ? primalBound < reference : primalBound > reference)
+        return (0.0);
+
+    return (getGapFunctionValue(primalBound, reference));
+}
+
+double BoundHistory::getDualReferenceGap(double dualBound, double reference, bool isMinimization)
+{
+    // A missing dual bound is SHOT_DBL_MIN for a minimization problem and SHOT_DBL_MAX for a maximization problem, or
+    // NaN, so it is never past the reference
+    if(isMinimization ? dualBound > reference : dualBound < reference)
+        return (0.0);
+
+    return (getGapFunctionValue(reference, dualBound));
+}
+
 std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
 {
     switch(source)
@@ -84,12 +102,78 @@ void BoundHistory::record(double eventTime, double primalBound, double globalDua
 
     eventTime = std::max(eventTime, lastTime);
 
-    integral += lastGap * (eventTime - lastTime);
-    lastTime = eventTime;
+    addToIntegrals(eventTime);
     lastGap = getGapFunctionValue(primalBound, globalDualBound);
     endTime.reset();
 
     events.push_back({ eventTime, primalBound, globalDualBound, currentDualBound, iteration, primalSource });
+    updateReferenceGaps(events.back());
+}
+
+void BoundHistory::addToIntegrals(double untilTime)
+{
+    double duration = untilTime - lastTime;
+
+    integral += lastGap * duration;
+    primalIntegral += lastPrimalReferenceGap * duration;
+    dualIntegral += lastDualReferenceGap * duration;
+    lastTime = untilTime;
+}
+
+void BoundHistory::updateReferenceGaps(const BoundHistoryEvent& event)
+{
+    // A bound passes a reference when its gap to it is 0 but the gap function of the two is above the tolerance
+    auto isPassed = [](double referenceGap, double first, double second)
+    { return (referenceGap == 0.0 && getGapFunctionValue(first, second) > referenceTolerance); };
+
+    if(primalReference)
+    {
+        lastPrimalReferenceGap = getPrimalReferenceGap(event.primalBound, *primalReference, isMinimization);
+
+        if(isPassed(lastPrimalReferenceGap, event.primalBound, *primalReference))
+            primalBoundPassedPrimalReference = true;
+
+        // A feasible objective value is a limit for every valid dual bound
+        if(isPassed(getDualReferenceGap(event.globalDualBound, *primalReference, isMinimization), *primalReference,
+               event.globalDualBound))
+            dualBoundPassedPrimalReference = true;
+    }
+
+    if(dualReference)
+    {
+        lastDualReferenceGap = getDualReferenceGap(event.globalDualBound, *dualReference, isMinimization);
+
+        if(isPassed(lastDualReferenceGap, *dualReference, event.globalDualBound))
+            dualBoundPassedDualReference = true;
+    }
+}
+
+void BoundHistory::setReferences(
+    std::optional<double> primalReferenceValue, std::optional<double> dualReferenceValue, bool isMinimizationProblem)
+{
+    primalReference = primalReferenceValue;
+    dualReference = dualReferenceValue;
+    isMinimization = isMinimizationProblem;
+
+    // The primal-dual integral does not depend on the references, so only the reference integrals are summed again,
+    // in the same order as when the bounds were recorded
+    primalIntegral = 0.0;
+    dualIntegral = 0.0;
+    lastPrimalReferenceGap = 1.0;
+    lastDualReferenceGap = 1.0;
+    primalBoundPassedPrimalReference = false;
+    dualBoundPassedDualReference = false;
+    dualBoundPassedPrimalReference = false;
+
+    double previousTime = 0.0;
+
+    for(auto& E : events)
+    {
+        primalIntegral += lastPrimalReferenceGap * (E.time - previousTime);
+        dualIntegral += lastDualReferenceGap * (E.time - previousTime);
+        previousTime = E.time;
+        updateReferenceGaps(E);
+    }
 }
 
 void BoundHistory::finish(double finishTime) { endTime = std::max(finishTime, lastTime); }
@@ -101,11 +185,44 @@ void BoundHistory::clear()
     lastTime = 0.0;
     lastGap = 1.0;
     endTime.reset();
+    setReferences(std::nullopt, std::nullopt, true);
 }
 
 double BoundHistory::getPrimalDualIntegral(double untilTime) const
 {
     return (integral + lastGap * std::max(0.0, untilTime - lastTime));
+}
+
+std::optional<double> BoundHistory::getPrimalIntegral(double untilTime) const
+{
+    if(!primalReference)
+        return (std::nullopt);
+
+    return (primalIntegral + lastPrimalReferenceGap * std::max(0.0, untilTime - lastTime));
+}
+
+std::optional<double> BoundHistory::getDualIntegral(double untilTime) const
+{
+    if(!dualReference)
+        return (std::nullopt);
+
+    return (dualIntegral + lastDualReferenceGap * std::max(0.0, untilTime - lastTime));
+}
+
+std::optional<double> BoundHistory::getCurrentPrimalReferenceGap() const
+{
+    if(!primalReference)
+        return (std::nullopt);
+
+    return (lastPrimalReferenceGap);
+}
+
+std::optional<double> BoundHistory::getCurrentDualReferenceGap() const
+{
+    if(!dualReference)
+        return (std::nullopt);
+
+    return (lastDualReferenceGap);
 }
 
 } // namespace SHOT

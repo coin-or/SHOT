@@ -100,6 +100,10 @@ CallbackContext::CallbackContext(EnvironmentPtr envPtr, E_CallbackLocation locat
     primalDualIntegralTime = env->results->getPrimalDualIntegralTime();
     primalDualIntegral = env->results->boundHistory.getPrimalDualIntegral(primalDualIntegralTime);
     averagePrimalDualGap = env->results->getAveragePrimalDualGap(primalDualIntegralTime);
+    primalIntegral = env->results->boundHistory.getPrimalIntegral(primalDualIntegralTime);
+    averagePrimalGap = env->results->getAveragePrimalGap(primalDualIntegralTime);
+    dualIntegral = env->results->boundHistory.getDualIntegral(primalDualIntegralTime);
+    averageDualGap = env->results->getAverageDualGap(primalDualIntegralTime);
 
     elapsedTime = env->timing->getElapsedTime("Total");
 
@@ -190,6 +194,30 @@ double CallbackContext::getPrimalDualIntegralTime() const
 {
     checkValid();
     return (primalDualIntegralTime);
+}
+
+std::optional<double> CallbackContext::getPrimalIntegral() const
+{
+    checkValid();
+    return (primalIntegral);
+}
+
+std::optional<double> CallbackContext::getAveragePrimalGap() const
+{
+    checkValid();
+    return (averagePrimalGap);
+}
+
+std::optional<double> CallbackContext::getDualIntegral() const
+{
+    checkValid();
+    return (dualIntegral);
+}
+
+std::optional<double> CallbackContext::getAverageDualGap() const
+{
+    checkValid();
+    return (averageDualGap);
 }
 
 double CallbackContext::getPrimalBound() const

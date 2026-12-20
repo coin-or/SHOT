@@ -26,7 +26,12 @@ how early good bounds came, also when the problem is not solved; the
 gap. `getBoundHistory()` gives the primal, global dual and current
 dual bound at each time one of them changed, e.g., to plot the gap over time,
 and the source of the solution (`PrimalSolutionSource`) where the primal bound
-changed.
+changed. With a reference of the primal or dual bound, e.g., the optimal value
+(`Output.BoundHistory.ReferencePrimalBound` and
+`Output.BoundHistory.ReferenceDualBound`), `getPrimalIntegral()` and
+`getDualIntegral()` give the integrals of the gap of each bound to its
+reference, and `getAveragePrimalGap()` and `getAverageDualGap()` their
+averages; they are `None` without the reference.
 
 ## Model status and termination
 

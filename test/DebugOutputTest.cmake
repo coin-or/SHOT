@@ -310,7 +310,9 @@ require_output("Solve dual problem in iteration [0-9]+")
 
 # The bound history is written to the debug directory and to Output.BoundHistory.Path
 file(READ "${debug_dir}/bounds.csv" output)
-require_output("^time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource\n")
+require_output(
+    "^time,primalBound,globalDualBound,currentDualBound,iteration,gap,integral,primalSource,primalGap,primalIntegral,dualGap,dualIntegral\n"
+)
 file(READ "${SHOT_TEST_DIR}/bounds.csv" bound_history)
 if(NOT bound_history STREQUAL output)
     message(FATAL_ERROR "The bound history in Output.BoundHistory.Path differs from bounds.csv.")

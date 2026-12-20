@@ -206,6 +206,10 @@ All contexts derive from `CallbackContext`, which has:
 - `getPrimalDualIntegral()`, `getAveragePrimalDualGap()`, `getPrimalDualIntegralTime()`: the integral of the gap
   between the primal and the global dual bound over the solution time so far, that integral divided by the time, and
   the time (see [the solution report](UnderstandingOutput.md#reading-the-solution-report))
+- `getPrimalIntegral()`, `getAveragePrimalGap()`, `getDualIntegral()`, `getAverageDualGap()`: the integrals of the
+  gap between the primal bound and `Output.BoundHistory.ReferencePrimalBound`, and between the global dual bound and
+  `Output.BoundHistory.ReferenceDualBound`, so far, over the same time, and their averages; empty (`None` in Python)
+  without the reference
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
   reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a

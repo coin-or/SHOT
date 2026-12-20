@@ -143,6 +143,20 @@ public:
     /// The solution time the primal-dual integral so far is over, in seconds
     double getPrimalDualIntegralTime() const;
 
+    /// The integral of the gap between the primal bound and its reference (Output.BoundHistory.ReferencePrimalBound)
+    /// so far, over the same time as the primal-dual integral; empty without a reference
+    std::optional<double> getPrimalIntegral() const;
+
+    /// The primal integral so far divided by the solution time so far, in [0, 1]; empty without a reference
+    std::optional<double> getAveragePrimalGap() const;
+
+    /// The integral of the gap between the global dual bound and its reference (Output.BoundHistory.ReferenceDualBound)
+    /// so far; empty without a reference
+    std::optional<double> getDualIntegral() const;
+
+    /// The dual integral so far divided by the solution time so far, in [0, 1]; empty without a reference
+    std::optional<double> getAverageDualGap() const;
+
     /// A copy of the statistics of the solution process
     SolutionStatistics getSolutionStatistics() const;
 
@@ -221,6 +235,10 @@ private:
     double primalDualIntegral = 0.0;
     double averagePrimalDualGap = 1.0;
     double primalDualIntegralTime = 0.0;
+    std::optional<double> primalIntegral;
+    std::optional<double> averagePrimalGap;
+    std::optional<double> dualIntegral;
+    std::optional<double> averageDualGap;
     bool primalSolutionAvailable = false;
     bool terminationPending = false;
     bool finalizing = false;

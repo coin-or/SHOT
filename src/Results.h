@@ -100,6 +100,27 @@ public:
     // getPrimalDualIntegralTime(), so that it agrees with the integral up to the same time
     double getAveragePrimalDualGap(double integralTime);
 
+    // Sets the references of the primal and dual integrals from the settings Output.BoundHistory.ReferencePrimalBound
+    // and Output.BoundHistory.ReferenceDualBound. Without a reference of the primal bound, the objective value of a
+    // valid reference solution (Output.Debug.ReferenceSolution) is used instead.
+    void setBoundHistoryReferences();
+
+    // The integral of the gap between the primal bound and its reference over the solution time, and its average, as
+    // for the primal-dual integral; missing without a reference of the primal bound
+    std::optional<double> getPrimalIntegral();
+    std::optional<double> getAveragePrimalGap();
+    std::optional<double> getAveragePrimalGap(double integralTime);
+
+    // The integral of the gap between the global dual bound and its reference, and its average; missing without a
+    // reference of the dual bound
+    std::optional<double> getDualIntegral();
+    std::optional<double> getAverageDualGap();
+    std::optional<double> getAverageDualGap(double integralTime);
+
+    // Whether the integrals with the global dual bound can be trusted, which they cannot when the dual bound was not
+    // valid, i.e., when the primal bound or the reference of the primal bound has passed it
+    bool isDualBoundIntegralReliable();
+
     // The bound history as CSV, with a row for each change and a last row at the time the integral is over. A missing
     // bound is inf or -inf, with the sign of a bound that excludes nothing. The gap is the one from the time of the row
     // on, and the integral the one up to it.
@@ -167,6 +188,13 @@ private:
     // Whether the solution fulfils the constraints, and is integral, to Termination.ConstraintTolerance, unless its
     // discrete variables were rounded
     bool isAccurate(const PrimalSolution& solution);
+
+    // Warns once of each reference of the bound history that a bound has passed
+    void warnOfPassedReferences();
+
+    bool hasWarnedOfPassedPrimalReference = false;
+    bool hasWarnedOfPassedDualReference = false;
+    bool hasWarnedOfDualBoundPastPrimalReference = false;
 
     EnvironmentPtr env;
 };
