@@ -112,7 +112,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Debug runs write the problem after presolve and the reformulated problem as
   `presolvedproblem.osil` and `reformulatedproblem.osil`, which SHOT and other
   solvers, e.g., SCIP, read, so that the optimal values can be compared with
-  that of the input file.
+  that of the input file ([#464]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1156,6 +1156,7 @@ Changes since SHOT 1.1.
 [#459]: https://github.com/coin-or/SHOT/pull/459
 [#460]: https://github.com/coin-or/SHOT/pull/460
 [#461]: https://github.com/coin-or/SHOT/pull/461
+[#464]: https://github.com/coin-or/SHOT/pull/464
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
