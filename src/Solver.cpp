@@ -351,6 +351,30 @@ void Solver::updateLogLevels()
         static_cast<E_LogLevel>(env->settings->getSetting<int>("Output.File.LogLevel")));
 }
 
+void Solver::clearEarlierProblem()
+{
+    // The strategy has tasks that refer to the dual and primal solvers, so it goes first
+    solutionStrategy.reset();
+    isProblemInitialized = false;
+    isProblemSolved = false;
+
+    env->tasks = std::make_shared<TaskHandler>(env);
+    env->dualSolver = std::make_shared<DualSolver>(env);
+    env->primalSolver = std::make_shared<PrimalSolver>(env);
+    env->rootsearchMethod.reset();
+    env->results = std::make_shared<Results>(env);
+    env->solutionStatistics = SolutionStatistics();
+    env->reformulatedProblem.reset();
+
+    // A caller that read the problem itself, as the GAMS entry point does, has timed that as the problem
+    // initialization, which is part of the solution time of this problem
+    for(auto& T : env->timing->timers)
+    {
+        if(T.name != "ProblemInitialization" && T.name != "Total")
+            T.reset();
+    }
+}
+
 bool Solver::setProblem(std::string fileName)
 {
     env->runRecord->beginRun(env);
@@ -360,6 +384,7 @@ bool Solver::setProblem(std::string fileName)
     env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
 
     startingPoint.clear();
+    clearEarlierProblem();
 
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
     env->presolvedProblem.reset();
@@ -619,6 +644,10 @@ bool Solver::setProblem(
     env->output->setFlushLog(env->settings->getSetting<bool>("Output.Debug.FlushLog"));
 
     startingPoint.clear();
+
+    // The problem that is presolved again keeps its results, e.g., the time of its bound tightening
+    if(!isPresolvingAgain)
+        clearEarlierProblem();
 
     // The presolved problem of an earlier problem is not shown for this one, also if it cannot be set
     env->presolvedProblem.reset();

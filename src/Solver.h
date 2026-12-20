@@ -69,6 +69,11 @@ private:
     // Whether solveProblem() presolves the problem again, which is part of the same run
     bool isPresolvingAgain = false;
 
+    // Forgets an earlier problem when a new one is set, so that it is solved from the start: the results, e.g., the
+    // primal solutions, bounds and iterations, the cuts and the state of the dual and primal solvers, the solution
+    // strategy and the times of the solution process
+    void clearEarlierProblem();
+
     bool validateMIPFeatures(ProblemPtr problem);
     bool selectStrategy();
 
