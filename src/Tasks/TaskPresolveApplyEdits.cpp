@@ -13,6 +13,7 @@
 #include "../Output.h"
 #include "../Timing.h"
 
+#include "../Debug/RunRecord.h"
 #include "../Model/Problem.h"
 
 #include <algorithm>
@@ -55,6 +56,10 @@ void TaskPresolveApplyEdits::run()
         boundCarriers = getBoundCarriers();
 
     auto result = problem->applyPresolveEdits(buffer->edits);
+
+    // A known solution that the edits cut off is found with the edit
+    if(auto reference = getReferenceSolution(env); reference && reference->isActive())
+        reference->checkPresolveEdits(env, problem, buffer->edits, result);
 
     if(!record->initialBounds.empty())
         updateInitialBounds(result, boundCarriers);

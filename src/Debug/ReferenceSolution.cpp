@@ -17,6 +17,8 @@
 #include "../DualSolver.h"
 #include "../Environment.h"
 #include "../Iteration.h"
+#include "../Model/AuxiliaryVariables.h"
+#include "../Model/PresolveEdit.h"
 #include "../Model/Problem.h"
 #include "../Output.h"
 #include "../Results.h"
@@ -28,6 +30,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <set>
 
 namespace SHOT
 {
@@ -37,6 +41,56 @@ namespace
     // A violation of at most this much above the tolerance is suspicious rather than a violation, since a reference
     // from another solver has errors of its own
     constexpr double suspiciousViolation = 1e-6;
+
+    bool isForSomeOptima(E_PresolveReductionClass reductionClass)
+    {
+        return (reductionClass != E_PresolveReductionClass::Equivalent);
+    }
+
+    // The transformations of the auxiliary variables in the constraint, which tell the reformulation rules that made it
+    std::string describeTransformations(const NumericConstraintPtr& constraint)
+    {
+        std::set<std::string> names;
+
+        for(auto& V : *constraint->getGradientSparsityPattern())
+        {
+            if(V->properties.isAuxiliary && V->properties.auxiliaryType != E_AuxiliaryVariableType::None)
+                names.insert(getAuxiliaryVariableTransformationName(V->properties.auxiliaryType));
+        }
+
+        std::string description;
+
+        for(auto& N : names)
+            description += (description.empty() ? "" : ", ") + N;
+
+        return (description);
+    }
+
+    // Whether the edit added the constraint: by its name, or, without one, by its terms and sides
+    bool isAddedBy(const PresolveEdit& edit, const NumericConstraintPtr& constraint)
+    {
+        if(edit.type != E_PresolveEditType::AddLinearConstraint)
+            return (false);
+
+        if(!edit.name.empty())
+            return (edit.name == constraint->name);
+
+        auto linear = std::dynamic_pointer_cast<LinearConstraint>(constraint);
+        auto numberOfTerms = std::count_if(
+            edit.terms.begin(), edit.terms.end(), [](const std::pair<int, double>& T) { return (T.second != 0.0); });
+
+        if(!linear || static_cast<long>(linear->linearTerms.size()) != numberOfTerms
+            || linear->valueLHS != std::max(edit.lowerBound, SHOT_DBL_MIN)
+            || linear->valueRHS != std::min(edit.upperBound, SHOT_DBL_MAX))
+            return (false);
+
+        return (std::all_of(linear->linearTerms.begin(), linear->linearTerms.end(),
+            [&edit](const LinearTermPtr& T)
+            {
+                return (std::any_of(edit.terms.begin(), edit.terms.end(), [&T](const std::pair<int, double>& E)
+                    { return (E.first == T->variable->getIndex() && E.second == T->coefficient); }));
+            }));
+    }
 } // namespace
 
 void ReferenceSolution::initialize(const EnvironmentPtr& env)
@@ -52,6 +106,9 @@ void ReferenceSolution::initialize(const EnvironmentPtr& env)
     stages.clear();
     activeCutoff.reset();
     isExcludedByCutoff = false;
+    activeReductionClass.reset();
+    isExcludedBySomeOptima = false;
+    violatedConstraints.clear();
     evaluationFile.reset();
     objectiveValue = 0.0;
     reformulatedObjectiveValue = 0.0;
@@ -182,18 +239,63 @@ void ReferenceSolution::checkReformulatedProblem(const EnvironmentPtr& env)
 
         evaluationFile->addEvaluation("reformulated", env->reformulatedProblem, *liftedPoint, evaluation, { });
 
-        // Bounds that only hold for some optimal solutions reach the reformulated problem from the presolved problem
-        bool holdsForSomeOptima = env->presolvedProblem && env->presolvedProblem->hasNonGlobalBounds();
+        auto& violated = violatedConstraints["reformulated"];
+        violated.clear();
+
+        double linearTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
 
         for(auto& V : evaluation.violations)
         {
             auto description
                 = fmt::format("the reformulated problem has the {} {} violated by {}", V.type, V.name, V.amount);
+            double tolerance = 0.0;
 
-            if(holdsForSomeOptima)
-                description += ", where the bounds of the problem only hold for some optimal solutions";
+            // The rules that made the constraint or the auxiliary variable
+            if(V.type == "constraint")
+            {
+                violated.insert(V.name);
 
-            addViolation(env, "reformulation", description, V.amount, 0.0, holdsForSomeOptima || isExcludedByCutoff);
+                auto constraint = std::find_if(env->reformulatedProblem->numericConstraints.begin(),
+                    env->reformulatedProblem->numericConstraints.end(),
+                    [&V](const NumericConstraintPtr& C) { return (C->name == V.name); });
+
+                if(constraint != env->reformulatedProblem->numericConstraints.end())
+                {
+                    if(auto transformations = describeTransformations(*constraint); !transformations.empty())
+                        description += ", in a constraint of the " + transformations;
+                }
+            }
+            else
+            {
+                auto variable = std::find_if(env->reformulatedProblem->allVariables.begin(),
+                    env->reformulatedProblem->allVariables.end(),
+                    [&V](const VariablePtr& X) { return (X->name == V.name); });
+
+                if(variable != env->reformulatedProblem->allVariables.end())
+                {
+                    // A bound is compared relative to the value, as for the bound changes, since the values of
+                    // auxiliary variables can be large
+                    if(V.type == "lower bound" || V.type == "upper bound")
+                    {
+                        tolerance = linearTolerance * std::max(1.0, std::abs((*liftedPoint)[(*variable)->getIndex()]));
+
+                        if(V.amount <= tolerance)
+                            continue;
+                    }
+
+                    if((*variable)->properties.isAuxiliary)
+                    {
+                        description += ", an auxiliary variable of the "
+                            + getAuxiliaryVariableTransformationName((*variable)->properties.auxiliaryType);
+                    }
+                }
+            }
+
+            if(isExcludedBySomeOptima)
+                description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
+
+            addViolation(
+                env, "reformulation", description, V.amount, tolerance, isExcludedBySomeOptima || isExcludedByCutoff);
         }
     }
     catch(const std::exception& e)
@@ -210,7 +312,7 @@ void ReferenceSolution::checkReformulatedProblem(const EnvironmentPtr& env)
 }
 
 void ReferenceSolution::checkBoundChange(const EnvironmentPtr& env, const BoundChange& change, int variableIndex,
-    bool holdsForSomeOptima, const std::string& stage, const std::string& technique, const std::string& cause)
+    const std::string& stage, const std::string& technique, const std::string& cause)
 {
     if(!isActive())
         return;
@@ -278,12 +380,173 @@ void ReferenceSolution::checkBoundChange(const EnvironmentPtr& env, const BoundC
         = fmt::format("{} gives {} in the {} problem the bounds [{}, {}], which exclude the value {} of the reference",
             source, change.variable, change.problem, change.newLowerBound, change.newUpperBound, value);
 
+    // A presolve edit that only keeps some optimal solutions can exclude a feasible reference
+    bool isEditForSomeOptima = activeReductionClass && isForSomeOptima(*activeReductionClass);
+
     if(isExcludedByCutoff)
         description += ", after a bound for the points better than an objective cutoff excluded the reference";
-    else if(holdsForSomeOptima)
-        description += ", where the bounds of the problem only hold for some optimal solutions";
+    else if(isEditForSomeOptima)
+        description += ", by a presolve edit that only keeps some optimal solutions";
+    else if(isExcludedBySomeOptima)
+        description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
 
-    addViolation(env, "bounds", description, newViolation, tolerance, holdsForSomeOptima || isExcludedByCutoff);
+    addViolation(env, "bounds", description, newViolation, tolerance,
+        isEditForSomeOptima || isExcludedBySomeOptima || isExcludedByCutoff);
+
+    if(isEditForSomeOptima)
+        isExcludedBySomeOptima = true;
+}
+
+void ReferenceSolution::checkPresolveEdits(const EnvironmentPtr& env, const ProblemPtr& problem,
+    const std::vector<PresolveEdit>& edits, const PresolveEditResult& result)
+{
+    if(!isActive() || result.numberOfAppliedEdits == 0)
+        return;
+
+    auto& stage = stages["presolve"];
+
+    // The original and presolved problems have the variables of the reference, and the reformulated problem those of
+    // the lifted reference
+    auto problemName = problem->getNameInBoundChangeLog();
+    bool isReformulated = (problemName == "reformulated");
+    const auto& point = isReformulated ? reformulatedPoint : originalPoint;
+
+    if(problemName.empty() || point.size() != problem->allVariables.size())
+    {
+        stage.numberOfSkippedChecks++;
+        return;
+    }
+
+    stage.numberOfChecks++;
+
+    double linearTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
+    double nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+    // The step, as for the bound changes
+    std::string source = "presolve";
+
+    if(auto boundChangeLog = getBoundChangeLog(env); boundChangeLog && !boundChangeLog->getStage().empty())
+    {
+        source = boundChangeLog->getStage();
+
+        if(!boundChangeLog->getTechnique().empty())
+            source += "/" + boundChangeLog->getTechnique();
+    }
+
+    auto isApplied = [&result](size_t i)
+    { return (i < result.statuses.size() && result.statuses[i] == E_PresolveEditStatus::Applied); };
+
+    bool hasEditForSomeOptima = false;
+
+    for(size_t i = 0; i < edits.size(); i++)
+    {
+        if(isApplied(i) && isForSomeOptima(edits[i].reductionClass))
+            hasEditForSomeOptima = true;
+    }
+
+    // A violation by an edit that only keeps some optimal solutions is suspicious, as are those that follow it
+    auto addPresolveViolation
+        = [&](std::string description, double violation, double tolerance, bool isByEditForSomeOptima)
+    {
+        if(isByEditForSomeOptima)
+            description += ", by a presolve edit that only keeps some optimal solutions";
+        else if(isExcludedBySomeOptima)
+            description += ", after a presolve edit that only keeps some optimal solutions excluded the reference";
+        else if(isExcludedByCutoff)
+            description += ", after a bound for the points better than an objective cutoff excluded the reference";
+
+        addViolation(env, "presolve", description, violation, tolerance,
+            isByEditForSomeOptima || isExcludedBySomeOptima || isExcludedByCutoff);
+
+        if(isByEditForSomeOptima)
+            isExcludedBySomeOptima = true;
+    };
+
+    // The value an affine substitution gives the eliminated variable, which the reference has if it fulfills the
+    // equality the substitution follows from
+    for(size_t i = 0; i < edits.size(); i++)
+    {
+        auto& edit = edits[i];
+
+        if(!isApplied(i) || edit.type != E_PresolveEditType::SubstituteVariable || edit.variableIndex < 0
+            || edit.representativeIndex < 0 || static_cast<size_t>(edit.variableIndex) >= point.size()
+            || static_cast<size_t>(edit.representativeIndex) >= point.size())
+            continue;
+
+        double value = point[edit.variableIndex];
+        double difference = std::abs(value - (edit.factor * point[edit.representativeIndex] + edit.offset));
+        double tolerance = linearTolerance * std::max(1.0, std::abs(value));
+
+        if(difference > tolerance)
+        {
+            addPresolveViolation(
+                fmt::format("{}, {}, gives {} in the {} problem the value {} at the reference, "
+                            "which has {}",
+                    source, describePresolveEditCause(edit), problem->allVariables[edit.variableIndex]->name,
+                    problemName, value + difference, value),
+                difference, tolerance, isForSomeOptima(edit.reductionClass));
+        }
+    }
+
+    auto& violated = violatedConstraints[problemName];
+    std::unordered_set<std::string> nowViolated;
+
+    for(auto& C : problem->numericConstraints)
+    {
+        double error = 0.0;
+
+        try
+        {
+            auto value = C->calculateNumericValue(point);
+            error = std::isfinite(value.functionValue) ? value.error : std::numeric_limits<double>::infinity();
+        }
+        catch(const std::exception&)
+        {
+            stage.numberOfSkippedChecks++;
+            continue;
+        }
+
+        double tolerance
+            = C->properties.classification == E_ConstraintClassification::Linear ? linearTolerance : nonlinearTolerance;
+
+        if(error <= tolerance)
+            continue;
+
+        nowViolated.insert(C->name);
+
+        if(violated.count(C->name) > 0)
+            continue;
+
+        // The edit that changed or added the constraint, if there is one
+        size_t editIndex = 0;
+
+        while(editIndex < edits.size()
+            && !(isApplied(editIndex)
+                && ((edits[editIndex].constraint && edits[editIndex].constraint->name == C->name)
+                    || isAddedBy(edits[editIndex], C))))
+        {
+            editIndex++;
+        }
+
+        if(editIndex < edits.size())
+        {
+            auto& edit = edits[editIndex];
+
+            addPresolveViolation(
+                fmt::format("{}, {}, {} the constraint {} {} the {} problem, which the reference violates by {}",
+                    source, describePresolveEditCause(edit), isAddedBy(edit, C) ? "adds" : "changes", C->name,
+                    isAddedBy(edit, C) ? "to" : "in", problemName, error),
+                error, tolerance, isForSomeOptima(edit.reductionClass));
+        }
+        else
+        {
+            addPresolveViolation(fmt::format("{} changes the {} problem, after which the reference violates the "
+                                             "constraint {} by {}",
+                                     source, problemName, C->name, error),
+                error, tolerance, hasEditForSomeOptima);
+        }
+    }
+
+    violated = std::move(nowViolated);
 }
 
 void ReferenceSolution::checkCut(const EnvironmentPtr& env, const std::string& description,
@@ -470,6 +733,23 @@ ScopedReferenceCutoff::~ScopedReferenceCutoff()
 {
     if(reference)
         reference->activeCutoff = previousCutoff;
+}
+
+ScopedReferenceReductionClass::ScopedReferenceReductionClass(
+    std::shared_ptr<ReferenceSolution> referenceSolution, E_PresolveReductionClass reductionClass)
+    : reference(std::move(referenceSolution))
+{
+    if(!reference)
+        return;
+
+    previousReductionClass = reference->activeReductionClass;
+    reference->activeReductionClass = reductionClass;
+}
+
+ScopedReferenceReductionClass::~ScopedReferenceReductionClass()
+{
+    if(reference)
+        reference->activeReductionClass = previousReductionClass;
 }
 
 } // namespace SHOT

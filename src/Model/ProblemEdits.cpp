@@ -12,6 +12,7 @@
 
 #include "Problem.h"
 
+#include "../Debug/ReferenceSolution.h"
 #include "../Debug/RunRecord.h"
 #include "../Output.h"
 #include "../Settings.h"
@@ -1153,32 +1154,30 @@ namespace
         return (numberOfReplacements);
     }
 
-    // The reason of an edit with its reduction class, which is the cause of the bound changes it makes in the bound
-    // change log
-    std::string describeEditCause(const PresolveEdit& edit)
+} // namespace
+
+std::string describePresolveEditCause(const PresolveEdit& edit)
+{
+    std::string reductionClass;
+
+    switch(edit.reductionClass)
     {
-        std::string reductionClass;
-
-        switch(edit.reductionClass)
-        {
-        case E_PresolveReductionClass::Equivalent:
-            reductionClass = "equivalent";
-            break;
-        case E_PresolveReductionClass::AllOptima:
-            reductionClass = "all optima";
-            break;
-        case E_PresolveReductionClass::OneOptimum:
-            reductionClass = "one optimum";
-            break;
-        case E_PresolveReductionClass::Cutoff:
-            reductionClass = "cutoff";
-            break;
-        }
-
-        return (edit.reason.empty() ? reductionClass : edit.reason + " (" + reductionClass + ")");
+    case E_PresolveReductionClass::Equivalent:
+        reductionClass = "equivalent";
+        break;
+    case E_PresolveReductionClass::AllOptima:
+        reductionClass = "all optima";
+        break;
+    case E_PresolveReductionClass::OneOptimum:
+        reductionClass = "one optimum";
+        break;
+    case E_PresolveReductionClass::Cutoff:
+        reductionClass = "cutoff";
+        break;
     }
 
-} // namespace
+    return (edit.reason.empty() ? reductionClass : edit.reason + " (" + reductionClass + ")");
+}
 
 void Problem::convertConstraintsWithoutNonlinearTerms()
 {
@@ -1766,6 +1765,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
     std::unordered_set<NumericConstraintPtr> constraintsWithTightenedSide;
 
     auto boundChangeLog = getBoundChangeLog(env);
+    auto reference = getReferenceSolution(env);
 
     for(size_t i = 0; i < edits.size(); i++)
     {
@@ -1775,7 +1775,14 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         std::optional<ScopedBoundChangeCause> boundCause;
 
         if(boundChangeLog && boundChangeLog->isContextNeeded())
-            boundCause.emplace(boundChangeLog, describeEditCause(edit));
+            boundCause.emplace(boundChangeLog, describePresolveEditCause(edit));
+
+        // The bounds of an edit that only keeps some optimal solutions can exclude a feasible reference
+        std::optional<ScopedReferenceReductionClass> referenceClass;
+
+        if(reference && reference->isActive())
+            referenceClass.emplace(reference, edit.reductionClass);
+
         int contradictionsBeforeEdit = numberOfBoundContradictions;
 
         switch(edit.type)
