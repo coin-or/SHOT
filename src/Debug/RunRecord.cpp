@@ -18,6 +18,7 @@
 #include "../Results.h"
 #include "../Settings.h"
 #include "../SolverVersions.h"
+#include "../Timing.h"
 #include "../Utilities.h"
 #include "SHOTConfig.h"
 #include "SHOTGitHash.h"
@@ -415,6 +416,304 @@ namespace
             { "nonlinear_constraints", properties.numberOfNonlinearConstraints } });
     }
 
+    std::string getTerminationReasonName(E_TerminationReason reason)
+    {
+        switch(reason)
+        {
+        case E_TerminationReason::ConstraintTolerance:
+            return ("ConstraintTolerance");
+        case E_TerminationReason::ObjectiveStagnation:
+            return ("ObjectiveStagnation");
+        case E_TerminationReason::IterationLimit:
+            return ("IterationLimit");
+        case E_TerminationReason::TimeLimit:
+            return ("TimeLimit");
+        case E_TerminationReason::InfeasibleProblem:
+            return ("InfeasibleProblem");
+        case E_TerminationReason::UnboundedProblem:
+            return ("UnboundedProblem");
+        case E_TerminationReason::Error:
+            return ("Error");
+        case E_TerminationReason::AbsoluteGap:
+            return ("AbsoluteGap");
+        case E_TerminationReason::RelativeGap:
+            return ("RelativeGap");
+        case E_TerminationReason::NumericIssues:
+            return ("NumericIssues");
+        case E_TerminationReason::UserAbort:
+            return ("UserAbort");
+        case E_TerminationReason::NoDualCutsAdded:
+            return ("NoDualCutsAdded");
+        case E_TerminationReason::NotTerminated:
+            return ("NotTerminated");
+        }
+
+        return ("unknown");
+    }
+
+    std::string getModelReturnStatusName(E_ModelReturnStatus status)
+    {
+        switch(status)
+        {
+        case E_ModelReturnStatus::NotSet:
+            return ("NotSet");
+        case E_ModelReturnStatus::OptimalGlobal:
+            return ("OptimalGlobal");
+        case E_ModelReturnStatus::Unbounded:
+            return ("Unbounded");
+        case E_ModelReturnStatus::UnboundedNoSolution:
+            return ("UnboundedNoSolution");
+        case E_ModelReturnStatus::InfeasibleGlobal:
+            return ("InfeasibleGlobal");
+        case E_ModelReturnStatus::InfeasibleLocal:
+            return ("InfeasibleLocal");
+        case E_ModelReturnStatus::FeasibleSolution:
+            return ("FeasibleSolution");
+        case E_ModelReturnStatus::NoSolutionReturned:
+            return ("NoSolutionReturned");
+        case E_ModelReturnStatus::ErrorUnknown:
+            return ("ErrorUnknown");
+        case E_ModelReturnStatus::ErrorNoSolution:
+            return ("ErrorNoSolution");
+        }
+
+        return ("unknown");
+    }
+
+    // The names of the transformations of the solution report
+    std::string getTransformationName(E_AuxiliaryVariableType type)
+    {
+        switch(type)
+        {
+        case E_AuxiliaryVariableType::None:
+            return ("none");
+        case E_AuxiliaryVariableType::NonlinearObjectiveFunction:
+            return ("epigraph");
+        case E_AuxiliaryVariableType::NonlinearExpressionPartitioning:
+            return ("nonlinear expression partitioning");
+        case E_AuxiliaryVariableType::MonomialTermsPartitioning:
+            return ("monomial terms partitioning");
+        case E_AuxiliaryVariableType::SignomialTermsPartitioning:
+            return ("signomial terms partitioning");
+        case E_AuxiliaryVariableType::SquareTermsPartitioning:
+            return ("square terms partitioning");
+        case E_AuxiliaryVariableType::ContinuousBilinear:
+            return ("continuous bilinear term extraction");
+        case E_AuxiliaryVariableType::BinaryBilinear:
+            return ("binary bilinear term reformulation");
+        case E_AuxiliaryVariableType::BinaryContinuousBilinear:
+            return ("binary/continuous bilinear term reformulation");
+        case E_AuxiliaryVariableType::IntegerBilinear:
+            return ("integer bilinear term reformulation");
+        case E_AuxiliaryVariableType::BinaryMonomial:
+            return ("binary monomial term reformulation");
+        case E_AuxiliaryVariableType::AbsoluteValue:
+            return ("absolute value reformulation");
+        case E_AuxiliaryVariableType::AbsoluteValueSign:
+            return ("absolute value sign (binary)");
+        case E_AuxiliaryVariableType::EigenvalueDecomposition:
+            return ("quadratic eigenvalue decomposition");
+        case E_AuxiliaryVariableType::LDLDecomposition:
+            return ("quadratic LDL decomposition");
+        case E_AuxiliaryVariableType::IntegerDiscretization:
+            return ("integer discretization");
+        case E_AuxiliaryVariableType::LinearArgument:
+            return ("linear arguments of nonlinear expressions");
+        case E_AuxiliaryVariableType::QuadraticArgument:
+            return ("quadratic arguments of nonlinear expressions");
+        case E_AuxiliaryVariableType::Complementarity:
+            return ("complementarity constraints (binary)");
+        case E_AuxiliaryVariableType::ComplementaritySOS1:
+            return ("complementarity constraints (SOS1)");
+        }
+
+        return ("unknown");
+    }
+
+    std::string getBoundTighteningOutcomeName(E_BoundTighteningOutcome outcome)
+    {
+        switch(outcome)
+        {
+        case E_BoundTighteningOutcome::Unchanged:
+            return ("unchanged");
+        case E_BoundTighteningOutcome::Reduced:
+            return ("reduced");
+        case E_BoundTighteningOutcome::Interrupted:
+            return ("interrupted");
+        case E_BoundTighteningOutcome::Infeasible:
+            return ("infeasible");
+        }
+
+        return ("unknown");
+    }
+
+    nlohmann::ordered_json nullIfMissing(const std::optional<double>& value)
+    {
+        return (value ? nullIfMissing(*value) : nlohmann::ordered_json(nullptr));
+    }
+
+    // What presolve did to a problem, with its steps in the order they were performed
+    nlohmann::ordered_json getPresolveSummary(const PresolveProblemSummary& summary)
+    {
+        auto steps = nlohmann::ordered_json::array();
+
+        for(auto& S : summary.steps)
+        {
+            steps.push_back({ { "description", S.description }, { "round", S.round },
+                { "tightened_variables", S.numberOfTightenedVariables }, { "passes", S.numberOfPasses },
+                { "contradictions", S.numberOfContradictions }, { "folded_variables", S.numberOfFoldedVariables },
+                { "removed_constraints", S.numberOfRemovedConstraints },
+                { "removed_constraint_sides", S.numberOfRemovedConstraintSides },
+                { "tightened_coefficients", S.numberOfTightenedCoefficients },
+                { "substituted_variables", S.numberOfSubstitutedVariables },
+                { "replaced_expressions", S.numberOfReplacedExpressions },
+                { "added_constraints", S.numberOfAddedConstraints },
+                { "added_linearizations", S.numberOfAddedLinearizations },
+                { "directional_solves", S.numberOfDirectionalSolves },
+                { "objective_cutoff", nullIfMissing(S.objectiveCutoff) }, { "stop_reason", nullIfEmpty(S.stopReason) },
+                { "time", S.time } });
+        }
+
+        return { { "performed", summary.isPerformed }, { "outcome", getBoundTighteningOutcomeName(summary.outcome) },
+            { "rounds", summary.numberOfRounds }, { "tightened_variables", summary.numberOfTightenedVariables },
+            { "contradictions", summary.numberOfContradictions },
+            { "folded_variables", summary.numberOfFoldedVariables },
+            { "removed_constraints", summary.numberOfRemovedConstraints },
+            { "removed_constraint_sides", summary.numberOfRemovedConstraintSides },
+            { "tightened_coefficients", summary.numberOfTightenedCoefficients },
+            { "substituted_variables", summary.numberOfSubstitutedVariables },
+            { "replaced_expressions", summary.numberOfReplacedExpressions },
+            { "objective_lower_bound", nullIfMissing(summary.objectiveLowerBound) },
+            { "objective_upper_bound", nullIfMissing(summary.objectiveUpperBound) }, { "time", summary.time },
+            { "steps", steps } };
+    }
+
+    // The result of a run, or the result so far while it runs: why SHOT terminated, with the values the termination
+    // criteria are checked against, and the counts of the solution process
+    nlohmann::ordered_json getRunResult(const EnvironmentPtr& env)
+    {
+        auto& results = env->results;
+        auto& statistics = env->solutionStatistics;
+        auto& settings = env->settings;
+        bool isTerminated = results->terminationReason != E_TerminationReason::NotTerminated;
+
+        // The largest constraint error of the incumbent, in the linear, quadratic and nonlinear constraints
+        nlohmann::ordered_json primalConstraintError = nullptr;
+
+        if(!results->primalSolutions.empty())
+        {
+            auto& P = results->primalSolutions.front();
+            double error = 0.0;
+
+            for(auto& D : { P.maxDeviatingConstraintLinear, P.maxDeviatingConstraintQuadratic,
+                    P.maxDeviatingConstraintNonlinear })
+            {
+                if(D.index >= 0 && std::isfinite(D.value))
+                    error = std::max(error, D.value);
+            }
+
+            primalConstraintError = error;
+        }
+
+        nlohmann::ordered_json enumeration = nullptr;
+
+        if(statistics.hasFixedIntegerEnumerationBeenRun || statistics.hasFixedIntegerEnumerationFallbackBeenRun)
+        {
+            enumeration = { { "fallback", statistics.hasFixedIntegerEnumerationFallbackBeenRun },
+                { "combinations", statistics.numberOfFixedIntegerEnumerationCombinations },
+                { "feasible", statistics.numberOfFixedIntegerEnumerationCombinationsFeasible },
+                { "infeasible", statistics.numberOfFixedIntegerEnumerationCombinationsInfeasible },
+                { "unresolved", statistics.numberOfFixedIntegerEnumerationCombinationsUnresolved },
+                { "skipped", statistics.numberOfFixedIntegerEnumerationCombinationsSkipped } };
+        }
+
+        double timeLimit = settings->getSetting<double>("Termination.TimeLimit");
+
+        return { { "termination_reason", getTerminationReasonName(results->terminationReason) },
+            { "model_status",
+                isTerminated ? nlohmann::ordered_json(getModelReturnStatusName(results->getModelReturnStatus()))
+                             : nlohmann::ordered_json(nullptr) },
+            { "solution_is_global", results->solutionIsGlobal },
+            { "absolute_gap", nullIfMissing(results->getAbsoluteGlobalObjectiveGap()) },
+            { "relative_gap", nullIfMissing(results->getRelativeGlobalObjectiveGap()) },
+            { "absolute_gap_tolerance", settings->getSetting<double>("Termination.ObjectiveGap.Absolute") },
+            { "relative_gap_tolerance", settings->getSetting<double>("Termination.ObjectiveGap.Relative") },
+            { "primal_constraint_error", primalConstraintError },
+            { "constraint_tolerance", settings->getSetting<double>("Termination.ConstraintTolerance") },
+            { "time_limit", nullIfMissing(timeLimit) },
+            { "iteration_limit", settings->getSetting<int>("Termination.IterationLimit") },
+            { "iterations", results->getNumberOfIterations() },
+            { "primal_solutions",
+                { { "found", statistics.numberOfFoundPrimalSolutions },
+                    { "in_pool", results->primalSolutions.size() } } },
+            { "dual_problems",
+                { { "total", statistics.getNumberOfTotalDualProblems() }, { "lp", statistics.numberOfProblemsLP },
+                    { "qp", statistics.numberOfProblemsQP }, { "qcqp", statistics.numberOfProblemsQCQP },
+                    { "milp_feasible", statistics.numberOfProblemsFeasibleMILP },
+                    { "milp_optimal", statistics.numberOfProblemsOptimalMILP },
+                    { "miqp_feasible", statistics.numberOfProblemsFeasibleMIQP },
+                    { "miqp_optimal", statistics.numberOfProblemsOptimalMIQP },
+                    { "miqcqp_feasible", statistics.numberOfProblemsFeasibleMIQCQP },
+                    { "miqcqp_optimal", statistics.numberOfProblemsOptimalMIQCQP },
+                    { "minimax_lp", statistics.numberOfProblemsMinimaxLP } } },
+            { "fixed_nlp_problems", statistics.numberOfProblemsFixedNLP },
+            { "nodes", { { "explored", statistics.numberOfExploredNodes }, { "open", statistics.numberOfOpenNodes } } },
+            { "hyperplanes",
+                { { "convex_source", statistics.numberOfHyperplanesWithConvexSource },
+                    { "nonconvex_source", statistics.numberOfHyperplanesWithNonconvexSource },
+                    { "integer_cuts", statistics.numberOfIntegerCuts } } },
+            { "repairs",
+                { { "successful", statistics.numberOfSuccessfulDualRepairsPerformed },
+                    { "unsuccessful", statistics.numberOfUnsuccessfulDualRepairsPerformed },
+                    { "cut_resets", statistics.numberOfCutResetsPerformed },
+                    { "reduction_cuts", statistics.numberOfPrimalReductionsPerformed },
+                    { "primal_improvements_after_repair",
+                        statistics.numberOfPrimalImprovementsAfterInfeasibilityRepair },
+                    { "primal_improvements_after_reduction_cut",
+                        statistics.numberOfPrimalImprovementsAfterReductionCut } } },
+            { "last_updates",
+                { { "primal_iteration", statistics.iterationLastPrimalBoundUpdate },
+                    { "dual_iteration", statistics.iterationLastDualBoundUpdate },
+                    { "dual_time", statistics.timeLastDualBoundUpdate },
+                    { "significant_primal_iteration", statistics.lastIterationWithSignificantPrimalUpdate },
+                    { "significant_dual_iteration", statistics.lastIterationWithSignificantDualUpdate },
+                    { "primal_stagnation_iterations", statistics.numberOfIterationsWithPrimalStagnation },
+                    { "dual_stagnation_iterations", statistics.numberOfIterationsWithDualStagnation } } },
+            { "fixed_integer_enumeration", enumeration } };
+    }
+
+    // The time of every timer, in the order they were created
+    nlohmann::ordered_json getTimers(const EnvironmentPtr& env)
+    {
+        auto timers = nlohmann::ordered_json::object();
+
+        if(env->timing)
+        {
+            for(auto& T : env->timing->timers)
+                timers[T.name] = T.elapsed();
+        }
+
+        return (timers);
+    }
+
+    // The transformations of the reformulation, as in the solution report
+    nlohmann::ordered_json getReformulation(const EnvironmentPtr& env)
+    {
+        auto transformations = nlohmann::ordered_json::object();
+        int total = 0;
+
+        for(auto& [type, count] : env->results->auxiliaryVariablesIntroduced)
+        {
+            if(count <= 0)
+                continue;
+
+            transformations[getTransformationName(type)] = count;
+            total += count;
+        }
+
+        return { { "transformations", total }, { "kinds", transformations } };
+    }
+
     std::string getMIPSolverName(ES_MIPSolver solver)
     {
         switch(solver)
@@ -462,6 +761,7 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     primalCandidateLog.beginRun(runNumber);
     boundChangeLog->beginRun(runNumber);
     cutLog.beginRun(runNumber);
+    iterationLog.beginRun(runNumber);
 
     env->output->resetMessageSummary();
 }
@@ -505,6 +805,7 @@ void RunRecord::setDebugDirectory(
     primalCandidateLog.setDirectory(debugDirectory);
     boundChangeLog->setDirectory(debugDirectory);
     cutLog.setDirectory(debugDirectory);
+    iterationLog.setDirectory(debugDirectory);
 
     write(env);
 }
@@ -618,6 +919,7 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
     }
 
     auto& cuts = cutLog.getSummary();
+    auto& iterationRows = iterationLog.getSummary();
     nlohmann::ordered_json largestCoefficientRatio = nullptr;
 
     if(cuts.cutWithLargestCoefficientRatio > 0)
@@ -626,11 +928,19 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
 
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
-        { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "problem", problem },
-        { "solvers", solvers }, { "settings", getSettings(*env->settings, interfaceName) },
+        { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "result", getRunResult(env) },
+        { "problem", problem }, { "solvers", solvers }, { "settings", getSettings(*env->settings, interfaceName) },
         { "messages",
             { { "warnings", messages.numberOfWarnings }, { "errors", messages.numberOfErrors },
                 { "first_warnings", messages.firstWarnings }, { "first_errors", messages.firstErrors } } },
+        { "presolve",
+            { { "copy_time", env->presolveSummary.copyTime },
+                { "original", getPresolveSummary(env->presolveSummary.originalProblem) },
+                { "reformulated", getPresolveSummary(env->presolveSummary.reformulatedProblem) } } },
+        { "reformulation", getReformulation(env) },
+        { "iteration_rows",
+            { { "rows", iterationRows.numberOfRows }, { "hidden", iterationRows.numberOfHiddenRows },
+                { "kinds", iterationRows.numberOfRowsByKind } } },
         { "mip_solution_check",
             { { "solutions", mipSolutionCheck.numberOfSolutions },
                 { "solutions_with_violations", mipSolutionCheck.numberOfSolutionsWithViolations },
@@ -660,7 +970,7 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
             { { "cuts", cuts.numberOfCuts }, { "lazy", cuts.numberOfLazyCuts }, { "points", cuts.numberOfPoints },
                 { "kinds", cuts.numberOfCutsByKind }, { "statuses", cuts.numberOfCutsByStatus },
                 { "largest_coefficient_ratio", largestCoefficientRatio } } },
-        { "reference_solution", reference },
+        { "reference_solution", reference }, { "timers", getTimers(env) },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },
