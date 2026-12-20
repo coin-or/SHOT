@@ -45,7 +45,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - `Output.SolveTrace.Path=<file>` writes the primal and global dual bounds over
   the solution time as a GAMS solve trace file, with lines at the start, at
   each change of the primal bound, every `Output.SolveTrace.TimeFrequency`
-  seconds and at the end, as the `solvetrace` option of other GAMS solvers.
+  seconds and at the end, as the `solvetrace` option of other GAMS solvers
+  ([#461]).
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
@@ -1139,6 +1140,7 @@ Changes since SHOT 1.1.
 [#457]: https://github.com/coin-or/SHOT/pull/457
 [#458]: https://github.com/coin-or/SHOT/pull/458
 [#459]: https://github.com/coin-or/SHOT/pull/459
+[#461]: https://github.com/coin-or/SHOT/pull/461
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
