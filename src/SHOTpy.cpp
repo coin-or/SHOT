@@ -3986,6 +3986,8 @@ PYBIND11_MODULE(SHOTpy, m)
             "in seconds")
         .def_property_readonly("averagePrimalDualGap", &CallbackContext::getAveragePrimalDualGap,
             "The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]")
+        .def_property_readonly("primalDualIntegralTime", &CallbackContext::getPrimalDualIntegralTime,
+            "The solution time the primal-dual integral so far is over, in seconds")
         .def_property_readonly("solutionStatistics", &CallbackContext::getSolutionStatistics,
             "A copy of the statistics of the solution process")
         .def_property_readonly(

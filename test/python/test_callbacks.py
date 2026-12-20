@@ -284,6 +284,7 @@ class TestContextClasses:
             "absoluteGap",
             "primalDualIntegral",
             "averagePrimalDualGap",
+            "primalDualIntegralTime",
             "solutionStatistics",
             "originalProblem",
             "presolvedProblem",
@@ -636,7 +637,9 @@ class TestPrimalDualIntegralInCallbacks:
         values = []
 
         def callback(ctx):
-            values.append((ctx.elapsedTime, ctx.primalDualIntegral, ctx.averagePrimalDualGap))
+            values.append(
+                (ctx.elapsedTime, ctx.primalDualIntegral, ctx.averagePrimalDualGap, ctx.primalDualIntegralTime)
+            )
 
         solver.updateSetting("Output.Console.LogLevel", 6)
         solver.setProblem(build_ex1223b(env))
@@ -644,11 +647,19 @@ class TestPrimalDualIntegralInCallbacks:
         solver.solveProblem()
 
         assert values, "Callback was never called"
-        integrals = [integral for _, integral, _ in values]
+        integrals = [integral for _, integral, _, _ in values]
         assert integrals == sorted(integrals)
-        assert all(0.0 <= integral <= elapsed + 1e-9 for elapsed, integral, _ in values)
-        assert all(0.0 <= average <= 1.0 for _, _, average in values)
+        assert all(0.0 <= integral <= elapsed + 1e-9 for elapsed, integral, _, _ in values)
+        assert all(0.0 <= average <= 1.0 for _, _, average, _ in values)
         assert solver.getPrimalDualIntegral() >= integrals[-1]
+
+        # The integral and the average gap are over the same time, which is not after the elapsed time
+        times = [time for _, _, _, time in values]
+        assert times == sorted(times)
+        assert all(time <= elapsed + 1e-9 for elapsed, _, _, time in values)
+        for _, integral, average, time in values:
+            if time > 0.0:
+                assert average == pytest.approx(min(1.0, integral / time))
 
 
 class TestNewPrimalSolutionCallback:
