@@ -447,7 +447,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - The console header gives the git hash of the sources that were built.
   Before, it gave the hash when CMake last configured, which is older after
-  later commits.
+  later commits ([#473]).
 - With HiGHS, the repair of an infeasible dual problem uses the best
   relaxation found when it reaches its time limit, and solves the relaxation
   again without presolve when presolve gives no solution. Before, the repair
@@ -1204,6 +1204,7 @@ Changes since SHOT 1.1.
 [#468]: https://github.com/coin-or/SHOT/pull/468
 [#469]: https://github.com/coin-or/SHOT/pull/469
 [#470]: https://github.com/coin-or/SHOT/pull/470
+[#473]: https://github.com/coin-or/SHOT/pull/473
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
