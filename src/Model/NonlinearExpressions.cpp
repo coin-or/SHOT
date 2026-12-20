@@ -806,4 +806,126 @@ std::pair<NonlinearExpressionPtr, double> splitConstantFactor(const NonlinearExp
     return { remaining, factor };
 }
 
+// The CppAD operations of the expressions are recorded in the library, also for expressions created in another
+// module, e.g., a program or the Python module. On Windows, every module has its own copy of the CppAD tape
+// tables, so a variable recorded by the library would be a constant to an operation recorded in another module.
+
+FactorableFunction ExpressionConstant::getFactorableFunction() { return constant; }
+
+FactorableFunction ExpressionVariable::getFactorableFunction() { return *(variable->factorableFunctionVariable); }
+
+FactorableFunction ExpressionNegate::getFactorableFunction() { return (-child->getFactorableFunction()); }
+
+FactorableFunction ExpressionInvert::getFactorableFunction() { return (1 / child->getFactorableFunction()); }
+
+FactorableFunction ExpressionSquareRoot::getFactorableFunction() { return (sqrt(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionLog::getFactorableFunction() { return (log(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionExp::getFactorableFunction() { return (exp(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionSquare::getFactorableFunction()
+{
+    return (child->getFactorableFunction() * child->getFactorableFunction());
+}
+
+FactorableFunction ExpressionSin::getFactorableFunction() { return (sin(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionCos::getFactorableFunction() { return (cos(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionTan::getFactorableFunction() { return (tan(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionArcSin::getFactorableFunction() { return (asin(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionArcCos::getFactorableFunction() { return (acos(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionArcTan::getFactorableFunction() { return (atan(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionAbs::getFactorableFunction() { return (fabs(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionSinh::getFactorableFunction() { return (CppAD::sinh(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionCosh::getFactorableFunction() { return (CppAD::cosh(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionTanh::getFactorableFunction() { return (CppAD::tanh(child->getFactorableFunction())); }
+
+FactorableFunction ExpressionErrorFunction::getFactorableFunction()
+{
+    return (0.5 * (1.0 + CppAD::erf(child->getFactorableFunction() / std::sqrt(2.0))));
+}
+
+FactorableFunction ExpressionSignPower::getFactorableFunction()
+{
+    // The function is sign(x) * |x|^c. The derivative of the power is not finite in zero, so one is added to the
+    // base there, which gives the value and the derivative zero since sign(0) is zero. The conditional expression
+    // only selects between constants: the sparse derivatives of CppAD (subgraph_jac_rev and the sparsity pattern
+    // of the Hessian) do not follow a variable through the branches of a conditional expression, which gave
+    // gradients of zero for a negative x when the branches were sign(x) * |x|^c for each sign.
+    FactorableFunction x = child->getFactorableFunction();
+    FactorableFunction zero = 0.0;
+    FactorableFunction one = 1.0;
+
+    FactorableFunction absoluteValue = CppAD::abs(x);
+    FactorableFunction base = absoluteValue + CppAD::CondExpEq(absoluteValue, zero, one, zero);
+
+    return (CppAD::sign(x) * CppAD::pow(base, exponent));
+}
+
+FactorableFunction ExpressionDivide::getFactorableFunction()
+{
+    return (firstChild->getFactorableFunction() / secondChild->getFactorableFunction());
+}
+
+FactorableFunction ExpressionPower::getFactorableFunction()
+{
+    // Special logic for integer powers
+    if(secondChild->getType() == E_NonlinearExpressionTypes::Constant)
+    {
+        auto constantValue = std::dynamic_pointer_cast<ExpressionConstant>(secondChild)->constant;
+
+        double intpart;
+
+        if(std::modf(constantValue, &intpart) == 0.0)
+        {
+            int power = (int)constantValue;
+            return (CppAD::pow(firstChild->getFactorableFunction(), power));
+        }
+    }
+
+    return (pow(firstChild->getFactorableFunction(), secondChild->getFactorableFunction()));
+}
+
+FactorableFunction ExpressionSum::getFactorableFunction()
+{
+    FactorableFunction funct;
+
+    for(auto& C : children)
+    {
+        funct += C->getFactorableFunction();
+    }
+
+    return (funct);
+}
+
+FactorableFunction ExpressionProduct::getFactorableFunction()
+{
+    FactorableFunction funct;
+
+    std::vector<FactorableFunction> factors(children.size());
+
+    for(size_t i = 0; i < children.size(); i++)
+    {
+        factors[i] = children[i]->getFactorableFunction();
+    }
+
+    funct = factors[0];
+
+    for(size_t i = 1; i < children.size(); i++)
+    {
+        funct = funct * factors[i];
+    }
+
+    return (funct);
+}
+
 } // namespace SHOT
