@@ -173,6 +173,15 @@ public:
 
     std::optional<std::pair<std::map<int, double>, double>> createHyperplaneTerms(HyperplanePtr hyperplane);
 
+    // Whether the terms last created by createHyperplaneTerms are those of a perspective cut
+    bool isLastHyperplanePerspective = false;
+
+    // Writes a cut of the main dual MIP solver to the cut log in the debug mode, with the terms given to the MIP
+    // solver, if any. The status is added, rejected by the solver, not finite or no terms.
+    void recordCut(const HyperplanePtr& hyperplane,
+        const std::optional<std::pair<std::map<int, double>, double>>& terms, const std::string& name, bool isLazy,
+        const std::string& status);
+
     // The terms of a perspective cut of a constraint or the objective function whose nonlinear variables the binary of
     // the switch turns off. Empty if the cut cannot be created, e.g., if the function is not finite in the off point.
     std::optional<std::pair<std::map<int, double>, double>> createPerspectiveHyperplaneTerms(

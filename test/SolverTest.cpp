@@ -24,6 +24,7 @@
 #include "../src/Callback.h"
 #include "../src/Debug/NLPCallLog.h"
 #include "../src/Debug/BoundChangeLog.h"
+#include "../src/Debug/CutLog.h"
 #include "../src/Debug/PrimalCandidateLog.h"
 #include "../src/Model/Simplifications.h"
 
@@ -7576,6 +7577,293 @@ bool TestBoundChangesOfSolve()
     return (passed);
 }
 
+// The lines of a text file
+std::vector<std::string> ReadTextLines(const std::string& filename)
+{
+    std::vector<std::string> lines;
+    std::ifstream file(filename);
+    std::string line;
+
+    while(std::getline(file, line))
+        lines.push_back(line);
+
+    return (lines);
+}
+
+bool TestCutLog()
+{
+    bool passed = true;
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_cut_log_");
+    auto filename = debugDirectory + "/cuts.csv";
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto getName = [](size_t index) { return (std::string(1, static_cast<char>('a' + index))); };
+
+    CutLog cutLog;
+
+    Cut cut;
+    cut.iteration = 3;
+    cut.task = "AddHPs";
+    cut.name = "H_RS_REL_e1_0";
+    cut.kind = "hyperplane";
+    cut.source = CutLog::getSourceName(E_HyperplaneSource::LPRelaxedRootsearch);
+    cut.constraint = "e1";
+    cut.constraintValue = 1e-10;
+    cut.isGlobal = true;
+
+    // Without a directory, nothing is recorded or written
+    if(cutLog.add(cut) != 0 || cutLog.addPoint({ 1.0, 2.0 }, getName) != 0 || cutLog.getSummary().numberOfCuts != 0)
+        fail("a cut or a point is recorded without a directory.");
+
+    cutLog.setDirectory(debugDirectory);
+    cutLog.beginRun(1);
+
+    // A point with the same values has the same number, and is written once
+    int firstPoint = cutLog.addPoint({ 1.0, 2.0 }, getName);
+    int samePoint = cutLog.addPoint({ 1.0, 2.0 }, getName);
+    int otherPoint = cutLog.addPoint({ 1.0, 2.5 }, getName);
+
+    if(firstPoint != 1 || samePoint != 1 || otherPoint != 2)
+        fail("the points do not have the expected numbers.");
+
+    auto pointLines = ReadTextLines(debugDirectory + "/cutpoints/1.txt");
+
+    if(pointLines.size() != 2 || pointLines[0] != "a 1" || pointLines[1] != "b 2")
+        fail("the point is not written with the names of the variables.");
+
+    // A zero coefficient is not a term, and the right-hand side is that of sum(a_i x_i) <= -c
+    cut.point = firstPoint;
+    CutLog::setTerms(cut, { { 0, -2.0 }, { 1, 0.0 }, { 2, 4e6 } }, -3.0);
+
+    if(cut.numberOfTerms != 2 || cut.smallestCoefficient != 2.0 || cut.largestCoefficient != 4e6
+        || cut.rightHandSide != 3.0)
+    {
+        fail("the terms of the cut do not have the expected values.");
+    }
+
+    if(cutLog.add(cut) != 1)
+        fail("the first cut does not have the number 1.");
+
+    Cut lazyCut;
+    lazyCut.iteration = 4;
+    lazyCut.task = "SolveIter";
+    lazyCut.name = "LAZY0_HP, the first";
+    lazyCut.kind = "objective hyperplane";
+    lazyCut.source = CutLog::getSourceName(E_HyperplaneSource::ObjectiveRootsearch);
+    lazyCut.isLazy = true;
+    lazyCut.point = otherPoint;
+    lazyCut.status = "not finite";
+    CutLog::setTerms(lazyCut, { { 0, 1.0 }, { 1, 10.0 } }, 1.0);
+
+    if(cutLog.add(lazyCut) != 2)
+        fail("the second cut does not have the number 2.");
+
+    auto& summary = cutLog.getSummary();
+
+    if(summary.numberOfCuts != 2 || summary.numberOfLazyCuts != 1 || summary.numberOfPoints != 2
+        || summary.numberOfCutsByKind.at("hyperplane") != 1
+        || summary.numberOfCutsByKind.at("objective hyperplane") != 1 || summary.numberOfCutsByStatus.at("added") != 1
+        || summary.numberOfCutsByStatus.at("not finite") != 1 || summary.largestCoefficientRatio != 2e6
+        || summary.cutWithLargestCoefficientRatio != 1)
+    {
+        fail("the summary does not have the expected values.");
+    }
+
+    // A new run starts the summary and the numbering of the cuts again, but the points of the directory are kept
+    cutLog.beginRun(2);
+
+    if(cutLog.getSummary().numberOfCuts != 0 || cutLog.addPoint({ 1.0, 2.0 }, getName) != 1
+        || cutLog.addPoint({ 5.0 }, getName) != 3)
+    {
+        fail("the second run does not start the summary again, or does not keep the points.");
+    }
+
+    Cut integerCut;
+    integerCut.kind = "integer cut";
+    integerCut.numberOfTerms = 3;
+    integerCut.status = "not created";
+
+    if(cutLog.add(integerCut) != 1)
+        fail("the cut of the second run does not have the number 1.");
+
+    auto lines = ReadCSVFile(filename);
+
+    for(auto& line : lines)
+    {
+        for(size_t i = 0; i < line.size(); i++)
+            std::cout << (i > 0 ? " | " : "  ") << line[i];
+
+        std::cout << '\n';
+    }
+
+    if(lines.size() != 4 || lines[0].size() != 17 || lines[0][0] != "run" || lines[0][16] != "status")
+        fail("the file does not have a header and a line per cut.");
+    else
+    {
+        for(auto& line : lines)
+        {
+            if(line.size() != lines[0].size())
+                fail("a line does not have a field per column.");
+        }
+
+        if(lines[1][0] != "1" || lines[1][1] != "1" || lines[1][2] != "3" || lines[1][3] != "AddHPs"
+            || lines[1][4] != "H_RS_REL_e1_0" || lines[1][5] != "hyperplane" || lines[1][6] != "LP relaxed root search"
+            || lines[1][7] != "false" || lines[1][8] != "e1" || lines[1][9] != "1e-10" || lines[1][10] != "1"
+            || lines[1][11] != "2" || lines[1][12] != "2" || lines[1][13] != "4000000" || lines[1][14] != "3"
+            || lines[1][15] != "true" || lines[1][16] != "added")
+        {
+            fail("the first cut does not have its values.");
+        }
+
+        if(lines[2][4] != "LAZY0_HP, the first" || lines[2][7] != "true" || !lines[2][8].empty() || !lines[2][9].empty()
+            || lines[2][10] != "2" || lines[2][16] != "not finite")
+        {
+            fail("the lazy cut does not have its values, or the empty constraint value is not empty.");
+        }
+
+        if(lines[3][0] != "2" || lines[3][1] != "1" || lines[3][5] != "integer cut" || !lines[3][10].empty()
+            || lines[3][11] != "3" || !lines[3][12].empty() || !lines[3][14].empty())
+        {
+            fail("the integer cut of the second run does not have its values.");
+        }
+    }
+
+    // Another directory starts another file and the numbering of the points, and an empty directory stops the
+    // recording
+    auto otherDirectory = Utilities::createTemporaryDirectory("SHOT_cut_log_other_");
+    cutLog.setDirectory(otherDirectory);
+
+    if(cutLog.addPoint({ 1.0, 2.0 }, getName) != 1)
+        fail("the points of another directory are not numbered from one.");
+
+    cutLog.add(cut);
+    cutLog.setDirectory("");
+    cutLog.add(cut);
+
+    if(ReadCSVFile(otherDirectory + "/cuts.csv").size() != 2 || ReadCSVFile(filename).size() != 4)
+        fail("another directory does not start another file, or an empty one does not stop the recording.");
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+    fs::filesystem::remove_all(otherDirectory, error);
+
+    return (passed);
+}
+
+// A problem solved in debug mode has a line per cut in cuts.csv, and the run record summarizes the same cuts. A
+// hyperplane names its constraint and has its generating point in cutpoints/, where a root search does not find the
+// constraint fulfilled by more than a tolerance, and a lazy cut has the name it has in lazycuts.txt.
+bool TestCutsOfSolve()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_cuts_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    if(!solver->setProblem("data/tls2.osil"))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto lines = ReadCSVFile(debugDirectory + "/cuts.csv");
+    int numberOfCuts = static_cast<int>(lines.size()) - 1;
+    int numberOfLazyCuts = 0;
+    int numberOfAddedHyperplanes = 0;
+    std::set<std::string> lazyCutNames;
+
+    for(auto& line : ReadTextLines(debugDirectory + "/lazycuts.txt"))
+        lazyCutNames.insert(line.substr(0, line.find(':')));
+
+    auto numberOfVariables = env->reformulatedProblem->allVariables.size();
+
+    for(int i = 1; i <= numberOfCuts; i++)
+    {
+        auto& line = lines[i];
+        auto number = std::to_string(i);
+
+        if(line.size() != 17 || line[0] != "1" || line[1] != number)
+        {
+            fail("line " + number + " does not have its fields or its number.");
+            continue;
+        }
+
+        if(line[7] == "true")
+        {
+            numberOfLazyCuts++;
+
+            if(!line[4].empty() && !lazyCutNames.count(line[4]))
+                fail("the lazy cut on line " + number + " does not have its name in lazycuts.txt.");
+        }
+
+        if(line[5] != "hyperplane" || line[16] != "added")
+            continue;
+
+        numberOfAddedHyperplanes++;
+
+        if(line[8].empty() || line[9].empty() || line[10].empty() || line[11] == "0")
+        {
+            fail("the hyperplane on line " + number + " does not have its constraint, its value, a point or terms.");
+            continue;
+        }
+
+        // A hyperplane of a root search or a cutting plane is generated where the constraint is not fulfilled, while
+        // that in a fixed-integer NLP solution can be of a constraint that is nearly active there
+        if(line[6] != "fixed integer NLP solution" && std::stod(line[9]) < -1e-6)
+            fail("the hyperplane on line " + number + " is generated in a point that fulfills its constraint.");
+
+        if(ReadTextLines(debugDirectory + "/cutpoints/" + line[10] + ".txt").size() != numberOfVariables)
+            fail("the point of the hyperplane on line " + number + " does not have a value per variable.");
+    }
+
+    std::cout << "  " << numberOfCuts << " cuts, " << numberOfLazyCuts << " lazy and " << numberOfAddedHyperplanes
+              << " added hyperplanes\n";
+
+    if(numberOfAddedHyperplanes <= 0)
+        fail("the file has no added hyperplanes.");
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+        fail("there is no run record.");
+    else
+    {
+        auto cuts = record["runs"].back()["cuts"];
+
+        std::cout << "  Run record: " << cuts.dump() << '\n';
+
+        if(cuts.value("cuts", 0) != numberOfCuts || cuts.value("lazy", 0) != numberOfLazyCuts
+            || cuts.value("points", 0) <= 0)
+        {
+            fail("the run record does not summarize the cuts.");
+        }
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -7951,6 +8239,16 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the bound changes of a solve" << std::endl;
         passed = TestBoundChangesOfSolve();
         std::cout << "Finished test for the bound changes of a solve." << std::endl;
+        break;
+    case 75:
+        std::cout << "Starting test for the cut log" << std::endl;
+        passed = TestCutLog();
+        std::cout << "Finished test for the cut log." << std::endl;
+        break;
+    case 76:
+        std::cout << "Starting test for the cuts of a solve" << std::endl;
+        passed = TestCutsOfSolve();
+        std::cout << "Finished test for the cuts of a solve." << std::endl;
         break;
     default:
         passed = false;

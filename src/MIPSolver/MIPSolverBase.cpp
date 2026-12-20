@@ -314,6 +314,7 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
 
     if(!optionalHyperplanes)
     {
+        recordCut(hyperplane, std::nullopt, "", false, "no terms");
         return (false);
     }
 
@@ -344,6 +345,7 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
                     + env->reformulatedProblem->getVariable(E.first)->name + " = "
                     + std::to_string(numericHyperplane->generatedPoint.at(E.first)));
 
+                recordCut(hyperplane, tmpPair, identifier, false, "not finite");
                 return (false);
             }
         }
@@ -358,6 +360,7 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
                                          "found in linear terms for "
                     + env->reformulatedProblem->getVariable(E.first)->name);
 
+                recordCut(hyperplane, tmpPair, identifier, false, "not finite");
                 return (false);
             }
         }
@@ -366,6 +369,7 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
     if(tmpPair.second != tmpPair.second || std::isinf(tmpPair.second)) // Check for NaN or inf
     {
         env->output->outputError("        Warning: hyperplane not generated, NaN or inf found in RHS.");
+        recordCut(hyperplane, tmpPair, identifier, false, "not finite");
         return (false);
     }
 
@@ -378,6 +382,7 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
     }
 
     int constraintIndex = addLinearConstraint(tmpPair.first, tmpPair.second, identifier, false, !hyperplane->isGlobal);
+    recordCut(hyperplane, tmpPair, identifier, false, constraintIndex < 0 ? "rejected by the solver" : "added");
 
     if(constraintIndex < 0)
         return (false);
@@ -394,6 +399,66 @@ bool MIPSolverBase::createHyperplane(HyperplanePtr hyperplane)
     }
 
     return (true);
+}
+
+void MIPSolverBase::recordCut(const HyperplanePtr& hyperplane,
+    const std::optional<std::pair<std::map<int, double>, double>>& terms, const std::string& name, bool isLazy,
+    const std::string& status)
+{
+    // The cuts of auxiliary MIP solvers, e.g., of convex bounding, are copies of those of the main one
+    if(!env->runRecord || !env->runRecord->getCutLog().isActive() || !isMainDualMIPSolver())
+        return;
+
+    auto& cutLog = env->runRecord->getCutLog();
+
+    Cut cut;
+    cut.iteration
+        = env->results->getNumberOfIterations() > 0 ? env->results->getCurrentIteration()->iterationNumber : 0;
+    cut.name = name;
+    cut.source = CutLog::getSourceName(hyperplane->source);
+    cut.isLazy = isLazy;
+    cut.isGlobal = hyperplane->isGlobal;
+    cut.status = status;
+
+    if(auto boundChangeLog = getBoundChangeLog(env))
+        cut.task = boundChangeLog->getTechnique();
+
+    // The perspective flag only describes terms that were created
+    bool isPerspective = terms && isLastHyperplanePerspective;
+
+    if(std::dynamic_pointer_cast<ObjectiveHyperplane>(hyperplane))
+    {
+        cut.kind = isPerspective ? "objective perspective cut" : "objective hyperplane";
+    }
+    else if(auto constraintHyperplane = std::dynamic_pointer_cast<ConstraintHyperplane>(hyperplane))
+    {
+        cut.kind = isPerspective ? "perspective cut" : "hyperplane";
+        cut.constraint = constraintHyperplane->sourceConstraint->name;
+        cut.constraintValue
+            = constraintHyperplane->sourceConstraint->calculateNumericValue(constraintHyperplane->generatedPoint)
+                  .normalizedValue;
+    }
+    else if(std::dynamic_pointer_cast<ExternalHyperplane>(hyperplane))
+    {
+        cut.kind = "external";
+    }
+    else
+    {
+        cut.kind = "unknown";
+    }
+
+    if(auto numericHyperplane = std::dynamic_pointer_cast<NumericHyperplane>(hyperplane))
+    {
+        auto& variables = env->reformulatedProblem->allVariables;
+
+        cut.point = cutLog.addPoint(numericHyperplane->generatedPoint, [&variables](size_t index)
+            { return (index < variables.size() ? variables[index]->name : fmt::format("x{}", index)); });
+    }
+
+    if(terms)
+        CutLog::setTerms(cut, terms->first, terms->second);
+
+    cutLog.add(cut);
 }
 
 int MIPSolverBase::relaxRepairableCutsViolatedByPoint(const VectorDouble& point, size_t firstCut)
@@ -492,6 +557,7 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
     double constant = 0.0;
     SparseVariableVector gradient;
     double signFactor = 1.0; // Will be -1.0 for greater than constraints
+    isLastHyperplanePerspective = false;
 
     if(auto objectiveHP = std::dynamic_pointer_cast<ObjectiveHyperplane>(hyperplane))
     {
@@ -499,7 +565,10 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
             perspectiveSwitch != env->dualSolver->perspectiveSwitches.end())
         {
             if(auto terms = createPerspectiveHyperplaneTerms(objectiveHP, perspectiveSwitch->second))
+            {
+                isLastHyperplanePerspective = true;
                 return (terms);
+            }
         }
 
         constant = objectiveHP->objectiveFunctionValue;
@@ -531,7 +600,10 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
             perspectiveSwitch != env->dualSolver->perspectiveSwitches.end())
         {
             if(auto terms = createPerspectiveHyperplaneTerms(constraintHyperplane, perspectiveSwitch->second))
+            {
+                isLastHyperplanePerspective = true;
                 return (terms);
+            }
         }
 
         auto maxDev

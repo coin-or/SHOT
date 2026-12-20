@@ -77,6 +77,9 @@ public:
 
     void setRound(int newRound) { roundNumber = newRound; }
 
+    // The ID of the task that runs, or empty outside a task
+    const std::string& getTechnique() const { return (technique); }
+
     // Adds the change, unless it changes no bound by more than 1e-9 relative to the bound
     void add(const BoundChange& change);
 

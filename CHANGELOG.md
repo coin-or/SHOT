@@ -84,6 +84,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   not applied since it would empty the domain, and the cause, e.g., the
   constraint or the presolve edit. The run record summarizes the changes in
   `bound_changes` ([#452]).
+- Debug runs write every cut given to the dual MIP solver to `cuts.csv`: the
+  iteration and task, its name in the LP file or `lazycuts.txt`, its kind
+  (e.g., hyperplane, perspective cut or integer cut), source, constraint and
+  the constraint value at the generating point, its coefficient range and
+  right-hand side, whether it is lazy or global, and whether the solver took
+  it. The generating points are written once each to `cutpoints/`, and the run
+  record summarizes the cuts in `cuts`.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a

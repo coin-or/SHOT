@@ -18,6 +18,7 @@
 #include "Problem.h"
 #include "ObjectiveFunction.h"
 #include "MIPSolver/IMIPSolver.h"
+#include "Debug/RunRecord.h"
 
 #include <algorithm>
 #include <cmath>
@@ -946,6 +947,45 @@ void DualSolver::addGeneratedIntegerCut(IntegerCut integerCut)
     env->solutionStatistics.numberOfIntegerCuts++;
 
     env->output->outputDebug("        Integer cut generated from: " + source);
+
+    recordIntegerCut(integerCut, "added");
+}
+
+void DualSolver::recordIntegerCut(const IntegerCut& integerCut, const std::string& status)
+{
+    if(!env->runRecord || !env->runRecord->getCutLog().isActive())
+        return;
+
+    auto& cutLog = env->runRecord->getCutLog();
+
+    Cut cut;
+    cut.iteration
+        = env->results->getNumberOfIterations() > 0 ? env->results->getCurrentIteration()->iterationNumber : 0;
+    cut.kind = "integer cut";
+    cut.source = integerCut.source == E_IntegerCutSource::NLPFixedInteger ? "NLP fixed integer" : "unknown";
+    cut.isLazy = isSingleTree;
+    cut.numberOfTerms = (int)integerCut.variableIndexes.size();
+    cut.status = status;
+
+    // An integer cut is only known to keep the optimal solutions of a convex problem, as for the global solution status
+    cut.isGlobal = env->reformulatedProblem->properties.convexity == E_ProblemConvexity::Convex;
+
+    if(auto boundChangeLog = getBoundChangeLog(env))
+        cut.task = boundChangeLog->getTechnique();
+
+    // The point of an integer cut has only the values of the discrete variables
+    VectorDouble values(integerCut.variableValues.begin(), integerCut.variableValues.end());
+    auto& variables = env->reformulatedProblem->allVariables;
+    auto& indexes = integerCut.variableIndexes;
+
+    cut.point = cutLog.addPoint(values,
+        [&variables, &indexes](size_t position)
+        {
+            int index = position < indexes.size() ? indexes[position] : -1;
+            return (index >= 0 && index < (int)variables.size() ? variables[index]->name : fmt::format("x{}", index));
+        });
+
+    cutLog.add(cut);
 }
 
 bool DualSolver::hasIntegerCutBeenAdded(const IntegerCut& integerCut)
