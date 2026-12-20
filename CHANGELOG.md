@@ -94,6 +94,16 @@ for how to add entries. Changes in versions before 2.0 are described in the
   right-hand side, whether it is lazy or global, and whether the solver took
   it. The generating points are written once each to `cutpoints/`, and the run
   record summarizes the cuts in `cuts` ([#453]).
+- With a known solution in `Output.Debug.ReferenceSolution`, SHOT checks it
+  against each bound change, the reformulated problem, each cut, the dual bound
+  and the result, and warns at the first stage that cuts it off, with the
+  technique, constraint or cut. `Output.Debug.StopOnReferenceViolation` stops
+  SHOT with an error there. The run record has the checks in
+  `reference_solution`, and in debug mode `reference_evaluation.csv` has the
+  values at the reference and a violated cut names the LP file with it. The
+  report of `--evaluate-point` is now written through the log, so it is also in
+  the log file, and with `--debug` the whole evaluation is in
+  `point_evaluation.csv`.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a

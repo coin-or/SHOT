@@ -1499,6 +1499,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Debug/CutLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/NLPCallLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/PrimalCandidateLog.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Debug/ReferenceSolution.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/RunRecord.cpp"
     "${PROJECT_SOURCE_DIR}/src/RootsearchMethod/RootsearchMethodBoost.cpp"
 )

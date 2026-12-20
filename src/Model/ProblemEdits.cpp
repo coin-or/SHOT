@@ -1774,7 +1774,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
         std::optional<ScopedBoundChangeCause> boundCause;
 
-        if(boundChangeLog && boundChangeLog->isActive())
+        if(boundChangeLog && boundChangeLog->isContextNeeded())
             boundCause.emplace(boundChangeLog, describeEditCause(edit));
         int contradictionsBeforeEdit = numberOfBoundContradictions;
 

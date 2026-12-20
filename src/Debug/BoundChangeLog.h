@@ -67,6 +67,10 @@ public:
 
     inline bool isActive() const { return (!filename.empty()); }
 
+    // Whether the context of the changes is kept, which it is for the file and for the checks of a reference solution
+    inline bool isContextNeeded() const { return (isActive() || isReferenceChecked); }
+    void setReferenceChecked(bool isChecked) { isReferenceChecked = isChecked; }
+
     // Sets the stage and the technique, e.g., when a task starts, and clears the cause
     void setTask(const std::string& newStage, const std::string& newTechnique)
     {
@@ -79,6 +83,12 @@ public:
 
     // The ID of the task that runs, or empty outside a task
     const std::string& getTechnique() const { return (technique); }
+    const std::string& getStage() const { return (stage); }
+    int getRound() const { return (roundNumber); }
+    const std::string& getCause() const { return (cause); }
+
+    // Whether the changes are those of a trial box of probing, which are restored afterwards
+    bool isTemporary() const { return (temporaryDepth > 0); }
 
     // Adds the change, unless it changes no bound by more than 1e-9 relative to the bound
     void add(const BoundChange& change);
@@ -108,6 +118,8 @@ private:
     std::string cause;
     int temporaryDepth = 0;
     int copyDepth = 0;
+
+    bool isReferenceChecked = false;
 };
 
 // The scoped classes below do nothing without a log, e.g., in an environment without a run record
@@ -132,7 +144,7 @@ private:
 };
 
 // Sets the cause of the bound changes for its lifetime and restores the earlier one at its end. Nothing is done when
-// the log is not active, so that it costs little in the loops of bound tightening.
+// the context is not needed, so that it costs little in the loops of bound tightening.
 class DllExport ScopedBoundChangeCause
 {
 public:

@@ -26,6 +26,8 @@
 #include "../src/Debug/BoundChangeLog.h"
 #include "../src/Debug/CutLog.h"
 #include "../src/Debug/PrimalCandidateLog.h"
+#include "../src/Debug/ReferenceSolution.h"
+#include "../src/Debug/RunRecord.h"
 #include "../src/Model/Simplifications.h"
 
 #include "../src/Model/Variables.h"
@@ -8019,6 +8021,327 @@ bool TestSolvingSeveralProblems()
     return passed;
 }
 
+// A known solution given as the reference solution is checked against the bounds, the reformulated problem, the cuts,
+// the dual bound and the result, and none of them cuts it off. An incomplete or infeasible reference is not checked.
+// A bound and a cut that exclude the reference are found, the first with the stage, the technique and the variable,
+// and Output.Debug.StopOnReferenceViolation stops SHOT with an error there.
+bool TestReferenceSolution()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto directory = Utilities::createTemporaryDirectory("SHOT_reference_solution_");
+    auto problemFile = std::string("data/tls2.osil");
+
+    // The optimal solution of the problem is the reference
+    VectorDouble solution;
+    VectorString names;
+
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+
+        if(!solver->setProblem(problemFile))
+            return (false);
+
+        solver->solveProblem();
+
+        auto env = solver->getEnvironment();
+
+        if(!env->results->hasPrimalSolution())
+        {
+            fail("the problem has no solution to use as the reference.");
+            return (false);
+        }
+
+        solution = env->results->primalSolution;
+
+        for(auto& V : env->problem->allVariables)
+            names.push_back(V->name);
+    }
+
+    auto writeReference = [&](const std::string& filename, const VectorDouble& values, size_t numberOfValues)
+    {
+        std::ofstream file(filename);
+        file << "# The optimal solution\n" << std::setprecision(17);
+
+        for(size_t i = 0; i < numberOfValues; i++)
+            file << names[i] << ' ' << values[i] << '\n';
+    };
+
+    auto referenceFile = directory + "/reference.txt";
+    writeReference(referenceFile, solution, solution.size());
+
+    auto printStages = [](const std::shared_ptr<ReferenceSolution>& reference)
+    {
+        std::cout << "  Reference " << reference->getStatus() << ": " << reference->getStatusDescription() << '\n';
+
+        for(auto& [name, stage] : reference->getStages())
+        {
+            std::cout << "    " << name << ": " << stage.numberOfChecks << " checks, " << stage.numberOfViolations
+                      << " violations, " << stage.numberOfSuspiciousViolations << " suspicious, "
+                      << stage.numberOfSkippedChecks << " skipped" << (stage.firstViolation.empty() ? "" : ": ")
+                      << stage.firstViolation << '\n';
+        }
+    };
+
+    auto getStage = [](const std::shared_ptr<ReferenceSolution>& reference, const std::string& name)
+    {
+        auto stage = reference->getStages().find(name);
+        return (stage == reference->getStages().end() ? ReferenceSolution::Stage() : stage->second);
+    };
+
+    // No stage cuts off the optimal solution, and the run record has the checks
+    {
+        auto debugDirectory = directory + "/debug";
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Output.Debug.Enable", true);
+        solver->updateSetting("Output.Debug.Path", debugDirectory);
+        solver->updateSetting("Output.Debug.ReferenceSolution", referenceFile);
+
+        if(!solver->setProblem(problemFile))
+            return (false);
+
+        solver->solveProblem();
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        if(!reference->isActive() || !reference->isLifted())
+            fail("the optimal solution is not checked, or not lifted to the reformulated problem.");
+
+        for(auto& name : { "bounds", "reformulation", "cuts", "dual bound" })
+        {
+            auto stage = getStage(reference, name);
+
+            if(stage.numberOfChecks <= 0 || stage.numberOfViolations > 0 || stage.numberOfSuspiciousViolations > 0)
+                fail(std::string("the stage ") + name + " is not checked, or cuts off the optimal solution.");
+        }
+
+        std::ifstream file(debugDirectory + "/summary.json");
+        auto record = nlohmann::json::parse(file, nullptr, false);
+
+        if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+            fail("there is no run record.");
+        else
+        {
+            auto checks = record["runs"].back()["reference_solution"];
+
+            if(checks.value("status", "") != "valid" || !checks["stages"].contains("cuts")
+                || checks["stages"]["cuts"].value("violations", -1) != 0)
+            {
+                fail("the run record does not have the checks of the reference.");
+            }
+        }
+
+        // The evaluation of the reference, with a line per variable of the original problem with the input and the
+        // current bounds, and the reformulated problem
+        auto lines = ReadTextLines(debugDirectory + "/reference_evaluation.csv");
+        auto countLines = [&lines](const std::string& start)
+        {
+            return (std::count_if(
+                lines.begin(), lines.end(), [&start](const std::string& line) { return (line.rfind(start, 0) == 0); }));
+        };
+
+        auto numberOfVariables = static_cast<long>(solver->getEnvironment()->problem->allVariables.size());
+
+        if(lines.empty() || lines.front() != "problem,kind,name,value,lower,upper,violation"
+            || countLines("original,objective,") != 1 || countLines("original,variable,") != numberOfVariables
+            || countLines("original,current bounds,") != numberOfVariables || countLines("reformulated,objective,") != 1
+            || countLines("reformulated,constraint,") <= 0)
+        {
+            fail("reference_evaluation.csv does not have the evaluation of the reference.");
+        }
+    }
+
+    // An incomplete or infeasible reference is not checked
+    {
+        auto incompleteFile = directory + "/incomplete.txt";
+        writeReference(incompleteFile, solution, solution.size() - 1);
+
+        auto infeasibleFile = directory + "/infeasible.txt";
+        auto infeasible = solution;
+
+        for(auto& value : infeasible)
+            value += 0.25;
+
+        writeReference(infeasibleFile, infeasible, infeasible.size());
+
+        for(auto& [filename, expectedStatus] : std::vector<std::pair<std::string, std::string>> {
+                { incompleteFile, "unreadable" }, { infeasibleFile, "invalid" } })
+        {
+            auto solver = createTestSolver();
+            solver->updateSetting("Output.Debug.ReferenceSolution", filename);
+
+            if(!solver->setProblem(problemFile))
+                return (false);
+
+            auto reference = getReferenceSolution(solver->getEnvironment());
+            printStages(reference);
+
+            if(reference->getStatus() != expectedStatus || reference->isActive() || !reference->getStages().empty())
+                fail("the reference " + filename + " is checked, or does not have the status " + expectedStatus + ".");
+        }
+    }
+
+    // A bound that excludes the reference stops SHOT at the stage of the bounds
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Output.Debug.ReferenceSolution", referenceFile);
+        solver->updateSetting("Output.Debug.StopOnReferenceViolation", true);
+
+        std::string excludedVariable;
+
+        solver->registerCallback<BoundTighteningContext>(
+            [&](BoundTighteningContext& context)
+            {
+                if(context.isReformulatedProblem() || !excludedVariable.empty())
+                    return;
+
+                // A binary variable that is not fixed is fixed at the other value than in the reference
+                auto& lowerBounds = context.getVariableLowerBounds();
+                auto& upperBounds = context.getVariableUpperBounds();
+
+                for(size_t i = 0; i < solution.size(); i++)
+                {
+                    if(lowerBounds[i] == 0.0 && upperBounds[i] == 1.0 && names[i][0] == 'b')
+                    {
+                        double value = 1.0 - std::round(solution[i]);
+                        context.setVariableBounds(static_cast<int>(i), value, value);
+                        excludedVariable = names[i];
+                        return;
+                    }
+                }
+            });
+
+        if(!solver->setProblem(problemFile))
+            return (false);
+
+        solver->solveProblem();
+
+        auto env = solver->getEnvironment();
+        auto reference = getReferenceSolution(env);
+        printStages(reference);
+
+        std::cout << "  Termination: " << env->results->terminationReasonDescription << '\n';
+
+        auto stage = getStage(reference, "bounds");
+
+        // The bounds that follow from it are counted as well, but only the first is described
+        if(excludedVariable.empty() || stage.numberOfViolations < 1
+            || stage.firstViolation.find(excludedVariable) == std::string::npos
+            || stage.firstViolation.find("BoundTightening callback") == std::string::npos)
+        {
+            fail("the bound that excludes the reference is not found with its stage and variable.");
+        }
+
+        if(!reference->isStopped() || env->results->terminationReason != E_TerminationReason::Error
+            || env->results->terminationReasonDescription.find("reference solution is cut off at the stage bounds")
+                == std::string::npos)
+        {
+            fail("SHOT does not stop with an error at the bound that excludes the reference.");
+        }
+    }
+
+    // A cut that excludes the reference is found, and the dual bound that passes the objective value of the reference
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
+        solver->updateSetting("Output.Debug.ReferenceSolution", referenceFile);
+
+        auto debugDirectory = directory + "/debugcut";
+        solver->updateSetting("Output.Debug.Enable", true);
+        solver->updateSetting("Output.Debug.Path", debugDirectory);
+
+        bool isCutAdded = false;
+
+        // The first continuous variable is larger than in the reference
+        size_t index = 0;
+
+        while(index < names.size() && names[index][0] != 'x')
+            index++;
+
+        solver->registerCallback<HyperplaneSelectionContext>(
+            [&](HyperplaneSelectionContext& context)
+            {
+                if(isCutAdded)
+                    return;
+
+                ExternalHyperplane hyperplane;
+                hyperplane.variableIndexes = { static_cast<int>(index) };
+                hyperplane.variableCoefficients = { -1.0 };
+                hyperplane.rhsValue = -(solution[index] + 1.0);
+                hyperplane.isGlobal = true;
+                hyperplane.description = "excluding";
+                hyperplane.source = E_HyperplaneSource::External;
+
+                context.addHyperplane(hyperplane);
+                isCutAdded = true;
+            });
+
+        if(!solver->setProblem(problemFile))
+            return (false);
+
+        solver->solveProblem();
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        auto stage = getStage(reference, "cuts");
+
+        if(!isCutAdded || stage.numberOfViolations != 1 || stage.firstViolation.find("external") != 0
+            || stage.firstViolation.find("excluding") == std::string::npos)
+        {
+            fail("the cut that excludes the reference is not found.");
+        }
+
+        // The violation names the row of the cut in the first MIP problem with it
+        std::string prefix = "external cut ";
+        auto cutName
+            = stage.firstViolation.substr(prefix.size(), stage.firstViolation.find(' ', prefix.size()) - prefix.size());
+        auto fileStart = stage.firstViolation.find("first in ");
+        auto fileEnd = stage.firstViolation.find(')', fileStart);
+
+        if(fileStart == std::string::npos || fileEnd == std::string::npos)
+            fail("the violation does not name the MIP problem with the cut.");
+        else
+        {
+            fileStart += std::string("first in ").size();
+            auto problemLines
+                = ReadTextLines(debugDirectory + "/" + stage.firstViolation.substr(fileStart, fileEnd - fileStart));
+
+            // Cplex writes the rows as name#index
+            auto isRow = [&cutName](const std::string& line)
+            {
+                auto first = line.find_first_not_of(' ');
+                auto next = first + cutName.size();
+
+                return (first != std::string::npos && line.compare(first, cutName.size(), cutName) == 0
+                    && next < line.size() && (line[next] == ':' || line[next] == '#'));
+            };
+
+            if(std::none_of(problemLines.begin(), problemLines.end(), isRow))
+                fail("the MIP problem that the violation names does not have the cut " + cutName + ".");
+        }
+
+        if(reference->isStopped())
+            fail("SHOT stops without Output.Debug.StopOnReferenceViolation.");
+    }
+
+    std::error_code error;
+    fs::filesystem::remove_all(directory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -8414,6 +8737,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for solving several problems on one solver" << std::endl;
         passed = TestSolvingSeveralProblems();
         std::cout << "Finished test for solving several problems on one solver." << std::endl;
+        break;
+    case 79:
+        std::cout << "Starting test for the reference solution" << std::endl;
+        passed = TestReferenceSolution();
+        std::cout << "Finished test for the reference solution." << std::endl;
         break;
     default:
         passed = false;

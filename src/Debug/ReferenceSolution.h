@@ -1,0 +1,150 @@
+/**
+   The Supporting Hyperplane Optimization Toolkit (SHOT).
+
+   @author Andreas Lundell, Åbo Akademi University
+
+   @section LICENSE
+   This software is licensed under the Eclipse Public License 2.0.
+   Please see the README and LICENSE files for more information.
+*/
+
+#pragma once
+
+#include "../Enums.h"
+#include "../Structs.h"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+
+namespace SHOT
+{
+
+struct BoundChange;
+class Environment;
+class PointEvaluationFile;
+using EnvironmentPtr = std::shared_ptr<Environment>;
+
+// Checks a known solution, given in Output.Debug.ReferenceSolution, against the stages of the solution process, so
+// that the first stage that cuts it off is found without turning features off one at a time. The reference is first
+// checked in the original problem; if it is incomplete or infeasible there, nothing else is checked. Then each bound
+// change, the reformulated problem, each cut, the dual bound and the result are checked. The first violation of each
+// stage is written as a warning. A violation of at most 1e-6 above the tolerance is suspicious, since a reference from
+// another solver has errors of its own, and is only written at the info level. With
+// Output.Debug.StopOnReferenceViolation, the first violation that is not suspicious stops SHOT with an error.
+class DllExport ReferenceSolution
+{
+public:
+    struct Stage
+    {
+        int numberOfChecks = 0;
+        int numberOfViolations = 0;
+        int numberOfSuspiciousViolations = 0;
+
+        // The checks that were not made, e.g., of the bounds that only hold for points better than an objective
+        // cutoff when the reference is worse
+        int numberOfSkippedChecks = 0;
+
+        double largestViolation = 0.0;
+        std::string firstViolation;
+    };
+
+    // Reads the reference of the setting, if any, and checks it in the original problem with the bounds it was given
+    void initialize(const EnvironmentPtr& env);
+
+    // Lifts the reference to the reformulated problem and checks it there, with the current bounds
+    void checkReformulatedProblem(const EnvironmentPtr& env);
+
+    // Whether the reference is complete and feasible in the original problem, so that the stages are checked
+    inline bool isActive() const { return (status == "valid"); }
+
+    // Whether the reference has values for the variables of the reformulated problem
+    inline bool isLifted() const { return (isActive() && !reformulatedPoint.empty()); }
+
+    // Checks the new bounds of a variable in the original, presolved or reformulated problem. The bounds of a problem
+    // with bounds that presolve has given it for some optimal solutions only, e.g., by dual reductions, can exclude a
+    // feasible reference, so their violations are suspicious, as are those after a bound tightened with an objective
+    // cutoff has excluded a reference that is worse than the cutoff.
+    void checkBoundChange(const EnvironmentPtr& env, const BoundChange& change, int variableIndex,
+        bool holdsForSomeOptima, const std::string& stage, const std::string& technique, const std::string& cause);
+
+    // Checks the cut sum(a_i x_i) + c <= 0 in the variables of the dual MIP problem. A cut that is not global, e.g., of
+    // a nonconvex constraint, can cut off a feasible point, so it is counted but not checked.
+    void checkCut(const EnvironmentPtr& env, const std::string& description, const std::map<int, double>& elements,
+        double constant, bool isGlobal);
+
+    // Checks a global dual bound, which is not better than the objective value of a feasible reference
+    void checkDualBound(const EnvironmentPtr& env, double dualBound);
+
+    // Checks the result when SHOT has terminated: a feasible reference is not better than the primal bound by more
+    // than the gap, and the problem is not reported as infeasible
+    void checkTermination(const EnvironmentPtr& env);
+
+    const std::string& getFilename() const { return (filename); }
+    // none, valid, invalid or unreadable
+    const std::string& getStatus() const { return (status); }
+    const std::string& getStatusDescription() const { return (statusDescription); }
+    double getObjectiveValue() const { return (objectiveValue); }
+    const std::string& getLiftDescription() const { return (liftDescription); }
+    const std::map<std::string, Stage>& getStages() const { return (stages); }
+
+    // Whether a violation has stopped SHOT, and the error, which starts with "reference solution"
+    bool isStopped() const { return (!stopReason.empty()); }
+    const std::string& getStopReason() const { return (stopReason); }
+
+private:
+    friend class ScopedReferenceCutoff;
+
+    // Adds a violation of a stage, which is a violation if it is larger than the tolerance by more than 1e-6, and
+    // otherwise suspicious
+    void addViolation(const EnvironmentPtr& env, const std::string& stage, const std::string& description,
+        double violation, double tolerance, bool isSuspicious = false);
+
+    std::string filename;
+    std::string status = "none";
+    std::string statusDescription;
+    std::string liftDescription;
+    std::string stopReason;
+
+    VectorDouble originalPoint;
+    double objectiveValue = 0.0;
+    bool isMinimize = true;
+    std::unordered_map<std::string, double> valuesByName;
+
+    // The point in the reformulated problem, and the value of its objective function there
+    VectorDouble reformulatedPoint;
+    double reformulatedObjectiveValue = 0.0;
+
+    std::map<std::string, Stage> stages;
+
+    // The objective cutoff of the bounds that are tightened, e.g., by optimality-based bound tightening with a cutoff,
+    // in the sense of the original problem
+    std::optional<double> activeCutoff;
+
+    // Whether a bound with a cutoff has excluded the reference, so that the bounds that follow from it can as well
+    bool isExcludedByCutoff = false;
+
+    // reference_evaluation.csv in the debug directory, with the reference in the original problem with the bounds it
+    // was given and, when it is lifted, with the current bounds and in the reformulated problem
+    std::shared_ptr<PointEvaluationFile> evaluationFile;
+};
+
+// Sets the objective cutoff that the bound changes hold for during its lifetime, so that they are not checked against
+// a reference that is worse than the cutoff
+class DllExport ScopedReferenceCutoff
+{
+public:
+    ScopedReferenceCutoff(std::shared_ptr<ReferenceSolution> referenceSolution, double cutoff);
+    ~ScopedReferenceCutoff();
+
+    ScopedReferenceCutoff(const ScopedReferenceCutoff&) = delete;
+    ScopedReferenceCutoff& operator=(const ScopedReferenceCutoff&) = delete;
+
+private:
+    std::shared_ptr<ReferenceSolution> reference;
+    std::optional<double> previousCutoff;
+};
+
+} // namespace SHOT

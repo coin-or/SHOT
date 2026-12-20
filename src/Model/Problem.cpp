@@ -1376,7 +1376,7 @@ void Problem::recordBoundChange(const Variable& variable, double oldLowerBound, 
 {
     auto boundChangeLog = getBoundChangeLog(env);
 
-    if(!boundChangeLog || !boundChangeLog->isActive())
+    if(!boundChangeLog || !boundChangeLog->isContextNeeded())
         return;
 
     BoundChange change;
@@ -1391,7 +1391,23 @@ void Problem::recordBoundChange(const Variable& variable, double oldLowerBound, 
     change.newLowerBound = newLowerBound;
     change.newUpperBound = newUpperBound;
     change.kind = kind;
-    boundChangeLog->add(change);
+
+    if(boundChangeLog->isActive())
+        boundChangeLog->add(change);
+
+    // The trial boxes of probing are restored, and do not exclude the reference
+    auto reference = getReferenceSolution(env);
+
+    if(!reference || !reference->isActive() || boundChangeLog->isTemporary())
+        return;
+
+    // After presolve has given a problem bounds that only hold for some optimal solutions, its later bounds can follow
+    // from them, and the presolved problem passes them on to the reformulated and original problems
+    bool holdsForSomeOptima
+        = hasNonGlobalBounds() || (env->presolvedProblem && env->presolvedProblem->hasNonGlobalBounds());
+
+    reference->checkBoundChange(env, change, variable.getIndex(), holdsForSomeOptima, boundChangeLog->getStage(),
+        boundChangeLog->getTechnique(), boundChangeLog->getCause());
 }
 
 std::string Problem::getNameInBoundChangeLog() const

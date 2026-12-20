@@ -15,6 +15,7 @@
 #include "CutLog.h"
 #include "NLPCallLog.h"
 #include "PrimalCandidateLog.h"
+#include "ReferenceSolution.h"
 
 #include <string>
 #include <vector>
@@ -67,6 +68,8 @@ public:
     std::shared_ptr<BoundChangeLog> getBoundChangeLog() const { return (boundChangeLog); }
     // The log of the cuts, which writes cuts.csv and the points in cutpoints/
     CutLog& getCutLog() { return (cutLog); }
+    // The checks of the reference solution of Output.Debug.ReferenceSolution
+    std::shared_ptr<ReferenceSolution> getReferenceSolution() const { return (referenceSolution); }
 
 private:
     std::string processStarted;
@@ -113,6 +116,7 @@ private:
     PrimalCandidateLog primalCandidateLog;
     std::shared_ptr<BoundChangeLog> boundChangeLog = std::make_shared<BoundChangeLog>();
     CutLog cutLog;
+    std::shared_ptr<ReferenceSolution> referenceSolution = std::make_shared<ReferenceSolution>();
 
     std::string createRun(const EnvironmentPtr& env);
     void write(const EnvironmentPtr& env);
@@ -122,6 +126,12 @@ private:
 inline std::shared_ptr<BoundChangeLog> getBoundChangeLog(const EnvironmentPtr& env)
 {
     return (env && env->runRecord ? env->runRecord->getBoundChangeLog() : nullptr);
+}
+
+// The checks of the reference solution of the environment, or nothing if it has no run record
+inline std::shared_ptr<ReferenceSolution> getReferenceSolution(const EnvironmentPtr& env)
+{
+    return (env && env->runRecord ? env->runRecord->getReferenceSolution() : nullptr);
 }
 
 } // namespace SHOT

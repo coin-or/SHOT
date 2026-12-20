@@ -406,6 +406,7 @@ set(Solver_parts
     75
     76
     78
+    79
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
@@ -860,6 +861,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_76
     Solver_77
     Solver_78
+    Solver_79
 )
 
 # Combinations that are not run: integer cuts are added for the fixed-integer NLP problems of ex1252a that the NLP

@@ -86,7 +86,7 @@ ScopedBoundChangeCause::ScopedBoundChangeCause(
     std::shared_ptr<BoundChangeLog> boundChangeLog, const std::string& newCause)
     : changeLog(std::move(boundChangeLog))
 {
-    if(!changeLog || !changeLog->isActive())
+    if(!changeLog || !changeLog->isContextNeeded())
         return;
 
     isSet = true;

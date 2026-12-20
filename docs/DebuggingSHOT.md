@@ -50,14 +50,17 @@ see [configuration](Configuration.md), the generated
 ```
 
 SHOT reads and reformulates the model, reports the point, and exits before the
-main solve. In a text file, give one `variable_name value` pair per line.
+main solve. The report is written to the console and the log file at the info
+level, with the shortest representation of each value that reads back as the
+same number and a missing bound as `inf`. The value, bounds and violation of
+each numeric constraint are listed at the debug level, e.g., with
+`Output.Console.LogLevel=1`. In a text file, give one `variable_name value` pair per line.
 Use double quotes around names containing spaces. In an OSrL file, SHOT reads
 the first solution with numeric primal values and matches them by variable name.
 Every original variable needs one finite value.
 
-The report gives the objective and each numeric constraint's value, bounds and
-violation. It lists violations above the configured `Primal.Tolerance.*`
-thresholds in decreasing order, including bounds, integrality, semi-variable
+The report gives the objective and lists the violations above the configured
+`Primal.Tolerance.*` thresholds in decreasing order, including bounds, integrality, semi-variable
 domains and SOS restrictions. The original model is checked against its input
 bounds, and violations of its current tightened bounds are reported separately.
 The reformulated check computes auxiliary values and reports selector ties.
@@ -67,6 +70,66 @@ solutions, the report says so: a feasible point can then violate the
 reformulated problem, so rerun with `Presolve.DualReductions=0` to check
 feasibility only. A successfully evaluated point can be infeasible and still produce
 exit status 0. An unreadable or invalid point file produces exit status 2.
+
+With `--debug`, the whole evaluation is also written to `point_evaluation.csv`,
+one row for each objective, variable, constraint and other restriction of the
+original problem, with both its input and current bounds, and of the
+reformulated problem, not only the violations. Filter it by `problem`, `kind`
+or `violation` rather than reading the report at the debug level.
+
+## Check a known solution
+
+```bash
+./SHOT problem.osil Output.Debug.ReferenceSolution=solution.osrl
+./SHOT problem.osil Output.Debug.ReferenceSolution=point.txt Output.Debug.StopOnReferenceViolation=true
+```
+
+With a known solution as the reference, SHOT reports the first stage of the
+solution process that cuts it off, which otherwise is found by turning
+features off one at a time. The file is read as for `--evaluate-point`, and
+the reference is first evaluated in the original problem with its input
+bounds. If it cannot be read, is incomplete or is infeasible beyond the
+`Primal.Tolerance.*` tolerances, SHOT says so once and checks nothing else.
+Debug mode is not needed. Otherwise these stages are checked:
+
+- `bounds`: each change of a variable bound in the original, presolved and
+  reformulated problems (the changes of `bounds_changes.csv`), with the stage,
+  technique and cause of the first bound that excludes the reference. The trial
+  boxes of probing are not checked, nor are the bounds of optimality-based bound
+  tightening with an objective cutoff when the reference is worse than the
+  cutoff;
+- `reformulation`: the reference with the values of the auxiliary variables
+  calculated from their definitions, in the reformulated problem with its
+  current bounds;
+- `cuts`: each cut given to the dual MIP solver, also the lazy ones, with its
+  name and line in `cuts.csv` and, in debug mode, the first
+  `dualiter{N}_problem.lp` with the cut as a row, where it can be evaluated at
+  the reference. The cuts of nonconvex constraints are only counted, since
+  they can cut off feasible points;
+- `dual bound`: each global dual bound, which is not better than the objective
+  value of the reference;
+- `termination`: a problem reported as infeasible, or a result reported as
+  optimal whose primal bound is worse than the reference by more than the
+  objective gap.
+
+The first violation of each stage is a warning. A violation of at most 1e-6
+above the tolerance is suspicious, since a reference from another solver has
+errors of its own, and is only shown at the info level. So is a violation in a
+problem with bounds that presolve has given it for some optimal solutions only,
+e.g., by dual reductions or a fixing that keeps one optimum: these can exclude
+a feasible reference that is not the optimum SHOT keeps. With
+`Output.Debug.StopOnReferenceViolation=true`, the first violation that is not
+suspicious stops SHOT with an error that names the stage and the reason, e.g.,
+for the test runner or `git bisect`. The reformulated problem, the cuts and
+the dual bound are not checked if presolve has substituted variables, since
+the reference cannot be mapped to the reformulated problem then. The checks of
+each stage are in `reference_solution` in the run record. In debug mode,
+`reference_evaluation.csv` has the reference as `point_evaluation.csv` has an
+evaluated point: every objective, variable, constraint and violated
+restriction of the original problem with its input bounds, the variables with
+the bounds after presolve (`current bounds`), and the reformulated problem
+with the auxiliary variables, or an `inconclusive` line with the reason. For an
+infeasible reference, it has the original problem only.
 
 ## Make the console output verbose while debugging
 
@@ -229,6 +292,13 @@ written.
     ones, the generating points written, the number of each kind and with
     each status, and the cut with the largest ratio of the largest to the
     smallest absolute coefficient;
+  - `reference_solution`: the checks of `Output.Debug.ReferenceSolution` (see
+    [Check a known solution](#check-a-known-solution)): the file, its status
+    (`valid`, `invalid` or `unreadable`) and objective value, whether it was
+    lifted to the reformulated problem, the error if a violation stopped SHOT,
+    and for each stage the checks, the violations, the suspicious violations,
+    the skipped checks, the largest violation and the first one; `null`
+    without a reference;
   - `debug`: the directory, the archive after rotation and whether `phases.log`
     and `Output.Debug.FlushLog` are active.
 
@@ -303,6 +373,8 @@ its MPS files when its COIN-OR libraries support compression.
 | `usedsettings.opt` | Every effective setting for this run, in `.opt` format | The run actually used the settings you think it did (defaults + overrides all resolved) |
 | `bounds.csv` | The primal, global dual and current dual bound at each time one of them changed, with the iteration, the primal-dual gap from then on, the primal-dual integral up to then and, where the primal bound changed, the source of the solution (e.g., `NLPFixedIntegers`); the last row is at the end of the solution process. Also written to `Output.BoundHistory.Path` without debug mode | Where the bounds stalled, or went back, e.g., when a repair made the dual bound non-global; which part of SHOT found the solutions that improved the primal bound |
 | `bounds_changes.csv` | One line per change of a **variable** bound in the original, presolved or reformulated problem, flushed after each: `run`, `change` (from one in each run), `problem`, `stage` (`setup`, `presolve` or `solve`), `round` (the last OBBT or presolve round started), `technique` (the task that made it, e.g., `FBBT`, `OBBT`, `OBBTFBBT`, `Probing`, `Monotonicity`, `PerformIncumbentOBBT`; empty outside a task), `variable`, `old_lb`, `old_ub`, `new_lb`, `new_ub` (exact values), `kind` and `cause`. The kind is `tightened` by bound tightening, `contradiction` for a bound that would empty the domain and was not applied (as new bounds), `set` through the problem, which can also loosen a bound, or `copied` from another problem. The cause is the constraint for feasibility-based bound tightening, the side of the relaxation for OBBT, the reason and reduction class of a presolve edit, and the source problem of a copy. Changes below 1e-9 relative to the bound are left out, and the bounds that probing sets in its trial boxes are only counted. Building a problem, e.g., reading it or reformulating it, is not a change | Which technique, constraint or presolve edit gave a variable a wrong bound, and whether a bound only holds for some optimal solutions (`one optimum`, `all optima`, `cutoff`) |
+| `point_evaluation.csv` | Written with `--evaluate-point`: one line per item of the evaluated point, with the columns `problem` (`original` or `reformulated`), `kind` (`objective`, `variable`, `current bounds` for the variables of the original problem with its tightened bounds, `integrality`, `constraint`, and, only if violated, `semivariable domain`, `SOS1` or `SOS2` with the number of the set as name; `inconclusive` when the point cannot be lifted to the reformulated problem, with the reason as name), `name`, `value`, `lower`, `upper` (exact values, `inf` for a missing bound, empty if not applicable) and `violation` (zero if satisfied, not scaled by the tolerances) | The value of every constraint and variable at a known solution, e.g., sorted by violation, and which bounds tightened during presolve exclude it |
+| `reference_evaluation.csv` | Written with `Output.Debug.ReferenceSolution`, with the columns of `point_evaluation.csv`: the reference in the original problem with its input bounds and, if it is feasible, the variables with the bounds after presolve and the reformulated problem | The value of every constraint and auxiliary variable at the reference, e.g., to evaluate a cut that cuts it off, and which bound after presolve excludes it |
 | `cuts.csv` + `cutpoints/{N}.txt` | One line per cut given to the dual MIP solver, or one that could not be given to it, flushed after each: `run`, `cut` (from one in each run), SHOT `iteration`, `task` (e.g., `AddHPs`, or `SolveIter` for a lazy cut of the single-tree strategy), `name` (the row in `dualiter{N}_problem.lp`, or the lazy constraint in `lazycuts.txt` with Gurobi; empty for the lazy cuts of Cplex and for integer cuts), `kind` (`hyperplane`, `objective hyperplane`, `perspective cut`, `objective perspective cut`, `external` or `integer cut`), `source` (e.g., `LP relaxed root search`, `MIP optimal solution point`, `fixed integer NLP solution`), whether it is `lazy`, the `constraint` of a hyperplane and its `constraint_value` (the normalized value, about zero for a supporting hyperplane, positive for a cutting plane and zero or slightly negative for a nearly active constraint in a fixed-integer NLP solution) at the generating `point`, the number of `terms`, the smallest and largest absolute coefficient (`min_coefficient`, `max_coefficient`) and the `rhs` of the cut as given to the solver, i.e., after scaling, whether it is `global` (valid for the whole problem, which a cut of a nonconvex constraint is not) and the `status`: `added`, `rejected by the solver`, `not finite` (a NaN or infinite coefficient, shown in the line), `no terms` or, for an integer cut, `not created` (e.g., for nonbinary variables in single-tree). The generating point is written once to `cutpoints/{N}.txt`, with a variable name and value per line, and cuts from the same point have the same number; the point of an integer cut has only its discrete variables. The cuts that convex bounding copies to its own MIP problem are not written | Which cut cut off a known solution (evaluate the cuts named in the LP file at it), from which point and constraint a cut came, where the coefficients of the cuts grow large, and which cuts the solver did not take |
 
 ### Dual (MIP / outer-approximation) iterations — one set per iteration `N`
@@ -383,7 +455,10 @@ run:
    for increasing `N`; if the same constraint index keeps showing up, open
    the matching `dualiter{N}_problem.lp` to see the relaxation SHOT is
    actually cutting against.
-4. **Wrong dual bound or a known solution cut off** → look up the variables
+4. **Wrong dual bound or a known solution cut off** → rerun with the known
+   solution as `Output.Debug.ReferenceSolution` (see [Check a known
+   solution](#check-a-known-solution)), which names the first bound, cut or
+   dual bound that excludes it. By hand, look up the variables
    of the known solution in `bounds_changes.csv`; the first line whose new
    bounds exclude the known value names the technique, round and cause, e.g.,
    a constraint of feasibility-based bound tightening or a presolve edit that
