@@ -390,6 +390,20 @@ in this codebase — add to this list as you find more.
   until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
   original problem, so the bounds were removed at a valid bound. This gave
   `Solver_43` with Cbc a wrong primal bound.
+- `REP-F-*` lines in the iteration table are failed repairs. To see whether
+  the cuts or something else make the dual problem infeasible, take the
+  infeasible `dualiter*_problem.lp` and solve it without the rows whose names
+  start with `H_` (the hyperplane cuts), e.g., with gurobipy, and compute an
+  IIS. On `crudeoil_li06` with HiGHS, the conditional probing rows (#431)
+  only changed the search path: the problem without them was still
+  infeasible, without the cuts it was feasible. HiGHS's feasibility
+  relaxation, a MIP problem, found no solution within the 10 s repair time
+  limit (Gurobi needed 4.7 s), so every repair failed and SHOT stopped
+  without a primal solution. A failed repair now removes the cuts of the
+  nonconvex constraints (`REP-RESET`), within
+  `Dual.MIP.InfeasibilityRepair.CutResetLimit`. The relaxation of the
+  continuous problem instead of the MIP problem does not help: once the LP
+  relaxation is feasible, it relaxes nothing.
 
 ### Unbounded initial relaxations and square bounds
 

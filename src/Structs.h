@@ -469,6 +469,8 @@ struct SolutionStatistics
     int numberOfPrimalReductionsPerformed = 0;
     int numberOfSuccessfulDualRepairsPerformed = 0;
     int numberOfUnsuccessfulDualRepairsPerformed = 0;
+    // The number of times the cuts of the nonconvex constraints were removed, since the repair looped or failed
+    int numberOfCutResetsPerformed = 0;
 
     int numberOfPrimalImprovementsAfterInfeasibilityRepair = 0;
     int numberOfPrimalImprovementsAfterReductionCut = 0;

@@ -3802,6 +3802,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readwrite("numberOfUnsuccessfulDualRepairsPerformed",
             &SolutionStatistics::numberOfUnsuccessfulDualRepairsPerformed,
             "The number of unsuccessful repairs of an infeasible dual problem")
+        .def_readwrite("numberOfCutResetsPerformed", &SolutionStatistics::numberOfCutResetsPerformed,
+            "The number of times the cuts of the nonconvex constraints were removed, since the repair of an\n"
+            "infeasible dual problem looped or failed")
         .def_readwrite("numberOfPrimalImprovementsAfterInfeasibilityRepair",
             &SolutionStatistics::numberOfPrimalImprovementsAfterInfeasibilityRepair,
             "The number of primal bound improvements after a repair of the dual problem")
