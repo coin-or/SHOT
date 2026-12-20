@@ -405,11 +405,16 @@ void MIPSolverBase::recordCut(const HyperplanePtr& hyperplane,
     const std::optional<std::pair<std::map<int, double>, double>>& terms, const std::string& name, bool isLazy,
     const std::string& status)
 {
-    // The cuts of auxiliary MIP solvers, e.g., of convex bounding, are copies of those of the main one
-    if(!env->runRecord || !env->runRecord->getCutLog().isActive() || !isMainDualMIPSolver())
+    if(!env->runRecord)
         return;
 
     auto& cutLog = env->runRecord->getCutLog();
+    auto reference = env->runRecord->getReferenceSolution();
+    bool isReferenceChecked = reference->isLifted() && terms && status == "added";
+
+    // The cuts of auxiliary MIP solvers, e.g., of convex bounding, are copies of those of the main one
+    if((!cutLog.isActive() && !isReferenceChecked) || !isMainDualMIPSolver())
+        return;
 
     Cut cut;
     cut.iteration
@@ -447,7 +452,8 @@ void MIPSolverBase::recordCut(const HyperplanePtr& hyperplane,
         cut.kind = "unknown";
     }
 
-    if(auto numericHyperplane = std::dynamic_pointer_cast<NumericHyperplane>(hyperplane))
+    if(auto numericHyperplane = std::dynamic_pointer_cast<NumericHyperplane>(hyperplane);
+        numericHyperplane && cutLog.isActive())
     {
         auto& variables = env->reformulatedProblem->allVariables;
 
@@ -458,7 +464,32 @@ void MIPSolverBase::recordCut(const HyperplanePtr& hyperplane,
     if(terms)
         CutLog::setTerms(cut, terms->first, terms->second);
 
-    cutLog.add(cut);
+    int cutNumber = cutLog.add(cut);
+
+    if(!isReferenceChecked)
+        return;
+
+    bool isExternal = std::dynamic_pointer_cast<ExternalHyperplane>(hyperplane) != nullptr;
+    std::string description = (cut.isLazy ? "lazy " : "") + (isExternal ? std::string("external cut") : cut.kind);
+
+    if(!cut.name.empty())
+        description += " " + cut.name;
+
+    // The cuts of an iteration are added before its MIP problem is solved, which is written to the debug directory as
+    // dualiter{N}_problem.lp with N one less than the iteration
+    if(cutNumber > 0 && !cut.isLazy && !cut.name.empty() && cut.iteration > 0)
+        description
+            += fmt::format(" (cut {} in cuts.csv, first in dualiter{}_problem.lp)", cutNumber, cut.iteration - 1);
+    else if(cutNumber > 0)
+        description += fmt::format(" (cut {} in cuts.csv)", cutNumber);
+
+    if(!cut.constraint.empty())
+        description += " of " + cut.constraint;
+
+    if(!isExternal)
+        description += " from the " + cut.source;
+
+    reference->checkCut(env, description, terms->first, terms->second, cut.isGlobal);
 }
 
 int MIPSolverBase::relaxRepairableCutsViolatedByPoint(const VectorDouble& point, size_t firstCut)

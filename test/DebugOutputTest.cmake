@@ -188,6 +188,15 @@ require_output("Current bounds in the original problem\n  x: value 1.5, bounds [
 require_output("Reformulated problem [(]current bounds[)]\nObjective value: 1.5")
 require_output("constraint .*compl")
 
+# The same evaluation as a table, with the current bounds beside the input bounds
+file(READ "${debug_dir}/point_evaluation.csv" output)
+require_output("^problem,kind,name,value,lower,upper,violation\n")
+require_output("\noriginal,objective,objective,1.5,,,0\n")
+require_output("\noriginal,variable,x,1.5,0,2,0\n")
+require_output("\noriginal,current bounds,x,1.5,0,1,0.5\n")
+require_output("\noriginal,constraint,limit,1.5,-inf,1,0.5\n")
+require_output("\nreformulated,variable,x,1.5,0,1,0.5\n")
+
 file(READ "${debug_dir}/phases.log" output)
 # Each line starts with the local time and the elapsed seconds
 require_output(
@@ -401,8 +410,11 @@ file(
 </instanceData></osil>
 ]=]
 )
-run_shot(0 "${osrl}" Presolve.ProportionalVariables.Use=true)
+set(substitution_dir "${SHOT_TEST_DIR}/substitution")
+run_shot(0 "${osrl}" "--debug=${substitution_dir}" Presolve.ProportionalVariables.Use=true)
 require_output("Reformulated problem: inconclusive [(]no forward mapping after presolve substitutions[)]")
+file(READ "${substitution_dir}/point_evaluation.csv" output)
+require_output("\nreformulated,inconclusive,no forward mapping after presolve substitutions,,,,0\n")
 
 # Minimizing x fixes x at its lower bound by a dual reduction, so the feasible point with x = 1 violates the
 # reformulated problem, and the report says why

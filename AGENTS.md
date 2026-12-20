@@ -39,7 +39,11 @@ mechanism and verbose console logging:
 ```
 
 This writes per-iteration intermediate problems and solution points to
-`<directory>`. For the debug file reference, the solution strategies and a
+`<directory>`. With a known solution, add `--evaluate-point=<solution>` to
+get the value and violation of every variable and constraint in
+`point_evaluation.csv`, or `Output.Debug.ReferenceSolution=<solution>` to
+find the first bound, reformulation, cut or dual bound that cuts it off; read
+these files rather than the console report. For the debug file reference, the solution strategies and a
 step-by-step debugging workflow, see
 [docs/DebuggingSHOT.md](docs/DebuggingSHOT.md). For developer notes — how
 to use the automated test suite (`test_runner`, `InstanceTest`) to

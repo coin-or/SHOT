@@ -27,6 +27,7 @@
 #include "Model/Variables.h"
 
 #include "DualSolver.h"
+#include "Debug/RunRecord.h"
 #include "MIPSolver/IMIPSolver.h"
 
 namespace SHOT
@@ -1864,7 +1865,12 @@ void Results::setDualBound(double value, bool forceGlobal)
     // A bound that is valid although the dual problem is not a relaxation, e.g. from convex bounding, does not make the
     // dual problem a relaxation again, so its later bounds, e.g. from being infeasible with a cutoff, are not global
     if(this->solutionIsGlobal || forceGlobal)
+    {
         this->globalDualBound = value;
+
+        if(auto reference = getReferenceSolution(env))
+            reference->checkDualBound(env, value);
+    }
 
     env->solutionStatistics.numberOfIterationsWithDualStagnation = 0;
 

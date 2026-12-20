@@ -63,7 +63,9 @@ void TaskBoundTighteningCallback::run()
                 = presolvedProblem->translateVariableBounds(index, lowerBound, upperBound);
         }
 
-        buffer->edits.push_back(PresolveEdit::tightenVariableBounds(index, lowerBound, upperBound));
+        auto edit = PresolveEdit::tightenVariableBounds(index, lowerBound, upperBound);
+        edit.reason = "a bound of the BoundTightening callback";
+        buffer->edits.push_back(std::move(edit));
     }
 
     context->invalidate();

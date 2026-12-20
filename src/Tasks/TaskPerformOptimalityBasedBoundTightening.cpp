@@ -165,6 +165,9 @@ void TaskPerformOptimalityBasedBoundTightening::run()
     // cutoff of the dual problems when it is given by the user or a known solution, or the objective value of a
     // feasible starting point, whichever is better. An objective bound from feasibility-based bound tightening holds
     // over the whole domain, so it is not used. The cutoff is relaxed by the same tolerance as in the dual problems.
+    // The bounds tightened with a cutoff hold for the points that are better than it
+    std::optional<ScopedReferenceCutoff> referenceCutoff;
+
     if(useObjectiveCutoff)
     {
         // The cutoff and the starting point are in the sense of the original problem
@@ -201,7 +204,10 @@ void TaskPerformOptimalityBasedBoundTightening::run()
                 : -1.0;
 
             if(relaxation.addObjectiveCutoff(sourceProblem->objectiveFunction, signFactor * relaxedCutoff))
+            {
                 objectiveCutoff = relaxedCutoff;
+                referenceCutoff.emplace(getReferenceSolution(env), relaxedCutoff);
+            }
         }
     }
 

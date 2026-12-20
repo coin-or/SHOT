@@ -527,6 +527,7 @@ bool Solver::setProblem(std::string fileName)
             env->problem->name = problemName.string();
 
         env->runRecord->setPhase(env, "problem read");
+        getReferenceSolution(env)->initialize(env);
 
 #ifdef SIMPLE_OUTPUT_CHARS
         env->output->outputInfo("- Presolve "
@@ -575,6 +576,7 @@ bool Solver::setProblem(std::string fileName)
         env->callbacks->rethrowFailure();
 
         env->runRecord->setPhase(env, "reformulated");
+        getReferenceSolution(env)->checkReformulatedProblem(env);
 
         if(env->problem->objectiveFunction->properties.isMinimize)
         {
@@ -690,6 +692,7 @@ bool Solver::setProblem(
         problem->finalize();
 
     env->runRecord->setPhase(env, "problem read");
+    getReferenceSolution(env)->initialize(env);
 
     setReformulationSettings();
 
@@ -746,6 +749,7 @@ bool Solver::setProblem(
     if(reformulatedProblem)
     {
         env->reformulatedProblem = reformulatedProblem;
+        getReferenceSolution(env)->checkReformulatedProblem(env);
     }
     else
     {
@@ -755,6 +759,7 @@ bool Solver::setProblem(
         env->callbacks->rethrowFailure();
 
         env->runRecord->setPhase(env, "reformulated");
+        getReferenceSolution(env)->checkReformulatedProblem(env);
     }
 
     if(env->problem->objectiveFunction->properties.isMinimize)
@@ -1176,6 +1181,21 @@ bool Solver::solveProblem()
         env->results->terminationReason = E_TerminationReason::Error;
         env->results->terminationReasonDescription
             = "Terminated since a callback failed: " + env->callbacks->getFailureMessage();
+    }
+
+    // A reference solution that a stage has cut off stops SHOT with an error, if so set
+    if(auto reference = getReferenceSolution(env))
+    {
+        if(reference->isStopped())
+        {
+            isProblemSolved = false;
+            env->results->terminationReason = E_TerminationReason::Error;
+            env->results->terminationReasonDescription = "Terminated since the " + reference->getStopReason();
+        }
+        else
+        {
+            reference->checkTermination(env);
+        }
     }
 
     // The solution time continues until the timer is restarted, e.g., while the results are written, but the
