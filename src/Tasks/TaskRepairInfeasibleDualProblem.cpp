@@ -90,6 +90,7 @@ void TaskRepairInfeasibleDualProblem::run()
                 && env->dualSolver->removeCutsOfNonconvexConstraints() > 0)
             {
                 env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate++;
+                env->solutionStatistics.numberOfCutResetsPerformed++;
                 env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate = 0;
                 env->solutionStatistics.hasInfeasibilityRepairBeenPerformedSincePrimalImprovement = true;
                 env->results->solutionIsGlobal = false;
@@ -160,8 +161,10 @@ void TaskRepairInfeasibleDualProblem::run()
         currIter->wasInfeasibilityRepairSuccessful = true;
         tmpType << "-SUCC";
     }
-    else if(mainRepairTries < 2)
+    else if(mainRepairTries < 2 && env->results->hasPrimalSolution())
     {
+        // The dual problem is solved again with the cutoff at the primal bound, in case a tighter cutoff made it
+        // infeasible, which needs a primal solution
         currIter->wasInfeasibilityRepairSuccessful = false;
         env->solutionStatistics.numberOfUnsuccessfulDualRepairsPerformed++;
 
@@ -170,6 +173,25 @@ void TaskRepairInfeasibleDualProblem::run()
         env->tasks->setNextTask(taskIDIfTrue);
         mainRepairTries++;
         tmpType << "-F-" << mainRepairTries;
+    }
+    else if(env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate
+            < env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.CutResetLimit")
+        && env->dualSolver->removeCutsOfNonconvexConstraints() > 0)
+    {
+        // The repair can fail, e.g., when the MIP solver does not solve the relaxation within its time limit. Since
+        // the dual problem was feasible without the cuts of the nonconvex constraints, which can cut off feasible
+        // points, these are then removed, as when the repair loops
+        currIter->wasInfeasibilityRepairSuccessful = false;
+        env->solutionStatistics.numberOfUnsuccessfulDualRepairsPerformed++;
+        env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate++;
+        env->solutionStatistics.numberOfCutResetsPerformed++;
+        env->solutionStatistics.hasInfeasibilityRepairBeenPerformedSincePrimalImprovement = true;
+
+        env->dualSolver->cutOffToUse = env->results->getPrimalBound();
+        env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate = 0;
+        env->tasks->setNextTask(taskIDIfTrue);
+        mainRepairTries = 0;
+        tmpType << "-RESET";
     }
     else
     {

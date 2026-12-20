@@ -723,6 +723,14 @@ std::string Results::getResultsOSrL()
     otherResultsNode->InsertEndChild(otherNode);
 
     otherNode = osrlDocument.NewElement("other");
+    otherNode->SetAttribute("name", "NumberOfCutResetsPerformed");
+    otherNode->SetAttribute("value", env->solutionStatistics.numberOfCutResetsPerformed);
+    otherNode->SetAttribute("description",
+        "The number of times the cuts of the nonconvex constraints were removed, since the infeasibility repair looped "
+        "or failed");
+    otherResultsNode->InsertEndChild(otherNode);
+
+    otherNode = osrlDocument.NewElement("other");
     otherNode->SetAttribute("name", "NumberOfReductionCutStepsPerformed");
     otherNode->SetAttribute("value", env->solutionStatistics.numberOfPrimalReductionsPerformed);
     otherNode->SetAttribute("description", "The number of reduction cut steps performed for nonconvex problems");

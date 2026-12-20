@@ -7864,6 +7864,57 @@ bool TestCutsOfSolve()
     return (passed);
 }
 
+// When the repair of an infeasible dual problem fails, the cuts of the nonconvex constraints are removed, as when the
+// repair loops, instead of terminating. Without time for the repair, every repair fails.
+bool TestCutResetAfterFailedRepair()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.TimeLimit", 0.0);
+    solver->updateSetting("Termination.TimeLimit", 20.0);
+
+    if(!solver->setProblem("data/windfac.osil"))
+    {
+        std::cout << "  FAILED: could not read windfac.osil." << std::endl;
+        return (false);
+    }
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto& statistics = env->solutionStatistics;
+    bool passed = true;
+
+    if(statistics.numberOfUnsuccessfulDualRepairsPerformed == 0)
+    {
+        std::cout << "  FAILED: no repair failed, so the test does not cover a failed repair." << std::endl;
+        passed = false;
+    }
+
+    if(statistics.numberOfCutResetsPerformed == 0)
+    {
+        std::cout << "  FAILED: the cuts of the nonconvex constraints were not removed after "
+                  << statistics.numberOfUnsuccessfulDualRepairsPerformed << " failed repairs." << std::endl;
+        passed = false;
+    }
+
+    if(!solver->hasPrimalSolution())
+    {
+        std::cout << "  FAILED: no primal solution was found." << std::endl;
+        passed = false;
+    }
+
+    std::string osrl = solver->getResultsOSrL();
+
+    if(osrl.find("\"NumberOfCutResetsPerformed\"") == std::string::npos)
+    {
+        std::cout << "  FAILED: the OSrL file lacks the number of cut resets." << std::endl;
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -8249,6 +8300,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the cuts of a solve" << std::endl;
         passed = TestCutsOfSolve();
         std::cout << "Finished test for the cuts of a solve." << std::endl;
+        break;
+    case 77:
+        std::cout << "Starting test for removing the cuts of nonconvex constraints after a failed repair" << std::endl;
+        passed = TestCutResetAfterFailedRepair();
+        std::cout << "Finished test for removing the cuts of nonconvex constraints after a failed repair." << std::endl;
         break;
     default:
         passed = false;
