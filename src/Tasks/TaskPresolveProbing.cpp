@@ -10,6 +10,7 @@
 
 #include "TaskPresolveProbing.h"
 
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 #include "../Settings.h"
 #include "../Timer.h"
@@ -372,6 +373,9 @@ void TaskPresolveProbing::run()
 
     auto probe = [&](int binaryIndex, double value) -> std::optional<Box>
     {
+        // The bounds of a trial box are restored after it
+        ScopedTemporaryBoundChanges temporaryBounds(getBoundChangeLog(env));
+
         std::deque<size_t> queue;
         bool isInfeasible = false;
 

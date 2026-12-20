@@ -15,6 +15,7 @@
 #include "../Timing.h"
 #include "../Utilities.h"
 #include "../Model/Simplifications.h"
+#include "../Debug/RunRecord.h"
 
 #include "../Tasks/TaskReformulateProblem.h"
 
@@ -1351,8 +1352,15 @@ void Problem::setVariableUpperBound(int variableIndex, double bound)
 
 void Problem::setVariableBounds(int variableIndex, double lowerBound, double upperBound)
 {
-    allVariables.at(variableIndex)->lowerBound = lowerBound;
-    allVariables.at(variableIndex)->upperBound = upperBound;
+    auto& variable = allVariables.at(variableIndex);
+    double oldLowerBound = variable->lowerBound;
+    double oldUpperBound = variable->upperBound;
+
+    variable->lowerBound = lowerBound;
+    variable->upperBound = upperBound;
+
+    if(oldLowerBound != lowerBound || oldUpperBound != upperBound)
+        recordBoundChange(*variable, oldLowerBound, oldUpperBound, lowerBound, upperBound, E_BoundChangeKind::Set);
 
     // The bound vectors are kept up to date, since they are otherwise only recalculated when the variables change
     if(variablesUpdated && variableIndex < (int)variableBounds.size())
@@ -1361,6 +1369,52 @@ void Problem::setVariableBounds(int variableIndex, double lowerBound, double upp
         variableUpperBounds[variableIndex] = upperBound;
         variableBounds[variableIndex] = Interval(lowerBound, upperBound);
     }
+}
+
+void Problem::recordBoundChange(const Variable& variable, double oldLowerBound, double oldUpperBound,
+    double newLowerBound, double newUpperBound, E_BoundChangeKind kind)
+{
+    auto boundChangeLog = getBoundChangeLog(env);
+
+    if(!boundChangeLog || !boundChangeLog->isActive())
+        return;
+
+    BoundChange change;
+    change.problem = getNameInBoundChangeLog();
+
+    if(change.problem.empty())
+        return;
+
+    change.variable = variable.name;
+    change.oldLowerBound = oldLowerBound;
+    change.oldUpperBound = oldUpperBound;
+    change.newLowerBound = newLowerBound;
+    change.newUpperBound = newUpperBound;
+    change.kind = kind;
+    boundChangeLog->add(change);
+}
+
+std::string Problem::getNameInBoundChangeLog() const
+{
+    if(!env)
+        return ("");
+
+    // Also while the problem is created, before a shared pointer owns it
+    auto self = weak_from_this().lock();
+
+    if(!self)
+        return ("");
+
+    if(env->reformulatedProblem == self)
+        return ("reformulated");
+
+    if(env->problem == self)
+        return ("original");
+
+    if(env->presolvedProblem == self)
+        return ("presolved");
+
+    return ("");
 }
 
 void Problem::updateVariableBoundVectors(const Variable& variable)
@@ -2018,6 +2072,8 @@ int Problem::copyGlobalBoundsTo(ProblemPtr destination) const
     if(!globalBounds)
         return (copyTightenedBoundsTo(destination, true));
 
+    ScopedBoundChangeCopy boundCopy(getBoundChangeLog(env), getNameInBoundChangeLog());
+
     int numberOfChangedVariables = 0;
     size_t numberOfVariables = std::min(destination->allVariables.size(), globalBounds->size());
 
@@ -2053,6 +2109,8 @@ int Problem::copyGlobalBoundsTo(ProblemPtr destination) const
 
 int Problem::copyTightenedBoundsTo(ProblemPtr destination, bool copyFlags) const
 {
+    ScopedBoundChangeCopy boundCopy(getBoundChangeLog(env), getNameInBoundChangeLog());
+
     int numberOfChangedVariables = 0;
     size_t numberOfVariables = std::min(destination->allVariables.size(), allVariables.size());
 
@@ -2506,6 +2564,7 @@ namespace
 bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd)
 {
     bool boundsUpdated = false;
+    ScopedBoundChangeCause boundCause(getBoundChangeLog(env), constraint->name);
 
     try
     {

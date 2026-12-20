@@ -61,6 +61,10 @@ bool Variable::tightenBounds(const Interval bound)
         {
             sharedOwnerProblem->numberOfBoundContradictions++;
 
+            // The bound that was not applied is given as the new bound
+            sharedOwnerProblem->recordBoundChange(*this, this->lowerBound, this->upperBound, newLowerBound,
+                newUpperBound, E_BoundChangeKind::Contradiction);
+
             if(sharedOwnerProblem->env->output)
             {
                 sharedOwnerProblem->env->output->outputDebug(
@@ -112,6 +116,8 @@ bool Variable::tightenBounds(const Interval bound)
         {
             // Otherwise, e.g. the bounds of the terms in the problem are still calculated with the old bounds
             sharedOwnerProblem->updateVariableBoundVectors(*this);
+            sharedOwnerProblem->recordBoundChange(*this, originalLowerBound, originalUpperBound, this->lowerBound,
+                this->upperBound, E_BoundChangeKind::Tightened);
 
             if(sharedOwnerProblem->env->output)
             {

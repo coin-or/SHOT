@@ -10,6 +10,7 @@
 
 #include "TaskPresolveStartRound.h"
 
+#include "../Debug/RunRecord.h"
 #include "../Output.h"
 
 #include <utility>
@@ -27,6 +28,9 @@ TaskPresolveStartRound::~TaskPresolveStartRound() = default;
 void TaskPresolveStartRound::run()
 {
     record->round++;
+
+    if(auto boundChangeLog = getBoundChangeLog(env))
+        boundChangeLog->setRound(record->round);
 
     if(env->output->isPhaseLogActive())
         env->output->outputPhase(fmt::format("Presolve round {}", record->round));

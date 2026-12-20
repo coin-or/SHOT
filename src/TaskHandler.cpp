@@ -12,12 +12,15 @@
 
 #include "Output.h"
 
+#include "Debug/RunRecord.h"
+
 #include <algorithm>
+#include <utility>
 
 namespace SHOT
 {
 
-TaskHandler::TaskHandler(EnvironmentPtr envPtr)
+TaskHandler::TaskHandler(EnvironmentPtr envPtr, std::string stageName) : stage(std::move(stageName))
 {
     env = envPtr;
 
@@ -53,6 +56,9 @@ bool TaskHandler::getNextTask(TaskPtr& task)
     if(env->output->isPhaseLogActive())
         env->output->outputPhase("Task " + nextTask->first);
 
+    if(auto boundChangeLog = getBoundChangeLog(env); boundChangeLog && boundChangeLog->isActive())
+        boundChangeLog->setTask(stage, nextTask->first);
+
     // The solution is finalized from the FinalizeSolution task until SHOT terminates, unless a final reduction cut in
     // it returns to the main loop
     finalizing = (nextTask->first == "FinalizeSolution" || (finalizing && nextTask->first == "Terminate"));
@@ -87,6 +93,9 @@ void TaskHandler::setNextTask(std::string taskID)
 void TaskHandler::run()
 {
     TaskPtr task;
+
+    // The tasks give the technique of the bound changes until they are finished
+    ScopedBoundChangeContext boundChangeContext(getBoundChangeLog(env), stage, "");
 
     while(getNextTask(task))
     {

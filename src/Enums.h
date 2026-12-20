@@ -206,6 +206,19 @@ enum class E_PrimalCandidateOutcome
     PoolFull
 };
 
+// How a bound change in the bound change log of the debug mode was made
+enum class E_BoundChangeKind
+{
+    // By Variable::tightenBounds
+    Tightened,
+    // A bound that Variable::tightenBounds did not apply, since it empties the domain of the variable
+    Contradiction,
+    // By Problem::setVariableBounds, which can also loosen a bound
+    Set,
+    // From another problem, e.g., the bounds of the presolved problem copied to the original one
+    Copied
+};
+
 enum class E_ProblemConvexity
 {
     NotSet,

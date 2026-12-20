@@ -460,6 +460,7 @@ void RunRecord::beginRun(const EnvironmentPtr& env)
     mipSolutionCheck = MIPSolutionCheckSummary();
     nlpCallLog.beginRun(runNumber);
     primalCandidateLog.beginRun(runNumber);
+    boundChangeLog->beginRun(runNumber);
 
     env->output->resetMessageSummary();
 }
@@ -501,6 +502,7 @@ void RunRecord::setDebugDirectory(
     hasWarnedAboutWriting = false;
     nlpCallLog.setDirectory(debugDirectory);
     primalCandidateLog.setDirectory(debugDirectory);
+    boundChangeLog->setDirectory(debugDirectory);
 
     write(env);
 }
@@ -587,6 +589,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
     for(auto& [source, count] : primalCandidates.numberOfCandidatesBySource)
         primalCandidateSources[source] = { { "candidates", count.first }, { "accepted", count.second } };
 
+    auto& boundChanges = boundChangeLog->getSummary();
+
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "problem", problem },
@@ -615,6 +619,10 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
                 { "projected", primalCandidates.numberOfProjectedCandidates },
                 { "rounded", primalCandidates.numberOfRoundedCandidates },
                 { "outcomes", primalCandidates.numberOfCandidatesByOutcome }, { "sources", primalCandidateSources } } },
+        { "bound_changes",
+            { { "changes", boundChanges.numberOfChanges }, { "temporary", boundChanges.numberOfTemporaryChanges },
+                { "kinds", boundChanges.numberOfChangesByKind }, { "problems", boundChanges.numberOfChangesByProblem },
+                { "techniques", boundChanges.numberOfChangesByTechnique } } },
         { "debug",
             { { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },
