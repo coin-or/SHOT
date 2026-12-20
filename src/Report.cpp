@@ -10,6 +10,7 @@
 
 #include "Report.h"
 
+#include "Debug/RunRecord.h"
 #include "DualSolver.h"
 #include "Iteration.h"
 #include "MIPSolver/IMIPSolver.h"
@@ -77,6 +78,37 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
 
         default:
             break;
+        }
+
+        // Every row is written to iterations.csv, also the ones that the console hides
+        if(env->runRecord && env->runRecord->getIterationLog().isActive())
+        {
+            IterationRow row;
+            row.iteration
+                = env->results->getNumberOfIterations() > 0 ? env->results->getCurrentIteration()->iterationNumber : 0;
+            row.number = iterationNumber;
+            row.type = iterationDesc;
+            row.kind = IterationLog::getKindName(lineType);
+            row.isPrinted = printLine;
+            row.time = totalTime;
+            row.cutsAdded = dualCutsAdded;
+            row.cutsTotal = dualCutsTotal;
+            row.dualBound = dualObjectiveValue;
+            row.primalBound = primalObjectiveValue;
+            row.absoluteGap = absoluteObjectiveGap;
+            row.relativeGap = relativeObjectiveGap;
+            row.isGlobal = env->results->solutionIsGlobal;
+            row.objectiveValue = currentObjectiveValue;
+            row.maxConstraint = maxConstraintIndex;
+            row.maxConstraintError = maxConstraintError;
+
+            if(env->results->getNumberOfIterations() > 0)
+            {
+                row.exploredNodes = env->solutionStatistics.numberOfExploredNodes;
+                row.openNodes = env->results->getCurrentIteration()->numberOfOpenNodes;
+            }
+
+            env->runRecord->getIterationLog().add(row);
         }
 
         // The iterations hidden by the iteration detail are written as debug messages, so that they are shown when
@@ -246,6 +278,25 @@ void Report::outputIterationDetailMinimax(int iterationNumber, std::string itera
 
         env->output->outputInfo(fmt::format("{:6d}: {:<10s}{:^10.2f}{:13s}{:27s}{:19s}", iterationNumber, iterationDesc,
             totalTime, combDualCuts, combObjectiveValue, combObjectiveGap));
+
+        // The rows of the interior point search, which has its own table
+        if(env->runRecord && env->runRecord->getIterationLog().isActive())
+        {
+            IterationRow row;
+            row.number = iterationNumber;
+            row.type = iterationDesc;
+            row.kind = "interior point";
+            row.isPrinted = true;
+            row.time = totalTime;
+            row.cutsAdded = dualCutsAdded;
+            row.cutsTotal = dualCutsTotal;
+            row.dualBound = dualObjectiveValue;
+            row.primalBound = primalObjectiveValue;
+            row.absoluteGap = absoluteObjectiveGap;
+            row.relativeGap = relativeObjectiveGap;
+
+            env->runRecord->getIterationLog().add(row);
+        }
     }
     catch(...)
     {

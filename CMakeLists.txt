@@ -995,6 +995,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/AuxiliaryVariables.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/OptimalityBasedBoundTighteningRelaxation.h
+    ${PROJECT_SOURCE_DIR}/src/Model/OSiLWriter.h
+    ${PROJECT_SOURCE_DIR}/src/Model/OSiLWriter.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.h
     ${PROJECT_SOURCE_DIR}/src/Model/Simplifications.cpp
 )
@@ -1497,6 +1499,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Debug/PointEvaluation.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/BoundChangeLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/CutLog.cpp"
+    "${PROJECT_SOURCE_DIR}/src/Debug/IterationLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/NLPCallLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/PrimalCandidateLog.cpp"
     "${PROJECT_SOURCE_DIR}/src/Debug/ReferenceSolution.cpp"

@@ -13,6 +13,7 @@
 #include "../Environment.h"
 #include "BoundChangeLog.h"
 #include "CutLog.h"
+#include "IterationLog.h"
 #include "NLPCallLog.h"
 #include "PrimalCandidateLog.h"
 #include "ReferenceSolution.h"
@@ -70,6 +71,8 @@ public:
     CutLog& getCutLog() { return (cutLog); }
     // The checks of the reference solution of Output.Debug.ReferenceSolution
     std::shared_ptr<ReferenceSolution> getReferenceSolution() const { return (referenceSolution); }
+    // The log of the rows of the iteration table, which writes iterations.csv
+    IterationLog& getIterationLog() { return (iterationLog); }
 
 private:
     std::string processStarted;
@@ -116,6 +119,7 @@ private:
     PrimalCandidateLog primalCandidateLog;
     std::shared_ptr<BoundChangeLog> boundChangeLog = std::make_shared<BoundChangeLog>();
     CutLog cutLog;
+    IterationLog iterationLog;
     std::shared_ptr<ReferenceSolution> referenceSolution = std::make_shared<ReferenceSolution>();
 
     std::string createRun(const EnvironmentPtr& env);

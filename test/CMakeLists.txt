@@ -119,6 +119,7 @@ set(Model_parts
     91
     92
     93
+    94
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
@@ -408,6 +409,7 @@ set(Solver_parts
     78
     79
     80
+    81
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
@@ -864,6 +866,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_78
     Solver_79
     Solver_80
+    Solver_81
 )
 
 # Combinations that are not run: integer cuts are added for the fixed-integer NLP problems of ex1252a that the NLP
@@ -976,6 +979,22 @@ if(TARGET SHOT)
             -DSHOT_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/debug-output -P
             ${CMAKE_CURRENT_SOURCE_DIR}/DebugOutputTest.cmake
     )
+
+    # scripts/compare_runs.py finds no difference between two runs with the same settings, and the first one between
+    # runs with different cut strategies
+    find_package(Python3 COMPONENTS Interpreter)
+
+    if(Python3_FOUND)
+        add_test(
+            NAME Executable_CompareRuns
+            COMMAND
+                ${CMAKE_COMMAND} -DSHOT_EXECUTABLE=$<TARGET_FILE:SHOT> -DPYTHON_EXECUTABLE=${Python3_EXECUTABLE}
+                -DCOMPARE_RUNS=${PROJECT_SOURCE_DIR}/scripts/compare_runs.py
+                -DSHOT_PROBLEM=${CMAKE_CURRENT_BINARY_DIR}/data/tls2.osil
+                -DSHOT_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/compare-runs -P
+                ${CMAKE_CURRENT_SOURCE_DIR}/CompareRunsTest.cmake
+        )
+    endif()
 endif()
 
 # Copies the data files to the test directory
