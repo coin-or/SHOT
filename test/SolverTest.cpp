@@ -8476,6 +8476,125 @@ bool TestSolveTrace()
     return passed;
 }
 
+// A solve in debug mode writes every row of the iteration table to iterations.csv, also the rows that the console
+// hides, and the run record has the result, the presolve and reformulation summaries, the iteration rows and the timers
+bool TestResultsAndIterations()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_results_");
+    auto solver = createTestSolver();
+
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    // The console shows only the rows where a bound changes, so that some rows are hidden
+    solver->updateSetting(
+        "Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::ObjectiveGapUpdates));
+
+    if(!solver->setProblem("data/tls2.osil"))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto lines = ReadCSVFile(debugDirectory + "/iterations.csv");
+    int numberOfRows = static_cast<int>(lines.size()) - 1;
+    int numberOfHiddenRows = 0;
+    int numberOfDualRows = 0;
+
+    if(lines.empty() || lines.front().size() != 20 || lines.front()[0] != "run" || lines.front()[19] != "open_nodes")
+        fail("iterations.csv does not have its header.");
+
+    for(int i = 1; i <= numberOfRows; i++)
+    {
+        auto& line = lines[i];
+        auto number = std::to_string(i);
+
+        if(line.size() != 20 || line[0] != "1" || line[1] != number)
+        {
+            fail("line " + number + " does not have its fields or its number.");
+            continue;
+        }
+
+        if(line[6] == "false")
+            numberOfHiddenRows++;
+
+        if(line[5] == "dual solution" || line[5] == "dual callback")
+        {
+            numberOfDualRows++;
+
+            if(std::stoi(line[2]) > env->results->getNumberOfIterations())
+                fail("the row on line " + number + " has an iteration after the last one.");
+        }
+    }
+
+    std::cout << "  " << numberOfRows << " rows, " << numberOfHiddenRows << " hidden and " << numberOfDualRows
+              << " of the dual problems\n";
+
+    if(numberOfDualRows <= 0 || numberOfHiddenRows <= 0)
+        fail("iterations.csv does not have the rows of the dual problems, or no hidden rows.");
+
+    std::ifstream file(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(file, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].empty())
+        fail("there is no run record.");
+    else
+    {
+        auto run = record["runs"].back();
+        auto result = run["result"];
+
+        std::cout << "  Result: " << result.dump().substr(0, 300) << "...\n";
+
+        if(result.value("termination_reason", "") != "AbsoluteGap"
+            && result.value("termination_reason", "") != "RelativeGap")
+        {
+            fail("the result does not have the termination reason.");
+        }
+
+        if(result.value("model_status", "") != "OptimalGlobal"
+            || result.value("iterations", -1) != env->results->getNumberOfIterations()
+            || result["dual_problems"].value("total", -1) != env->solutionStatistics.getNumberOfTotalDualProblems())
+        {
+            fail("the result does not have the status, the iterations or the dual problems.");
+        }
+
+        auto rows = run["iteration_rows"];
+
+        if(rows.value("rows", -1) != numberOfRows || rows.value("hidden", -1) != numberOfHiddenRows)
+            fail("the run record does not count the rows of iterations.csv.");
+
+        int numberOfTransformations = 0;
+
+        for(auto& [type, count] : env->results->auxiliaryVariablesIntroduced)
+            numberOfTransformations += count;
+
+        if(run["reformulation"].value("transformations", -1) != numberOfTransformations)
+            fail("the run record does not have the transformations of the reformulation.");
+
+        if(!run["presolve"]["original"].value("performed", false) || run["presolve"]["original"]["steps"].empty())
+            fail("the run record does not have the presolve steps.");
+
+        if(run["timers"].value("Total", 0.0) <= 0.0 || run["timers"].size() != env->timing->timers.size())
+            fail("the run record does not have the timers.");
+    }
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -8881,6 +9000,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the GAMS solve trace" << std::endl;
         passed = TestSolveTrace();
         std::cout << "Finished test for the GAMS solve trace." << std::endl;
+        break;
+    case 81:
+        std::cout << "Starting test for the results and iterations in the debug directory" << std::endl;
+        passed = TestResultsAndIterations();
+        std::cout << "Finished test for the results and iterations in the debug directory." << std::endl;
         break;
     default:
         passed = false;
