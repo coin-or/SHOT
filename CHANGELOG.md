@@ -60,7 +60,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]). The swap at
   the end to an earlier solution that fulfils the constraints more accurately
-  has the source `AccurateIncumbent` instead of that of the solution.
+  has the source `AccurateIncumbent` instead of that of the solution
+  ([#474]).
 - `getPrimalDualIntegralTime()` of `Solver`, in C++ and SHOTpy, gives the
   solution time that the primal-dual integral is over, e.g., to plot the gap
   until the end of the solve ([#451]).
@@ -1210,6 +1211,7 @@ Changes since SHOT 1.1.
 [#469]: https://github.com/coin-or/SHOT/pull/469
 [#470]: https://github.com/coin-or/SHOT/pull/470
 [#472]: https://github.com/coin-or/SHOT/pull/472
+[#474]: https://github.com/coin-or/SHOT/pull/474
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
