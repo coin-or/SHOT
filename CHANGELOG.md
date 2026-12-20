@@ -42,6 +42,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Callback contexts give the solution time that the primal-dual integral so
   far is over (`getPrimalDualIntegralTime()`, `primalDualIntegralTime` in
   SHOTpy), read once with the integral and the average gap ([#459]).
+- `Output.SolveTrace.Path=<file>` writes the primal and global dual bounds over
+  the solution time as a GAMS solve trace file, with lines at the start, at
+  each change of the primal bound, every `Output.SolveTrace.TimeFrequency`
+  seconds and at the end, as the `solvetrace` option of other GAMS solvers.
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).

@@ -8019,6 +8019,140 @@ bool TestSolvingSeveralProblems()
     return passed;
 }
 
+// The GAMS solve trace has its header, a start and an end line, a line for each change of the primal bound and lines at
+// the time frequency, with increasing line numbers, nodes and times
+bool TestSolveTrace()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    for(double timeFrequency : { 0.0, 0.01 })
+    {
+        std::string fileName = "solve_trace_test.trc";
+        std::remove(fileName.c_str());
+
+        auto solver = createTestSolver();
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Output.SolveTrace.Path", fileName);
+        solver->updateSetting("Output.SolveTrace.TimeFrequency", timeFrequency);
+        auto env = solver->getEnvironment();
+
+        if(!solver->setProblem("data/tls2.osil") || !solver->solveProblem())
+        {
+            std::cout << "  FAILED: could not solve tls2.osil." << std::endl;
+            return (false);
+        }
+
+        std::ifstream file(fileName);
+        VectorString lines;
+        std::string line;
+
+        while(std::getline(file, line))
+            lines.push_back(line);
+
+        file.close();
+        std::remove(fileName.c_str());
+
+        if(lines.size() < 5)
+        {
+            std::cout << "  FAILED: the solve trace has only " << lines.size() << " lines." << std::endl;
+            return (false);
+        }
+
+        expect(lines[0].rfind("* solvetrace file " + fileName + ": ID = SHOT Instance = ", 0) == 0,
+            "the first line of the solve trace is " + lines[0]);
+        expect(lines[1] == "* fields are lineNum, seriesID, node, seconds, bestFound, bestBound",
+            "the second line of the solve trace is " + lines[1]);
+        expect(lines.back() == "* solvetrace file closed", "the last line of the solve trace is " + lines.back());
+
+        auto& events = env->results->boundHistory.getEvents();
+        int primalChanges = 0;
+
+        // A primal bound that has not been set and the largest double are both missing
+        auto isMissing = [](double value) { return (std::isnan(value) || std::abs(value) >= SHOT_DBL_MAX); };
+
+        for(size_t i = 1; i < events.size(); i++)
+        {
+            if(events[i].primalBound != events[i - 1].primalBound
+                && !(isMissing(events[i].primalBound) && isMissing(events[i - 1].primalBound)))
+                primalChanges++;
+        }
+
+        int incumbentLines = 0;
+        int timeLines = 0;
+        long long previousNodes = 0;
+        double previousTime = 0.0;
+        VectorString lastFields;
+
+        for(size_t i = 2; i + 1 < lines.size(); i++)
+        {
+            VectorString fields;
+            std::stringstream stream(lines[i]);
+            std::string field;
+
+            while(std::getline(stream, field, ','))
+                fields.push_back(field.substr(field.find_first_not_of(' ')));
+
+            if(fields.size() != 6)
+            {
+                expect(false, "the line " + lines[i] + " does not have 6 fields");
+                continue;
+            }
+
+            std::string seriesID = fields[1];
+            long long nodes = std::stoll(fields[2]);
+            double lineTime = std::stod(fields[3]);
+
+            expect(std::stoi(fields[0]) == static_cast<int>(i) - 1, "the line number is wrong in " + lines[i]);
+            expect((i == 2) == (seriesID == "S"), "the start line is not the first one at " + lines[i]);
+            expect((i + 2 == lines.size()) == (seriesID == "E"), "the end line is not the last one at " + lines[i]);
+            expect(nodes >= previousNodes && lineTime >= previousTime, "the nodes or times decrease at " + lines[i]);
+
+            if(seriesID == "I")
+                incumbentLines++;
+            else if(seriesID == "T")
+                timeLines++;
+
+            previousNodes = nodes;
+            previousTime = lineTime;
+            lastFields = fields;
+        }
+
+        expect(incumbentLines == primalChanges,
+            fmt::format("the solve trace has {} incumbent lines for {} changes of the primal bound", incumbentLines,
+                primalChanges));
+
+        double startTime = events.empty() ? 0.0 : events.front().time;
+        double endTime = env->results->boundHistory.getEndTime();
+
+        if(timeFrequency == 0.0)
+            expect(timeLines == 0, fmt::format("the solve trace has {} time lines without a frequency", timeLines));
+        else if(endTime - startTime > 2 * timeFrequency)
+            expect(timeLines > 0, "the solve trace has no time lines");
+
+        if(lastFields.size() == 6)
+        {
+            double primalBound = std::stod(lastFields[4]);
+            double dualBound = std::stod(lastFields[5]);
+
+            expect(std::abs(primalBound - env->results->getPrimalBound()) <= 1e-8 * std::max(1.0, std::abs(primalBound))
+                    && std::abs(dualBound - env->results->getGlobalDualBound())
+                        <= 1e-8 * std::max(1.0, std::abs(dualBound)),
+                "the end line " + lines[lines.size() - 2] + " does not have the final bounds");
+        }
+    }
+
+    return passed;
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -8414,6 +8548,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for solving several problems on one solver" << std::endl;
         passed = TestSolvingSeveralProblems();
         std::cout << "Finished test for solving several problems on one solver." << std::endl;
+        break;
+    case 79:
+        std::cout << "Starting test for the GAMS solve trace" << std::endl;
+        passed = TestSolveTrace();
+        std::cout << "Finished test for the GAMS solve trace." << std::endl;
         break;
     default:
         passed = false;
