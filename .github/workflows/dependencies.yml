@@ -308,3 +308,73 @@ jobs:
           path: |
             build/CMakeCache.txt
             build/Testing/Temporary/
+
+  # MinGW-w64 build with GCC in MSYS2's UCRT64 environment, the bundled HiGHS and CppAD, and Cbc from MSYS2, which has no
+  # Ipopt package. Cbc's DLLs are in the shared bin directory of MSYS2, which is on PATH in its shell, so they are not
+  # copied beside SHOT.
+  mingw:
+    name: build (windows-2022, MinGW-w64 gcc, Release)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git
+          pacboy: gcc:p cmake:p ninja:p pkgconf:p ccache:p coin-or-cbc:p
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-mingw-${{ github.sha }}
+          restore-keys: ccache-mingw-
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -Werror=dev -Werror=deprecated
+          -DCMAKE_BUILD_TYPE=Release
+          -DSHOT_WARNINGS_AS_ERRORS=ON
+          -DHAS_GAMS=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF -DHAS_IPOPT=OFF
+          -DCBC_DIR="$MINGW_PREFIX" -DSHOT_INSTALL_RUNTIME_DLLS=OFF
+          -DCOMPILE_TESTS=ON
+      - name: Check that Cbc is used
+        run: |
+          ctest --test-dir build -N -R Cbc | grep -E 'Total Tests: [1-9]'
+      - name: Build
+        run: cmake --build build --parallel 3
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .ccache
+          key: ccache-mingw-${{ github.sha }}
+      - name: Test
+        run: ctest --test-dir build --parallel "$(nproc)" --output-on-failure --timeout 300 -E 'FullInstance'
+      # The installed program, and a separate project built against the installed CMake package, solve a problem
+      - name: Test the installation
+        run: |
+          prefix="$(cygpath -m "$RUNNER_TEMP")/shot-install"
+          cmake --install build --prefix "$prefix" --component Runtime
+          cmake --install build --prefix "$prefix" --component Development
+          "$prefix/bin/SHOT" test/data/synthes1.osil Output.Console.Iteration.Detail=0
+          cmake -S test/package -B "$RUNNER_TEMP/package-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build "$RUNNER_TEMP/package-build"
+          PATH="$(cygpath -u "$prefix")/bin:$PATH" "$RUNNER_TEMP/package-build/shot_package_test" test/data/synthes1.osil
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-tests-windows-2022-mingw
+          path: |
+            build/CMakeCache.txt
+            build/Testing/Temporary/

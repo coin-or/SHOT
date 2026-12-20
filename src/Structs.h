@@ -119,8 +119,8 @@ using VectorPairString = std::vector<PairString>;
 
 struct PairIndexValue
 {
-    int index;
-    double value;
+    int index = -1;
+    double value = 0.0;
 
 public:
     PairIndexValue() = default;

@@ -142,6 +142,10 @@ option(
     GENERATE_EXE "Should the SHOT executable be generated (requires at least that either OS or GAMS is available)" ON
 )
 
+# On Windows, copy the DLLs of Cbc, Ipopt and Uno beside SHOT and install them. Turn this off when the dependencies come
+# from a shared prefix, e.g., MSYS2 or a package manager, since all the DLLs in its bin directory would be copied.
+option(SHOT_INSTALL_RUNTIME_DLLS "Copy and install the DLLs of the external solvers beside SHOT on Windows" ON)
+
 # External libraries; these are included in SHOT's source tree, and should not need to be modified
 set(AMPL_DIR "ThirdParty/ampl")
 set(ARGH_DIR "ThirdParty/argh")
@@ -587,6 +591,12 @@ if(HAS_AMPL)
         # instantiated, also when the header is included as a system header
         set_source_files_properties(
             "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp" PROPERTIES COMPILE_OPTIONS "/wd4702"
+        )
+    elseif(MINGW)
+        # Without the POSIX locales, which MinGW-w64 lacks, the AMPL .nl reader parses numbers with strtod in the
+        # current locale, which SHOT does not change. It says so with a #warning, which GCC reports in system headers.
+        set_source_files_properties(
+            "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp" PROPERTIES COMPILE_OPTIONS "-Wno-cpp"
         )
     endif()
     set(AMPL_SOURCES
@@ -1502,7 +1512,7 @@ file(
 add_library(SHOTSolver SHARED ${SOURCES})
 # The run record is written with the vendored JSON library
 target_include_directories(SHOTSolver SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/ThirdParty")
-option(SHOT_INSTALL_RUNTIME_DLLS "install dlls" ON)
+
 if(WIN32 AND SHOT_INSTALL_RUNTIME_DLLS)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
@@ -1602,6 +1612,11 @@ if(MSVC)
     )
         target_compile_definitions(${_component} PRIVATE SHOT_BUILDING_LIBRARY)
     endforeach()
+elseif(MINGW)
+    # GNU ld exports only the DllExport symbols once there are any. Export all
+    # symbols, as WINDOWS_EXPORT_ALL_SYMBOLS for MSVC, since the tests and
+    # SHOTpy use the internal classes as well.
+    target_link_options(SHOTSolver PRIVATE "-Wl,--export-all-symbols")
 endif()
 target_link_libraries(SHOTSolver PRIVATE SHOTBuildSettings)
 target_compile_features(SHOTSolver PUBLIC cxx_std_17)
