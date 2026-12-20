@@ -117,13 +117,14 @@ bool HighsLargeIntegerDomainWithoutPresolveTest()
 }
 
 // The infeasibility repair must work for maximization problems, and when the objective is unbounded with the
-// repairable cuts relaxed
+// repairable cuts relaxed, with and without presolve
 bool HighsRepairInfeasibilityTest()
 {
-    for(bool isMinimization : { false, true })
+    for(auto [isMinimization, presolve] : { std::pair { false, 1 }, { true, 1 }, { false, 0 }, { true, 0 } })
     {
         Solver solver;
         applyTestMIPSolver(solver);
+        solver.updateSetting("Subsolver.Highs.Presolve", presolve);
         auto env = solver.getEnvironment();
         env->reformulatedProblem = std::make_shared<Problem>(env);
         env->results->createIteration();
@@ -179,6 +180,57 @@ bool HighsRepairInfeasibilityTest()
                       << ".\n";
             return (false);
         }
+    }
+
+    return (true);
+}
+
+// When the rows the repair may not relax contradict each other, the repair must fail without changing a row
+bool HighsRepairInfeasibilityNotRepairableTest()
+{
+    Solver solver;
+    applyTestMIPSolver(solver);
+    auto env = solver.getEnvironment();
+    env->reformulatedProblem = std::make_shared<Problem>(env);
+    env->results->createIteration();
+    // The repair requires a generated cut to have been recorded
+    env->dualSolver->generatedHyperplanes.push_back(std::make_shared<GeneratedHyperplane>());
+
+    MIPSolverHighs mip(env);
+    mip.initializeProblem();
+    mip.addVariable("x", E_VariableType::Integer, 0.0, 10.0, 0.0);
+    mip.addVariable("y", E_VariableType::Binary, 0.0, 1.0, 0.0);
+    mip.initializeObjective();
+    mip.addLinearTermToObjective(1.0, 0);
+    mip.finalizeObjective(true);
+    mip.finalizeProblem();
+    mip.setSolutionLimit(2100000000);
+    mip.setTimeLimit(10.0);
+
+    // The cuts x >= 2 and x <= 1 may not be relaxed, while the cut x + y <= 3 may be
+    std::map<int, double> terms = { { 0, 1.0 } };
+    mip.addLinearConstraint(terms, -2.0, "lower", true, false);
+    mip.addLinearConstraint(terms, 1.0, "upper", false, false);
+    std::map<int, double> repairableTerms = { { 0, 1.0 }, { 1, 1.0 } };
+    mip.addLinearConstraint(repairableTerms, -3.0, "repairable", false, true);
+
+    if(mip.solveProblem() != E_ProblemSolutionStatus::Infeasible)
+    {
+        std::cout << "The problem with the contradicting cuts is not infeasible.\n";
+        return (false);
+    }
+
+    if(mip.repairInfeasibility())
+    {
+        std::cout << "The infeasibility repair succeeded although only the contradicting cuts could be relaxed.\n";
+        return (false);
+    }
+
+    if(mip.getConstraintUpperBound(2) != 3.0)
+    {
+        std::cout << "The failed infeasibility repair changed the repairable cut to " << mip.getConstraintUpperBound(2)
+                  << ".\n";
+        return (false);
     }
 
     return (true);
@@ -370,6 +422,11 @@ int HighsTest(int argc, char* argv[])
     case 16:
         std::cout << "Testing an LP time limit in HiGHS after earlier solves of the same instance." << std::endl;
         passed = HighsLPTimeLimitAfterEarlierSolvesTest();
+        break;
+    case 17:
+        std::cout << "Testing a failed HiGHS infeasibility repair when the cuts it may not relax contradict each other."
+                  << std::endl;
+        passed = HighsRepairInfeasibilityNotRepairableTest();
         break;
     default:
         passed = false;
