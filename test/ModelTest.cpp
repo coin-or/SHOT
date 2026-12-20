@@ -118,6 +118,7 @@ bool ModelTestPointEvaluationSOSWeights();
 bool ModelTestBoundTighteningMinimumImprovement();
 bool ModelTestOSiLWriter();
 bool ModelTestConvexityReasons();
+bool ModelTestConvexityOfCompositions();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -570,6 +571,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 95:
         passed = ModelTestConvexityReasons();
+        break;
+    case 96:
+        passed = ModelTestConvexityOfCompositions();
         break;
     default:
         passed = false;
@@ -16488,6 +16492,151 @@ bool ModelTestConvexityReasons()
             passed = false;
         }
     }
+
+    return (passed);
+}
+
+// The convexity that each unary function gives of a linear, convex or concave argument over many intervals holds on a
+// grid of the interval, by the signs of the second differences, and the forms that the composition rules missed are
+// recognized
+bool ModelTestConvexityOfCompositions()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
+    problem->add(x);
+
+    auto variable = [&x]() { return (std::make_shared<ExpressionVariable>(x)); };
+    auto constant = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+    auto square = [&variable]() { return (std::make_shared<ExpressionSquare>(variable())); };
+
+    // The arguments x + c, x^2 + c and c - x^2
+    std::vector<std::pair<std::string, std::function<NonlinearExpressionPtr(double)>>> arguments = {
+        { "x + c", [&](double c) { return (std::make_shared<ExpressionSum>(variable(), constant(c))); } },
+        { "x^2 + c", [&](double c) { return (std::make_shared<ExpressionSum>(square(), constant(c))); } },
+        { "c - x^2", [&](double c)
+            { return (std::make_shared<ExpressionSum>(constant(c), std::make_shared<ExpressionNegate>(square()))); } }
+    };
+
+    std::vector<std::pair<std::string, std::function<NonlinearExpressionPtr(NonlinearExpressionPtr)>>> functions
+        = { { "sin", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionSin>(E)); } },
+              { "cos", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionCos>(E)); } },
+              { "tan", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionTan>(E)); } },
+              { "arcsin", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionArcSin>(E)); } },
+              { "arccos", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionArcCos>(E)); } },
+              { "arctan", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionArcTan>(E)); } },
+              { "sqrt", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionSquareRoot>(E)); } },
+              { "abs", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionAbs>(E)); } },
+              { "sinh", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionSinh>(E)); } },
+              { "cosh", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionCosh>(E)); } },
+              { "tanh", [](NonlinearExpressionPtr E) { return (std::make_shared<ExpressionTanh>(E)); } } };
+
+    std::vector<std::pair<double, double>> intervals
+        = { { -3.0, -2.0 }, { -2.0, -1.0 }, { -1.5, -0.5 }, { -1.0, 0.0 }, { -0.5, 0.5 }, { 0.0, 1.0 }, { 0.5, 1.5 },
+              { 1.0, 2.0 }, { 2.0, 3.0 }, { -1.0, 1.0 }, { 0.0, 0.5 }, { -0.5, 0.0 }, { -1.25, 1.25 } };
+
+    VectorDouble offsets = { -3.0, -2.0, -M_PI / 2.0, -1.0, -0.5, 0.0, 0.5, 1.0, M_PI / 2.0, 2.0, 2.5, 3.0 };
+
+    int numberOfClaims = 0;
+    int numberOfCases = 0;
+
+    for(auto& [functionName, makeFunction] : functions)
+    {
+        for(auto& [argumentName, makeArgument] : arguments)
+        {
+            for(auto& [lowerBound, upperBound] : intervals)
+            {
+                for(double offset : offsets)
+                {
+                    x->lowerBound = lowerBound;
+                    x->upperBound = upperBound;
+
+                    auto expression = makeFunction(makeArgument(offset));
+                    E_Convexity convexity;
+
+                    try
+                    {
+                        convexity = expression->getConvexity();
+                    }
+                    catch(const IntervalError&)
+                    {
+                        continue;
+                    }
+
+                    numberOfCases++;
+
+                    if(convexity != E_Convexity::Convex && convexity != E_Convexity::Concave)
+                        continue;
+
+                    numberOfClaims++;
+
+                    // The second differences on a grid of the interval, which have the sign of the curvature
+                    int numberOfPoints = 200;
+                    double step = (upperBound - lowerBound) / numberOfPoints;
+                    auto value = [&](double point) { return (expression->calculate(VectorDouble { point })); };
+
+                    for(int i = 1; i < numberOfPoints; i++)
+                    {
+                        double point = lowerBound + i * step;
+                        double center = value(point);
+                        double difference = value(point - step) - 2.0 * center + value(point + step);
+
+                        if(!std::isfinite(difference))
+                            continue;
+
+                        double tolerance = 1e-9 * std::max(1.0, std::abs(center));
+
+                        if((convexity == E_Convexity::Convex && difference < -tolerance)
+                            || (convexity == E_Convexity::Concave && difference > tolerance))
+                        {
+                            std::cout << fmt::format("  FAILED: {}({}) with c = {} and x in [{}, {}] is {}, but its "
+                                                     "second difference at x = {} is {}.\n",
+                                functionName, argumentName, offset, lowerBound, upperBound,
+                                convexity == E_Convexity::Convex ? "convex" : "concave", point, difference);
+                            passed = false;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    std::cout << fmt::format(
+        "  {} convex or concave classifications of {} cases hold on the grid.\n", numberOfClaims, numberOfCases);
+
+    // The forms that the rules missed: a linear argument of tan, arcsin and arccos, a norm with a constant, and the
+    // square root of a unary function of a square, which is not a norm
+    auto expect = [&](const std::string& description, double lowerBound, double upperBound,
+                      const NonlinearExpressionPtr& expression, E_Convexity expected)
+    {
+        x->lowerBound = lowerBound;
+        x->upperBound = upperBound;
+
+        if(expression->getConvexity() != expected)
+        {
+            std::cout << "  FAILED: the convexity of " << description << " is not the expected one.\n";
+            passed = false;
+        }
+    };
+
+    expect("tan(x) on [0, 1]", 0.0, 1.0, std::make_shared<ExpressionTan>(variable()), E_Convexity::Convex);
+    expect("tan(x) on [-1, 0]", -1.0, 0.0, std::make_shared<ExpressionTan>(variable()), E_Convexity::Concave);
+    expect("arcsin(x) on [0, 1]", 0.0, 1.0, std::make_shared<ExpressionArcSin>(variable()), E_Convexity::Convex);
+    expect("arcsin(x) on [-1, 0]", -1.0, 0.0, std::make_shared<ExpressionArcSin>(variable()), E_Convexity::Concave);
+    expect("arccos(x) on [-1, 0]", -1.0, 0.0, std::make_shared<ExpressionArcCos>(variable()), E_Convexity::Convex);
+    expect("arccos(x) on [0, 1]", 0.0, 1.0, std::make_shared<ExpressionArcCos>(variable()), E_Convexity::Concave);
+    expect("arccos(x^2 - 1) on [-1, 1]", -1.0, 1.0,
+        std::make_shared<ExpressionArcCos>(std::make_shared<ExpressionSum>(square(), constant(-1.0))),
+        E_Convexity::Unknown);
+    expect("sqrt(x^2 + 1) on [-3, 3]", -3.0, 3.0,
+        std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSum>(square(), constant(1.0))),
+        E_Convexity::Convex);
+    expect("sqrt(x^2) on [-3, 3]", -3.0, 3.0, std::make_shared<ExpressionSquareRoot>(square()), E_Convexity::Convex);
+    expect("sqrt(log(x^2)) on [1, 10]", 1.0, 10.0,
+        std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionLog>(square())), E_Convexity::Concave);
 
     return (passed);
 }

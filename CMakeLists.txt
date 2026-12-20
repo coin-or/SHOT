@@ -200,8 +200,8 @@ mark_as_advanced(GITHASH)
 
 configure_file("${PROJECT_SOURCE_DIR}/src/SHOTConfig.h.in" "${PROJECT_BINARY_DIR}/SHOTConfig.h")
 
-# GITHASH above is set when CMake configures, so it is older after later commits without a new configure. The run
-# record also writes the hash at build time, which this target updates at every build
+# GITHASH above is set when CMake configures, so it is older after later commits without a new configure. The console
+# header and the run record also write the hash at build time, which this target updates at every build
 add_custom_target(
     SHOTGitHash
     COMMAND ${CMAKE_COMMAND} -DGIT=${GIT} -DSOURCE_DIR=${CMAKE_CURRENT_LIST_DIR}

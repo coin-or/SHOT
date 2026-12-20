@@ -1,5 +1,5 @@
-# Writes the git hash of the source tree to a header at every build, so that the run record has the hash of the
-# sources that were built and not only of those that were configured. The header is rewritten only when the hash
+# Writes the git hash of the source tree to a header at every build, so that the console header and the run record have
+# the hash of the sources that were built and not only of those that were configured. The header is rewritten only when the hash
 # changes, so that an unchanged tree is not recompiled.
 #
 # cmake -DGIT=<git> -DSOURCE_DIR=<source> -DOUTPUT=<header> -P SHOTGitHash.cmake
