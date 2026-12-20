@@ -337,9 +337,12 @@ jobs:
           path: .ccache
           key: ccache-mingw-${{ github.sha }}
           restore-keys: ccache-mingw-
+      # MSYS2 ships its latest CMake, not the pinned version of the other jobs,
+      # so its new developer warnings, e.g., in the HiGHS submodule, are not
+      # errors here.
       - name: Configure
         run: >-
-          cmake -S . -B build -G Ninja -Werror=dev -Werror=deprecated
+          cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DSHOT_WARNINGS_AS_ERRORS=ON
           -DHAS_GAMS=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF -DHAS_IPOPT=OFF
