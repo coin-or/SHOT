@@ -120,10 +120,6 @@ option(HAS_PYTHON "Is Python available" OFF)
 # HiGHS
 option(HAS_HIGHS "Is HiGHS available" ON)
 option(USE_EXTERNAL_HIGHS "Use precompiled, external HiGHS libraries" OFF)
-set(HIGHS_EXTERNAL_DIR
-    "/opt/highs"
-    CACHE STRING "The external directory where HiGHS is located)."
-)
 
 # CppAD
 option(USE_EXTERNAL_CPPAD "Use a precompiled, external CppAD library instead of building the bundled submodule" OFF)
@@ -167,7 +163,6 @@ foreach(
     CPLEX_DIR
     GAMS_DIR
     GUROBI_DIR
-    HIGHS_EXTERNAL_DIR
     IPOPT_DIR
     UNO_DIR
 )
@@ -443,7 +438,7 @@ endif()
 # Case 2: Use external HiGHS
 if(HAS_HIGHS AND USE_EXTERNAL_HIGHS)
     find_package(Threads REQUIRED)
-    find_package(highs PATHS ${HIGHS_EXTERNAL_DIR} NO_DEFAULT_PATH)
+    find_package(highs)
 
     if(NOT highs_FOUND)
         message(WARNING "External HiGHS not found, setting HAS_HIGHS to OFF")

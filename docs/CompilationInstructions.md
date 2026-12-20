@@ -83,8 +83,9 @@ with a clear error telling you to initialize it. If you don't need HiGHS,
 configure with `-DHAS_HIGHS=off` to skip it entirely (and skip
 initializing that submodule) — this also noticeably shortens the build,
 since HiGHS is compiled from scratch. To use a pre-built HiGHS instead of
-compiling the submodule, configure with `-DUSE_EXTERNAL_HIGHS=on
--DHIGHS_EXTERNAL_DIR=<path>`.
+compiling the submodule, configure with `-DUSE_EXTERNAL_HIGHS=on`; it is
+found with the usual CMake package search (e.g. in the default prefixes, or
+with `-Dhighs_DIR=<path>/lib/cmake/highs`).
 
 ## Installing dependencies
 
@@ -409,7 +410,7 @@ otherwise the slowest part of a default build):
 
 ```bash
 brew install highs
-cmake -S . -B build -DUSE_EXTERNAL_HIGHS=on -DHIGHS_EXTERNAL_DIR=/opt/homebrew/opt/highs
+cmake -S . -B build -DUSE_EXTERNAL_HIGHS=on -Dhighs_DIR=/opt/homebrew/opt/highs/lib/cmake/highs
 ```
 
 If Homebrew's installed version is old, run `brew upgrade highs` first —
@@ -583,7 +584,7 @@ Key options (all `option(...)` declarations live at the top of the root
 | `HAS_GAMS` | `ON` | GAMS interface (modeling system + NLP solver) |
 | `HAS_AMPL` | `ON` | AMPL MP `.nl` file interface |
 | `HAS_CONOPT` | `OFF` | CONOPT NLP solver (see “CONOPT primal NLP solver”) |
-| `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS from `HIGHS_EXTERNAL_DIR` instead of the submodule |
+| `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS (found via `highs_DIR` or the default CMake search paths) instead of the submodule |
 | `USE_EXTERNAL_CPPAD` | `OFF` | Use an installed CppAD, version 20260000 or later, searched first in `CPPAD_ROOT`, instead of building the submodule (see “Getting the source”) |
 | `HAS_PYTHON` | `OFF` | Build the `SHOTpy` Python bindings (needs Python3 dev headers; pybind11 comes from the submodule) |
 | `SHOT_WARNINGS_AS_ERRORS` | `OFF` | Treat SHOT C++ warnings as errors |
@@ -594,8 +595,9 @@ Key options (all `option(...)` declarations live at the top of the root
 | `SIMPLE_OUTPUT_CHARS` | `OFF` | Use only ASCII characters in the console output (always on for MSVC and MinGW) |
 
 `<SOLVER>_DIR` cache variables (`CBC_DIR`, `CPLEX_DIR`, `GUROBI_DIR`,
-`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `HIGHS_EXTERNAL_DIR`, `SCIP_DIR`) override where each
-dependency is searched for, as described in “Installing dependencies”, and
+`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `SCIP_DIR`) override where each
+dependency is searched for, as described in “Installing dependencies”, `highs_DIR`
+where an external HiGHS is searched for, and
 `CPPAD_ROOT` where an external CppAD is searched for.
 
 Also set `-DCMAKE_BUILD_TYPE=<Release|Debug|RelWithDebInfo>` explicitly —

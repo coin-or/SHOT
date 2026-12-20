@@ -205,7 +205,7 @@ jobs:
           # highs.dll is found through PATH by the installed SHOT. With vcpkg's toolchain file, CMake finds the packages
           # and their dependencies, e.g., the ZLIB of HiGHS, in the prefix, and CppAD without CPPAD_ROOT.
           "$prefix/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
-          "VCPKG_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake -DHIGHS_EXTERNAL_DIR=$prefix" |
+          "VCPKG_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" |
             Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       - name: Install Windows solvers
         if: runner.os == 'Windows'
