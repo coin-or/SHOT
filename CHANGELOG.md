@@ -438,7 +438,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   also recognizes the tangent, arcsine and arccosine of a linear argument, and
   a norm with a constant, e.g., `sqrt(x^2 + 1)`, and gives a tangent whose
   bounds reach a pole no convexity. No MINLPLib instance had the wrong
-  classifications.
+  classifications ([#471]).
 - With HiGHS, the repair of an infeasible dual problem uses the best
   relaxation found when it reaches its time limit, and solves the relaxation
   again without presolve when presolve gives no solution. Before, the repair
@@ -1193,6 +1193,7 @@ Changes since SHOT 1.1.
 [#466]: https://github.com/coin-or/SHOT/pull/466
 [#467]: https://github.com/coin-or/SHOT/pull/467
 [#468]: https://github.com/coin-or/SHOT/pull/468
+[#471]: https://github.com/coin-or/SHOT/pull/471
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
