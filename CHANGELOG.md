@@ -451,6 +451,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The console header gives the git hash of the sources that were built.
+  Before, it gave the hash when CMake last configured, which is older after
+  later commits ([#473]).
 - The convexity detection no longer takes some nonconvex functions as convex
   or concave: the cosine of a convex or concave argument, whose rules had the
   convexity of the argument swapped, the arccosine, likewise, the sine where
@@ -1218,6 +1221,7 @@ Changes since SHOT 1.1.
 [#470]: https://github.com/coin-or/SHOT/pull/470
 [#471]: https://github.com/coin-or/SHOT/pull/471
 [#472]: https://github.com/coin-or/SHOT/pull/472
+[#473]: https://github.com/coin-or/SHOT/pull/473
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
