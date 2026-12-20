@@ -1,4 +1,15 @@
 @PACKAGE_INIT@
 
+if(@USE_EXTERNAL_CPPAD@)
+    # SHOT's headers include CppAD's, so the CppAD that SHOT was built with is found, in its installation prefix unless
+    # CPPAD_ROOT points to another one with the same version
+    include(CMakeFindDependencyMacro)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+    if(NOT DEFINED CPPAD_ROOT AND NOT DEFINED ENV{CPPAD_ROOT})
+        set(CPPAD_ROOT "@SHOT_CPPAD_ROOT@")
+    endif()
+    find_dependency(CPPAD @CPPAD_VERSION@ EXACT)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/SHOTTargets.cmake")
 check_required_components(SHOT)

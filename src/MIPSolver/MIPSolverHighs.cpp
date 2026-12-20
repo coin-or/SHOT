@@ -1413,9 +1413,16 @@ void MIPSolverHighs::setCutOff(double cutOff)
     if(cutOff == SHOT_DBL_MAX || cutOff == SHOT_DBL_MIN)
         return;
 
-    // The bound is on the objective HiGHS minimizes, which has its signs changed when the problem is maximized. The
+    // Before HiGHS 1.16.1, the bound is on the objective HiGHS minimizes, which has its signs changed when the problem
+    // is maximized. From 1.16.1 on, it is on the objective of the problem, and HiGHS changes its sign itself, so a
+    // changed sign would cut off the optimum of a maximized LP. The MIP solver of 1.16.1 does not use the bound. The
+    // version is that of the library loaded, which can be another than the headers' for a shared external HiGHS. The
     // cutoff given already includes the tolerance Dual.MIP.CutOff.Tolerance
-    highsInstance.setOptionValue("objective_bound", isMinimizationProblem ? cutOff : -cutOff);
+    const bool isBoundOnProblemObjective = highsVersionMajor() > 1
+        || (highsVersionMajor() == 1
+            && (highsVersionMinor() > 16 || (highsVersionMinor() == 16 && highsVersionPatch() >= 1)));
+    highsInstance.setOptionValue(
+        "objective_bound", isMinimizationProblem || isBoundOnProblemObjective ? cutOff : -cutOff);
 
     env->output->outputDebug(fmt::format(
         "        Setting cutoff value to {} for {}.", cutOff, isMinimizationProblem ? "minimization" : "maximization"));

@@ -427,6 +427,7 @@ class TestResultsBeforeAndAfterSolving:
         solver, problem, x, y = make_problem()
         assert solver.getBoundHistory() == []
         assert solver.getPrimalDualIntegral() >= 0.0
+        assert solver.getPrimalDualIntegralTime() >= 0.0
 
         problem.setObjective(x + y, SHOTpy.ObjectiveDirection.Maximize)
         problem.finalize()
@@ -440,6 +441,15 @@ class TestResultsBeforeAndAfterSolving:
         assert len(history) > 0
         times = [event.time for event in history]
         assert times == sorted(times)
+
+        # The integral is over the time up to the end of the solve, which is not before the last bound change
+        integral_time = solver.getPrimalDualIntegralTime()
+        assert integral_time >= times[-1]
+        assert solver.getPrimalDualIntegral() <= integral_time + 1e-9
+        if integral_time > 0.0:
+            assert solver.getAveragePrimalDualGap() == pytest.approx(
+                min(1.0, solver.getPrimalDualIntegral() / integral_time)
+            )
 
         # A missing bound is infinite, with the sign of a bound that excludes nothing when maximizing
         assert history[0].primalBound == -math.inf

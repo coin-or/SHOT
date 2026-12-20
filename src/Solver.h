@@ -270,6 +270,9 @@ public:
     double getPrimalDualIntegral();
     // The primal-dual integral divided by the solution time it is over, i.e., the average primal-dual gap, in [0, 1]
     double getAveragePrimalDualGap();
+    // The solution time the primal-dual integral is over, in seconds: up to the termination of the solution process,
+    // or up to now while it runs. The gap after the last change in the bound history lasts until this time.
+    double getPrimalDualIntegralTime();
     // The primal, global dual and current dual bounds at each time one of them has changed since the solution time
     // started. A bound that is missing is SHOT_DBL_MAX or SHOT_DBL_MIN, or NaN for a primal bound before the first one.
     std::vector<BoundHistoryEvent> getBoundHistory();

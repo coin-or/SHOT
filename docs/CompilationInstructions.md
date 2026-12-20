@@ -54,7 +54,24 @@ Exact release pins, source checksums, and licenses are recorded in
 Boost is a coherent 1.92.0 header subset, and MC++ contains only its 5.1.0
 interval arithmetic headers. The AMPL `.nl` reader uses selected AMPL MP 4.1.0
 sources. CppAD's headers are installed into the build directory together with
-its matching shared library; do not substitute a system CppAD header tree.
+its matching shared library when the bundled submodule is built; do not mix
+those with a system CppAD header tree. A complete external CppAD
+installation (matching headers and library) can be used instead by
+configuring with `-DUSE_EXTERNAL_CPPAD=on`; the `CppAD` submodule can then
+stay uninitialized.
+
+**Note on CppAD**: `USE_EXTERNAL_CPPAD` is off by default. When it is on,
+CMake searches the headers and the library `cppad_lib` of an installed
+CppAD, version 20260000 or later. 20260000 is the version of the bundled
+submodule and the only one SHOT is tested with. For an installation in
+another location, set `-DCPPAD_ROOT=<prefix>`, which is searched before
+`CMAKE_PREFIX_PATH`, the directories that pkg-config reports for `cppad`,
+and the default locations; only the directories are taken from pkg-config,
+not the other libraries that `cppad.pc` may require, e.g., a second Ipopt.
+On macOS, e.g., `brew install cppad`. The directory of `cppad_lib` is added
+to the runtime search paths of SHOT's library, program and Python module,
+also when installed, since the external CppAD is not installed with SHOT
+(see “Installing SHOT”).
 
 **Note on HiGHS**: HiGHS is **not always included** — it's controlled like
 any other solver by the `HAS_HIGHS` option (default `ON`, see “Configuring with CMake”).
@@ -567,6 +584,7 @@ Key options (all `option(...)` declarations live at the top of the root
 | `HAS_AMPL` | `ON` | AMPL MP `.nl` file interface |
 | `HAS_CONOPT` | `OFF` | CONOPT NLP solver (see “CONOPT primal NLP solver”) |
 | `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS from `HIGHS_EXTERNAL_DIR` instead of the submodule |
+| `USE_EXTERNAL_CPPAD` | `OFF` | Use an installed CppAD, version 20260000 or later, searched first in `CPPAD_ROOT`, instead of building the submodule (see “Getting the source”) |
 | `HAS_PYTHON` | `OFF` | Build the `SHOTpy` Python bindings (needs Python3 dev headers; pybind11 comes from the submodule) |
 | `SHOT_WARNINGS_AS_ERRORS` | `OFF` | Treat SHOT C++ warnings as errors |
 | `SHOT_EXTRA_WARNINGS` | `OFF` | Additional GCC/Clang conversion, shadowing, and virtual-function diagnostics |
@@ -577,7 +595,8 @@ Key options (all `option(...)` declarations live at the top of the root
 
 `<SOLVER>_DIR` cache variables (`CBC_DIR`, `CPLEX_DIR`, `GUROBI_DIR`,
 `IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `HIGHS_EXTERNAL_DIR`, `SCIP_DIR`) override where each
-dependency is searched for, as described in “Installing dependencies”.
+dependency is searched for, as described in “Installing dependencies”, and
+`CPPAD_ROOT` where an external CppAD is searched for.
 
 Also set `-DCMAKE_BUILD_TYPE=<Release|Debug|RelWithDebInfo>` explicitly —
 it isn't set by default. Note that leaving it unset still disables
@@ -669,6 +688,13 @@ SHOT's include directories and C++17 requirement. The headers are installed in
 headers that expose CppAD, Eigen, spdlog, Boost, MC++, or tinyxml2 use the
 matching bundled headers installed with SHOT. Code that includes an optional
 solver's own headers still needs that solver's development package.
+
+A SHOT built with `USE_EXTERNAL_CPPAD=on` installs neither CppAD's headers
+nor its library. Its CMake package then finds the CppAD that SHOT was built
+with, in the same version, in that CppAD's prefix unless `CPPAD_ROOT` is set,
+and the imported target links it. The installed program and library find
+`cppad_lib` where it is installed, so keep that installation on the target
+system.
 
 ## Running the tests
 

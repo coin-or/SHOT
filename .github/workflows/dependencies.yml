@@ -73,6 +73,17 @@ jobs:
             type: Release
             cmake: '4.1.2'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=$(brew --prefix scip)
+          # With CppAD from Homebrew instead of the bundled submodule. The installation is also tested, since an
+          # external CppAD is not installed with SHOT, but found where it is installed.
+          - os: macos-15
+            cxx: clang++
+            cc: clang
+            type: Release
+            cmake: '4.1.2'
+            name_suffix: ', external CppAD'
+            cache_suffix: '-external-cppad'
+            cmake_args: -DUSE_EXTERNAL_CPPAD=ON
+            ctest_args: -R '^(Model|Ipopt|PrimalNLP|Python)_'
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
           # wheel workflow.
@@ -82,6 +93,18 @@ jobs:
             type: Release
             cmake: '4.1.2'
             cmake_args: -DHAS_PYTHON=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DHAS_SCIP=ON
+          # With CppAD and HiGHS from vcpkg, in the commit given by vcpkg, instead of the bundled submodules. The
+          # installation is also tested, since neither is installed with SHOT, but found where vcpkg installed it.
+          - os: windows-2022
+            cxx: cl
+            cc: cl
+            type: Release
+            cmake: '4.1.2'
+            name_suffix: ', vcpkg CppAD and HiGHS'
+            cache_suffix: '-vcpkg'
+            vcpkg: 27c5bb0a5135fc82649f2634cf0488342fd3b058
+            cmake_args: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DUSE_EXTERNAL_CPPAD=ON -DUSE_EXTERNAL_HIGHS=ON
+            ctest_args: -R '^(Model|Ipopt|PrimalNLP|Python)_|Highs'
     runs-on: ${{ matrix.os }}
     # SCIP's packages for Ubuntu 24.04 and Windows from its GitHub release, which do not include readline
     env:
@@ -153,6 +176,37 @@ jobs:
       - name: Install macOS solvers
         if: runner.os == 'macOS'
         run: brew install cbc ipopt pkg-config ccache scip
+      - name: Install CppAD on macOS
+        if: runner.os == 'macOS' && contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
+        run: brew install cppad
+      # vcpkg builds the packages from source, so they are kept between runs of the same vcpkg commit
+      - name: Restore vcpkg packages
+        if: matrix.vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ matrix.os }}-${{ matrix.vcpkg }}-cppad-highs
+      - name: Install CppAD and HiGHS with vcpkg
+        if: matrix.vcpkg
+        shell: pwsh
+        run: |
+          $vcpkg = "$env:RUNNER_TEMP/vcpkg" -replace '\\', '/'
+          git init -q $vcpkg
+          git -C $vcpkg fetch -q --depth 1 https://github.com/microsoft/vcpkg.git ${{ matrix.vcpkg }}
+          git -C $vcpkg checkout -q FETCH_HEAD
+          & "$vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrapping vcpkg failed.' }
+          $cache = "$env:RUNNER_TEMP/vcpkg-cache" -replace '\\', '/'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          & "$vcpkg/vcpkg.exe" install cppad:x64-windows highs:x64-windows --disable-metrics
+          if ($LASTEXITCODE -ne 0) { throw 'Installing CppAD and HiGHS with vcpkg failed.' }
+          $prefix = "$vcpkg/installed/x64-windows"
+          # highs.dll is found through PATH by the installed SHOT. With vcpkg's toolchain file, CMake finds the packages
+          # and their dependencies, e.g., the ZLIB of HiGHS, in the prefix, and CppAD without CPPAD_ROOT.
+          "$prefix/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
+          "VCPKG_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake -DHIGHS_EXTERNAL_DIR=$prefix" |
+            Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       - name: Install Windows solvers
         if: runner.os == 'Windows'
         shell: pwsh
@@ -162,17 +216,23 @@ jobs:
           $solvers = (Get-Content -LiteralPath ThirdParty/versions.json -Raw | ConvertFrom-Json).external_solvers
           $cbc = "$deps/Cbc/$($solvers.Cbc.windows.directory)"
           $ipopt = "$deps/Ipopt/$($solvers.Ipopt.windows.directory)"
-          # SCIP's Windows package. Its Ipopt DLL has the same name and version as the one SHOT uses, which Windows
-          # loads from the directory of the program, before the directories in PATH.
-          $scipArchive = "$deps/scipoptsuite-$env:SCIP_VERSION-win-x64.zip"
-          Invoke-WebRequest -Uri "https://github.com/scipopt/scip/releases/download/v$env:SCIP_VERSION/scipoptsuite-$env:SCIP_VERSION-win-x64.zip" -OutFile $scipArchive
-          if ((Get-FileHash -LiteralPath $scipArchive -Algorithm SHA256).Hash -ne $env:SCIP_WINDOWS_SHA256) {
-            throw "Checksum mismatch for $scipArchive"
+          $solverArgs = "-DCBC_DIR=$cbc -DIPOPT_DIR=$ipopt"
+          # SCIP's Windows package, only for the jobs with SCIP: its bin directory also has a highs.dll of another
+          # version, which the installed SHOT would load from PATH instead of an external HiGHS. Its Ipopt DLL has the
+          # same name and version as the one SHOT uses, which Windows loads from the directory of the program, before
+          # the directories in PATH.
+          if ('${{ matrix.cmake_args }}' -match 'HAS_SCIP=ON') {
+            $scipArchive = "$deps/scipoptsuite-$env:SCIP_VERSION-win-x64.zip"
+            Invoke-WebRequest -Uri "https://github.com/scipopt/scip/releases/download/v$env:SCIP_VERSION/scipoptsuite-$env:SCIP_VERSION-win-x64.zip" -OutFile $scipArchive
+            if ((Get-FileHash -LiteralPath $scipArchive -Algorithm SHA256).Hash -ne $env:SCIP_WINDOWS_SHA256) {
+              throw "Checksum mismatch for $scipArchive"
+            }
+            Expand-Archive -LiteralPath $scipArchive -DestinationPath "$deps/SCIP" -Force
+            $scip = "$deps/SCIP/scipoptsuite-$env:SCIP_VERSION-win-x64"
+            "$scip/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
+            $solverArgs += " -DSCIP_DIR=$scip"
           }
-          Expand-Archive -LiteralPath $scipArchive -DestinationPath "$deps/SCIP" -Force
-          $scip = "$deps/SCIP/scipoptsuite-$env:SCIP_VERSION-win-x64"
-          "$scip/bin" -replace '/', '\' | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
-          "SOLVER_ARGS=-DCBC_DIR=$cbc -DIPOPT_DIR=$ipopt -DSCIP_DIR=$scip" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+          "SOLVER_ARGS=$solverArgs" | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
       # ccache-action installs ccache on Windows with unzip, which the Git shell of the runner image no longer has
       - name: Install ccache on Windows
         if: runner.os == 'Windows'
@@ -194,7 +254,7 @@ jobs:
           sudo apt-get install -y "$RUNNER_TEMP/$deb" libopenblas-dev
       - uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: ${{ matrix.os }}-${{ matrix.cc }}-${{ matrix.type }}
+          key: ${{ matrix.os }}-${{ matrix.cc }}-${{ matrix.type }}${{ matrix.cache_suffix }}
           max-size: 500M
           evict-old-files: job
       - name: Verify dependency pins
@@ -209,11 +269,37 @@ jobs:
           -DSHOT_WARNINGS_AS_ERRORS=ON
           -DHAS_GAMS=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF
           -DHAS_PYTHON=ON -DCOMPILE_TESTS=ON
-          ${{ matrix.cmake_args }} $SOLVER_ARGS
+          ${{ matrix.cmake_args }} $SOLVER_ARGS $VCPKG_ARGS
+      # Without the external HiGHS, CMake only warns and builds without HiGHS, whose tests are then not registered
+      - name: Check that the external HiGHS is used
+        if: contains(matrix.cmake_args, 'USE_EXTERNAL_HIGHS=ON')
+        run: |
+          ctest --test-dir build -N -R Highs | grep -E 'Total Tests: [1-9]'
       - name: Build
         run: cmake --build build --parallel 3
       - name: Test
         run: ctest --test-dir build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" --output-on-failure --timeout 300 -E 'FullInstance' ${{ matrix.ctest_args }}
+      # The installed program, and a separate project built against the installed CMake package, solve a problem. On
+      # Windows, the project is compiled with only the settings that the package gives, e.g., those for SHOT's headers
+      # with MSVC.
+      - name: Test the installation
+        if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON') || runner.os == 'Windows'
+        # The same compilers as SHOT, e.g., MSVC instead of the Clang of LLVM that is also on PATH on Windows
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Runtime
+          cmake --install build --prefix "$RUNNER_TEMP/shot-install" --component Development
+          "$RUNNER_TEMP/shot-install/bin/SHOT" test/data/synthes1.osil Output.Console.Iteration.Detail=0
+          cmake -S test/package -B "$RUNNER_TEMP/package-build" -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.type }} \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/shot-install"
+          cmake --build "$RUNNER_TEMP/package-build"
+          # Windows finds SHOT's library and the DLLs installed with it through PATH
+          if [ "$RUNNER_OS" = Windows ]; then
+            PATH="$(cygpath -u "$RUNNER_TEMP")/shot-install/bin:$PATH"
+          fi
+          "$RUNNER_TEMP/package-build/shot_package_test" test/data/synthes1.osil
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4

@@ -42,6 +42,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
+- `getPrimalDualIntegralTime()` of `Solver`, in C++ and SHOTpy, gives the
+  solution time that the primal-dual integral is over, e.g., to plot the gap
+  until the end of the solve ([#451]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.
@@ -270,6 +273,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   tighter, e.g., facility location and process synthesis problems written with
   big-M constraints. The setting `Dual.HyperplaneCuts.UsePerspectiveCuts`
   turns this off ([#417]).
+- An installed CppAD can be used instead of building the bundled submodule,
+  with the CMake option `USE_EXTERNAL_CPPAD` (off by default; by Julien
+  Schueller, [#356]).
 
 ### Changed
 
@@ -583,6 +589,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
   is rejected. Before, a binary variable at, e.g., 1e-6 could allow a
   continuous variable bounded by it to be nonzero, which gave a primal bound
   better than the optimum ([#411]).
+- With MSVC, a program that links the installed SHOT through its CMake
+  package compiles SHOT's headers. The package now defines `_USE_MATH_DEFINES`
+  and sets `/utf-8` for it, which these headers need for `M_PI` and the
+  bundled fmt ([#356]).
+- With an external HiGHS 1.16.1 or later, the cutoff of a maximization
+  problem no longer has the wrong sign in HiGHS's LP solver. HiGHS 1.16.1
+  changes the sign of the bound itself, so SHOT's own change cut off the
+  optimum, and gave a wrong dual bound and solution ([#356]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -1010,6 +1024,7 @@ Changes since SHOT 1.1.
 [#352]: https://github.com/coin-or/SHOT/pull/352
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#355]: https://github.com/coin-or/SHOT/pull/355
+[#356]: https://github.com/coin-or/SHOT/pull/356
 [#358]: https://github.com/coin-or/SHOT/pull/358
 [#359]: https://github.com/coin-or/SHOT/pull/359
 [#360]: https://github.com/coin-or/SHOT/pull/360
@@ -1086,6 +1101,7 @@ Changes since SHOT 1.1.
 [#447]: https://github.com/coin-or/SHOT/pull/447
 [#448]: https://github.com/coin-or/SHOT/pull/448
 [#450]: https://github.com/coin-or/SHOT/pull/450
+[#451]: https://github.com/coin-or/SHOT/pull/451
 [#452]: https://github.com/coin-or/SHOT/pull/452
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
