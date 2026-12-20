@@ -8870,8 +8870,9 @@ bool TestResultsAndIterations()
 }
 
 // A known solution is checked through presolve: it is lifted past a substitution, an edit that only keeps some optimal
-// solutions makes its violations and those that follow suspicious, and a constraint that cuts it off is found with the
-// presolve step and edit that added it
+// solutions makes its violations and those that follow suspicious, unless it keeps all of them and the reference is
+// given as optimal, and a constraint that cuts it off is found with the presolve step and edit that added it. A
+// reference that is given as optimal but is not is found with the primal bound.
 bool TestReferenceSolutionPresolve()
 {
     bool passed = true;
@@ -8893,6 +8894,14 @@ bool TestReferenceSolutionPresolve()
         file << "x 0\ny 0\nz 0\nw 0.5\n";
     }
 
+    // The optimal solution, with y on the boundary of y^2 + exp(x) <= 5
+    auto optimalFile = directory + "/optimal.txt";
+
+    {
+        std::ofstream file(optimalFile);
+        file << std::setprecision(17) << "x -3\ny " << -std::sqrt(5.0 - std::exp(-3.0)) << "\nz -3\nw 0\n";
+    }
+
     auto printStages = [](const std::shared_ptr<ReferenceSolution>& reference)
     {
         std::cout << "  Reference " << reference->getStatus() << ": " << reference->getStatusDescription() << '\n';
@@ -8901,8 +8910,9 @@ bool TestReferenceSolutionPresolve()
         {
             std::cout << "    " << name << ": " << stage.numberOfChecks << " checks, " << stage.numberOfViolations
                       << " violations, " << stage.numberOfSuspiciousViolations << " suspicious, "
-                      << stage.numberOfSkippedChecks << " skipped" << (stage.firstViolation.empty() ? "" : ": ")
-                      << stage.firstViolation << '\n';
+                      << stage.numberOfSkippedChecks << " skipped"
+                      << (stage.firstViolationClass.empty() ? "" : " (" + stage.firstViolationClass + ")")
+                      << (stage.firstViolation.empty() ? "" : ": ") << stage.firstViolation << '\n';
         }
     };
 
@@ -8913,13 +8923,15 @@ bool TestReferenceSolutionPresolve()
     };
 
     // The optimal solution has x = z = -3, y = -sqrt(5 - exp(-3)) and w = 0. The callback adds y <= -1, which every
-    // optimal solution fulfills but the reference does not, with the guarantee given. Without monotonicity, no
-    // reduction of SHOT excludes the reference before.
-    auto solve = [&](std::optional<E_PresolveReductionClass> guarantee)
+    // optimal solution fulfills but the first reference does not, or y >= -1, with the guarantee given. Without
+    // monotonicity, no reduction of SHOT excludes the reference before.
+    auto solve = [&](const std::string& file, std::optional<E_PresolveReductionClass> guarantee, bool isOptimal,
+                     bool isUpperBound = true)
     {
         auto solver = createTestSolver();
         solver->updateSetting("Termination.TimeLimit", 60.0);
-        solver->updateSetting("Output.Debug.ReferenceSolution", referenceFile);
+        solver->updateSetting("Output.Debug.ReferenceSolution", file);
+        solver->updateSetting("Output.Debug.ReferenceSolutionIsOptimal", isOptimal);
 
         if(guarantee)
         {
@@ -8927,10 +8939,13 @@ bool TestReferenceSolutionPresolve()
             solver->updateSetting("Presolve.Monotonicity.Use", false);
 
             solver->registerCallback<PresolveContext>(
-                [reductionClass](PresolveContext& context)
+                [reductionClass, isUpperBound](PresolveContext& context)
                 {
                     if(context.getRound() == 1)
-                        context.addLinearConstraint({ 1 }, { 1.0 }, SHOT_DBL_MIN, -1.0, reductionClass);
+                    {
+                        context.addLinearConstraint({ 1 }, { 1.0 }, isUpperBound ? SHOT_DBL_MIN : -1.0,
+                            isUpperBound ? -1.0 : SHOT_DBL_MAX, reductionClass);
+                    }
                 });
         }
 
@@ -8945,7 +8960,7 @@ bool TestReferenceSolutionPresolve()
     // No stage cuts off the reference: it is lifted past the substitution, and the fixings of x and w only keep some
     // optimal solutions, so the bounds and the reformulated problem that exclude the reference are suspicious
     {
-        auto solver = solve(std::nullopt);
+        auto solver = solve(referenceFile, std::nullopt, false);
 
         if(!solver)
             return (false);
@@ -8981,7 +8996,7 @@ bool TestReferenceSolutionPresolve()
     // A constraint that is to keep every feasible point is a violation of the step that adds it, and an equal one that
     // only keeps some optimal solutions is suspicious, as are the bounds that follow from it
     {
-        auto solver = solve(E_PresolveReductionClass::Equivalent);
+        auto solver = solve(referenceFile, E_PresolveReductionClass::Equivalent, false);
 
         if(!solver)
             return (false);
@@ -8992,14 +9007,15 @@ bool TestReferenceSolutionPresolve()
         auto stage = getStage(reference, "presolve");
 
         if(stage.numberOfViolations != 1 || stage.firstViolation.find("adds the constraint") == std::string::npos
-            || stage.firstViolation.find("(equivalent)") == std::string::npos)
+            || stage.firstViolation.find("(equivalent)") == std::string::npos
+            || stage.firstViolationClass != "equivalent")
         {
             fail("the constraint that cuts off the reference is not found with the edit that adds it.");
         }
     }
 
     {
-        auto solver = solve(E_PresolveReductionClass::AllOptima);
+        auto solver = solve(referenceFile, E_PresolveReductionClass::AllOptima, false);
 
         if(!solver)
             return (false);
@@ -9016,6 +9032,52 @@ bool TestReferenceSolutionPresolve()
 
         if(getStage(reference, "presolve").numberOfSuspiciousViolations != 1)
             fail("the constraint that only keeps some optimal solutions is not a suspicious violation.");
+    }
+
+    // A constraint that keeps all optimal solutions is a violation if the reference is given as optimal, and the
+    // primal bound shows that this reference is not
+    {
+        auto solver = solve(referenceFile, E_PresolveReductionClass::AllOptima, true);
+
+        if(!solver)
+            return (false);
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        auto stage = getStage(reference, "presolve");
+
+        if(stage.numberOfViolations != 1 || stage.firstViolationClass != "all optima")
+            fail("the constraint that keeps all optimal solutions is not a violation of an optimal reference.");
+
+        if(reference->getOptimalityDisproof().empty())
+            fail("the primal bound does not show that the reference is not optimal.");
+    }
+
+    // An optimal reference that a constraint cuts off, which is to keep all optimal solutions, is a violation, and
+    // SHOT finds no better solution
+    {
+        auto solver = solve(optimalFile, E_PresolveReductionClass::AllOptima, true, false);
+
+        if(!solver)
+            return (false);
+
+        auto reference = getReferenceSolution(solver->getEnvironment());
+        printStages(reference);
+
+        if(!reference->isActive())
+            fail("the optimal reference is not feasible.");
+
+        auto stage = getStage(reference, "presolve");
+
+        if(stage.numberOfViolations != 1 || stage.firstViolationClass != "all optima"
+            || stage.firstViolation.find("the reference is given as optimal") == std::string::npos)
+        {
+            fail("the constraint that cuts off the optimal reference is not a violation.");
+        }
+
+        if(!reference->getOptimalityDisproof().empty())
+            fail("the optimal reference is found not to be optimal: " + reference->getOptimalityDisproof());
     }
 
     std::error_code error;

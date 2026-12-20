@@ -39,8 +39,10 @@ using EnvironmentPtr = std::shared_ptr<Environment>;
 // are checked. The first violation of each stage is written as a warning. A violation of at most 1e-6 above the
 // tolerance is suspicious, since a reference from another solver has errors of its own, and is only written at the
 // info level, as is one by a presolve edit that only keeps some optimal solutions, or one that follows such an edit
-// that has excluded the reference. With Output.Debug.StopOnReferenceViolation, the first violation that is not
-// suspicious stops SHOT with an error.
+// that has excluded the reference. With Output.Debug.ReferenceSolutionIsOptimal, the reference is optimal, so that an
+// edit that keeps all optimal solutions cannot exclude it, and SHOT checks the claim with its primal bound when it
+// terminates. With Output.Debug.StopOnReferenceViolation, the first violation that is not suspicious stops SHOT with an
+// error.
 class DllExport ReferenceSolution
 {
 public:
@@ -56,6 +58,9 @@ public:
 
         double largestViolation = 0.0;
         std::string firstViolation;
+
+        // The reduction class of the presolve edit of the first violation, e.g., "equivalent", if it has one
+        std::string firstViolationClass;
     };
 
     // Reads the reference of the setting, if any, and checks it in the original problem with the bounds it was given
@@ -92,7 +97,8 @@ public:
     void checkDualBound(const EnvironmentPtr& env, double dualBound);
 
     // Checks the result when SHOT has terminated: a feasible reference is not better than the primal bound by more
-    // than the gap, and the problem is not reported as infeasible
+    // than the gap, and the problem is not reported as infeasible. A reference that is given as optimal is not worse
+    // than the primal bound by more than the gap either.
     void checkTermination(const EnvironmentPtr& env);
 
     const std::string& getFilename() const { return (filename); }
@@ -102,6 +108,10 @@ public:
     double getObjectiveValue() const { return (objectiveValue); }
     const std::string& getLiftDescription() const { return (liftDescription); }
     const std::map<std::string, Stage>& getStages() const { return (stages); }
+
+    // Whether the reference is given as optimal, and why the primal bound shows that it is not, if it does
+    bool isOptimal() const { return (isGivenAsOptimal); }
+    const std::string& getOptimalityDisproof() const { return (optimalityDisproof); }
 
     // Whether a violation has stopped SHOT, and the error, which starts with "reference solution"
     bool isStopped() const { return (!stopReason.empty()); }
@@ -114,7 +124,17 @@ private:
     // Adds a violation of a stage, which is a violation if it is larger than the tolerance by more than 1e-6, and
     // otherwise suspicious
     void addViolation(const EnvironmentPtr& env, const std::string& stage, const std::string& description,
-        double violation, double tolerance, bool isSuspicious = false);
+        double violation, double tolerance, bool isSuspicious = false,
+        std::optional<E_PresolveReductionClass> reductionClass = std::nullopt);
+
+    // Whether a presolve edit of the reduction class can exclude a feasible reference: one that only keeps some optimal
+    // solutions can, unless it keeps all of them and the reference is optimal
+    bool canExcludeReference(E_PresolveReductionClass reductionClass) const;
+
+    // Whether a violation by a presolve edit of the reduction class, if any, is suspicious, since the edit can exclude
+    // the reference, or since an earlier bound or edit that can has excluded it, and the note on why
+    bool isSuspiciousExclusion(const std::optional<E_PresolveReductionClass>& reductionClass) const;
+    std::string describeExclusion(const std::optional<E_PresolveReductionClass>& reductionClass) const;
 
     std::string filename;
     std::string status = "none";
@@ -125,6 +145,10 @@ private:
     VectorDouble originalPoint;
     double objectiveValue = 0.0;
     bool isMinimize = true;
+
+    // Whether the reference is given as optimal, and why the primal bound shows that it is not
+    bool isGivenAsOptimal = false;
+    std::string optimalityDisproof;
     std::unordered_map<std::string, double> valuesByName;
 
     // The point in the reformulated problem, and the value of its objective function there
@@ -143,8 +167,8 @@ private:
     // The reduction class of the presolve edit that is applied, if any
     std::optional<E_PresolveReductionClass> activeReductionClass;
 
-    // Whether a presolve edit that only keeps some optimal solutions has excluded the reference, so that the bounds
-    // and constraints that follow from it can as well
+    // Whether a presolve edit that can exclude a feasible reference has excluded it, so that the bounds and
+    // constraints that follow from it can as well
     bool isExcludedBySomeOptima = false;
 
     // The constraints that the reference violates in the original, presolved or reformulated problem, by their names,

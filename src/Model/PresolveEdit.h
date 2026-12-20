@@ -283,6 +283,9 @@ struct PresolveEditResult
     bool isInfeasible = false;
 };
 
+// The name of the reduction class, e.g., "all optima"
+std::string getPresolveReductionClassName(E_PresolveReductionClass reductionClass);
+
 // The reason of an edit with its reduction class, e.g., the cause of the bound changes it makes in the bound change log
 std::string describePresolveEditCause(const PresolveEdit& edit);
 

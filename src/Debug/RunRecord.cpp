@@ -918,7 +918,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
             referenceStages[name] = { { "checks", stage.numberOfChecks }, { "violations", stage.numberOfViolations },
                 { "suspicious", stage.numberOfSuspiciousViolations }, { "skipped", stage.numberOfSkippedChecks },
                 { "largest_violation", stage.largestViolation },
-                { "first_violation", nullIfEmpty(stage.firstViolation) } };
+                { "first_violation", nullIfEmpty(stage.firstViolation) },
+                { "first_violation_class", nullIfEmpty(stage.firstViolationClass) } };
         }
 
         reference = { { "file", referenceSolution->getFilename() }, { "status", referenceSolution->getStatus() },
@@ -926,6 +927,8 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
             { "objective",
                 referenceSolution->isActive() ? nlohmann::ordered_json(referenceSolution->getObjectiveValue())
                                               : nlohmann::ordered_json(nullptr) },
+            { "optimal", referenceSolution->isOptimal() },
+            { "optimality_disproof", nullIfEmpty(referenceSolution->getOptimalityDisproof()) },
             { "lifted", referenceSolution->isLifted() },
             { "lift_description", nullIfEmpty(referenceSolution->getLiftDescription()) },
             { "stopped", nullIfEmpty(referenceSolution->getStopReason()) }, { "stages", referenceStages } };

@@ -141,6 +141,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   excluded the reference, instead of whenever the problem has dual reductions,
   and a violation in the reformulated problem names the transformations of its
   auxiliary variables ([#469]).
+- With `Output.Debug.ReferenceSolutionIsOptimal`, the reference solution is
+  optimal, so that a presolve edit that is to keep all optimal solutions and
+  excludes it is a violation instead of suspicious. SHOT warns if its primal
+  bound shows that the reference is not optimal. `reference_solution` in the
+  run record has the reduction class of the presolve edit behind the first
+  violation of each stage in `first_violation_class`.
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
