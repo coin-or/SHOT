@@ -22,7 +22,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace SHOT
@@ -149,6 +151,10 @@ public:
     virtual E_NonlinearExpressionTypes getType() const = 0;
 
     virtual E_Convexity getConvexity() const = 0;
+
+    // The rule beyond the composition of the convexities of the children that gave the convexity, e.g., "perspective",
+    // or empty
+    virtual std::string_view getConvexityRule() const { return { }; }
     virtual E_Monotonicity getMonotonicity() const = 0;
 
     virtual int getNumberOfChildren() const = 0;
@@ -689,7 +695,12 @@ public:
 
     inline E_NonlinearExpressionTypes getType() const override { return E_NonlinearExpressionTypes::SquareRoot; }
 
-    inline E_Convexity getConvexity() const override
+    inline E_Convexity getConvexity() const override { return (getConvexityAndRule().first); }
+
+    inline std::string_view getConvexityRule() const override { return (getConvexityAndRule().second); }
+
+    // The convexity and the rule beyond the composition rules that gave it, or an empty rule
+    inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
         NonlinearExpressions children;
         auto isValid = true;
@@ -748,20 +759,20 @@ public:
         }
 
         if(isValid)
-            return E_Convexity::Convex;
+            return { E_Convexity::Convex, "Euclidean norm" };
 
         auto childConvexity = child->getConvexity();
         auto childBounds = child->getBounds();
 
         if(childBounds.l() >= 0 && childConvexity == E_Convexity::Concave)
-            return E_Convexity::Concave;
+            return { E_Convexity::Concave, "" };
 
         // The square root of a product of powers of nonnegative concave functions with degree at most two, e.g.,
         // sqrt((c - x)*y), is a geometric mean, which is concave
         if(auto degree = getConcavePowerProductDegree(child); degree && 0.5 * *degree <= 1.0 + 1e-12)
-            return E_Convexity::Concave;
+            return { E_Convexity::Concave, "geometric mean" };
 
-        return E_Convexity::Unknown;
+        return { E_Convexity::Unknown, "" };
     };
 
     inline E_Monotonicity getMonotonicity() const override
@@ -2089,7 +2100,12 @@ public:
 
     inline E_NonlinearExpressionTypes getType() const override { return E_NonlinearExpressionTypes::Divide; }
 
-    inline E_Convexity getConvexity() const override
+    inline E_Convexity getConvexity() const override { return (getConvexityAndRule().first); }
+
+    inline std::string_view getConvexityRule() const override { return (getConvexityAndRule().second); }
+
+    // The convexity and the rule beyond the composition rules that gave it, or an empty rule
+    inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
         auto child1Monotonicity = firstChild->getMonotonicity();
         auto child2Monotonicity = secondChild->getMonotonicity();
@@ -2106,23 +2122,23 @@ public:
         bool isDenominatorNonpositive = (bounds2.u() <= 0 && bounds2.l() < 0);
 
         if(!isDenominatorNonnegative && !isDenominatorNonpositive)
-            return E_Convexity::Unknown;
+            return { E_Convexity::Unknown, "denominator that changes sign" };
 
         if(child2Monotonicity == E_Monotonicity::Constant)
         {
             auto child1Convexity = firstChild->getConvexity();
 
             if(child1Convexity == E_Convexity::Convex && isDenominatorPositive)
-                return E_Convexity::Convex;
+                return { E_Convexity::Convex, "" };
 
             if(child1Convexity == E_Convexity::Concave && isDenominatorNegative)
-                return E_Convexity::Convex;
+                return { E_Convexity::Convex, "" };
 
             if(child1Convexity == E_Convexity::Concave && isDenominatorPositive)
-                return E_Convexity::Concave;
+                return { E_Convexity::Concave, "" };
 
             if(child1Convexity == E_Convexity::Convex && isDenominatorNegative)
-                return E_Convexity::Concave;
+                return { E_Convexity::Concave, "" };
         }
 
         if(child1Monotonicity == E_Monotonicity::Constant)
@@ -2132,35 +2148,36 @@ public:
             // The inverse of a product of powers of nonnegative concave functions, e.g., c/(x^2*y), is log-convex
             if(child2Convexity != E_Convexity::Linear && child2Convexity != E_Convexity::Concave
                 && getConcavePowerProductDegree(secondChild))
-                return (bounds1.l() >= 0 ? E_Convexity::Convex : E_Convexity::Concave);
+                return { (bounds1.l() >= 0 ? E_Convexity::Convex : E_Convexity::Concave),
+                    "inverse of a product of powers of nonnegative concave functions" };
 
             if(bounds1.l() >= 0)
             {
                 if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
 
                 if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
             }
             else
             {
                 if(isDenominatorNonpositive && child2Convexity == E_Convexity::Convex)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(isDenominatorNonpositive && child2Convexity == E_Convexity::Linear)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(isDenominatorNonnegative && child2Convexity == E_Convexity::Concave)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
 
                 if(isDenominatorNonnegative && child2Convexity == E_Convexity::Linear)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
             }
         }
 
@@ -2184,7 +2201,8 @@ public:
             }
 
             if(base && base->getConvexity() == E_Convexity::Linear)
-                return (isDenominatorNonnegative ? E_Convexity::Convex : E_Convexity::Concave);
+                return { (isDenominatorNonnegative ? E_Convexity::Convex : E_Convexity::Concave),
+                    "quadratic over linear" };
         }
 
         // Handle x/(c+dx), assuming c+dx > 0
@@ -2304,14 +2322,14 @@ public:
                 double sign = constant * coefficient * denominatorSign;
 
                 if(sign < 0)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "linear fractional x/(c+dx)" };
 
                 if(sign > 0)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "linear fractional x/(c+dx)" };
             }
         }
 
-        return E_Convexity::Unknown;
+        return { E_Convexity::Unknown, "" };
     };
 
     inline E_Monotonicity getMonotonicity() const override
@@ -2653,7 +2671,12 @@ public:
 
     inline E_NonlinearExpressionTypes getType() const override { return E_NonlinearExpressionTypes::Power; }
 
-    inline E_Convexity getConvexity() const override
+    inline E_Convexity getConvexity() const override { return (getConvexityAndRule().first); }
+
+    inline std::string_view getConvexityRule() const override { return (getConvexityAndRule().second); }
+
+    // The convexity and the rule beyond the composition rules that gave it, or an empty rule
+    inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
         auto baseMonotonicity = firstChild->getMonotonicity();
         auto exponentMonotonicity = secondChild->getMonotonicity();
@@ -2675,10 +2698,12 @@ public:
                 if(auto degree = getConcavePowerProductDegree(firstChild))
                 {
                     if(exponentValue < 0)
-                        return E_Convexity::Convex;
+                        return { E_Convexity::Convex,
+                            "negative power of a product of powers of nonnegative concave functions" };
 
                     if(exponentValue * *degree <= 1.0 + 1e-12)
-                        return E_Convexity::Concave;
+                        return { E_Convexity::Concave,
+                            "power of a product of powers of nonnegative concave functions" };
                 }
 
                 // A power of the inverse of such a product, (c/h)^p = c^p * h^-p for c > 0
@@ -2702,10 +2727,12 @@ public:
                     if(auto degree = getConcavePowerProductDegree(denominator))
                     {
                         if(exponentValue > 0)
-                            return E_Convexity::Convex;
+                            return { E_Convexity::Convex,
+                                "power of the inverse of a product of powers of nonnegative concave functions" };
 
                         if(-exponentValue * *degree <= 1.0 + 1e-12)
-                            return E_Convexity::Concave;
+                            return { E_Convexity::Concave,
+                                "power of the inverse of a product of powers of nonnegative concave functions" };
                     }
                 }
 
@@ -2734,11 +2761,11 @@ public:
                     }
 
                     if(isConcave)
-                        return E_Convexity::Concave;
+                        return { E_Convexity::Concave, "constant elasticity of substitution" };
                 }
             }
 
-            return convexity;
+            return { convexity, "" };
         }
         else if(baseMonotonicity == E_Monotonicity::Constant)
         {
@@ -2747,10 +2774,10 @@ public:
 
             double baseValue = firstChild->getBounds().l();
 
-            return getConvexityConstantBase(baseValue, exponentConvexity);
+            return { getConvexityConstantBase(baseValue, exponentConvexity), "" };
         }
 
-        return E_Convexity::Unknown;
+        return { E_Convexity::Unknown, "" };
     };
 
     inline E_Monotonicity getMonotonicity() const override
@@ -3336,15 +3363,20 @@ public:
 
     inline E_NonlinearExpressionTypes getType() const override { return E_NonlinearExpressionTypes::Product; }
 
-    inline E_Convexity getConvexity() const override
+    inline E_Convexity getConvexity() const override { return (getConvexityAndRule().first); }
+
+    inline std::string_view getConvexityRule() const override { return (getConvexityAndRule().second); }
+
+    // The convexity and the rule beyond the composition rules that gave it, or an empty rule
+    inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
         int numberOfChildren = getNumberOfChildren();
 
         if(numberOfChildren == 0)
-            return E_Convexity::Unknown;
+            return { E_Convexity::Unknown, "" };
 
         if(numberOfChildren == 1)
-            return children.at(0)->getConvexity();
+            return { children.at(0)->getConvexity(), children.at(0)->getConvexityRule() };
 
         if(numberOfChildren == 2)
         {
@@ -3354,22 +3386,22 @@ public:
                 auto secondConvexity = children.at(1)->getConvexity();
 
                 if(secondConvexity == E_Convexity::Linear)
-                    return E_Convexity::Linear;
+                    return { E_Convexity::Linear, "" };
 
                 if(secondConvexity == E_Convexity::Convex && constant->constant > 0)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(secondConvexity == E_Convexity::Convex && constant->constant < 0)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
 
                 if(secondConvexity == E_Convexity::Concave && constant->constant > 0)
-                    return E_Convexity::Concave;
+                    return { E_Convexity::Concave, "" };
 
                 if(secondConvexity == E_Convexity::Concave && constant->constant < 0)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "" };
 
                 if(secondConvexity == E_Convexity::Nonconvex || secondConvexity == E_Convexity::Unknown)
-                    return E_Convexity::Nonconvex;
+                    return { E_Convexity::Nonconvex, "" };
             }
 
             if(children.at(0).get() == children.at(1).get())
@@ -3378,13 +3410,13 @@ public:
                 auto firstBounds = children.at(0)->getBounds();
 
                 if(firstConvexity == E_Convexity::Linear)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "product of a factor with itself" };
 
                 if(firstConvexity == E_Convexity::Convex && firstBounds.l() >= 0.0)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "product of a factor with itself" };
 
                 if(firstConvexity == E_Convexity::Concave && firstBounds.u() <= 0.0)
-                    return E_Convexity::Convex;
+                    return { E_Convexity::Convex, "product of a factor with itself" };
             }
         }
 
@@ -3443,11 +3475,11 @@ public:
         {
             if(constant >= 0)
             {
-                return E_Convexity::Convex;
+                return { E_Convexity::Convex, "exponentials over powers" };
             }
             else
             {
-                return E_Convexity::Concave;
+                return { E_Convexity::Concave, "exponentials over powers" };
             }
         }
 
@@ -3488,10 +3520,12 @@ public:
                 auto convexity = getAffineTimesLogConvexity(affineFactor, logFactor->child);
 
                 if(convexity == E_Convexity::Convex)
-                    return (constantFactor > 0 ? E_Convexity::Convex : E_Convexity::Concave);
+                    return { (constantFactor > 0 ? E_Convexity::Convex : E_Convexity::Concave),
+                        "affine function times logarithm" };
 
                 if(convexity == E_Convexity::Concave)
-                    return (constantFactor > 0 ? E_Convexity::Concave : E_Convexity::Convex);
+                    return { (constantFactor > 0 ? E_Convexity::Concave : E_Convexity::Convex),
+                        "affine function times logarithm" };
             }
         }
 
@@ -3567,17 +3601,17 @@ public:
             }
 
             if(isConvex)
-                return (E_Convexity::Convex);
+                return { (E_Convexity::Convex), "perspective" };
         }
 
         // A product of powers of nonnegative concave functions with degree at most one, e.g., x^0.3*y^0.7, is concave
         if(numberOfChildren - numberOfConstantFactors >= 2)
         {
             if(auto degree = getConcavePowerProductDegree(children); degree && *degree <= 1.0 + 1e-12)
-                return E_Convexity::Concave;
+                return { E_Convexity::Concave, "product of powers of nonnegative concave functions" };
         }
 
-        return E_Convexity::Unknown;
+        return { E_Convexity::Unknown, "" };
     };
 
     inline E_Monotonicity getMonotonicity() const override

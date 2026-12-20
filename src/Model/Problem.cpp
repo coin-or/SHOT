@@ -26,6 +26,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -281,9 +282,18 @@ void Problem::updateConvexity()
 {
     bool assumeConvex = env->settings->getSetting<bool>("Model.Convexity.AssumeConvex");
 
+    // The reasons for the convexity in debug mode, also of the functions whose properties were updated before they
+    // belonged to the problem
+    objectiveFunction->updateConvexityReason();
+
     if(assumeConvex && objectiveFunction->properties.convexity != E_Convexity::Linear)
+    {
         objectiveFunction->properties.convexity
             = (objectiveFunction->properties.isMinimize) ? E_Convexity::Convex : E_Convexity::Concave;
+
+        if(!objectiveFunction->properties.convexityReason.empty())
+            objectiveFunction->properties.convexityReason = "assumed by Model.Convexity.AssumeConvex";
+    }
 
     properties.isObjectiveConvexityUserSpecified
         = objectiveFunction->properties.userFunctionConvexity != E_Convexity::NotSet
@@ -295,8 +305,15 @@ void Problem::updateConvexity()
     // The convexity of a linear constraint is Linear, so only the quadratic and nonlinear constraints are visited
     auto updateConstraintConvexity = [&](const auto& C)
     {
+        C->updateConvexityReason();
+
         if(assumeConvex && C->properties.convexity != E_Convexity::Linear)
+        {
             C->properties.convexity = E_Convexity::Convex;
+
+            if(!C->properties.convexityReason.empty())
+                C->properties.convexityReason = "assumed by Model.Convexity.AssumeConvex";
+        }
 
         if(C->properties.userFunctionConvexity != E_Convexity::NotSet && C->properties.convexity == E_Convexity::Convex)
             properties.numberOfUserSpecifiedConvexConstraints++;
@@ -3033,6 +3050,24 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
     return (boundsUpdated);
 }
 
+// Prints a function line and, in debug mode, its convexity reason below it, starting in the column of the function,
+// which starts after the first nonblank character at or after functionStart
+static void printWithConvexityReason(
+    std::ostream& stream, const std::string& line, size_t functionStart, const std::string& convexityReason)
+{
+    stream << line << '\n';
+
+    if(convexityReason.empty())
+        return;
+
+    auto indentation = line.substr(0, std::min(line.find_first_not_of(" \t", functionStart), line.size()));
+
+    // Tabs are kept so that the indentation is the same for every tab width
+    std::replace_if(indentation.begin(), indentation.end(), [](char c) { return (c != '\t'); }, ' ');
+
+    stream << indentation << "convexity: " << convexityReason << '\n';
+}
+
 std::ostream& operator<<(std::ostream& stream, const Problem& problem)
 {
     // A problem can be printed before an objective function has been set, e.g. while it is being built through the
@@ -3048,7 +3083,15 @@ std::ostream& operator<<(std::ostream& stream, const Problem& problem)
         else
             stream << "maximize:\n";
 
-        stream << problem.objectiveFunction << "\n\n";
+        std::stringstream objectiveLine;
+        objectiveLine << problem.objectiveFunction;
+
+        // The function starts after the tab that ends the classification
+        auto objective = objectiveLine.str();
+        printWithConvexityReason(
+            stream, objective, objective.find('\t'), problem.objectiveFunction->properties.convexityReason);
+
+        stream << '\n';
     }
 
     if(problem.numericConstraints.size() > 0)
@@ -3056,7 +3099,16 @@ std::ostream& operator<<(std::ostream& stream, const Problem& problem)
 
     for(auto& C : problem.numericConstraints)
     {
-        stream << C << '\n';
+        std::stringstream constraintLine;
+        constraintLine << C;
+
+        // The function starts after the name of the constraint and its colon
+        auto constraint = constraintLine.str();
+        auto nameStart = constraint.find(C->name + ':');
+
+        printWithConvexityReason(stream, constraint,
+            nameStart == std::string::npos ? constraint.size() : nameStart + C->name.size() + 1,
+            C->properties.convexityReason);
     }
 
     if(problem.properties.numberOfSpecialOrderedSets > 0)

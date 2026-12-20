@@ -225,7 +225,7 @@ std::ostream& operator<<(std::ostream& stream, VariablePtr var)
     if(var->properties.inSignomialTerms)
         inTerms << "S";
     else
-        inTerms << "    ";
+        inTerms << " ";
 
     if(var->properties.inNonlinearExpression)
         inTerms << "N";
