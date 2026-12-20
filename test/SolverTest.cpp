@@ -5167,10 +5167,17 @@ bool TestScaledDualInfeasibilityRecovery()
         solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
         solver->updateSetting("Presolve.FeasibilityBased.Use", false);
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-        solver->updateSetting("Termination.TimeLimit", 15.0);
 
-        // On Windows in CI, the test sometimes takes 12 s or runs into the time limit instead of taking 2 s. The debug
-        // log is written to the folder that CI uploads, so that a slow or failed run shows where the time is spent.
+        // The first fixed NLP problems are badly scaled, and with the rounding of another BLAS library or processor,
+        // Ipopt does not find a primal solution from them. It then solves another one up to its default of 3000
+        // iterations, which takes most of the time limit on a slow machine. The test is of the dual problem, so the
+        // NLP problems are limited by iterations, and the time limit is only a safeguard, since the time depends on the
+        // load of the machine.
+        solver->updateSetting("Primal.FixedInteger.IterationLimit", 200);
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+
+        // The debug log is written to the folder that CI uploads, so that a slow or failed run shows where the time
+        // is spent.
         std::string logFile = "../Testing/Temporary/ScaledDualInfeasibilityRecovery_"
             + std::to_string(static_cast<int>(backend)) + ".log";
         solver->setLogFile(logFile);

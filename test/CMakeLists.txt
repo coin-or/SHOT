@@ -902,6 +902,16 @@ foreach(mip_solver Cbc Cplex Gurobi Highs SCIP)
     endif()
 endforeach()
 
+# The Ipopt package for Windows contains MKL, which SHOT cannot limit to one thread, since MKL is linked into the Ipopt
+# DLL and not exported. With several threads, or on another processor, MKL rounds differently, so that Ipopt can follow
+# another path on a badly scaled problem and a test passes only in some runs. One thread and the code path that every
+# processor supports give the same results in each run.
+set(SHOT_TEST_ENVIRONMENT)
+
+if(WIN32 AND HAS_IPOPT)
+    set(SHOT_TEST_ENVIRONMENT "MKL_CBWR=COMPATIBLE" "MKL_NUM_THREADS=1" "OMP_NUM_THREADS=1")
+endif()
+
 # Adds each test
 foreach(cpptest ${cpptests})
     foreach(part ${${cpptest}_parts})
@@ -924,14 +934,17 @@ foreach(cpptest ${cpptests})
         foreach(test_name ${test_names})
             add_test(NAME ${test_name} COMMAND $<TARGET_FILE:${TEST_EXE_NAME}> ${cpptest}test ${part})
             set_tests_properties(${test_name} PROPERTIES FAIL_REGULAR_EXPRESSION "ERROR;FAIL;Test failed")
+            set(test_environment ${SHOT_TEST_ENVIRONMENT})
 
             if(NOT test_name STREQUAL ${cpptest}_${part})
                 string(REPLACE "${cpptest}_${part}_" "" mip_solver ${test_name})
+                list(APPEND test_environment "SHOT_TEST_MIP_SOLVER=${mip_solver}")
                 # The runs of a test with different MIP solvers write the same files, so they are not run in parallel
-                set_tests_properties(
-                    ${test_name} PROPERTIES ENVIRONMENT "SHOT_TEST_MIP_SOLVER=${mip_solver}" RESOURCE_LOCK
-                                            ${cpptest}_${part}
-                )
+                set_tests_properties(${test_name} PROPERTIES RESOURCE_LOCK ${cpptest}_${part})
+            endif()
+
+            if(test_environment)
+                set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "${test_environment}")
             endif()
 
             if(cpptest STREQUAL "FullInstance" AND NOT ENABLE_FULL_INSTANCE_TESTS)

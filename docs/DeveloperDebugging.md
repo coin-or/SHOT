@@ -255,6 +255,27 @@ in this codebase — add to this list as you find more.
   such a program exactly like the CLI flags, so you get the full debug-file
   dump (“Debug file reference”) without touching the CLI at all.
 
+### Tests that fail only in some Windows CI runs
+
+- The Ipopt package for Windows contains Intel MKL, linked into `ipopt-3.dll`
+  and `coinmumps-3.dll` and not exported, so `Primal.FixedInteger.NumberOfThreads`
+  does not limit it. With another number of threads or another processor,
+  MKL rounds differently, and on a badly scaled problem Ipopt can then return
+  another status for the same NLP problem, so that SHOT continues on another
+  path. `test/CMakeLists.txt` therefore runs the C++ tests on Windows with
+  `MKL_CBWR=COMPATIBLE`, `MKL_NUM_THREADS=1` and `OMP_NUM_THREADS=1`.
+- To find where two runs part, compare their debug logs line by line after
+  removing the times: the first line that differs shows the solver that gave
+  another result. Tests can write such a log to `build/Testing/Temporary/`,
+  which the dependency workflow uploads.
+- To reproduce another processor's path, run with `MKL_CBWR` set to
+  `COMPATIBLE`, `SSE4_2`, `AVX2` or `AVX512`. A test that passes with each of
+  them does not depend on the processor of the runner.
+- Limit an NLP problem in a test by `Primal.FixedInteger.IterationLimit`
+  rather than by time: Ipopt gets the time left as `max_wall_time` and the
+  per-problem limit as `max_cpu_time`, so the status it stops with depends on
+  the load of the runner.
+
 ### CppAD / numerical domain errors
 
 - A crash mentioning CppAD and "nan" (`forward.hpp`, `subgraph_reverse.hpp`)
