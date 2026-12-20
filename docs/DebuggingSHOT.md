@@ -405,8 +405,8 @@ its MPS files when its COIN-OR libraries support compression.
 | File | Contents | Use it to check |
 |---|---|---|
 | `<inputname>.osil`/`.gms`/`.nl` | Verbatim copy of the input file | You're debugging the run you think you are |
-| `originalproblem.txt` | SHOT's parsed view of the **original** problem: objective, constraints (each tagged with detected curvature, e.g. `[L-convex]`, `[Q-convex]`, `[NL-convex]`), then variables with type/bounds | Whether SHOT parsed/classified the model as you intended |
-| `reformulatedproblem.txt` | The problem **after** reformulation (convexification of bilinear/signomial terms, epigraph splitting, auxiliary variables like `s_sq_q_evd_*`) | What SHOT is actually solving as the dual problem — compare against `originalproblem.txt` when reformulation looks wrong |
+| `originalproblem.txt` | SHOT's parsed view of the **original** problem: objective, constraints (each tagged with detected curvature, e.g. `[L-convex]`, `[Q-convex]`, `[NL-convex]`), then variables with type/bounds. Below each quadratic or nonlinear constraint and the objective function, a `convexity:` line gives the reason for the tag: the convexity of each part of the function (quadratic, monomial and signomial terms, nonlinear expression) with the check that decided it, e.g., the extreme eigenvalues of the quadratic terms, the rule at the root of a convex expression (`exponential of a linear argument`, or a recognized form such as `perspective` or `Euclidean norm`), or, for a nonconvex or unknown expression, the subexpression where the detection stopped with the convexities and bounds of its children. A constraint whose function is convex but that has a lower bound says so, and a convexity specified with `setFunctionConvexity()` or `Model.Convexity.AssumeConvex` is named | Whether SHOT parsed/classified the model as you intended, and why a function you expect to be convex is not detected as convex |
+| `reformulatedproblem.txt` | The problem **after** reformulation (convexification of bilinear/signomial terms, epigraph splitting, auxiliary variables like `s_sq_q_evd_*`), with the same `convexity:` lines | What SHOT is actually solving as the dual problem — compare against `originalproblem.txt` when reformulation looks wrong |
 | `presolvedproblem.osil` / `reformulatedproblem.osil` | The problem after presolve and the reformulated problem after its own presolve, i.e., the problems SHOT solves, as OSiL files that SHOT and, e.g., SCIP read. The names of the variables and constraints are kept, and the reformulated problem has its auxiliary variables. A maximized objective function is minimized with the opposite sign in the reformulated problem, so its optimal value has the opposite sign. A problem with a construct OSiL cannot express, e.g., a coefficient that is not finite, is not written, and a warning names the construct | Whether presolve or a reformulation kept the optimum: solve the files with SHOT or another solver and compare the optimal values with that of the input file |
 | `sparsitypattern_jacobian.txt` / `_ref.txt` | Per-constraint list of variables in its gradient (non-`_ref` = original, `_ref` = reformulated) | Whether a variable you expect in a constraint is actually there |
 | `sparsitypattern_jacobian_objective.txt` / `_ref.txt` | Objective gradient variables | Which variables SHOT includes in the objective gradient |
@@ -498,7 +498,10 @@ run:
    whether presolve or the reformulation changed the optimal value, solve
    `presolvedproblem.osil` and `reformulatedproblem.osil` with another
    solver, e.g., `scip -c "read <dir>/reformulatedproblem.osil opt quit"`,
-   and compare with the optimal value of the input file.
+   and compare with the optimal value of the input file. The `convexity:`
+   line below a constraint names the subexpression where the convexity
+   detection stopped, e.g., a product that no rule covers, or the bound that
+   makes a constraint with a convex function nonconvex.
 3. **Dual bound not improving / stalling** → read `dualiter{N}_mostdev.txt`
    for increasing `N`; if the same constraint index keeps showing up, open
    the matching `dualiter{N}_problem.lp` to see the relaxation SHOT is

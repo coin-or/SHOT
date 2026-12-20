@@ -55,6 +55,8 @@ enum class E_ConstraintSide
     Upper // f(x) <= U
 };
 
+class FunctionConvexityReason;
+
 struct ConstraintProperties
 {
     E_ConstraintClassification classification = E_ConstraintClassification::None;
@@ -67,6 +69,9 @@ struct ConstraintProperties
     // The convexity of f(x) specified by the user with setFunctionConvexity(), which is used as functionConvexity
     // instead of detecting it. NotSet if it has not been specified.
     E_Convexity userFunctionConvexity = E_Convexity::NotSet;
+
+    // Why the constraint has its convexity, e.g., the subexpression where the detection stopped; only in debug mode
+    std::string convexityReason;
 
     E_ConstraintSignType type = E_ConstraintSignType::None;
     E_Monotonicity monotonicity = E_Monotonicity::NotSet;
@@ -352,6 +357,14 @@ public:
     // Sets the convexity of the constraint from the convexity of its function and its bounds
     void updateConvexityFromBounds();
 
+    // Sets the reason for the convexity of the constraint from the reasons for the parts of its function, in debug
+    // mode
+    virtual void updateConvexityReason();
+
+protected:
+    void setConvexityReason(const FunctionConvexityReason& functionReason);
+
+public:
     // Returns the second-order cone if the constraint is one of sum_i a_i*x_i^2 - c*y*z <= 0 (a rotated cone) or
     // sum_i a_i*x_i^2 - c*y^2 <= 0 (a cone) with a_i > 0, c > 0 and y, z >= 0. Other terms of a derived constraint are
     // not considered.
@@ -496,6 +509,8 @@ public:
     std::shared_ptr<NumericConstraint> getPointer() override;
 
     void updateProperties() override;
+
+    void updateConvexityReason() override;
 
     std::ostream& print(std::ostream& stream) const override;
 

@@ -120,6 +120,7 @@ set(Model_parts
     92
     93
     94
+    95
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
@@ -194,7 +195,7 @@ if(HAS_GUROBI)
 endif()
 
 if(HAS_HIGHS)
-    set(Highs_parts 12 13 14 15 16)
+    set(Highs_parts 12 13 14 15 16 17)
     set(cpptests ${cpptests} Highs)
 endif()
 

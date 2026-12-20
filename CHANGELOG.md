@@ -109,7 +109,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   values at the reference and a violated cut names the LP file with it. The
   report of `--evaluate-point` is now written through the log, so it is also in
   the log file, and with `--debug` the whole evaluation is in
-  `point_evaluation.csv`.
+  `point_evaluation.csv` ([#460]).
 - Debug runs write every row of the iteration table to `iterations.csv`, also
   the rows that the console hides, with exact values. The run record has the
   `result` with the termination reason, gaps, tolerances and counts of the
@@ -117,11 +117,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   and the `timers`. `scripts/compare_runs.py` compares two debug directories
   and shows the first difference of solver behavior, leaving out the times
   ([#463]).
-  `point_evaluation.csv` ([#460]).
 - Debug runs write the problem after presolve and the reformulated problem as
   `presolvedproblem.osil` and `reformulatedproblem.osil`, which SHOT and other
   solvers, e.g., SCIP, read, so that the optimal values can be compared with
   that of the input file ([#464]).
+- In debug runs, `originalproblem.txt` and `reformulatedproblem.txt` give the
+  reason for the convexity of each quadratic and nonlinear constraint and of
+  the objective function: the check that decided it, e.g., the eigenvalues of
+  the quadratic terms or a recognized form such as a perspective, or the
+  subexpression where the detection stopped ([#467]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -426,6 +430,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With HiGHS, the repair of an infeasible dual problem uses the best
+  relaxation found when it reaches its time limit, and solves the relaxation
+  again without presolve when presolve gives no solution. Before, the repair
+  failed in both cases, e.g., when the problem had many integer cuts, so that
+  SHOT removed the cuts of the nonconvex constraints instead ([#466]).
 - A fixed-integer NLP problem that ends in local infeasibility from the
   continuous values of the MIP solution is solved again from the values of
   the discrete variables only, as after other NLP solver failures. Which of
@@ -1172,6 +1181,8 @@ Changes since SHOT 1.1.
 [#463]: https://github.com/coin-or/SHOT/pull/463
 [#464]: https://github.com/coin-or/SHOT/pull/464
 [#465]: https://github.com/coin-or/SHOT/pull/465
+[#466]: https://github.com/coin-or/SHOT/pull/466
+[#467]: https://github.com/coin-or/SHOT/pull/467
 [#468]: https://github.com/coin-or/SHOT/pull/468
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

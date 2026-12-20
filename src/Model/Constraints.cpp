@@ -10,6 +10,7 @@
 
 #include "Constraints.h"
 #include "../Utilities.h"
+#include "ConvexityReason.h"
 #include "Problem.h"
 
 #include "spdlog/fmt/fmt.h"
@@ -446,6 +447,28 @@ void QuadraticConstraint::updateConvexityFromBounds()
         properties.convexity = E_Convexity::Nonconvex;
 }
 
+void QuadraticConstraint::updateConvexityReason()
+{
+    properties.convexityReason.clear();
+
+    if(!isConvexityReasonNeeded(ownerProblem))
+        return;
+
+    FunctionConvexityReason reason(ownerProblem);
+    reason.addQuadraticTerms(quadraticTerms);
+    setConvexityReason(reason);
+}
+
+void QuadraticConstraint::setConvexityReason(const FunctionConvexityReason& functionReason)
+{
+    std::string reason = properties.userFunctionConvexity != E_Convexity::NotSet
+        ? "specified by the user"
+        : functionReason.get(properties.functionConvexity);
+
+    properties.convexityReason = getConstraintConvexityReason(
+        properties.convexity, properties.functionConvexity, reason, valueLHS != SHOT_DBL_MIN, valueRHS != SHOT_DBL_MAX);
+}
+
 std::optional<SecondOrderCone> QuadraticConstraint::getSecondOrderCone() const
 {
     if(valueLHS != SHOT_DBL_MIN || valueRHS - constant != 0.0)
@@ -556,6 +579,9 @@ void QuadraticConstraint::updateProperties()
     }
 
     updateConvexityFromBounds();
+
+    // Not the one of a nonlinear constraint, which updates its reason when its other terms have been added
+    QuadraticConstraint::updateConvexityReason();
 
     properties.monotonicity = Utilities::combineMonotonicity(properties.monotonicity, quadraticTerms.getMonotonicity());
 }
@@ -1099,6 +1125,19 @@ std::shared_ptr<NumericConstraint> NonlinearConstraint::getPointer()
     return std::dynamic_pointer_cast<NumericConstraint>(shared_from_this());
 }
 
+void NonlinearConstraint::updateConvexityReason()
+{
+    properties.convexityReason.clear();
+
+    if(!isConvexityReasonNeeded(ownerProblem))
+        return;
+
+    FunctionConvexityReason reason(ownerProblem);
+    reason.addQuadraticTerms(quadraticTerms);
+    reason.addNonlinearParts(monomialTerms, signomialTerms, nonlinearExpression);
+    setConvexityReason(reason);
+}
+
 void NonlinearConstraint::updateProperties()
 {
     QuadraticConstraint::updateProperties();
@@ -1197,6 +1236,8 @@ void NonlinearConstraint::updateProperties()
     }
 
     updateConvexityFromBounds();
+
+    updateConvexityReason();
 
     if(properties.hasMonomialTerms)
         properties.monotonicity

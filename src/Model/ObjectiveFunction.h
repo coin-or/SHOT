@@ -43,6 +43,8 @@ enum class E_ObjectiveFunctionClassification
     Nonalgebraic
 };
 
+class FunctionConvexityReason;
+
 struct ObjectiveFunctionProperties
 {
     bool isValid = false; // Whether the values here are valid anymore
@@ -55,6 +57,10 @@ struct ObjectiveFunctionProperties
     // The convexity of the objective function specified by the user with setFunctionConvexity(), which is used as
     // convexity instead of detecting it. NotSet if it has not been specified.
     E_Convexity userFunctionConvexity = E_Convexity::NotSet;
+
+    // Why the objective function has its convexity, e.g., the subexpression where the detection stopped; only in debug
+    // mode
+    std::string convexityReason;
 
     bool isReformulated = false;
 
@@ -91,6 +97,9 @@ public:
     virtual void takeOwnership(const ProblemPtr& owner) = 0;
 
     virtual void updateProperties();
+
+    // Sets the reason for the convexity, in debug mode; a linear function has none
+    virtual void updateConvexityReason() { }
 
     virtual double calculateValue(const VectorDouble& point) = 0;
     virtual Interval calculateValue(const IntervalVector& intervalVector) = 0;
@@ -267,6 +276,13 @@ public:
     // problem.
     void setFunctionConvexity(E_Convexity convexity);
 
+    // Sets the reason for the convexity from the reasons for the parts of the function, in debug mode
+    void updateConvexityReason() override;
+
+protected:
+    void setConvexityReason(const FunctionConvexityReason& functionReason);
+
+public:
     void updateProperties() override;
 
     double calculateValue(const VectorDouble& point) override;
@@ -412,6 +428,8 @@ public:
     void updateFactorableFunction();
 
     void updateProperties() override;
+
+    void updateConvexityReason() override;
 
     void takeOwnership(const ProblemPtr& owner) override;
 

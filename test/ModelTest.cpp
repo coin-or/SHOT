@@ -117,6 +117,7 @@ bool ModelTestQuadraticGroupBoundTightening();
 bool ModelTestPointEvaluationSOSWeights();
 bool ModelTestBoundTighteningMinimumImprovement();
 bool ModelTestOSiLWriter();
+bool ModelTestConvexityReasons();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -566,6 +567,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 94:
         passed = ModelTestOSiLWriter();
+        break;
+    case 95:
+        passed = ModelTestConvexityReasons();
         break;
     default:
         passed = false;
@@ -16323,6 +16327,167 @@ bool ModelTestOSiLWriter()
 
     std::error_code errorCode;
     fs::filesystem::remove_all(temporaryDirectory, errorCode);
+
+    return (passed);
+}
+
+// In debug mode, each constraint and the objective function have the reason for their convexity, which is written
+// after them when the problem is printed
+bool ModelTestConvexityReasons()
+{
+    bool passed = true;
+
+    auto createProblem = [](bool isDebugMode)
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Debug.Enable", isDebugMode);
+
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "convexity_reasons";
+
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.5, 4.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 4.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, -3.0, 3.0);
+        problem->add(x);
+        problem->add(y);
+        problem->add(z);
+
+        auto ex = [](const VariablePtr& variable) { return (std::make_shared<ExpressionVariable>(variable)); };
+
+        // exp(x) + exp(y)
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<ExpressionSum>(
+            NonlinearExpressions { std::make_shared<ExpressionExp>(ex(x)), std::make_shared<ExpressionExp>(ex(y)) }));
+        problem->add(objective);
+
+        auto squares = std::make_shared<QuadraticConstraint>("squares", SHOT_DBL_MIN, 10.0);
+        squares->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        squares->add(std::make_shared<QuadraticTerm>(2.0, y, y));
+        problem->add(squares);
+
+        auto indefinite = std::make_shared<QuadraticConstraint>("indefinite", SHOT_DBL_MIN, 10.0);
+        indefinite->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        indefinite->add(std::make_shared<QuadraticTerm>(3.0, x, y));
+        indefinite->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+        problem->add(indefinite);
+
+        auto bilinear = std::make_shared<QuadraticConstraint>("bilinear", SHOT_DBL_MIN, 10.0);
+        bilinear->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+        bilinear->add(std::make_shared<QuadraticTerm>(1.0, y, z));
+        problem->add(bilinear);
+
+        auto lowerBound = std::make_shared<QuadraticConstraint>("lower_bound", 1.0, 10.0);
+        lowerBound->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        lowerBound->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+        problem->add(lowerBound);
+
+        // sqrt(x^2 + y^2) + x*log(x) + y*log(y)
+        auto rules = std::make_shared<NonlinearConstraint>("rules", SHOT_DBL_MIN, 10.0);
+        rules->add(std::make_shared<ExpressionSum>(NonlinearExpressions {
+            std::make_shared<ExpressionSquareRoot>(std::make_shared<ExpressionSum>(NonlinearExpressions {
+                std::make_shared<ExpressionSquare>(ex(x)), std::make_shared<ExpressionSquare>(ex(y)) })),
+            std::make_shared<ExpressionProduct>(NonlinearExpressions { ex(x), std::make_shared<ExpressionLog>(ex(x)) }),
+            std::make_shared<ExpressionProduct>(
+                NonlinearExpressions { ex(y), std::make_shared<ExpressionLog>(ex(y)) }) }));
+        problem->add(rules);
+
+        // exp(sin(z)) + exp(x)
+        auto stop = std::make_shared<NonlinearConstraint>("stop", SHOT_DBL_MIN, 10.0);
+        stop->add(std::make_shared<ExpressionSum>(
+            NonlinearExpressions { std::make_shared<ExpressionExp>(std::make_shared<ExpressionSin>(ex(z))),
+                std::make_shared<ExpressionExp>(ex(x)) }));
+        problem->add(stop);
+
+        // exp(x) + log(y)
+        auto mixed = std::make_shared<NonlinearConstraint>("mixed", SHOT_DBL_MIN, 10.0);
+        mixed->add(std::make_shared<ExpressionSum>(
+            NonlinearExpressions { std::make_shared<ExpressionExp>(ex(x)), std::make_shared<ExpressionLog>(ex(y)) }));
+        problem->add(mixed);
+
+        auto monomial = std::make_shared<NonlinearConstraint>("monomial", SHOT_DBL_MIN, 10.0);
+        monomial->add(std::make_shared<MonomialTerm>(1.0, Variables { x, y, z }));
+        monomial->add(std::make_shared<MonomialTerm>(2.0, Variables { x, z }));
+        problem->add(monomial);
+
+        auto user = std::make_shared<NonlinearConstraint>("user", SHOT_DBL_MIN, 10.0);
+        user->add(std::make_shared<ExpressionProduct>(NonlinearExpressions { ex(x), ex(y) }));
+        user->setFunctionConvexity(E_Convexity::Convex);
+        problem->add(user);
+
+        problem->finalize();
+
+        return (std::make_pair(std::move(solver), problem));
+    };
+
+    auto [solver, problem] = createProblem(true);
+
+    std::vector<std::pair<std::string, std::string>> expectedReasons
+        = { { "squares", "convex quadratic terms (squares with nonnegative coefficients)" },
+              { "indefinite", "nonconvex quadratic terms (the eigenvalues are in [" },
+              { "bilinear", "nonconvex quadratic terms (only bilinear terms)" },
+              { "lower_bound", "the function is convex, but the constraint has both a lower and an upper bound" },
+              { "rules", "Euclidean norm" }, { "rules", "affine function times logarithm" },
+              { "stop", "stopped at sin(z) is unknown: a sine of z (linear in [-3, 3])" },
+              { "mixed",
+                  "a sum of the convex exponential of a linear argument and the concave logarithm of a linear "
+                  "argument" },
+              { "monomial", "the monomial term" }, { "user", "specified by the user" } };
+
+    for(auto& E : expectedReasons)
+    {
+        auto& name = E.first;
+        auto& expected = E.second;
+        auto constraint = std::find_if(problem->numericConstraints.begin(), problem->numericConstraints.end(),
+            [&name](const NumericConstraintPtr& C) { return (C->name == name); });
+
+        if(constraint == problem->numericConstraints.end())
+        {
+            std::cout << "  FAILED: the constraint " << name << " is missing.\n";
+            passed = false;
+            continue;
+        }
+
+        auto& reason = (*constraint)->properties.convexityReason;
+
+        if(reason.find(expected) == std::string::npos)
+        {
+            std::cout << "  FAILED: the reason for " << name << " is \"" << reason << "\", which does not contain \""
+                      << expected << "\".\n";
+            passed = false;
+        }
+    }
+
+    auto& objectiveReason = problem->objectiveFunction->properties.convexityReason;
+
+    if(objectiveReason
+        != "convex nonlinear expression (sum of convex exponential of a linear argument, convex "
+           "exponential of a linear argument)")
+    {
+        std::cout << "  FAILED: the reason for the objective function is \"" << objectiveReason << "\".\n";
+        passed = false;
+    }
+
+    std::stringstream text;
+    text << problem;
+
+    if(text.str().find("convexity: nonconvex quadratic terms (only bilinear terms)") == std::string::npos)
+    {
+        std::cout << "  FAILED: the printed problem has no reasons:\n" << text.str() << '\n';
+        passed = false;
+    }
+
+    // Not found outside debug mode
+    auto [otherSolver, otherProblem] = createProblem(false);
+
+    for(auto& C : otherProblem->numericConstraints)
+    {
+        if(!C->properties.convexityReason.empty())
+        {
+            std::cout << "  FAILED: the constraint " << C->name << " has a reason outside debug mode.\n";
+            passed = false;
+        }
+    }
 
     return (passed);
 }
