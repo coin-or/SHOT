@@ -771,7 +771,7 @@ int main(int argc, char* argv[])
     {
         try
         {
-            reportPointEvaluation(env, pointFile, std::cout);
+            reportPointEvaluation(env, pointFile);
         }
         catch(const std::exception& e)
         {

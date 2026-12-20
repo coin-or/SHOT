@@ -12,8 +12,10 @@
 
 #include "../Environment.h"
 #include "../Model/Problem.h"
+#include "../Output.h"
 #include "../Settings.h"
 
+#include "spdlog/fmt/fmt.h"
 #include "tinyxml2.h"
 
 #include <algorithm>
@@ -266,38 +268,264 @@ PointEvaluation evaluatePoint(const ProblemPtr& problem, const VectorDouble& poi
     return evaluation;
 }
 
-void reportPointEvaluation(const EnvironmentPtr& env, const std::string& filename, std::ostream& stream)
+std::optional<VectorDouble> liftPointToReformulatedProblem(
+    const EnvironmentPtr& env, const VectorDouble& originalPoint, std::string& reason, VectorString& notes)
 {
+    if(!env->presolvedProblem || !env->reformulatedProblem || env->presolvedProblem->hasEliminatedVariables()
+        || env->presolvedProblem->allVariables.size() != originalPoint.size())
+    {
+        reason = "no forward mapping after presolve substitutions";
+        return (std::nullopt);
+    }
+
+    auto& reformulatedProblem = env->reformulatedProblem;
+
+    if(reformulatedProblem->allVariables.size() < originalPoint.size())
+    {
+        reason = "model variable counts differ";
+        return (std::nullopt);
+    }
+
+    for(size_t i = 0; i < originalPoint.size(); ++i)
+    {
+        auto& originalName = env->problem->allVariables[i]->name;
+
+        if(env->presolvedProblem->allVariables[i]->name != originalName
+            || reformulatedProblem->allVariables[i]->name != originalName)
+        {
+            reason = "model variable order differs";
+            return (std::nullopt);
+        }
+    }
+
+    // Keep unavailable coordinates marked so that a lift cannot silently use a later auxiliary value.
+    size_t numberOfOriginalVariables = originalPoint.size();
+    VectorDouble point = originalPoint;
+    point.resize(reformulatedProblem->allVariables.size(), std::numeric_limits<double>::quiet_NaN());
+
+    for(size_t i = numberOfOriginalVariables; i < point.size(); ++i)
+    {
+        auto V = std::dynamic_pointer_cast<AuxiliaryVariable>(reformulatedProblem->allVariables[i]);
+
+        if(!V)
+        {
+            reason = "no definition for " + reformulatedProblem->allVariables[i]->name;
+            return (std::nullopt);
+        }
+
+        try
+        {
+            auto type = V->properties.auxiliaryType;
+            bool isSelector = type == E_AuxiliaryVariableType::Complementarity
+                || type == E_AuxiliaryVariableType::AbsoluteValueSign;
+            double selectorValue
+                = isSelector && V->nonlinearExpression ? V->nonlinearExpression->calculate(point) : 1.0;
+            double value = V->calculate(point);
+
+            if(isSelector && selectorValue == 0.0)
+            {
+                value = V->upperBound < 1.0 ? 0.0 : 1.0;
+                notes.push_back(fmt::format("Auxiliary {}: chose {} at a selector tie.", V->name, value));
+            }
+
+            if(V == reformulatedProblem->auxiliaryObjectiveVariable
+                && !reformulatedProblem->objectiveFunction->properties.isMinimize)
+                value = -value;
+
+            if(!std::isfinite(value) || !std::isfinite(selectorValue))
+            {
+                reason = "non-finite value for " + V->name;
+                return (std::nullopt);
+            }
+
+            point[i] = value;
+        }
+        catch(const std::exception& e)
+        {
+            reason = "could not calculate " + V->name + ": " + e.what();
+            return (std::nullopt);
+        }
+    }
+
+    return (point);
+}
+
+namespace
+{
+    // A value with the shortest representation that reads back as the same value, and a missing bound as inf
+    std::string formatValue(double value)
+    {
+        if(value <= SHOT_DBL_MIN)
+            return ("-inf");
+
+        if(value >= SHOT_DBL_MAX)
+            return ("inf");
+
+        return (fmt::format("{}", value));
+    }
+
+    // A field that has a comma, a quote or a line break is quoted, with its quotes doubled
+    std::string escapeField(const std::string& field)
+    {
+        if(field.find_first_of(",\"\n\r") == std::string::npos)
+            return (field);
+
+        std::string escaped = "\"";
+
+        for(char c : field)
+        {
+            if(c == '"')
+                escaped += '"';
+
+            escaped += c;
+        }
+
+        return (escaped + "\"");
+    }
+} // namespace
+
+PointEvaluationFile::PointEvaluationFile(const EnvironmentPtr& env, const std::string& filename)
+{
+    if(!env->settings->getSetting<bool>("Output.Debug.Enable"))
+        return;
+
+    auto path = env->settings->getSetting<std::string>("Output.Debug.Path") + "/" + filename;
+    file.open(path, std::ios::out | std::ios::trunc);
+
+    if(!file)
+    {
+        env->output->outputWarning(" Could not write the point evaluation to " + path + ".");
+        return;
+    }
+
+    file << "problem,kind,name,value,lower,upper,violation\n";
+    file.flush();
+}
+
+void PointEvaluationFile::write(const std::string& problemName, const std::string& kind, const std::string& name,
+    const std::optional<double>& value, const std::optional<double>& lowerBound,
+    const std::optional<double>& upperBound, double violation)
+{
+    auto formatOptional = [](const std::optional<double>& number) { return (number ? formatValue(*number) : ""); };
+
+    file << problemName << ',' << kind << ',' << escapeField(name) << ',' << formatOptional(value) << ','
+         << formatOptional(lowerBound) << ',' << formatOptional(upperBound) << ',' << formatValue(violation) << '\n';
+}
+
+void PointEvaluationFile::addLine(const std::string& problemName, const std::string& kind, const std::string& name,
+    const std::optional<double>& value, const std::optional<double>& lowerBound,
+    const std::optional<double>& upperBound, double violation)
+{
+    if(!file.is_open())
+        return;
+
+    write(problemName, kind, name, value, lowerBound, upperBound, violation);
+    file.flush();
+}
+
+void PointEvaluationFile::addVariables(const std::string& problemName, const std::string& kind,
+    const ProblemPtr& problem, const VectorDouble& point, const std::vector<std::pair<double, double>>& variableBounds)
+{
+    if(!file.is_open())
+        return;
+
+    for(auto& V : problem->allVariables)
+    {
+        auto index = V->getIndex();
+        double value = point[index];
+        auto [lowerBound, upperBound]
+            = variableBounds.empty() ? std::make_pair(V->lowerBound, V->upperBound) : variableBounds[index];
+
+        write(problemName, kind, V->name, value, lowerBound, upperBound,
+            std::max({ lowerBound - value, value - upperBound, 0.0 }));
+    }
+
+    file.flush();
+}
+
+void PointEvaluationFile::addEvaluation(const std::string& problemName, const ProblemPtr& problem,
+    const VectorDouble& point, const PointEvaluation& evaluation,
+    const std::vector<std::pair<double, double>>& variableBounds)
+{
+    if(!file.is_open())
+        return;
+
+    write(problemName, "objective", "objective", evaluation.objectiveValue, std::nullopt, std::nullopt,
+        std::isfinite(evaluation.objectiveValue) ? 0.0 : std::numeric_limits<double>::infinity());
+
+    addVariables(problemName, "variable", problem, point, variableBounds);
+
+    for(auto& V : problem->allVariables)
+    {
+        auto type = V->properties.type;
+
+        if(type != E_VariableType::Binary && type != E_VariableType::Integer && type != E_VariableType::Semiinteger)
+            continue;
+
+        double value = point[V->getIndex()];
+        write(problemName, "integrality", V->name, value, std::nullopt, std::nullopt,
+            std::abs(value - std::round(value)));
+    }
+
+    for(auto& C : evaluation.constraintValues)
+    {
+        write(problemName, "constraint", C.constraint->name, C.functionValue, C.constraint->valueLHS,
+            C.constraint->valueRHS, C.error);
+    }
+
+    // The violations of the semicontinuous domains and the special ordered sets, which have no value
+    for(auto& V : evaluation.violations)
+    {
+        if(V.type != "lower bound" && V.type != "upper bound" && V.type != "integrality" && V.type != "constraint"
+            && V.type != "objective")
+        {
+            write(problemName, V.type, V.name, std::nullopt, std::nullopt, std::nullopt, V.amount);
+        }
+    }
+
+    file.flush();
+}
+
+void reportPointEvaluation(const EnvironmentPtr& env, const std::string& filename)
+{
+    auto& output = env->output;
     auto point = readPoint(env->problem, filename);
-    stream << "Point is complete and finite (" << point.size() << " variables).\n"
-           << std::setprecision(std::numeric_limits<double>::max_digits10);
+    output->outputInfo(fmt::format("Point is complete and finite ({} variables).", point.size()));
 
     double linearTolerance = env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint");
     double nonlinearTolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
     double integerTolerance = env->settings->getSetting<double>("Primal.Tolerance.Integer");
 
-    auto report = [&](const std::string& name, const ProblemPtr& problem, const VectorDouble& values,
-                      const std::vector<std::pair<double, double>>& variableBounds = { })
+    PointEvaluationFile file(env, "point_evaluation.csv");
+
+    // The value of each constraint is written at the debug level, since a large problem has many
+    auto report = [&](const std::string& name, const std::string& problemName, const ProblemPtr& problem,
+                      const VectorDouble& values, const std::vector<std::pair<double, double>>& variableBounds = { })
     {
         auto evaluation
             = evaluatePoint(problem, values, linearTolerance, nonlinearTolerance, integerTolerance, variableBounds);
-        stream << '\n' << name << "\nObjective value: " << evaluation.objectiveValue << '\n';
+        file.addEvaluation(problemName, problem, values, evaluation, variableBounds);
+        output->outputInfo("");
+        output->outputInfo(name);
+        output->outputInfo("Objective value: " + formatValue(evaluation.objectiveValue));
 
         for(auto& C : evaluation.constraintValues)
         {
-            stream << "  " << C.constraint->name << ": value " << C.functionValue << ", bounds ["
-                   << C.constraint->valueLHS << ", " << C.constraint->valueRHS << "], violation " << C.error << '\n';
+            output->outputDebug(fmt::format("  {}: value {}, bounds [{}, {}], violation {}", C.constraint->name,
+                formatValue(C.functionValue), formatValue(C.constraint->valueLHS), formatValue(C.constraint->valueRHS),
+                formatValue(C.error)));
         }
 
-        stream << "Violations above tolerance: " << evaluation.violations.size() << '\n';
+        output->outputInfo(fmt::format("Violations above tolerance: {}", evaluation.violations.size()));
 
         for(auto& V : evaluation.violations)
-            stream << "  " << V.type << " " << V.name << ": " << V.amount << '\n';
+            output->outputInfo(fmt::format("  {} {}: {}", V.type, V.name, formatValue(V.amount)));
     };
 
-    report("Original problem (input bounds)", env->problem, point, env->originalVariableBounds);
+    report("Original problem (input bounds)", "original", env->problem, point, env->originalVariableBounds);
 
-    stream << "\nCurrent bounds in the original problem\n";
+    output->outputInfo("");
+    output->outputInfo("Current bounds in the original problem");
     std::vector<std::pair<double, VariablePtr>> boundViolations;
 
     for(auto& V : env->problem->allVariables)
@@ -313,98 +541,42 @@ void reportPointEvaluation(const EnvironmentPtr& env, const std::string& filenam
         [](const auto& first, const auto& second) { return first.first > second.first; });
 
     for(auto& [violation, V] : boundViolations)
-        stream << "  " << V->name << ": value " << point[V->getIndex()] << ", bounds [" << V->lowerBound << ", "
-               << V->upperBound << "], violation " << violation << '\n';
+    {
+        output->outputInfo(
+            fmt::format("  {}: value {}, bounds [{}, {}], violation {}", V->name, formatValue(point[V->getIndex()]),
+                formatValue(V->lowerBound), formatValue(V->upperBound), formatValue(violation)));
+    }
 
     if(boundViolations.empty())
-        stream << "  No bound violations above tolerance.\n";
+        output->outputInfo("  No bound violations above tolerance.");
 
-    if(!env->presolvedProblem || !env->reformulatedProblem || env->presolvedProblem->hasEliminatedVariables()
-        || env->presolvedProblem->allVariables.size() != point.size())
+    file.addVariables("original", "current bounds", env->problem, point, { });
+
+    std::string reason;
+    VectorString notes;
+    auto liftedPoint = liftPointToReformulatedProblem(env, point, reason, notes);
+
+    for(auto& N : notes)
+        output->outputInfo("  " + N);
+
+    if(!liftedPoint)
     {
-        stream << "\nReformulated problem: inconclusive (no forward mapping after presolve substitutions).\n";
+        output->outputInfo("");
+        output->outputInfo("Reformulated problem: inconclusive (" + reason + ").");
+        file.addLine("reformulated", "inconclusive", reason, std::nullopt, std::nullopt, std::nullopt, 0.0);
         return;
-    }
-
-    auto& reformulatedProblem = env->reformulatedProblem;
-
-    if(reformulatedProblem->allVariables.size() < point.size())
-    {
-        stream << "\nReformulated problem: inconclusive (model variable counts differ).\n";
-        return;
-    }
-
-    for(size_t i = 0; i < point.size(); ++i)
-    {
-        auto& originalName = env->problem->allVariables[i]->name;
-
-        if(env->presolvedProblem->allVariables[i]->name != originalName
-            || reformulatedProblem->allVariables[i]->name != originalName)
-        {
-            stream << "\nReformulated problem: inconclusive (model variable order differs).\n";
-            return;
-        }
-    }
-
-    // Keep unavailable coordinates marked so that a lift cannot silently use a later auxiliary value.
-    size_t numberOfOriginalVariables = point.size();
-    point.resize(reformulatedProblem->allVariables.size(), std::numeric_limits<double>::quiet_NaN());
-
-    for(size_t i = numberOfOriginalVariables; i < point.size(); ++i)
-    {
-        auto V = std::dynamic_pointer_cast<AuxiliaryVariable>(reformulatedProblem->allVariables[i]);
-
-        if(!V)
-        {
-            stream << "\nReformulated problem: inconclusive (no definition for "
-                   << reformulatedProblem->allVariables[i]->name << ").\n";
-            return;
-        }
-
-        try
-        {
-            auto type = V->properties.auxiliaryType;
-            bool isSelector = type == E_AuxiliaryVariableType::Complementarity
-                || type == E_AuxiliaryVariableType::AbsoluteValueSign;
-            double selectorValue
-                = isSelector && V->nonlinearExpression ? V->nonlinearExpression->calculate(point) : 1.0;
-            double value = V->calculate(point);
-
-            if(isSelector && selectorValue == 0.0)
-            {
-                value = V->upperBound < 1.0 ? 0.0 : 1.0;
-                stream << "  Auxiliary " << V->name << ": chose " << value << " at a selector tie.\n";
-            }
-
-            if(V == reformulatedProblem->auxiliaryObjectiveVariable
-                && !reformulatedProblem->objectiveFunction->properties.isMinimize)
-                value = -value;
-
-            if(!std::isfinite(value) || !std::isfinite(selectorValue))
-            {
-                stream << "\nReformulated problem: inconclusive (non-finite value for " << V->name << ").\n";
-                return;
-            }
-
-            point[i] = value;
-        }
-        catch(const std::exception& e)
-        {
-            stream << "\nReformulated problem: inconclusive (could not calculate " << V->name << ": " << e.what()
-                   << ").\n";
-            return;
-        }
     }
 
     // Bounds that only hold for some optimal solutions reach the reformulated problem from the presolved problem
     if(env->presolvedProblem->hasNonGlobalBounds())
     {
-        stream << "\nNote: presolve applied dual reductions (Presolve.DualReductions), which keep only some optimal "
-                  "solutions. A feasible point can violate the reformulated problem because of them. Rerun with "
-                  "Presolve.DualReductions=0 to check feasibility only.\n";
+        output->outputInfo("");
+        output->outputInfo("Note: presolve applied dual reductions (Presolve.DualReductions), which keep only some "
+                           "optimal solutions. A feasible point can violate the reformulated problem because of them. "
+                           "Rerun with Presolve.DualReductions=0 to check feasibility only.");
     }
 
-    report("Reformulated problem (current bounds)", reformulatedProblem, point);
+    report("Reformulated problem (current bounds)", "reformulated", env->reformulatedProblem, *liftedPoint);
 }
 
 } // namespace SHOT

@@ -973,6 +973,13 @@ void Solver::initializeSettings()
 
     env->settings->createSetting("Output.Debug.Path", empty, "The folder where to save the debug information", false);
 
+    env->settings->createSetting("Output.Debug.ReferenceSolution", empty,
+        "A known solution of the problem, as variable names and values or an OSrL file, which is checked against the "
+        "bounds, the reformulated problem, the cuts, the dual bound and the result; none if empty");
+
+    env->settings->createSetting("Output.Debug.StopOnReferenceViolation", false,
+        "Stop with an error at the first stage that cuts off the reference solution");
+
     env->settings->createSetting(
         "Output.File.LogLevel", static_cast<int>(E_LogLevel::Info), "Log level for file output", enumLogLevel, 0);
     enumLogLevel.clear();
