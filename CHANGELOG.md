@@ -398,7 +398,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   stopping with an infeasible dual problem. Without a primal solution, the
   dual problem is not solved again with the same cutoff first. The number of
   these cut resets is in the solution statistics (`NumberOfCutResetsPerformed`
-  in the OSrL file).
+  in the OSrL file) ([#455]).
 - With CPLEX and Gurobi, an integer cut excludes a value at the lower bound of
   an integer variable also when that bound is not zero. Before, the cut did
   not exclude the value for a positive lower bound, and excluded other values
@@ -1119,6 +1119,7 @@ Changes since SHOT 1.1.
 [#451]: https://github.com/coin-or/SHOT/pull/451
 [#452]: https://github.com/coin-or/SHOT/pull/452
 [#453]: https://github.com/coin-or/SHOT/pull/453
+[#455]: https://github.com/coin-or/SHOT/pull/455
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
