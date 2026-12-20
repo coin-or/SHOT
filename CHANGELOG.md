@@ -114,7 +114,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `result` with the termination reason, gaps, tolerances and counts of the
   solution process, the `presolve` steps, the `reformulation` transformations
   and the `timers`. `scripts/compare_runs.py` compares two debug directories
-  and shows the first difference of solver behavior, leaving out the times.
+  and shows the first difference of solver behavior, leaving out the times
+  ([#463]).
 - Presolve reduces a copy of the original problem in rounds, up to
   `Presolve.MaxRounds`, while the problem given by the user keeps all its
   constraints and only gets the tightened bounds. After bound tightening, a
@@ -1157,6 +1158,7 @@ Changes since SHOT 1.1.
 [#458]: https://github.com/coin-or/SHOT/pull/458
 [#459]: https://github.com/coin-or/SHOT/pull/459
 [#461]: https://github.com/coin-or/SHOT/pull/461
+[#463]: https://github.com/coin-or/SHOT/pull/463
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
