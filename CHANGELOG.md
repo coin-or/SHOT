@@ -47,7 +47,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   each change of the primal bound, every `Output.SolveTrace.TimeFrequency`
   seconds and at the end, as the `solvetrace` option of other GAMS solvers.
   The bounds are written to full precision, as in the bound history file
-  ([#461]).
+  ([#461], [#468]).
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
@@ -1172,6 +1172,7 @@ Changes since SHOT 1.1.
 [#463]: https://github.com/coin-or/SHOT/pull/463
 [#464]: https://github.com/coin-or/SHOT/pull/464
 [#465]: https://github.com/coin-or/SHOT/pull/465
+[#468]: https://github.com/coin-or/SHOT/pull/468
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
