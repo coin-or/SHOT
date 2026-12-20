@@ -1950,8 +1950,11 @@ double Results::getAveragePrimalDualGap()
 {
     // The time is read once, since the integral and the time would otherwise be at different times while the solution
     // process runs
-    double integralTime = getPrimalDualIntegralTime();
+    return (getAveragePrimalDualGap(getPrimalDualIntegralTime()));
+}
 
+double Results::getAveragePrimalDualGap(double integralTime)
+{
     if(integralTime <= 0.0)
         return (boundHistory.getCurrentGap());
 

@@ -140,6 +140,9 @@ public:
     /// The primal-dual integral divided by the solution time so far, i.e., the average gap so far, in [0, 1]
     double getAveragePrimalDualGap() const;
 
+    /// The solution time the primal-dual integral so far is over, in seconds
+    double getPrimalDualIntegralTime() const;
+
     /// A copy of the statistics of the solution process
     SolutionStatistics getSolutionStatistics() const;
 
@@ -217,6 +220,7 @@ private:
     double absoluteGap;
     double primalDualIntegral = 0.0;
     double averagePrimalDualGap = 1.0;
+    double primalDualIntegralTime = 0.0;
     bool primalSolutionAvailable = false;
     bool terminationPending = false;
     bool finalizing = false;

@@ -124,8 +124,10 @@ invalidates it. The context's `getPreviousPrimalBound()`, `getPreviousDualBound(
 `getPreviousGlobalDualBound()` give the values before the update; the inherited bound getters give the values after it.
 `isPrimalBoundChanged()`, `isDualBoundChanged()` and `isGlobalDualBoundChanged()` identify the changed values. One
 primal update can also cap a dual bound, and that produces one callback with both changes. Unchanged or rejected
-updates and bound initialization during `setProblem()` produce no event. Backend MIP bound changes are reported when
-SHOT receives and records them. A missing previous bound is infinite, as in
+updates and bound initialization during `setProblem()` produce no event. The bound history of
+`Solver::getBoundHistory()` also has the bounds from before the first iteration, starting with the missing bounds of
+`setProblem()`, so it has more entries than there are `BoundsUpdated` callbacks. Backend MIP bound changes are reported
+when SHOT receives and records them. A missing previous bound is infinite, as in
 the common context getters. The callback runs before `NewPrimalSolution` for an improving primal solution. It is a
 notification: only the common `terminate()` action is available.
 
@@ -201,9 +203,9 @@ All contexts derive from `CallbackContext`, which has:
 - `getDualBound()`: the current dual bound, which the termination criteria use
 - `getGlobalDualBound()`: the dual bound valid for the whole problem
 - `getPrimalBound()`, `getRelativeGap()`, `getAbsoluteGap()` (the gaps use the current dual bound)
-- `getPrimalDualIntegral()`, `getAveragePrimalDualGap()`: the integral of the gap between the primal and the global
-  dual bound over the solution time so far, and that integral divided by the time (see
-  [the solution report](UnderstandingOutput.md#reading-the-solution-report))
+- `getPrimalDualIntegral()`, `getAveragePrimalDualGap()`, `getPrimalDualIntegralTime()`: the integral of the gap
+  between the primal and the global dual bound over the solution time so far, that integral divided by the time, and
+  the time (see [the solution report](UnderstandingOutput.md#reading-the-solution-report))
 - `getSolutionStatistics()`: a copy of the statistics
 - `getOriginalProblem()`, `getPresolvedProblem()`, `getReformulatedProblem()`: the presolved problem is the one that is
   reformulated, and empty (`None` in Python) when presolve is skipped since a reformulated problem is given. It is a

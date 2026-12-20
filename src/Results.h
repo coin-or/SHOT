@@ -96,6 +96,10 @@ public:
     // The primal-dual integral divided by the time it is over, i.e., the average of the primal-dual gap function
     double getAveragePrimalDualGap();
 
+    // The average of the primal-dual gap function up to the given time, e.g., one read once from
+    // getPrimalDualIntegralTime(), so that it agrees with the integral up to the same time
+    double getAveragePrimalDualGap(double integralTime);
+
     // The bound history as CSV, with a row for each change and a last row at the time the integral is over. A missing
     // bound is inf or -inf, with the sign of a bound that excludes nothing. The gap is the one from the time of the row
     // on, and the integral the one up to it.

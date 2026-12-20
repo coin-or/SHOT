@@ -95,9 +95,11 @@ CallbackContext::CallbackContext(EnvironmentPtr envPtr, E_CallbackLocation locat
     if(env->results->getNumberOfIterations() > 0)
         iterationNumber = env->results->getCurrentIteration()->iterationNumber;
 
-    // Before the elapsed time, so that the integral, which is up to the solution time, is not over a later time
-    primalDualIntegral = env->results->getPrimalDualIntegral();
-    averagePrimalDualGap = env->results->getAveragePrimalDualGap();
+    // Before the elapsed time, so that the integral, which is up to the solution time, is not over a later time. The
+    // time is read once, so that the integral and the average gap are over the same time.
+    primalDualIntegralTime = env->results->getPrimalDualIntegralTime();
+    primalDualIntegral = env->results->boundHistory.getPrimalDualIntegral(primalDualIntegralTime);
+    averagePrimalDualGap = env->results->getAveragePrimalDualGap(primalDualIntegralTime);
 
     elapsedTime = env->timing->getElapsedTime("Total");
 
@@ -182,6 +184,12 @@ double CallbackContext::getAveragePrimalDualGap() const
 {
     checkValid();
     return (averagePrimalDualGap);
+}
+
+double CallbackContext::getPrimalDualIntegralTime() const
+{
+    checkValid();
+    return (primalDualIntegralTime);
 }
 
 double CallbackContext::getPrimalBound() const
