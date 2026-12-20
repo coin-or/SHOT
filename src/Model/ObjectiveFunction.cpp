@@ -9,6 +9,7 @@
 */
 
 #include "ObjectiveFunction.h"
+#include "ConvexityReason.h"
 
 #include "../Environment.h"
 #include "Problem.h"
@@ -427,6 +428,28 @@ void QuadraticObjectiveFunction::updateProperties()
     // Not detected, also not for the other terms of a nonlinear objective function
     if(properties.userFunctionConvexity != E_Convexity::NotSet)
         properties.convexity = properties.userFunctionConvexity;
+
+    // Not the one of a nonlinear objective function, which updates its reason when its other terms have been added
+    QuadraticObjectiveFunction::updateConvexityReason();
+}
+
+void QuadraticObjectiveFunction::updateConvexityReason()
+{
+    properties.convexityReason.clear();
+
+    if(!isConvexityReasonNeeded(ownerProblem))
+        return;
+
+    FunctionConvexityReason reason(ownerProblem);
+    reason.addQuadraticTerms(quadraticTerms);
+    setConvexityReason(reason);
+}
+
+void QuadraticObjectiveFunction::setConvexityReason(const FunctionConvexityReason& functionReason)
+{
+    properties.convexityReason = properties.userFunctionConvexity != E_Convexity::NotSet
+        ? "specified by the user"
+        : functionReason.get(properties.convexity);
 }
 
 void QuadraticObjectiveFunction::takeOwnership(const ProblemPtr& owner)
@@ -689,7 +712,22 @@ void NonlinearObjectiveFunction::updateProperties()
         properties.hasSignomialTerms = false;
     }
 
+    updateConvexityReason();
+
     variablesInNonlinearExpression.sortByIndex();
+}
+
+void NonlinearObjectiveFunction::updateConvexityReason()
+{
+    properties.convexityReason.clear();
+
+    if(!isConvexityReasonNeeded(ownerProblem))
+        return;
+
+    FunctionConvexityReason reason(ownerProblem);
+    reason.addQuadraticTerms(quadraticTerms);
+    reason.addNonlinearParts(monomialTerms, signomialTerms, nonlinearExpression);
+    setConvexityReason(reason);
 }
 
 void NonlinearObjectiveFunction::takeOwnership(const ProblemPtr& owner)

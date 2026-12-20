@@ -979,6 +979,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/ProblemEdits.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.h
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/ConvexityReason.h
+    ${PROJECT_SOURCE_DIR}/src/Model/ConvexityReason.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.h
     ${PROJECT_SOURCE_DIR}/src/Model/ObjectiveFunction.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/Terms.h
