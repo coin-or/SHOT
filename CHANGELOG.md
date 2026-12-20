@@ -58,7 +58,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ([#461], [#468]).
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
-  to see which part of SHOT improved the primal bound ([#448]).
+  to see which part of SHOT improved the primal bound ([#448]). The swap at
+  the end to an earlier solution that fulfils the constraints more accurately
+  has the source `AccurateIncumbent` instead of that of the solution.
 - `getPrimalDualIntegralTime()` of `Solver`, in C++ and SHOTpy, gives the
   solution time that the primal-dual integral is over, e.g., to plot the gap
   until the end of the solve ([#451]).

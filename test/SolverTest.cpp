@@ -4044,6 +4044,23 @@ bool TestAccuratePrimalSolution()
             passed = false;
         }
 
+        // The bound history gives the swap as the source of the change, and the solution keeps its own source
+        auto history = solver->getBoundHistory();
+        auto swapSource = E_PrimalSolutionSource::AccurateIncumbent;
+        bool isSwapRecorded
+            = !history.empty() && history.back().primalSource == swapSource && history.back().primalBound == expected;
+
+        if(isSwapRecorded != (accurateValue == 1.0)
+            || (accurateValue == 1.0
+                && env->results->primalSolutions.front().sourceType != E_PrimalSolutionSource::NLPFixedIntegers))
+        {
+            std::cout << fmt::format(
+                "  With the feasible point ({0}, {0}), the swap is {1}recorded in the bound history, or the solution "
+                "lost its source\n",
+                accurateValue, isSwapRecorded ? "" : "not ");
+            passed = false;
+        }
+
         auto& pool = env->results->primalSolutions;
 
         if(pool.size() != 2
