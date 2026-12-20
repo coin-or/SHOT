@@ -42,6 +42,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The bound history gives the source of the solution at each change of the
   primal bound (`primalSource` in `getBoundHistory()` and `bounds.csv`), e.g.,
   to see which part of SHOT improved the primal bound ([#448]).
+- `getPrimalDualIntegralTime()` of `Solver`, in C++ and SHOTpy, gives the
+  solution time that the primal-dual integral is over, e.g., to plot the gap
+  until the end of the solve ([#451]).
 - `--evaluate-point=<file>` reports objective values and violations for a named
   text or OSrL point in the original and reformulated models ([#432]).
 - Debug runs write flushed phase markers to `phases.log`.
@@ -1091,6 +1094,7 @@ Changes since SHOT 1.1.
 [#447]: https://github.com/coin-or/SHOT/pull/447
 [#448]: https://github.com/coin-or/SHOT/pull/448
 [#450]: https://github.com/coin-or/SHOT/pull/450
+[#451]: https://github.com/coin-or/SHOT/pull/451
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
