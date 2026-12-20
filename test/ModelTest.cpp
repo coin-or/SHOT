@@ -21,6 +21,7 @@
 #include "../src/Model/QuadraticTermsMatrixData.h"
 #include "../src/Model/Constraints.h"
 #include "../src/Model/NonlinearExpressions.h"
+#include "../src/Model/OSiLWriter.h"
 #include "../src/Model/Problem.h"
 #include "../src/Presolve/FeasibilityBasedBoundTightening.h"
 #include "../src/Model/Simplifications.h"
@@ -40,6 +41,9 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <map>
+#include <numeric>
 #include <random>
 #include <set>
 #include <sstream>
@@ -112,6 +116,7 @@ bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
 bool ModelTestPointEvaluationSOSWeights();
 bool ModelTestBoundTighteningMinimumImprovement();
+bool ModelTestOSiLWriter();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -558,6 +563,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 93:
         passed = ModelTestBoundTighteningMinimumImprovement();
+        break;
+    case 94:
+        passed = ModelTestOSiLWriter();
         break;
     default:
         passed = false;
@@ -15957,4 +15965,364 @@ bool ModelTestBoundTighteningMinimumImprovement()
     check("minimum 5% with an unbounded variable", 0.05, false, true, maxPasses);
 
     return passed;
+}
+
+// The problem read back from the OSiL document has the same variables, constraints and special ordered sets, and the
+// same values of the objective function and the constraints at points within the bounds
+static bool CompareOSiLRoundTrip(const ProblemPtr& problem, const std::string& directory, const std::string& name)
+{
+    std::string contents;
+
+    try
+    {
+        contents = getProblemAsOSiL(problem);
+    }
+    catch(const std::exception& e)
+    {
+        std::cout << "  FAILED (" << name << "): the problem is not written, since " << e.what() << ".\n";
+        return (false);
+    }
+
+    auto filename = directory + "/" + name + ".osil";
+
+    if(!Utilities::writeStringToFile(filename, contents))
+    {
+        std::cout << "  FAILED (" << name << "): could not write " << filename << ".\n";
+        return (false);
+    }
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    auto readProblem = std::make_shared<Problem>(env);
+
+    if(ModelingSystemOSiL(env).createProblem(readProblem, filename) != E_ProblemCreationStatus::NormalCompletion)
+    {
+        std::cout << "  FAILED (" << name << "): could not read " << filename << ".\n";
+        return (false);
+    }
+
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED (" << name << "): " << message << ".\n";
+        passed = false;
+    };
+
+    if(readProblem->allVariables.size() != problem->allVariables.size())
+    {
+        fail(fmt::format("{} variables instead of {}", readProblem->allVariables.size(), problem->allVariables.size()));
+        return (false);
+    }
+
+    for(size_t i = 0; i < problem->allVariables.size(); i++)
+    {
+        auto& V = problem->allVariables[i];
+        auto& R = readProblem->allVariables[i];
+
+        bool isSemi
+            = V->properties.type == E_VariableType::Semicontinuous || V->properties.type == E_VariableType::Semiinteger;
+
+        // A semicontinuous variable without a semibound is a continuous variable, and the semibound only matters for
+        // these variables
+        bool isSemiBoundMissing = isSemi && (std::isnan(V->semiBound) || V->semiBound == 0.0);
+        bool isSameSemiBound = !isSemi || isSemiBoundMissing || V->semiBound == R->semiBound;
+
+        // The reader limits a missing bound of a continuous variable to 1e50
+        auto isSameBound = [](double bound, double readBound)
+        {
+            return (bound == readBound
+                || (std::abs(bound) >= 1e50 && std::abs(readBound) >= 1e50 && bound * readBound > 0));
+        };
+
+        if(R->name != V->name || (R->properties.type != V->properties.type && !isSemiBoundMissing)
+            || !isSameBound(V->lowerBound, R->lowerBound) || !isSameBound(V->upperBound, R->upperBound)
+            || !isSameSemiBound)
+        {
+            fail(fmt::format("the variable {} is read back as {} of type {} in [{}, {}] with the semibound {}, instead "
+                             "of type {} in [{}, {}] with the semibound {}",
+                V->name, R->name, static_cast<int>(R->properties.type), R->lowerBound, R->upperBound, R->semiBound,
+                static_cast<int>(V->properties.type), V->lowerBound, V->upperBound, V->semiBound));
+        }
+    }
+
+    std::map<std::string, NumericConstraintPtr> readConstraints;
+
+    for(auto& C : readProblem->numericConstraints)
+        readConstraints[C->name] = C;
+
+    if(readProblem->numericConstraints.size() != problem->numericConstraints.size())
+    {
+        fail(fmt::format("{} constraints instead of {}", readProblem->numericConstraints.size(),
+            problem->numericConstraints.size()));
+    }
+
+    if(readProblem->objectiveFunction->direction != problem->objectiveFunction->direction)
+        fail("the objective function has another direction");
+
+    if(readProblem->specialOrderedSets.size() != problem->specialOrderedSets.size())
+    {
+        fail(fmt::format("{} special ordered sets instead of {}", readProblem->specialOrderedSets.size(),
+            problem->specialOrderedSets.size()));
+    }
+    else
+    {
+        for(size_t i = 0; i < problem->specialOrderedSets.size(); i++)
+        {
+            auto& S = problem->specialOrderedSets[i];
+            auto& R = readProblem->specialOrderedSets[i];
+
+            // Written in the order of the weights
+            auto variables = S->variables;
+
+            if(S->weights.size() == S->variables.size())
+            {
+                std::vector<size_t> order(S->variables.size());
+                std::iota(order.begin(), order.end(), 0);
+                std::stable_sort(order.begin(), order.end(),
+                    [&S](size_t first, size_t second) { return (S->weights[first] < S->weights[second]); });
+
+                for(size_t j = 0; j < order.size(); j++)
+                    variables[j] = S->variables[order[j]];
+            }
+
+            bool isSame = R->type == S->type && R->variables.size() == variables.size();
+
+            for(size_t j = 0; isSame && j < variables.size(); j++)
+                isSame = R->variables[j]->getIndex() == variables[j]->getIndex();
+
+            if(!isSame)
+                fail(fmt::format("the special ordered set {} is read back differently", i));
+        }
+    }
+
+    auto isSameValue = [](double first, double second)
+    {
+        if(std::isnan(first) || std::isnan(second))
+            return (std::isnan(first) && std::isnan(second));
+
+        if(std::isinf(first) || std::isinf(second))
+            return (first == second);
+
+        return (std::abs(first - second) <= 1e-9 * std::max(1.0, std::abs(first)));
+    };
+
+    std::mt19937 generator(1);
+
+    for(int k = 0; k < 5; k++)
+    {
+        VectorDouble point;
+
+        for(auto& V : problem->allVariables)
+        {
+            double lowerBound = std::max(V->lowerBound, -10.0);
+            double upperBound = std::min(V->upperBound, 10.0);
+
+            if(lowerBound > upperBound)
+                lowerBound = upperBound = (V->lowerBound > 10.0 ? V->lowerBound : V->upperBound);
+
+            double value = std::uniform_real_distribution<double>(lowerBound, upperBound)(generator);
+
+            if(V->properties.type != E_VariableType::Real && V->properties.type != E_VariableType::Semicontinuous)
+                value = std::clamp(std::round(value), V->lowerBound, V->upperBound);
+
+            point.push_back(value);
+        }
+
+        double objectiveValue = problem->objectiveFunction->calculateValue(point);
+        double readObjectiveValue = readProblem->objectiveFunction->calculateValue(point);
+
+        if(!isSameValue(objectiveValue, readObjectiveValue))
+            fail(fmt::format(
+                "the objective value at point {} is {} instead of {}", k, readObjectiveValue, objectiveValue));
+
+        for(auto& C : problem->numericConstraints)
+        {
+            auto readConstraint = readConstraints.find(C->name);
+
+            if(readConstraint == readConstraints.end())
+            {
+                if(k == 0)
+                    fail(fmt::format("the constraint {} is missing", C->name));
+
+                continue;
+            }
+
+            // The constant is moved to the bounds
+            auto value = C->calculateNumericValue(point);
+            auto readValue = readConstraint->second->calculateNumericValue(point);
+
+            if(!isSameValue(value.normalizedLHSValue, readValue.normalizedLHSValue)
+                || !isSameValue(value.normalizedRHSValue, readValue.normalizedRHSValue))
+            {
+                fail(fmt::format("the constraint {} at point {} is {} - {} instead of {} - {}", C->name, k,
+                    readValue.functionValue, readConstraint->second->valueRHS, value.functionValue, C->valueRHS));
+            }
+        }
+    }
+
+    return (passed);
+}
+
+bool ModelTestOSiLWriter()
+{
+    bool passed = true;
+
+    auto temporaryDirectory = Utilities::createTemporaryDirectory("SHOT_osil_writer_");
+
+    if(temporaryDirectory == "")
+    {
+        std::cout << "  FAILED: could not create a temporary directory.\n";
+        return (false);
+    }
+
+    // A problem with every kind of term and expression, with two terms of each kind that share variables
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        auto problem = std::make_shared<Problem>(env);
+        problem->name = "all_terms";
+
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.5, 4.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, SHOT_DBL_MIN, 3.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, -2.0, SHOT_DBL_MAX);
+        auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto i = std::make_shared<Variable>("i", E_VariableType::Integer, -5.0, 5.0);
+        auto s1 = std::make_shared<Variable>("s1", E_VariableType::Semicontinuous, 0.0, 8.0, 2.0);
+        auto s2 = std::make_shared<Variable>("s2", E_VariableType::Semicontinuous, -6.0, 0.0, -1.5);
+        auto s3 = std::make_shared<Variable>("s3", E_VariableType::Semiinteger, 0.0, 9.0, 3.0);
+        auto w1 = std::make_shared<Variable>("w1", E_VariableType::Real, 0.0, 1.0);
+        auto w2 = std::make_shared<Variable>("w2", E_VariableType::Real, 0.0, 1.0);
+        auto w3 = std::make_shared<Variable>("w3", E_VariableType::Real, 0.0, 1.0);
+
+        for(auto& V : { x, y, z, b, i, s1, s2, s3, w1, w2, w3 })
+            problem->add(V);
+
+        auto ex = [](const VariablePtr& variable) { return (std::make_shared<ExpressionVariable>(variable)); };
+        auto number = [](double value) { return (std::make_shared<ExpressionConstant>(value)); };
+
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->constant = 1.25;
+        objective->add(std::make_shared<LinearTerm>(2.0, x));
+        objective->add(std::make_shared<LinearTerm>(-1.0 / 3.0, b));
+        objective->add(std::make_shared<QuadraticTerm>(0.5, x, y));
+        objective->add(std::make_shared<QuadraticTerm>(-1.5, y, y));
+        objective->add(std::make_shared<MonomialTerm>(0.7, Variables { x, y, z }));
+        objective->add(std::make_shared<MonomialTerm>(-0.3, Variables { x, z, i }));
+        objective->add(std::make_shared<SignomialTerm>(1.1,
+            SignomialElements {
+                std::make_shared<SignomialElement>(x, 0.5), std::make_shared<SignomialElement>(s1, 1.5) }));
+        objective->add(std::make_shared<SignomialTerm>(-0.9,
+            SignomialElements {
+                std::make_shared<SignomialElement>(x, -1.5), std::make_shared<SignomialElement>(s1, 2.5) }));
+        objective->add(std::make_shared<ExpressionSum>(
+            NonlinearExpressions { std::make_shared<ExpressionSin>(ex(y)), std::make_shared<ExpressionCos>(ex(y)),
+                std::make_shared<ExpressionErrorFunction>(ex(z)), std::make_shared<ExpressionSignPower>(ex(z), 3.0) }));
+        problem->add(objective);
+
+        auto linear = std::make_shared<LinearConstraint>("linear", -4.0, 7.5);
+        linear->add(std::make_shared<LinearTerm>(1.0, x));
+        linear->add(std::make_shared<LinearTerm>(-2.5, s2));
+        linear->add(std::make_shared<LinearTerm>(3.0, s3));
+        linear->constant = 0.75;
+        problem->add(linear);
+
+        auto quadratic = std::make_shared<QuadraticConstraint>("quadratic", SHOT_DBL_MIN, 10.0);
+        quadratic->add(std::make_shared<LinearTerm>(1.0, i));
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        quadratic->add(std::make_shared<QuadraticTerm>(2.0, x, i));
+        quadratic->constant = -1.0;
+        problem->add(quadratic);
+
+        auto nonlinear = std::make_shared<NonlinearConstraint>("nonlinear", -100.0, SHOT_DBL_MAX);
+        nonlinear->add(std::make_shared<LinearTerm>(1.0, z));
+        nonlinear->add(std::make_shared<QuadraticTerm>(-1.0, z, x));
+        nonlinear->add(std::make_shared<MonomialTerm>(2.0, Variables { x, y }));
+        nonlinear->add(std::make_shared<MonomialTerm>(-1.0, Variables { x, y, b }));
+        nonlinear->add(std::make_shared<ExpressionSum>(NonlinearExpressions { std::make_shared<ExpressionInvert>(ex(x)),
+            std::make_shared<ExpressionSquareRoot>(ex(x)), std::make_shared<ExpressionLog>(ex(x)),
+            std::make_shared<ExpressionExp>(ex(y)), std::make_shared<ExpressionSquare>(ex(z)),
+            std::make_shared<ExpressionTan>(ex(w1)), std::make_shared<ExpressionArcSin>(ex(w1)),
+            std::make_shared<ExpressionArcCos>(ex(w2)), std::make_shared<ExpressionArcTan>(ex(y)),
+            std::make_shared<ExpressionAbs>(ex(y)), std::make_shared<ExpressionSinh>(ex(w2)),
+            std::make_shared<ExpressionCosh>(ex(w3)), std::make_shared<ExpressionTanh>(ex(z)),
+            std::make_shared<ExpressionNegate>(ex(i)), std::make_shared<ExpressionDivide>(ex(y), ex(x)),
+            std::make_shared<ExpressionPower>(ex(x), number(2.5)), std::make_shared<ExpressionPower>(ex(x), ex(w1)),
+            std::make_shared<ExpressionProduct>(NonlinearExpressions { number(-0.1), ex(x), ex(y), ex(z) }) }));
+        nonlinear->constant = 3.0;
+        problem->add(nonlinear);
+
+        problem->add(std::make_shared<SpecialOrderedSet>(
+            E_SOSType::One, Variables { w1, w2, w3 }, VectorDouble { 3.0, 1.0, 2.0 }));
+        problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::Two, Variables { w3, w2, w1 }));
+
+        problem->finalize();
+
+        if(!CompareOSiLRoundTrip(problem, temporaryDirectory, problem->name))
+            passed = false;
+
+        // A coefficient that is not finite gives an error that names it, rather than a different problem
+        linear->linearTerms[0]->coefficient = std::numeric_limits<double>::infinity();
+
+        try
+        {
+            getProblemAsOSiL(problem);
+            std::cout << "  FAILED: a coefficient that is not finite is written.\n";
+            passed = false;
+        }
+        catch(const std::exception& e)
+        {
+            if(std::string(e.what()).find("the constraint linear") == std::string::npos)
+            {
+                std::cout << "  FAILED: the error \"" << e.what() << "\" does not name the constraint.\n";
+                passed = false;
+            }
+        }
+    }
+
+    // The problems read from files, before and after the reformulation
+    std::vector<std::string> problemFiles = { "data/tls2.osil", "data/synthes1.osil", "data/errorf_signpower.osil",
+        "data/hyperbolic.osil", "data/meanvarxsc.osil", "data/minmax.osil", "data/ex1252a.osil",
+        "data/constant_nvs03_max.osil", "data/windfac.osil" };
+
+    for(auto& file : problemFiles)
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto name = fs::filesystem::path(file).stem().string();
+        auto debugDirectory = temporaryDirectory + "/" + name;
+        fs::filesystem::create_directory(debugDirectory);
+        solver->updateSetting("Output.Debug.Enable", true);
+        solver->updateSetting("Output.Debug.Path", debugDirectory);
+
+        if(!solver->setProblem(file))
+        {
+            std::cout << "  FAILED: could not read " << file << ".\n";
+            passed = false;
+            continue;
+        }
+
+        if(!CompareOSiLRoundTrip(env->problem, temporaryDirectory, name + "_original"))
+            passed = false;
+
+        if(!CompareOSiLRoundTrip(env->reformulatedProblem, temporaryDirectory, name + "_reformulated"))
+            passed = false;
+
+        // Written in debug mode after the presolve of each problem
+        for(auto& debugFile : { "presolvedproblem.osil", "reformulatedproblem.osil" })
+        {
+            if(!fs::filesystem::exists(debugDirectory + "/" + debugFile))
+            {
+                std::cout << "  FAILED (" << name << "): " << debugFile << " is not written.\n";
+                passed = false;
+            }
+        }
+    }
+
+    std::error_code errorCode;
+    fs::filesystem::remove_all(temporaryDirectory, errorCode);
+
+    return (passed);
 }
