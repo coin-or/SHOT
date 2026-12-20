@@ -6380,6 +6380,11 @@ bool TestPrimalDualIntegral()
             "the history of a new problem has bounds from the earlier solution time");
     }
 
+    // The problem is solved again from the start, with the history of the new solution
+    expect(solver->solveProblem(), "tls2.osil cannot be solved again");
+    checkHistory(env, "tls2 solved again");
+    expect(env->results->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal, "tls2 is not solved again");
+
     // Without a primal solution the gap is 1 throughout, so the integral is the solution time
     auto infeasibleSolver = createTestSolver();
     auto infeasibleEnv = infeasibleSolver->getEnvironment();
@@ -6509,8 +6514,7 @@ bool TestRunRecordOfSeveralRuns()
     }
 
     // A solved run has its bounds and the primal-dual integral up to its end. A run that has only set the problem has
-    // the integral so far, and no changes of the primal bound from a solution of its own; the solver keeps the primal
-    // bound of the earlier problem, so that is not checked.
+    // the integral so far, and no primal bound yet, also when an earlier problem of the solver had one.
     if(runs.size() == 4)
     {
         auto& bounds = runs[0]["bounds"];
@@ -6529,7 +6533,8 @@ bool TestRunRecordOfSeveralRuns()
 
         auto& setBounds = runs[3]["bounds"];
 
-        if(!setBounds["primal_changes_by_source"].empty()
+        if(!setBounds["primal"].is_null() || !setBounds["first_primal_time"].is_null()
+            || !setBounds["primal_changes_by_source"].empty()
             || setBounds.value("primal_dual_integral", -1.0) > setBounds.value("integral_time", -1.0) + 1e-9
             || setBounds.value("primal_dual_integral", -1.0) < 0.0)
         {
@@ -7922,6 +7927,98 @@ bool TestCutResetAfterFailedRepair()
     return (passed);
 }
 
+// Problems solved one after the other on one solver are each solved from the start: the primal solutions, bounds,
+// iterations and the bound history of an earlier problem are not kept when a new problem is set
+bool TestSolvingSeveralProblems()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+    auto env = solver->getEnvironment();
+
+    // A new problem has no primal solution, no bounds and no iterations before it is solved
+    auto checkNewProblem = [&](const std::string& name)
+    {
+        expect(!env->results->hasPrimalSolution() && !solver->hasPrimalSolution(),
+            "the primal solutions of an earlier problem are kept for " + name);
+        expect(std::abs(env->results->getPrimalBound()) == SHOT_DBL_MAX,
+            fmt::format("{} has the primal bound {} of an earlier problem", name, env->results->getPrimalBound()));
+        expect(std::abs(env->results->getGlobalDualBound()) == SHOT_DBL_MAX,
+            fmt::format(
+                "{} has the global dual bound {} of an earlier problem", name, env->results->getGlobalDualBound()));
+        expect(env->results->getNumberOfIterations() == 0, "the iterations of an earlier problem are kept for " + name);
+
+        bool hasEarlierPrimal
+            = std::any_of(env->results->boundHistory.getEvents().begin(), env->results->boundHistory.getEvents().end(),
+                [](const BoundHistoryEvent& event) { return (std::abs(event.primalBound) < SHOT_DBL_MAX); });
+        expect(!hasEarlierPrimal, "the bound history of " + name + " has the primal bound of an earlier problem");
+    };
+
+    auto checkSolved = [&](const std::string& name, double optimum)
+    {
+        expect(solver->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal, name + " is not solved");
+        expect(std::abs(solver->getPrimalBound() - optimum) <= 1e-3 * std::max(1.0, std::abs(optimum)),
+            fmt::format("the primal bound {} of {} is not its optimum {}", solver->getPrimalBound(), name, optimum));
+        expect(std::abs(solver->getGlobalDualBound() - optimum) <= 1e-3 * std::max(1.0, std::abs(optimum)),
+            fmt::format("the dual bound {} of {} is not its optimum {}", solver->getGlobalDualBound(), name, optimum));
+    };
+
+    // A problem from a file, a problem given as an object and the first problem again, the last to see that a second
+    // solve of the same problem ends
+    if(!solver->setProblem("data/synthes1.osil") || !solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve synthes1.osil." << std::endl;
+        return (false);
+    }
+
+    checkSolved("synthes1", 6.0097589);
+
+    if(!solver->setProblem(MakeEx1223bProblem(env)))
+    {
+        std::cout << "  FAILED: could not set ex1223b after synthes1." << std::endl;
+        return (false);
+    }
+
+    checkNewProblem("ex1223b");
+
+    if(!solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve ex1223b after synthes1." << std::endl;
+        return (false);
+    }
+
+    checkSolved("ex1223b", 4.5795824);
+
+    if(!solver->setProblem("data/synthes1.osil"))
+    {
+        std::cout << "  FAILED: could not set synthes1.osil again." << std::endl;
+        return (false);
+    }
+
+    checkNewProblem("synthes1 set again");
+
+    if(!solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve synthes1.osil again." << std::endl;
+        return (false);
+    }
+
+    checkSolved("synthes1 solved again", 6.0097589);
+
+    return passed;
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -8312,6 +8409,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for removing the cuts of nonconvex constraints after a failed repair" << std::endl;
         passed = TestCutResetAfterFailedRepair();
         std::cout << "Finished test for removing the cuts of nonconvex constraints after a failed repair." << std::endl;
+        break;
+    case 78:
+        std::cout << "Starting test for solving several problems on one solver" << std::endl;
+        passed = TestSolvingSeveralProblems();
+        std::cout << "Finished test for solving several problems on one solver." << std::endl;
         break;
     default:
         passed = false;
