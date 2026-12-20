@@ -2027,11 +2027,13 @@ std::string Results::getSolveTrace(const std::string& fileName, double timeFrequ
 
     int lineNumber = 1;
 
+    // The bounds are written with the shortest text that gives the same value, as in bounds.csv, so that a change of
+    // the primal bound in the last digits does not give an incumbent line with the same value as the one before it
     auto addLine = [&](char seriesID, long long nodes, double lineTime, double primalBound, double dualBound)
     {
         trace += fmt::format("{}, {}, {}, {:g}, {}, {}\n", lineNumber, seriesID, nodes, lineTime,
-            isMissing(primalBound) ? "na" : fmt::format("{:.10g}", primalBound),
-            isMissing(dualBound) ? "na" : fmt::format("{:.10g}", dualBound));
+            isMissing(primalBound) ? "na" : fmt::format("{}", primalBound),
+            isMissing(dualBound) ? "na" : fmt::format("{}", dualBound));
         lineNumber++;
     };
 
