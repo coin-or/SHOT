@@ -304,6 +304,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- The bundled HiGHS is updated to 1.16.1, which fixes MIP presolve and
+  solver bugs that could give a wrong infeasible or a suboptimal optimal result.
+  Its MIP solver no longer uses the cutoff, which SHOT gives as
+  `objective_bound`; its LP solver still does.
 - Feasibility-based bound tightening stops after a pass that improves no bound
   of a continuous variable by more than 0.1% of its domain
   (`Presolve.FeasibilityBased.MinImprovement.Relative`), instead of tightening

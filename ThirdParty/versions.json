@@ -19,10 +19,10 @@
       "patches": []
     },
     "HiGHS": {
-      "version": "1.16.0",
+      "version": "1.16.1",
       "source": "https://github.com/ERGO-Code/HiGHS",
       "kind": "submodule",
-      "commit": "f3f113d230429a8c0014b12ab0dd1a3847e58c55",
+      "commit": "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da",
       "license": "MIT",
       "patches": []
     },
