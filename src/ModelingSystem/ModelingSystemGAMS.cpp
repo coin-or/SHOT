@@ -255,8 +255,8 @@ E_ProblemCreationStatus ModelingSystemGAMS::createProblem(
     // Reading the model, which for a problem file includes compiling it and checking the license in GAMS, is part of
     // the problem initialization as in the other modeling systems, but timed separately as well since it is mostly
     // spent in GAMS and can take a large part of the time limit
-    env->timing->startTimer("ProblemInitialization");
-    env->timing->startTimer("ProblemInitializationGAMS");
+    ScopedTimer initializationTimer(env->timing, "ProblemInitialization");
+    ScopedTimer gamsTimer(env->timing, "ProblemInitializationGAMS");
 
     try
     {
@@ -276,21 +276,19 @@ E_ProblemCreationStatus ModelingSystemGAMS::createProblem(
     catch(const std::exception& e)
     {
         env->output->outputError(fmt::format(" Error when reading GAMS model from \"{}\".\n {}", filename, e.what()));
-
-        env->timing->stopTimer("ProblemInitializationGAMS");
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::Error);
     }
 
-    env->timing->stopTimer("ProblemInitializationGAMS");
+    gamsTimer.stop();
 
-    // The problem initialization timer is still running, and is stopped when the problem has been created
+    // The problem initialization continues while the problem is created, and is stopped when this function is left
     return createProblem(problem);
 }
 
 E_ProblemCreationStatus ModelingSystemGAMS::createProblem(ProblemPtr& problem)
 {
-    env->timing->startTimer("ProblemInitialization");
+    // Does not stop the timer if the caller started it, e.g., when reading a problem file
+    ScopedTimer initializationTimer(env->timing, "ProblemInitialization");
 
     assert(modelingObject != nullptr);
     assert(modelingEnvironment != nullptr);
@@ -373,43 +371,36 @@ E_ProblemCreationStatus ModelingSystemGAMS::createProblem(ProblemPtr& problem)
 
         if(!copyVariables(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::CapabilityProblem);
         }
 
         if(!copyObjectiveFunction(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInObjective);
         }
 
         if(!copyConstraints(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::CapabilityProblem);
         }
 
         if(!copyLinearTerms(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInConstraints);
         }
 
         if(!copyQuadraticTerms(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInConstraints);
         }
 
         if(!copyNonlinearExpressions(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInConstraints);
         }
 
         if(!copySOS(problem))
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInConstraints);
         }
 
@@ -419,18 +410,15 @@ E_ProblemCreationStatus ModelingSystemGAMS::createProblem(ProblemPtr& problem)
     {
         env->output->outputError(" Capability problem when creating problem from GAMS object: ");
         env->output->outputError(e.what());
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::CapabilityProblem);
     }
     catch(const std::exception& e)
     {
         env->output->outputError(" Error when creating problem from GAMS object.", e.what());
 
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::Error);
     }
 
-    env->timing->stopTimer("ProblemInitialization");
     return (E_ProblemCreationStatus::NormalCompletion);
 }
 

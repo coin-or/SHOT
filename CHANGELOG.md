@@ -478,6 +478,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The problem initialization time no longer continues when a problem file
+  cannot be read, e.g., with an unknown variable type in an OSiL file or a
+  capability problem in GAMS, and the eigenvalue computation time no longer
+  continues when the eigenvalues of quadratic terms cannot be computed
+  ([#486]).
 - The times of a problem are filled in and its own, also when several problems
   are solved on one solver. Before, the timers of the solution strategies were
   created again each time a strategy was selected, so that the run record gave
@@ -1282,6 +1287,7 @@ Changes since SHOT 1.1.
 [#479]: https://github.com/coin-or/SHOT/pull/479
 [#481]: https://github.com/coin-or/SHOT/pull/481
 [#483]: https://github.com/coin-or/SHOT/pull/483
+[#486]: https://github.com/coin-or/SHOT/pull/486
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

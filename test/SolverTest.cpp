@@ -9519,6 +9519,44 @@ bool TestTimersOfSeveralProblems()
     return (passed);
 }
 
+// A problem file that cannot be read stops the problem initialization, also when the reader returns early
+bool TestTimersAfterFailedProblemRead()
+{
+    auto problemFile = Utilities::createTemporaryDirectory("SHOT_failed_read_") + "/unknown_variable_type.osil";
+
+    {
+        std::ofstream file(problemFile);
+        file << "<?xml version=\"1.0\" encoding=\"UTF-8\"?><osil xmlns=\"os.optimizationservices.org\">"
+             << "<instanceHeader><name>unknown_variable_type</name></instanceHeader>"
+             << "<instanceData><variables numberOfVariables=\"2\"><var name=\"x1\" ub=\"2\"/>"
+             << "<var name=\"x2\" type=\"X\" ub=\"2\"/></variables></instanceData></osil>";
+    }
+
+    auto solver = createTestSolver();
+    auto timing = solver->getEnvironment()->timing;
+
+    if(solver->setProblem(problemFile))
+    {
+        std::cout << "  FAILED: the problem with an unknown variable type was read." << std::endl;
+        return (false);
+    }
+
+    double elapsedTime = timing->getElapsedTime("ProblemInitialization");
+    auto waitStart = std::chrono::steady_clock::now();
+
+    while(std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(2))
+    {
+    }
+
+    if(timing->getElapsedTime("ProblemInitialization") != elapsedTime)
+    {
+        std::cout << "  FAILED: the problem initialization runs after the problem could not be read." << std::endl;
+        return (false);
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -9958,6 +9996,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the timers of several problems and strategies" << std::endl;
         passed = TestTimersOfSeveralProblems();
         std::cout << "Finished test for the timers of several problems and strategies." << std::endl;
+        break;
+    case 87:
+        std::cout << "Starting test for the timers after a problem file cannot be read" << std::endl;
+        passed = TestTimersAfterFailedProblemRead();
+        std::cout << "Finished test for the timers after a problem file cannot be read." << std::endl;
         break;
     default:
         passed = false;
