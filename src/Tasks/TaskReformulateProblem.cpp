@@ -407,7 +407,7 @@ static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool rev
 TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint)
     : TaskBase(envPtr), sourceProblem(env->presolvedProblem)
 {
-    env->timing->startTimer("ProblemReformulation");
+    ScopedTimer reformulationTimer(env->timing, "ProblemReformulation");
 
     auto quadraticStrategy = static_cast<ES_QuadraticProblemStrategy>(
         env->settings->getSetting<int>("Model.Reformulation.Quadratics.Strategy"));
@@ -603,8 +603,6 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
 
     // The starting point of the original problem gives the objective cutoff of optimality-based bound tightening
     PresolveStrategy(env, reformulatedProblem, std::move(startingPoint)).run();
-
-    env->timing->stopTimer("ProblemReformulation");
 }
 
 TaskReformulateProblem::~TaskReformulateProblem() = default;
@@ -3324,7 +3322,7 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
 std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
     QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
-    env->timing->startTimer("ProblemReformulationEigenDecomp");
+    ScopedTimer eigenDecompositionTimer(env->timing, "ProblemReformulationEigenDecomp");
 
     LinearTerms resultLinearTerms;
     resultLinearTerms.takeOwnership(reformulatedProblem);
@@ -3340,7 +3338,6 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
             fmt::format("        The eigenvalue decomposition of quadratic terms in {} variables is "
                         "not calculated, since there are more than {}.",
                 quadraticTerms.variableMap.size(), maximumSizeForEigenvalueDecomposition));
-        env->timing->stopTimer("ProblemReformulationEigenDecomp");
         return (std::nullopt);
     }
 
@@ -3350,7 +3347,6 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
     if(!quadraticTerms.eigenvectorsComputed)
     {
         env->output->outputWarning("        The eigenvalue decomposition of quadratic terms could not be calculated.");
-        env->timing->stopTimer("ProblemReformulationEigenDecomp");
         return (std::nullopt);
     }
 
@@ -3385,14 +3381,13 @@ std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
 
-    env->timing->stopTimer("ProblemReformulationEigenDecomp");
     return (resultLinearTerms);
 }
 
 std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(
     QuadraticTerms& quadraticTerms, std::shared_ptr<QuadraticTerms> squareTerms)
 {
-    env->timing->startTimer("ProblemReformulationLDLDecomp");
+    ScopedTimer ldlTimer(env->timing, "ProblemReformulationLDLDecomp");
 
     LinearTerms resultLinearTerms;
     resultLinearTerms.takeOwnership(reformulatedProblem);
@@ -3411,7 +3406,8 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(
                     quadraticTerms.variableMap.size(), quadraticTerms.LDLFactorNonzeros));
         }
 
-        env->timing->stopTimer("ProblemReformulationLDLDecomp");
+        // The eigenvalue decomposition has a timer of its own
+        ldlTimer.stop();
         return (doEigenvalueDecomposition(quadraticTerms, squareTerms));
     }
 
@@ -3468,7 +3464,6 @@ std::optional<LinearTerms> TaskReformulateProblem::doLDLDecomposition(
 
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
 
-    env->timing->stopTimer("ProblemReformulationLDLDecomp");
     return (resultLinearTerms);
 }
 

@@ -101,7 +101,7 @@ void TaskSelectHyperplanesObjectiveFunction::run(std::vector<SolutionPoint> sour
 
         if(useRootsearch && !isPointMoved)
         {
-            env->timing->startTimer("DualObjectiveRootSearch");
+            ScopedTimer rootSearchTimer(env->timing, "DualObjectiveRootSearch");
 
             auto exactValue = env->reformulatedProblem->objectiveFunction->calculateValue(SOLPT.point);
 
@@ -138,8 +138,6 @@ void TaskSelectHyperplanesObjectiveFunction::run(std::vector<SolutionPoint> sour
 
                 env->dualSolver->addHyperplane(hyperplane);
                 numHyperplaneAdded++;
-
-                env->timing->stopTimer("DualObjectiveRootSearch");
                 continue;
             }
             catch(std::exception& e)
@@ -147,8 +145,6 @@ void TaskSelectHyperplanesObjectiveFunction::run(std::vector<SolutionPoint> sour
                 env->output->outputDebug("        Cannot find solution with root search for generating "
                                          "supporting objective hyperplane. Adding cutting plane instead.");
                 env->output->outputDebug(fmt::format("        {}", e.what()));
-
-                env->timing->stopTimer("DualObjectiveRootSearch");
             }
         }
 

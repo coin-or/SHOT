@@ -34,7 +34,7 @@ void TaskUpdateInteriorPoint::run()
     if(env->reformulatedProblem->properties.numberOfNonlinearConstraints == 0)
         return;
 
-    env->timing->startTimer("InteriorPointSearch");
+    ScopedTimer interiorPointTimer(env->timing, "InteriorPointSearch");
 
     auto maxDevPrimal = env->results->primalSolutions.at(0).maxDeviatingConstraintNonlinear;
     auto tmpPrimalPoint = env->results->primalSolutions.at(0).point;
@@ -60,13 +60,10 @@ void TaskUpdateInteriorPoint::run()
                                  "previously available.");
 
         env->dualSolver->interiorPts.push_back(tmpIP);
-
-        env->timing->stopTimer("InteriorPointSearch");
         return;
     }
     else if(env->dualSolver->interiorPts.size() == 0)
     {
-        env->timing->stopTimer("InteriorPointSearch");
         return;
     }
 
@@ -74,7 +71,6 @@ void TaskUpdateInteriorPoint::run()
     if(env->settings->getSetting<int>("Dual.ESH.InteriorPoint.UsePrimalSolution")
         == static_cast<int>(ES_AddPrimalPointAsInteriorPoint::KeepOriginal))
     {
-        env->timing->stopTimer("InteriorPointSearch");
         return;
     }
 
@@ -151,8 +147,6 @@ void TaskUpdateInteriorPoint::run()
 
         env->dualSolver->interiorPts.back() = midpointIP;
     }
-
-    env->timing->stopTimer("InteriorPointSearch");
 }
 
 std::string TaskUpdateInteriorPoint::getType()

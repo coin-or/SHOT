@@ -44,7 +44,7 @@ void TaskSelectHyperplanesExternal::run(std::vector<SolutionPoint> solutionPoint
     if(!env->callbacks->isActive(E_CallbackLocation::HyperplaneSelection))
         return;
 
-    env->timing->startTimer("CallbackExternalHyperplaneGeneration");
+    ScopedTimer callbackTimer(env->timing, "CallbackExternalHyperplaneGeneration");
 
     env->output->outputDebug("        Selecting cutting planes using external callback functionality:");
 
@@ -67,8 +67,6 @@ void TaskSelectHyperplanesExternal::run(std::vector<SolutionPoint> solutionPoint
         env->output->outputDebug(fmt::format(
             "        Successfully added {} external hyperplanes to dual solver", externalHyperplanes.size()));
     }
-
-    env->timing->stopTimer("CallbackExternalHyperplaneGeneration");
 }
 
 std::string TaskSelectHyperplanesExternal::getType()

@@ -47,7 +47,7 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
         return (E_ProblemCreationStatus::FileDoesNotExist);
     }
 
-    env->timing->startTimer("ProblemInitialization");
+    ScopedTimer initializationTimer(env->timing, "ProblemInitialization");
 
     fs::filesystem::path problemFile(filename);
 
@@ -61,7 +61,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     {
         env->output->outputError(
             fmt::format("Could not read problem from OSiL file {}:", filename), std::to_string(result));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInFile);
     }
 
@@ -89,7 +88,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     {
         if(V->Attribute("name") == NULL)
         {
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::ErrorInVariables);
         }
 
@@ -225,7 +223,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     if(variableIndex == 0)
     {
         env->output->outputError(fmt::format("No variables defined."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInVariables);
     }
 
@@ -264,7 +261,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing quadratic terms."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
@@ -292,7 +288,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     {
         // The reason, e.g., an operator that SHOT does not support, such as the gamma function
         env->output->outputError(fmt::format("Error when parsing nonlinear expressions: {}", e.what()));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
@@ -332,7 +327,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing constraints."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
@@ -353,13 +347,11 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
             if(objective->NextSiblingElement("obj") != nullptr)
             {
                 // Error message here
-                env->timing->stopTimer("ProblemInitialization");
                 return (E_ProblemCreationStatus::ErrorInObjective);
             }
 
             if(objective->Attribute("maxOrMin") == NULL)
             {
-                env->timing->stopTimer("ProblemInitialization");
                 return (E_ProblemCreationStatus::ErrorInObjective);
             }
 
@@ -385,7 +377,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
             {
                 if(C->Attribute("idx") == NULL)
                 {
-                    env->timing->stopTimer("ProblemInitialization");
                     return (E_ProblemCreationStatus::ErrorInObjective);
                 }
 
@@ -400,7 +391,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing objective function."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInObjective);
     }
 
@@ -478,7 +468,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing quadratic terms."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
@@ -599,7 +588,6 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing linear terms in constraints."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
@@ -634,13 +622,11 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
     catch(const std::exception&)
     {
         env->output->outputError(fmt::format("Error when parsing special ordered sets."));
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
 
     problem->finalize();
 
-    env->timing->stopTimer("ProblemInitialization");
     return (E_ProblemCreationStatus::NormalCompletion);
 }
 
