@@ -953,6 +953,10 @@ void Solver::initializeSettings()
         "A JSON file to write the run record to, as summary.json in the debug directory but also without debug mode: "
         "the build, problem, settings, result and timers of each run, rewritten at each phase; none if empty");
 
+    env->settings->createSetting("Output.SolutionPoint.Path", std::string(),
+        "A text file to write the primal solution to when the problem has been solved, with a variable name and value "
+        "per line, as --evaluate-point and Output.Debug.ReferenceSolution read it; none if empty");
+
     env->settings->createSetting("Output.SolveTrace.Path", std::string(),
         "A GAMS solve trace file to write the primal and global dual bounds over the solution time to when the problem "
         "has been solved, none if empty");

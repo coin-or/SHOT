@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- `Output.SolutionPoint.Path=<file>` writes the primal solution, with a
+  variable name and value per line, as `--evaluate-point` and
+  `Output.Debug.ReferenceSolution` read it, so that the solution of one run
+  can be checked in another. In debug mode it is also written as
+  `solution.txt` in the debug directory.
 - `Output.RunRecord.Path` writes the run record, `summary.json` of the debug
   directory, to a file of its own, also without debug mode, so that
   benchmarks can read the termination reason, the counts and the timers of a

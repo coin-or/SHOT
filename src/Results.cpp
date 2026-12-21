@@ -2245,6 +2245,37 @@ std::string Results::getSolveTrace(const std::string& fileName, double timeFrequ
     return (trace);
 }
 
+std::string Results::getSolutionPointText()
+{
+    std::string text = fmt::format("# The primal solution of {} by SHOT {}.{}.{}{}\n", env->problem->name,
+        SHOT_VERSION_MAJOR, SHOT_VERSION_MINOR, SHOT_VERSION_PATCH, SHOT_VERSION_SUFFIX);
+
+    if(primalSolution.size() != env->problem->allVariables.size())
+        return (text + "# No primal solution was found\n");
+
+    text += fmt::format("# Objective value: {}\n", getPrimalBound());
+    text += fmt::format("# {}\n", terminationReasonDescription);
+
+    for(auto& V : env->problem->allVariables)
+    {
+        // A name that would not be read back as one word is quoted, as std::quoted reads it
+        bool isQuoted
+            = V->name.empty() || V->name.front() == '#' || V->name.find_first_of(" \t\"\\") != std::string::npos;
+
+        std::ostringstream name;
+
+        if(isQuoted)
+            name << std::quoted(V->name);
+        else
+            name << V->name;
+
+        // The shortest representation that reads back as the same number
+        text += fmt::format("{} {}\n", name.str(), primalSolution[V->getIndex()]);
+    }
+
+    return (text);
+}
+
 E_ModelReturnStatus Results::getModelReturnStatus()
 {
     if(isRelativeObjectiveGapToleranceMet() || isAbsoluteObjectiveGapToleranceMet())
