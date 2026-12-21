@@ -453,7 +453,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - A problem with a function that SHOT does not support, e.g., the gamma
   function in an OSiL file, is refused with an error that names the function,
-  instead of only "Error when parsing nonlinear expressions".
+  instead of only "Error when parsing nonlinear expressions" ([#476]).
 - The console header gives the git hash of the sources that were built.
   Before, it gave the hash when CMake last configured, which is older after
   later commits ([#473]).
@@ -1225,6 +1225,7 @@ Changes since SHOT 1.1.
 [#471]: https://github.com/coin-or/SHOT/pull/471
 [#472]: https://github.com/coin-or/SHOT/pull/472
 [#473]: https://github.com/coin-or/SHOT/pull/473
+[#476]: https://github.com/coin-or/SHOT/pull/476
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
