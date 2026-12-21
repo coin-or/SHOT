@@ -451,6 +451,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- A problem with a function that SHOT does not support, e.g., the gamma
+  function in an OSiL file, is refused with an error that names the function,
+  instead of only "Error when parsing nonlinear expressions".
 - The console header gives the git hash of the sources that were built.
   Before, it gave the hash when CMake last configured, which is older after
   later commits ([#473]).

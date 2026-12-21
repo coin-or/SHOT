@@ -288,9 +288,10 @@ E_ProblemCreationStatus ModelingSystemOSiL::createProblem(ProblemPtr& problem, c
             }
         }
     }
-    catch(const std::exception&)
+    catch(const std::exception& e)
     {
-        env->output->outputError(fmt::format("Error when parsing nonlinear expressions."));
+        // The reason, e.g., an operator that SHOT does not support, such as the gamma function
+        env->output->outputError(fmt::format("Error when parsing nonlinear expressions: {}", e.what()));
         env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::ErrorInConstraints);
     }
@@ -735,7 +736,7 @@ NonlinearExpressionPtr ModelingSystemOSiL::convertNonlinearNode(tinyxml2::XMLNod
             arguments.push_back(convertNonlinearNode(C, destination));
 
         if(arguments.size() == 0)
-            throw OperationNotImplementedException(fmt::format("Error: {} without arguments", expressionType));
+            throw OperationNotImplementedException(fmt::format("{} without arguments", expressionType));
 
         return ((expressionType.compare("max") == 0) ? createMaximum(arguments) : createMinimum(arguments));
     }
@@ -768,13 +769,13 @@ NonlinearExpressionPtr ModelingSystemOSiL::convertNonlinearNode(tinyxml2::XMLNod
 
         if(exponent->getType() != E_NonlinearExpressionTypes::Constant)
             throw OperationNotImplementedException(
-                "Error: The OSiL function signpower is only supported with a constant exponent");
+                "the OSiL function signpower is only supported with a constant exponent");
 
         double exponentValue = std::static_pointer_cast<ExpressionConstant>(exponent)->constant;
 
         if(!(exponentValue > 0.0))
             throw OperationNotImplementedException(
-                "Error: The OSiL function signpower is only supported with a positive exponent");
+                "the OSiL function signpower is only supported with a positive exponent");
 
         return std::make_shared<ExpressionSignPower>(convertNonlinearNode(firstChildNode, destination), exponentValue);
     }
@@ -953,7 +954,7 @@ NonlinearExpressionPtr ModelingSystemOSiL::convertNonlinearNode(tinyxml2::XMLNod
     }
     else
     {
-        throw OperationNotImplementedException(fmt::format("Error: Unsupported OSiL function {}", expressionType));
+        throw OperationNotImplementedException(fmt::format("unsupported OSiL function {}", expressionType));
     }
 
     return nullptr;
