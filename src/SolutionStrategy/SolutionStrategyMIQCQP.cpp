@@ -65,7 +65,6 @@
 
 #include "../Output.h"
 #include "../Settings.h"
-#include "../Timing.h"
 
 #include "../Model/Problem.h"
 
@@ -75,17 +74,6 @@ namespace SHOT
 SolutionStrategyMIQCQP::SolutionStrategyMIQCQP(EnvironmentPtr envPtr)
 {
     env = envPtr;
-
-    env->timing->createTimer("InteriorPointSearch", "- interior point search");
-
-    env->timing->createTimer("DualStrategy", "- dual strategy");
-    env->timing->createTimer("DualProblemsRelaxed", "  - solving relaxed problems");
-    env->timing->createTimer("DualProblemsDiscrete", "  - solving MIP problems");
-
-    env->timing->createTimer("PrimalStrategy", "- primal strategy");
-    env->timing->createTimer("PrimalBoundStrategyNLP", "  - solving NLP problems");
-
-    env->timing->createTimer("CallbackExternalHyperplaneGeneration", "  - callback: external hyperplane generation");
 
     auto tFinalizeSolution = std::make_shared<TaskSequential>(env);
 
