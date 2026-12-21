@@ -941,6 +941,10 @@ void Solver::initializeSettings()
         "of the global dual bound to; none if infinite",
         SHOT_DBL_MIN, SHOT_DBL_MAX);
 
+    env->settings->createSetting("Output.RunRecord.Path", std::string(),
+        "A JSON file to write the run record to, as summary.json in the debug directory but also without debug mode: "
+        "the build, problem, settings, result and timers of each run, rewritten at each phase; none if empty");
+
     env->settings->createSetting("Output.SolveTrace.Path", std::string(),
         "A GAMS solve trace file to write the primal and global dual bounds over the solution time to when the problem "
         "has been solved, none if empty");
