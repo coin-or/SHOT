@@ -347,6 +347,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - An installed CppAD can be used instead of building the bundled submodule,
   with the CMake option `USE_EXTERNAL_CPPAD` (off by default; by Julien
   Schueller, [#356]).
+- `Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset` (2) sets after how
+  many repairs of infeasible dual problems without a primal improvement SHOT
+  removes the cuts of the nonconvex constraints (`REP-RESET`). SHOT already
+  did this after two repairs, but the log and the documentation called it the
+  detection of a repair loop, and the solutions were never compared.
 
 ### Changed
 
@@ -456,9 +461,21 @@ for how to add entries. Changes in versions before 2.0 are described in the
   uses the newest instead of the one whose folder name sorts first, e.g.,
   Gurobi 13.0.1 instead of 10.0.3. `GUROBI_DIR` still selects a version
   ([#428]).
+- The removal of the cuts of the nonconvex constraints after a failed
+  infeasibility repair is labelled `REP-FRESET` in the iteration table,
+  instead of `REP-RESET`. When the repair gives up, the termination reason
+  says that no cuts of nonconvex constraints were left to remove.
 
 ### Fixed
 
+- Without a primal solution, SHOT no longer stops and reports a nonconvex
+  problem as infeasible when the repair of an infeasible dual problem fails or
+  reaches `Dual.MIP.InfeasibilityRepair.IterationLimit` after
+  `Dual.MIP.InfeasibilityRepair.CutResetLimit` cut removals. It removes the
+  cuts of the nonconvex constraints again instead, since they can cut off
+  feasible points, and stops as infeasible only when none are left. Before,
+  e.g., `chp_shorttermplan2d`, `waternd_fosspoly0` and `waternd_hanoi` with
+  Gurobi and `waternd_blacksburg` with HiGHS were reported infeasible.
 - A problem with a function that SHOT does not support, e.g., the gamma
   function in an OSiL file, is refused with an error that names the function,
   instead of only "Error when parsing nonlinear expressions" ([#476]).

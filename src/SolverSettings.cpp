@@ -177,15 +177,23 @@ void Solver::initializeSettings()
         "Dual.MIP.InfeasibilityRepair.IntegerCuts", false, "Allow feasibility repair of integer cuts");
 
     env->settings->createSetting("Dual.MIP.InfeasibilityRepair.CutResetLimit", 3,
-        "Max number of times the cuts of nonconvex constraints are removed without primal objective value improvement "
-        "when the infeasibility repair loops",
+        "Max number of times the cuts of nonconvex constraints are removed without primal objective value improvement, "
+        "after Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset repairs or a failed repair. Without a primal "
+        "solution, they are also removed beyond it after a failed repair, instead of terminating",
         0, SHOT_INT_MAX);
 
     env->settings->createSetting("Dual.MIP.InfeasibilityRepair.IterationLimit", 100,
-        "Max number of infeasible problems repaired without primal objective value improvement", 0, SHOT_INT_MAX);
+        "Max number of infeasible problems repaired without primal objective value improvement or cut removal. Without "
+        "a primal solution, the cuts of nonconvex constraints are then removed instead of terminating",
+        0, SHOT_INT_MAX);
 
     env->settings->createSetting("Dual.MIP.InfeasibilityRepair.RelaxCutsViolatedByPrimal", true,
         "Relax the cuts of nonconvex constraints that cut off a known primal solution");
+
+    env->settings->createSetting("Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset", 2,
+        "Number of infeasible problems repaired without primal objective value improvement or cut removal, after "
+        "which the cuts of nonconvex constraints are removed instead of repairing the next one",
+        0, SHOT_INT_MAX);
 
     env->settings->createSetting("Dual.MIP.InfeasibilityRepair.TimeLimit", 10.0,
         "Time limit when repairing infeasible problem", 0, SHOT_DBL_MAX);

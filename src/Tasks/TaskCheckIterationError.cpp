@@ -77,12 +77,33 @@ void TaskCheckIterationError::run()
         {
             env->results->terminationReason = E_TerminationReason::InfeasibleProblem;
             env->results->terminationReasonDescription = "Terminated since the dual problem is infeasible.";
+
+            // Without a primal solution, the infeasibility repair (TaskRepairInfeasibleDualProblem) removes the cuts of
+            // the nonconvex constraints, which can cut off feasible points, instead of giving up. When it gives up,
+            // after a failed repair or Dual.MIP.InfeasibilityRepair.IterationLimit repairs, the dual problem is
+            // therefore infeasible without such cuts, which the description says
+            int repairs = env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate;
+
+            if(currIter->hasInfeasibilityRepairBeenPerformed && !currIter->wasInfeasibilityRepairSuccessful)
+            {
+                env->results->terminationReasonDescription = "Terminated since the dual problem is infeasible and its "
+                                                             "repair failed, with no cuts of nonconvex constraints to "
+                                                             "remove.";
+            }
+            else if(repairs > 0
+                && repairs >= env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.IterationLimit"))
+            {
+                env->results->terminationReasonDescription
+                    = fmt::format("Terminated since the dual problem is infeasible after {} repairs, with no cuts of "
+                                  "nonconvex constraints to remove (Dual.MIP.InfeasibilityRepair.IterationLimit).",
+                        repairs);
+            }
         }
 
-        // The infeasibility repair loop (TaskRepairInfeasibleDualProblem) sets forceObjectiveReductionCut when it
-        // detects it is looping without making progress, i.e. no more repairs can be done. In that situation the
-        // problem being locally infeasible doesn't necessarily mean the algorithm is done, so give the reduction-cut
-        // chain a chance instead of going straight to finalizing on a problem
+        // The infeasibility repair (TaskRepairInfeasibleDualProblem) sets forceObjectiveReductionCut (REP-LOOP) when
+        // the cuts of the nonconvex constraints can no longer be removed and a primal solution exists. In that
+        // situation the problem being locally infeasible doesn't necessarily mean the algorithm is done, so give the
+        // reduction-cut chain a chance instead of going straight to finalizing on a problem
         if(currIter->forceObjectiveReductionCut && !taskIDForcedReductionCut.empty())
             env->tasks->setNextTask(taskIDForcedReductionCut);
         else

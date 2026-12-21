@@ -49,79 +49,47 @@ void TaskRepairInfeasibleDualProblem::run()
     if(env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate
         >= env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.IterationLimit"))
     {
+        // Without a primal solution, SHOT would stop and report the problem as infeasible, although the cuts of the
+        // nonconvex constraints in the dual problem can cut off its feasible points. These are then removed instead,
+        // also when they have already been removed Dual.MIP.InfeasibilityRepair.CutResetLimit times, so that SHOT
+        // only stops when the dual problem is infeasible without them
+        if(!env->results->hasPrimalSolution() && resetCutsOfNonconvexConstraints(currIter))
+            return;
+
         env->tasks->setNextTask(taskIDIfFalse);
         return;
     }
 
-    // Loop detection
-    if(auto optional = env->results->getLastFeasibleIteration();
-        env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate > 1 && optional)
+    // The repair relaxes the cuts that are cheapest to relax, often those just generated, and the cuts generated in
+    // the next solutions of the dual problem then make it infeasible again, so that repairing goes on without progress.
+    // The solutions differ each time, so this does not show in a comparison of them. After
+    // Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset repairs without a primal improvement, the cuts of the
+    // nonconvex constraints are therefore removed, so that the dual problem is solved with the valid constraints only
+    // and the cuts are generated anew
+    if(env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate
+        >= env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset"))
     {
-        bool noNewSolutions = true;
-
-        for(auto& SCURR : currIter->solutionPoints)
+        if(env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate
+                < env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.CutResetLimit")
+            && resetCutsOfNonconvexConstraints(currIter))
         {
-            bool solutionFound = false;
-
-            for(auto& SFEAS : optional->get()->solutionPoints)
-            {
-                if(SCURR.hashValue == SFEAS.hashValue)
-                {
-                    solutionFound = true;
-                    break;
-                }
-            }
-
-            if(!solutionFound)
-            {
-                noNewSolutions = false;
-                break;
-            }
+            return;
         }
 
-        if(noNewSolutions)
+        // When the cuts have already been removed Dual.MIP.InfeasibilityRepair.CutResetLimit times, or there are none,
+        // an objective reduction cut is added instead. It needs a primal solution. Without one, the dual problem would
+        // stay infeasible until no more cuts can be added, so the repair continues instead, and the cuts are removed
+        // again after a failed repair or Dual.MIP.InfeasibilityRepair.IterationLimit repairs
+        if(env->results->hasPrimalSolution())
         {
-            // The repair relaxes the cuts that are cheapest to relax, which are often those just generated in the
-            // solution the dual problem then gives again, so that it loops between the same solutions. The cuts of
-            // the nonconvex constraints are then removed, so that the dual problem is solved with the valid
-            // constraints only and the cuts are generated anew
-            if(env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate
-                    < env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.CutResetLimit")
-                && env->dualSolver->removeCutsOfNonconvexConstraints() > 0)
-            {
-                env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate++;
-                env->solutionStatistics.numberOfCutResetsPerformed++;
-                env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate = 0;
-                env->solutionStatistics.hasInfeasibilityRepairBeenPerformedSincePrimalImprovement = true;
-                env->results->solutionIsGlobal = false;
-                env->tasks->setNextTask(taskIDIfTrue);
+            currIter->forceObjectiveReductionCut = true;
+            env->tasks->setNextTask(taskIDIfFalse);
 
-                totRepairTries++;
+            env->report->outputIterationDetail(totRepairTries, "REP-LOOP", env->timing->getElapsedTime("Total"),
+                currIter->numberOfInfeasibilityRepairedConstraints, 0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0,
+                currIter->maxDeviation, E_IterationLineType::DualRepair, true);
 
-                env->report->outputIterationDetail(totRepairTries, "REP-RESET", env->timing->getElapsedTime("Total"), 0,
-                    0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0, currIter->maxDeviation,
-                    E_IterationLineType::DualRepair, true);
-
-                return;
-            }
-
-            // An objective reduction cut needs a primal solution. Without one, the dual problem would stay infeasible
-            // until no more cuts can be added, so the repair continues instead, within
-            // Dual.MIP.InfeasibilityRepair.IterationLimit
-            if(env->results->hasPrimalSolution())
-            {
-                currIter->forceObjectiveReductionCut = true;
-                env->tasks->setNextTask(taskIDIfFalse);
-
-                std::stringstream tmpType;
-                tmpType << "REP-LOOP";
-
-                env->report->outputIterationDetail(totRepairTries, tmpType.str(), env->timing->getElapsedTime("Total"),
-                    currIter->numberOfInfeasibilityRepairedConstraints, 0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0,
-                    currIter->maxDeviation, E_IterationLineType::DualRepair, true);
-
-                return;
-            }
+            return;
         }
     }
 
@@ -174,13 +142,17 @@ void TaskRepairInfeasibleDualProblem::run()
         mainRepairTries++;
         tmpType << "-F-" << mainRepairTries;
     }
-    else if(env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate
-            < env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.CutResetLimit")
+    else if((env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate
+                    < env->settings->getSetting<int>("Dual.MIP.InfeasibilityRepair.CutResetLimit")
+                || !env->results->hasPrimalSolution())
         && env->dualSolver->removeCutsOfNonconvexConstraints() > 0)
     {
         // The repair can fail, e.g., when the MIP solver does not solve the relaxation within its time limit. Since
         // the dual problem was feasible without the cuts of the nonconvex constraints, which can cut off feasible
-        // points, these are then removed, as when the repair loops
+        // points, these are then removed, as after Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset repairs. The
+        // row is labelled REP-FRESET, so that it can be told apart from the REP-RESET rows of those. Without a primal
+        // solution, this is also done after Dual.MIP.InfeasibilityRepair.CutResetLimit removals, as SHOT would
+        // otherwise stop and report the problem as infeasible, although it may only be infeasible with these cuts
         currIter->wasInfeasibilityRepairSuccessful = false;
         env->solutionStatistics.numberOfUnsuccessfulDualRepairsPerformed++;
         env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate++;
@@ -191,7 +163,7 @@ void TaskRepairInfeasibleDualProblem::run()
         env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate = 0;
         env->tasks->setNextTask(taskIDIfTrue);
         mainRepairTries = 0;
-        tmpType << "-RESET";
+        tmpType << "-FRESET";
     }
     else
     {
@@ -213,6 +185,28 @@ void TaskRepairInfeasibleDualProblem::run()
     env->report->outputIterationDetail(totRepairTries, tmpType.str(), env->timing->getElapsedTime("Total"),
         currIter->numberOfInfeasibilityRepairedConstraints, 0, 0, env->dualSolver->cutOffToUse, 0, 0, 0, 0,
         currIter->maxDeviation, E_IterationLineType::DualRepair, true);
+}
+
+// Removes the cuts of the nonconvex constraints instead of repairing the infeasible dual problem, so that it is solved
+// with the valid constraints only and the cuts are generated anew. Returns false when there are no such cuts
+bool TaskRepairInfeasibleDualProblem::resetCutsOfNonconvexConstraints(IterationPtr currIter)
+{
+    if(env->dualSolver->removeCutsOfNonconvexConstraints() == 0)
+        return (false);
+
+    env->solutionStatistics.numberOfCutResetsSinceLastPrimalUpdate++;
+    env->solutionStatistics.numberOfCutResetsPerformed++;
+    env->solutionStatistics.numberOfDualRepairsSinceLastPrimalUpdate = 0;
+    env->solutionStatistics.hasInfeasibilityRepairBeenPerformedSincePrimalImprovement = true;
+    env->results->solutionIsGlobal = false;
+    env->tasks->setNextTask(taskIDIfTrue);
+
+    totRepairTries++;
+
+    env->report->outputIterationDetail(totRepairTries, "REP-RESET", env->timing->getElapsedTime("Total"), 0, 0, 0,
+        env->dualSolver->cutOffToUse, 0, 0, 0, 0, currIter->maxDeviation, E_IterationLineType::DualRepair, true);
+
+    return (true);
 }
 
 std::string TaskRepairInfeasibleDualProblem::getType()
