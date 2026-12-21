@@ -2431,23 +2431,25 @@ public:
         auto secondChildValue = secondChild->calculate(point);
 
         // The exponent is checked first: 0^0 is one, as in pow() and the CppAD function, and a zero base only gives
-        // zero for a positive exponent. A zero base gave zero also for, e.g., 0^-2.
-        if(std::abs(secondChildValue - 0.0) <= 1e-10 * std::abs(firstChildValue))
+        // zero for a positive exponent. A zero base gave zero also for, e.g., 0^-2. The tolerances do not depend on the
+        // base: one relative to the base gave one, or the base itself, for a large base, e.g., 1 for x^0.5 at x = 1e12,
+        // and zero or one for an infinite one.
+        if(secondChildValue == 0.0)
         {
             return 1.0;
         }
 
-        if(std::abs(firstChildValue - 0.0) <= 1e-10 * std::abs(firstChildValue) && secondChildValue > 0.0)
+        if(firstChildValue == 0.0 && secondChildValue > 0.0)
         {
             return 0.0;
         }
 
-        if(std::abs(firstChildValue - 1.0) <= 1e-10 * std::abs(firstChildValue))
+        if(std::abs(firstChildValue - 1.0) <= 1e-10)
         {
             return 1.0;
         }
 
-        if(std::abs(secondChildValue - 1.0) <= 1e-10 * std::abs(firstChildValue))
+        if(secondChildValue == 1.0)
         {
             return firstChildValue;
         }
@@ -3464,8 +3466,10 @@ public:
             {
                 auto power = std::dynamic_pointer_cast<ExpressionPower>(C);
 
-                if(power->secondChild->getType() == E_NonlinearExpressionTypes::Constant
-                    && std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant > 0)
+                // Only a constant nonpositive exponent gives a log-convex power; x^y with a variable exponent, whose
+                // logarithm y*log(x) is neither convex nor concave, was taken as such a power
+                if(power->secondChild->getType() != E_NonlinearExpressionTypes::Constant
+                    || std::dynamic_pointer_cast<ExpressionConstant>(power->secondChild)->constant > 0)
                 {
                     isValid = false;
                     break;

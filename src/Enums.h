@@ -186,7 +186,11 @@ enum class E_PrimalSolutionSource
     MIPCallback,
     InteriorPointSearch,
     ConvexBounding,
-    ExternalPrimalSolution
+    ExternalPrimalSolution,
+    // Not a source of new solutions: the incumbent is replaced at the end of the solution process by an earlier
+    // solution that fulfils the constraints to Termination.ConstraintTolerance, which is given as the source of the
+    // change of the primal bound in the bound history, while the solution keeps its own source
+    AccurateIncumbent
 };
 
 // What the primal solver did with a solution candidate: the first ones reject it, the others accept it
