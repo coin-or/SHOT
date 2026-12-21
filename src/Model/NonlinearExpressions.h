@@ -832,21 +832,92 @@ public:
 
     inline E_NonlinearExpressionTypes getType() const override { return E_NonlinearExpressionTypes::Log; }
 
-    inline E_Convexity getConvexity() const override
+    inline E_Convexity getConvexity() const override { return (getConvexityAndRule().first); }
+
+    inline std::string_view getConvexityRule() const override { return (getConvexityAndRule().second); }
+
+    // The convexity and the rule beyond the composition rules that gave it, or an empty rule
+    inline std::pair<E_Convexity, std::string_view> getConvexityAndRule() const
     {
         auto childConvexity = child->getConvexity();
-        auto childBounds = child->getBounds();
 
         if(childConvexity == E_Convexity::Concave || childConvexity == E_Convexity::Linear)
-            return E_Convexity::Concave;
+            return { E_Convexity::Concave, "" };
 
         // The logarithm of a product of powers of nonnegative concave functions, e.g., log(x*y), is a sum of their
         // logarithms with positive factors
         if(getConcavePowerProductDegree(child))
-            return E_Convexity::Concave;
+            return { E_Convexity::Concave, "" };
 
-        return E_Convexity::Unknown;
+        if(isSumOfExponentials(child))
+            return { E_Convexity::Convex, "log-sum-exp" };
+
+        return { E_Convexity::Unknown, "" };
     };
+
+    // Whether the expression is a sum of exponentials of convex functions with positive factors and of positive
+    // constants, e.g., exp(x) + 2*exp(y^2) or 1 + exp(x), whose logarithm is convex: log-sum-exp is convex and
+    // increasing in each argument, and a positive constant c is exp(log(c))
+    static inline bool isSumOfExponentials(const NonlinearExpressionPtr& expression)
+    {
+        auto isPositiveConstant = [](const NonlinearExpressionPtr& term)
+        {
+            return (term->getType() == E_NonlinearExpressionTypes::Constant
+                && std::static_pointer_cast<ExpressionConstant>(term)->constant > 0.0);
+        };
+
+        auto isExponentialOfConvex = [](const NonlinearExpressionPtr& term)
+        {
+            if(term->getType() != E_NonlinearExpressionTypes::Exp)
+                return false;
+
+            auto argumentConvexity = std::static_pointer_cast<ExpressionUnary>(term)->child->getConvexity();
+            return (argumentConvexity == E_Convexity::Convex || argumentConvexity == E_Convexity::Linear);
+        };
+
+        NonlinearExpressions terms;
+
+        if(expression->getType() == E_NonlinearExpressionTypes::Sum)
+            terms = std::static_pointer_cast<ExpressionGeneral>(expression)->children;
+        else
+            terms.add(expression);
+
+        bool hasExponential = false;
+
+        for(auto& T : terms)
+        {
+            if(isPositiveConstant(T))
+                continue;
+
+            if(isExponentialOfConvex(T))
+            {
+                hasExponential = true;
+                continue;
+            }
+
+            // A positive factor times an exponential, e.g., 2*exp(y)
+            if(T->getType() != E_NonlinearExpressionTypes::Product)
+                return false;
+
+            auto& factors = std::static_pointer_cast<ExpressionGeneral>(T)->children;
+            int numberOfExponentials = 0;
+
+            for(auto& F : factors)
+            {
+                if(isExponentialOfConvex(F))
+                    numberOfExponentials++;
+                else if(!isPositiveConstant(F))
+                    return false;
+            }
+
+            if(numberOfExponentials != 1)
+                return false;
+
+            hasExponential = true;
+        }
+
+        return (hasExponential);
+    }
 
     inline E_Monotonicity getMonotonicity() const override
     {

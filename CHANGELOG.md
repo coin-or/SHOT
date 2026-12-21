@@ -355,6 +355,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- The convexity detection recognizes the logarithm of a sum of exponentials
+  of convex functions with positive factors and positive constants as convex,
+  e.g., `log(exp(x) + exp(y))` and `log(1 + exp(x))` (log-sum-exp). Before,
+  its convexity was unknown.
 - The bundled HiGHS is updated to 1.16.1, which fixes MIP presolve and
   solver bugs that could give a wrong infeasible or a suboptimal optimal result.
   Its MIP solver no longer uses the cutoff, which SHOT gives as
