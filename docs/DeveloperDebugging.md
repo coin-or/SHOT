@@ -421,10 +421,41 @@ in this codebase — add to this list as you find more.
   relaxation, a MIP problem, found no solution within the 10 s repair time
   limit (Gurobi needed 4.7 s), so every repair failed and SHOT stopped
   without a primal solution. A failed repair now removes the cuts of the
-  nonconvex constraints (`REP-RESET`), within
+  nonconvex constraints (`REP-FRESET`), within
   `Dual.MIP.InfeasibilityRepair.CutResetLimit`. The relaxation of the
   continuous problem instead of the MIP problem does not help: once the LP
   relaxation is feasible, it relaxes nothing.
+- The cuts of the nonconvex constraints are also removed after
+  `Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset` (2) repairs without a
+  primal improvement, so that every third infeasible dual problem gives a
+  `REP-RESET` instead of a repair. This used to be a loop detection: the
+  solution points of the current iteration were compared with those of the
+  last feasible one. An infeasible iteration has none, so it always found a
+  loop. With the comparison done right, on 24 nonconvex instances with HiGHS
+  and Gurobi, the last dual solution never repeated a solution from before
+  the previous repair: at least one binary variable always differed. The
+  repairs go on with new solutions and cuts, not the same ones. Without the
+  resets, SHOT found no primal solution in 60 s on `crudeoil_li01` and
+  `multiplants_stg1` with HiGHS and `waternd_shamir` with both. `ex1252`
+  ended with a worse one, and `batch_nc`, `blend029` and `eniplac` stopped
+  much later with the same one. So the count is the rule, not a stand-in for
+  a loop check.
+- Without a primal solution, the counters never restart, and after
+  `CutResetLimit` resets no objective reduction cut (`REP-LOOP`) can be added,
+  so the repairs go on. SHOT used to stop when one of them failed or
+  `IterationLimit` repairs were reached, and reported the problem as
+  infeasible, although the dual problem still contained cuts of the nonconvex
+  constraints. In 60 s runs, this happened to the feasible
+  `chp_shorttermplan2d`, `waternd_fosspoly0` and `waternd_hanoi` with Gurobi
+  and `waternd_blacksburg` with HiGHS, and with other values of
+  `RepairsBeforeCutReset` to `watersbp` and `waternd_shamir`. The cuts are now
+  removed again in that case (`REP-FRESET`, or `REP-RESET` after
+  `IterationLimit` repairs), and SHOT only stops as infeasible when there are
+  none left (`... with no cuts of nonconvex constraints to remove`). The four
+  instances then run until the time limit, or until no more cuts are added,
+  still without a primal solution. The infeasible `gastrans582_freezing27`
+  stops as before, after 16 s with Gurobi, since its dual problem has no such
+  cuts.
 
 ### Unbounded initial relaxations and square bounds
 

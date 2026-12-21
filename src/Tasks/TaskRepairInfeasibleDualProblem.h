@@ -23,6 +23,8 @@ public:
     std::string getType() override;
 
 private:
+    bool resetCutsOfNonconvexConstraints(IterationPtr currIter);
+
     std::string taskIDIfTrue;
     std::string taskIDIfFalse;
     int mainRepairTries = 0;
