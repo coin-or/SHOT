@@ -30,7 +30,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   directory, to a file of its own, also without debug mode, so that
   benchmarks can read the termination reason, the counts and the timers of a
   run without parsing the log. The sections of the logs that only debug mode
-  keeps are then `null`.
+  keeps are then `null` ([#477]).
 - The solution report and the OSrL file give the primal-dual integral, i.e.,
   the integral of the primal-dual gap over the solution time, and the average
   gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It
@@ -1260,6 +1260,7 @@ Changes since SHOT 1.1.
 [#474]: https://github.com/coin-or/SHOT/pull/474
 [#475]: https://github.com/coin-or/SHOT/pull/475
 [#476]: https://github.com/coin-or/SHOT/pull/476
+[#477]: https://github.com/coin-or/SHOT/pull/477
 [#479]: https://github.com/coin-or/SHOT/pull/479
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
