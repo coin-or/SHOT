@@ -315,7 +315,10 @@ void Results::useAccuratePrimalSolution()
 
     primalSolutions.insert(primalSolutions.begin(), solution);
     primalSolution = solution.point;
-    setPrimalBound(solution.objValue, false, solution.sourceType);
+
+    // The bound history shows the change as the swap, since the solution was found earlier and the primal bound may get
+    // worse
+    setPrimalBound(solution.objValue, false, E_PrimalSolutionSource::AccurateIncumbent);
 }
 
 Results::~Results()
