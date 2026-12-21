@@ -12,6 +12,7 @@
 
 #include "Enums.h"
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -42,16 +43,6 @@
 #define DllExport
 #endif
 #endif
-#endif
-
-// Fix for missing NAN in Visual Studio
-#ifdef WIN32
-#ifndef NAN
-static const unsigned long __nan[2] = { 0xffffffff, 0x7fffffff };
-#define NAN (*(const float*)__nan)
-#endif
-#else
-#include <cmath> // For NAN
 #endif
 
 namespace SHOT
@@ -119,8 +110,8 @@ using VectorPairString = std::vector<PairString>;
 
 struct PairIndexValue
 {
-    int index;
-    double value;
+    int index = -1;
+    double value = 0.0;
 
 public:
     PairIndexValue() = default;

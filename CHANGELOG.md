@@ -347,6 +347,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - An installed CppAD can be used instead of building the bundled submodule,
   with the CMake option `USE_EXTERNAL_CPPAD` (off by default; by Julien
   Schueller, [#356]).
+- SHOT builds with MinGW-w64, natively on Windows (e.g., MSYS2) and as a
+  cross-compile from Linux, with the bundled solvers and Cbc, Ipopt and HiGHS
+  from the MinGW packages. The CMake option `SHOT_INSTALL_RUNTIME_DLLS` (on
+  by default) copies the solver DLLs beside SHOT so running from the build
+  tree needs no `PATH` modifications (by Julien Schueller, [#357]).
 
 ### Changed
 
@@ -1142,6 +1147,7 @@ Changes since SHOT 1.1.
 [#353]: https://github.com/coin-or/SHOT/pull/353
 [#355]: https://github.com/coin-or/SHOT/pull/355
 [#356]: https://github.com/coin-or/SHOT/pull/356
+[#357]: https://github.com/coin-or/SHOT/pull/357
 [#358]: https://github.com/coin-or/SHOT/pull/358
 [#359]: https://github.com/coin-or/SHOT/pull/359
 [#360]: https://github.com/coin-or/SHOT/pull/360

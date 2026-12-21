@@ -196,7 +196,18 @@ MIPSolverHighs::MIPSolverHighs(EnvironmentPtr envPtr)
     highsInstance.setOptionValue("log_to_console", false);
 }
 
-MIPSolverHighs::~MIPSolverHighs() = default;
+// A solver is usually solved on the thread that destroys it. If another solver of the thread is still used, its next
+// solve creates the scheduler again.
+MIPSolverHighs::~MIPSolverHighs() { stopThreadScheduler(); }
+
+void MIPSolverHighs::stopThreadScheduler()
+{
+#ifdef __MINGW32__
+    // When a thread ends, HiGHS only signals and detaches the worker threads of its scheduler, and with MinGW-w64 the
+    // process can then hang at exit
+    Highs::resetGlobalScheduler(true);
+#endif
+}
 
 bool MIPSolverHighs::initializeProblem()
 {

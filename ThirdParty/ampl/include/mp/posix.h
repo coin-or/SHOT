@@ -10,7 +10,9 @@
 #ifndef FMTOLD_POSIX_H_
 #define FMTOLD_POSIX_H_
 
-#if defined(__MINGW32__) || defined(__CYGWIN__)
+// MinGW-w64 declares the POSIX functions without this, and undefining
+// __STRICT_ANSI__ in C++ mode breaks the __float128 limits of libstdc++.
+#if defined(__CYGWIN__)
 // Workaround MinGW bug https://sourceforge.net/p/mingw/bugs/2024/.
 # undef __STRICT_ANSI__
 #endif
