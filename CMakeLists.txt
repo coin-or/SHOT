@@ -882,12 +882,16 @@ if(NOT USE_EXTERNAL_CPPAD)
     if(CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         set(CPPAD_BUILD_TYPE Release)
     endif()
+    # CppAD installs into cppad_prefix and overwrites CMAKE_INSTALL_PREFIX with it. CMAKE_INSTALL_PREFIX is passed too, since
+    # newer CMake warns about a default configure command without it (policy CMP0225).
+    set(CPPAD_INSTALL_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD")
     set(CPPAD_CMAKE_ARGS
         -DCMAKE_BUILD_TYPE=${CPPAD_BUILD_TYPE}
         -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
         -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-        -Dcppad_prefix=${CMAKE_CURRENT_BINARY_DIR}/CppAD
+        -DCMAKE_INSTALL_PREFIX=${CPPAD_INSTALL_DIR}
+        -Dcppad_prefix=${CPPAD_INSTALL_DIR}
         -DCMAKE_CXX_STANDARD=17
         -DCMAKE_CXX_STANDARD_REQUIRED=ON
         ${SHOT_EXTERNAL_MSVC_ARGS}
@@ -917,7 +921,7 @@ if(NOT USE_EXTERNAL_CPPAD)
     endif()
 
     # Set CppAD library path
-    set(CPPAD_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD/lib")
+    set(CPPAD_LIB_DIR "${CPPAD_INSTALL_DIR}/lib")
     if(WIN32 OR CYGWIN)
         # CppAD defaults to a static library on Windows (MSVC/MinGW/MSYS) and Cygwin, so use the platform's static
         # library naming instead of a shared one.
