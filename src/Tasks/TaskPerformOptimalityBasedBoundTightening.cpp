@@ -715,6 +715,11 @@ void TaskPerformOptimalityBasedBoundTightening::run()
                             {
                                 exceptions[k] = std::current_exception();
                             }
+
+#ifdef HAS_HIGHS
+                            // The solver is destroyed on another thread than this one, which has the HiGHS scheduler
+                            MIPSolverHighs::stopThreadScheduler();
+#endif
                         });
                 }
             }

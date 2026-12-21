@@ -126,24 +126,12 @@ namespace
     // The value of an environment variable, or null if it is not set
     nlohmann::ordered_json getEnvironmentVariable(const char* name)
     {
-#ifdef _WIN32
-        char* value = nullptr;
-        size_t length = 0;
-
-        if(_dupenv_s(&value, &length, name) != 0 || value == nullptr)
-            return (nullptr);
-
-        std::string text(value);
-        free(value);
-        return (text);
-#else
         auto value = std::getenv(name);
 
         if(value == nullptr)
             return (nullptr);
 
         return (std::string(value));
-#endif
     }
 
     int getProcessId()

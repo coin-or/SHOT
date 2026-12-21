@@ -1,7 +1,7 @@
 # Compiling SHOT
 
 SHOT compiles on **Linux and macOS**, and natively on **Windows with MSVC**
-using HiGHS or Cbc, with optional Ipopt support. This guide covers getting the source,
+or **MinGW-w64** using HiGHS or Cbc, with optional Ipopt support. This guide covers getting the source,
 installing dependencies, configuring with CMake, building, and running the
 test suite. The CI workflow `.github/workflows/build-workflow.yml` shows a
 complete, tested build.
@@ -12,8 +12,8 @@ the command-line program for Linux, macOS or Windows from the
 [GitHub releases](https://github.com/coin-or/SHOT/releases) (see
 [Prebuilt command-line packages](#prebuilt-command-line-packages) below).
 
-> For a native Windows build with HiGHS, see the MSVC instructions below.
-> WSL remains an alternative for Linux solver dependencies.
+> For a native Windows build with HiGHS, see the MSVC or MinGW-w64
+> instructions below. WSL remains an alternative for Linux solver dependencies.
 
 ## Prebuilt command-line packages
 
@@ -83,8 +83,9 @@ with a clear error telling you to initialize it. If you don't need HiGHS,
 configure with `-DHAS_HIGHS=off` to skip it entirely (and skip
 initializing that submodule) — this also noticeably shortens the build,
 since HiGHS is compiled from scratch. To use a pre-built HiGHS instead of
-compiling the submodule, configure with `-DUSE_EXTERNAL_HIGHS=on
--DHIGHS_EXTERNAL_DIR=<path>`.
+compiling the submodule, configure with `-DUSE_EXTERNAL_HIGHS=on`; it is
+found with the usual CMake package search (e.g. in the default prefixes, or
+with `-Dhighs_DIR=<path>/lib/cmake/highs`).
 
 ## Installing dependencies
 
@@ -393,6 +394,49 @@ GAMS is loaded at runtime; its directory must be on `PATH` so Windows can
 resolve the dependent DLLs. Use a working GAMS license, with network access
 to its license service when required. 
 
+### Windows (MinGW-w64)
+
+SHOT also builds with GCC from MinGW-w64, natively in MSYS2 or as a
+cross-compile from Linux. The CI builds it in MSYS2's UCRT64 environment with
+the bundled HiGHS and CppAD and with Cbc from MSYS2, which has no Ipopt
+package. In an MSYS2 UCRT64 shell, from the SHOT source directory:
+
+```bash
+pacman -S --needed git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,coin-or-cbc}
+cmake -S . -B build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCBC_DIR="$MINGW_PREFIX" -DHAS_IPOPT=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF \
+  -DHAS_GAMS=OFF -DSHOT_INSTALL_RUNTIME_DLLS=OFF -DCOMPILE_TESTS=ON
+cmake --build build-mingw --parallel 4
+ctest --test-dir build-mingw --output-on-failure --timeout 300 -E FullInstance
+build-mingw/SHOT.exe test/data/alan.osil --mip=cbc
+```
+
+`SHOT_INSTALL_RUNTIME_DLLS=OFF` keeps CMake from copying every DLL in
+`$MINGW_PREFIX/bin`, where Cbc's DLLs are, beside SHOT. SHOT finds them and
+GCC's runtime DLLs through `PATH` in the MSYS2 shell; outside it, add the
+directory, e.g., `C:\msys64\ucrt64\bin`, to `PATH`.
+
+To cross-compile on Linux, e.g., with Fedora's MinGW-w64 packages:
+
+```bash
+sudo dnf install mingw64-gcc-c++ mingw64-winpthreads-static cmake ninja-build
+mingw64-cmake -S . -B build-mingw -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DHAS_CBC=OFF -DHAS_IPOPT=OFF -DHAS_CPLEX=OFF -DHAS_GUROBI=OFF -DHAS_GAMS=OFF \
+  -DCOMPILE_TESTS=ON
+cmake --build build-mingw --parallel 4
+```
+
+`mingw64-cmake` builds shared libraries, so the bundled HiGHS is built as
+`build-mingw/bin/libhighs.dll`. To run SHOT on Windows or under Wine, put that
+DLL beside `SHOT.exe` and `libSHOTSolver.dll`, together with `libstdc++-6.dll`,
+`libgcc_s_seh-1.dll` and `libwinpthread-1.dll` from
+`/usr/x86_64-w64-mingw32/sys-root/mingw/bin`. Under Wine, set its graphics
+driver to `null` (`wine reg add "HKCU\Software\Wine\Drivers" /v Graphics /d
+null /f`); otherwise every process can wait minutes for a display.
+
+With MinGW-w64, `libSHOTSolver.dll` exports all its symbols, as with MSVC,
+since the tests and C++ programs use SHOT's internal classes as well.
+
 ### macOS (Homebrew)
 
 ```bash
@@ -409,7 +453,7 @@ otherwise the slowest part of a default build):
 
 ```bash
 brew install highs
-cmake -S . -B build -DUSE_EXTERNAL_HIGHS=on -DHIGHS_EXTERNAL_DIR=/opt/homebrew/opt/highs
+cmake -S . -B build -DUSE_EXTERNAL_HIGHS=on -Dhighs_DIR=/opt/homebrew/opt/highs/lib/cmake/highs
 ```
 
 If Homebrew's installed version is old, run `brew upgrade highs` first —
@@ -583,19 +627,21 @@ Key options (all `option(...)` declarations live at the top of the root
 | `HAS_GAMS` | `ON` | GAMS interface (modeling system + NLP solver) |
 | `HAS_AMPL` | `ON` | AMPL MP `.nl` file interface |
 | `HAS_CONOPT` | `OFF` | CONOPT NLP solver (see “CONOPT primal NLP solver”) |
-| `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS from `HIGHS_EXTERNAL_DIR` instead of the submodule |
+| `USE_EXTERNAL_HIGHS` | `OFF` | Use a pre-built HiGHS (found via `highs_DIR` or the default CMake search paths) instead of the submodule |
 | `USE_EXTERNAL_CPPAD` | `OFF` | Use an installed CppAD, version 20260000 or later, searched first in `CPPAD_ROOT`, instead of building the submodule (see “Getting the source”) |
 | `HAS_PYTHON` | `OFF` | Build the `SHOTpy` Python bindings (needs Python3 dev headers; pybind11 comes from the submodule) |
 | `SHOT_WARNINGS_AS_ERRORS` | `OFF` | Treat SHOT C++ warnings as errors |
 | `SHOT_EXTRA_WARNINGS` | `OFF` | Additional GCC/Clang conversion, shadowing, and virtual-function diagnostics |
 | `COMPILE_TESTS` | `OFF` | Build the `test_runner` test suite (“Running the tests”) |
 | `GENERATE_EXE` | `ON` | Build the `./SHOT` console executable |
+| `SHOT_INSTALL_RUNTIME_DLLS` | `ON` | On Windows, copy the DLLs of Cbc, Ipopt and Uno beside SHOT in the build directory and install them; turn off when they come from a shared prefix such as MSYS2 (see “Windows (MinGW-w64)”) |
 | `SHOT_PRECOMPILE_HEADERS` | `ON` | Precompile the third-party and standard headers that most SHOT files include, to speed up compilation; ignored with MSVC |
 | `SIMPLE_OUTPUT_CHARS` | `OFF` | Use only ASCII characters in the console output (always on for MSVC and MinGW) |
 
 `<SOLVER>_DIR` cache variables (`CBC_DIR`, `CPLEX_DIR`, `GUROBI_DIR`,
-`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `HIGHS_EXTERNAL_DIR`, `SCIP_DIR`) override where each
-dependency is searched for, as described in “Installing dependencies”, and
+`IPOPT_DIR`, `GAMS_DIR`, `CONOPT_DIR`, `UNO_DIR`, `SCIP_DIR`) override where each
+dependency is searched for, as described in “Installing dependencies”, `highs_DIR`
+where an external HiGHS is searched for, and
 `CPPAD_ROOT` where an external CppAD is searched for.
 
 Also set `-DCMAKE_BUILD_TYPE=<Release|Debug|RelWithDebInfo>` explicitly —

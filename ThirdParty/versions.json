@@ -61,14 +61,15 @@
       "source_sha256": "c75274fe2ef8b61f67826267e3c2cb339021c62d724659ab89a5b63c3959067d",
       "license": "See ampl/LICENSE.rst",
       "patches": [
-        "Rename legacy fmt namespace to fmtold and FMT_ macros to FMTOLD_ to coexist with spdlog."
+        "Rename legacy fmt namespace to fmtold and FMT_ macros to FMTOLD_ to coexist with spdlog.",
+        "Undefine __STRICT_ANSI__ in posix.h on Cygwin only, since in C++ mode it breaks the __float128 limits of libstdc++ with MinGW-w64."
       ],
       "notes": "Selected MP reader sources and transitive headers; upstream gen-expr-info executable is not compiled into SHOT.",
       "bundled": {
         "small_vector": "upstream MP copy; MIT license included",
         "fmt": "legacy upstream MP copy, namespace-isolated"
       },
-      "tree_sha256": "99d0c9e2c19468bbbfc51ad4fe89309239b8a1699f57bb5da02348b5db8ac176"
+      "tree_sha256": "963eb90e423bc425fb2740cd875d98366a27ab9a0fd627431b88e9f4428e6b28"
     },
     "mc++": {
       "version": "5.1.0",

@@ -158,6 +158,11 @@ public:
     E_ProblemSolutionStatus getSolutionStatus() override;
 
     static bool isFailedSolve(HighsModelStatus modelStatus);
+
+    // Stops and joins the worker threads of the HiGHS scheduler of the calling thread on MinGW-w64, where a process can
+    // hang at exit after HiGHS has detached them. Call it on a thread that solved with HiGHS before it ends.
+    static void stopThreadScheduler();
+
     int getNumberOfSolutions() override;
     VectorDouble getVariableSolution(int solIdx) override;
     std::vector<SolutionPoint> getAllVariableSolutions() override { return (MIPSolverBase::getAllVariableSolutions()); }

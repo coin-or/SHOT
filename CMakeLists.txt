@@ -120,10 +120,6 @@ option(HAS_PYTHON "Is Python available" OFF)
 # HiGHS
 option(HAS_HIGHS "Is HiGHS available" ON)
 option(USE_EXTERNAL_HIGHS "Use precompiled, external HiGHS libraries" OFF)
-set(HIGHS_EXTERNAL_DIR
-    "/opt/highs"
-    CACHE STRING "The external directory where HiGHS is located)."
-)
 
 # CppAD
 option(USE_EXTERNAL_CPPAD "Use a precompiled, external CppAD library instead of building the bundled submodule" OFF)
@@ -146,6 +142,10 @@ option(
     GENERATE_EXE "Should the SHOT executable be generated (requires at least that either OS or GAMS is available)" ON
 )
 
+# On Windows, copy the DLLs of Cbc, Ipopt and Uno beside SHOT and install them. Turn this off when the dependencies come
+# from a shared prefix, e.g., MSYS2 or a package manager, since all the DLLs in its bin directory would be copied.
+option(SHOT_INSTALL_RUNTIME_DLLS "Copy and install the DLLs of the external solvers beside SHOT on Windows" ON)
+
 # External libraries; these are included in SHOT's source tree, and should not need to be modified
 set(AMPL_DIR "ThirdParty/ampl")
 set(ARGH_DIR "ThirdParty/argh")
@@ -167,7 +167,6 @@ foreach(
     CPLEX_DIR
     GAMS_DIR
     GUROBI_DIR
-    HIGHS_EXTERNAL_DIR
     IPOPT_DIR
     UNO_DIR
 )
@@ -443,7 +442,7 @@ endif()
 # Case 2: Use external HiGHS
 if(HAS_HIGHS AND USE_EXTERNAL_HIGHS)
     find_package(Threads REQUIRED)
-    find_package(highs PATHS ${HIGHS_EXTERNAL_DIR} NO_DEFAULT_PATH)
+    find_package(highs)
 
     if(NOT highs_FOUND)
         message(WARNING "External HiGHS not found, setting HAS_HIGHS to OFF")
@@ -592,6 +591,12 @@ if(HAS_AMPL)
         # instantiated, also when the header is included as a system header
         set_source_files_properties(
             "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp" PROPERTIES COMPILE_OPTIONS "/wd4702"
+        )
+    elseif(MINGW)
+        # Without the POSIX locales, which MinGW-w64 lacks, the AMPL .nl reader parses numbers with strtod in the
+        # current locale, which SHOT does not change. It says so with a #warning, which GCC reports in system headers.
+        set_source_files_properties(
+            "${PROJECT_SOURCE_DIR}/src/ModelingSystem/ModelingSystemAMPL.cpp" PROPERTIES COMPILE_OPTIONS "-Wno-cpp"
         )
     endif()
     set(AMPL_SOURCES
@@ -789,7 +794,7 @@ if(HAS_GAMS)
     target_include_directories(SHOTBuildSettings SYSTEM INTERFACE "${GAMS_DIR}/apifiles/C/api")
     target_compile_definitions(SHOTBuildSettings INTERFACE "GAMSDIR=\"${GAMS_DIR}\"")
 endif()
-if(MSVC)
+if(WIN32)
     target_compile_definitions(SHOTBuildSettings INTERFACE _USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()
 if(SIMPLE_OUTPUT_CHARS
@@ -913,12 +918,12 @@ if(NOT USE_EXTERNAL_CPPAD)
 
     # Set CppAD library path
     set(CPPAD_LIB_DIR "${CMAKE_CURRENT_BINARY_DIR}/CppAD/lib")
-    if(MSVC)
-        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/cppad_lib.lib")
-    elseif(APPLE)
-        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.dylib")
+    if(WIN32 OR CYGWIN)
+        # CppAD defaults to a static library on Windows (MSVC/MinGW/MSYS) and Cygwin, so use the platform's static
+        # library naming instead of a shared one.
+        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}cppad_lib${CMAKE_STATIC_LIBRARY_SUFFIX}")
     else()
-        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/libcppad_lib.so")
+        set(CPPAD_LIBRARY "${CPPAD_LIB_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib${CMAKE_SHARED_LIBRARY_SUFFIX}")
     endif()
 
     # cppad_lib is copied to CPPAD_LIBRARY by installation, not by compilation.
@@ -1084,8 +1089,7 @@ if(HAS_PYTHON)
             DESTINATION .
             COMPONENT Python
             FILES_MATCHING
-            PATTERN "libcppad_lib*.so*"
-            PATTERN "libcppad_lib*.dylib"
+            PATTERN "${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib*${CMAKE_SHARED_LIBRARY_SUFFIX}*"
         )
     endif()
 
@@ -1513,7 +1517,8 @@ file(
 add_library(SHOTSolver SHARED ${SOURCES})
 # The run record is written with the vendored JSON library
 target_include_directories(SHOTSolver SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/ThirdParty")
-if(WIN32)
+
+if(WIN32 AND SHOT_INSTALL_RUNTIME_DLLS)
     # Copy the selected packages' DLLs, including their Fortran/math runtimes,
     # beside SHOT so running from the build tree needs no PATH modifications.
     set(SHOT_RUNTIME_DLLS "")
@@ -1612,6 +1617,11 @@ if(MSVC)
     )
         target_compile_definitions(${_component} PRIVATE SHOT_BUILDING_LIBRARY)
     endforeach()
+elseif(MINGW)
+    # GNU ld exports only the DllExport symbols once there are any. Export all
+    # symbols, as WINDOWS_EXPORT_ALL_SYMBOLS for MSVC, since the tests and
+    # SHOTpy use the internal classes as well.
+    target_link_options(SHOTSolver PRIVATE "-Wl,--export-all-symbols")
 endif()
 target_link_libraries(SHOTSolver PRIVATE SHOTBuildSettings)
 target_compile_features(SHOTSolver PUBLIC cxx_std_17)
@@ -1832,8 +1842,7 @@ if(NOT USE_EXTERNAL_CPPAD)
         DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         COMPONENT Runtime
         FILES_MATCHING
-        PATTERN "libcppad_lib*.so*"
-        PATTERN "libcppad_lib*.dylib"
+        PATTERN "${CMAKE_SHARED_LIBRARY_PREFIX}cppad_lib*${CMAKE_SHARED_LIBRARY_SUFFIX}*"
     )
 endif()
 

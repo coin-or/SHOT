@@ -89,6 +89,28 @@ MCPP_PATCHES = [
 ]
 
 
+# MP's posix.h undefines __STRICT_ANSI__ for MinGW, which in C++ mode breaks the __float128 limits of libstdc++. MinGW-w64
+# declares the POSIX functions without this, so only Cygwin keeps the workaround.
+AMPL_PATCHES = [
+    (
+        "#if defined(__MINGW32__) || defined(__CYGWIN__)\n",
+        "// MinGW-w64 declares the POSIX functions without this, and undefining\n"
+        "// __STRICT_ANSI__ in C++ mode breaks the __float128 limits of libstdc++.\n"
+        "#if defined(__CYGWIN__)\n",
+    ),
+]
+
+
+def patch_ampl(include):
+    path = include / "mp/posix.h"
+    text = path.read_text()
+    for old, new in AMPL_PATCHES:
+        if text.count(old) != 1:
+            raise SystemExit(f"AMPL patch does not apply to {path}: {old.strip()}")
+        text = text.replace(old, new)
+    path.write_text(text)
+
+
 def patch_mcpp(include):
     path = include / "interval.hpp"
     text = path.read_text()
@@ -163,6 +185,7 @@ def main():
                     text = re.sub(r"\bfmt\b", "fmtold", path.read_text())
                     text = re.sub(r"\bFMT_", "FMTOLD_", text)
                     path.write_text(text)
+            patch_ampl(stage / "include")
         destination = root / "ThirdParty" / args.dependency
         shutil.rmtree(destination)
         shutil.copytree(stage, destination)
