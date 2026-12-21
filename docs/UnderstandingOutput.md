@@ -333,13 +333,25 @@ action. Their counters are separate from dual iterations.
 | --- | --- |
 | `REP-SUCC` | Infeasibility repair succeeded in relaxing the dual problem. It does not mean a feasible original-model solution was found. |
 | `REP-F-<n>` | Infeasibility repair failed; the suffix counts main repair attempts. |
-| `REP-RESET` | Nonconvex cuts were removed to restart cut generation after repeated points. |
-| `REP-LOOP` | Repeated-point repair handling detected a loop. |
+| `REP-RESET` | The cuts of the nonconvex constraints were removed, so that they are generated anew, instead of repairing again. This happens after `Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset` repairs (2) without primal improvement. |
+| `REP-FRESET` | Infeasibility repair failed, and the cuts of the nonconvex constraints were removed instead. Together with `REP-RESET`, at most `Dual.MIP.InfeasibilityRepair.CutResetLimit` times (3) without primal improvement, except without a primal solution (see below). |
+| `REP-LOOP` | An objective reduction cut was added instead of repairing again, since the cuts were already removed `CutResetLimit` times without primal improvement, or there were none. |
 | `REDCUT-<n>` | Objective cutoff was tightened in an attempt to find an improved primal solution. The suffix counts successive updates without improvement. |
 
 `Relaxed constraints` is the repair count; `Obj.cut` is the objective cutoff.
 A repair row also shows `Total primal improvements after repair / reduction
 cut`, the number of primal improvements associated with those strategies.
+
+Without a primal solution, no objective reduction cut can be added, so the
+repairs go on after `CutResetLimit` resets. The cuts of the nonconvex
+constraints, which can cut off feasible points, are then still removed after
+a failed repair (`REP-FRESET`) or after
+`Dual.MIP.InfeasibilityRepair.IterationLimit` repairs (100, `REP-RESET`),
+instead of stopping with the problem reported as infeasible. SHOT therefore
+only stops as infeasible when the dual problem is infeasible without these
+cuts, and the termination reason then says so, e.g., `Terminated since the
+dual problem is infeasible and its repair failed, with no cuts of nonconvex
+constraints to remove`.
 
 ### Bound tightening rows
 

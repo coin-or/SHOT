@@ -8120,8 +8120,9 @@ bool TestCutsOfSolve()
     return (passed);
 }
 
-// When the repair of an infeasible dual problem fails, the cuts of the nonconvex constraints are removed, as when the
-// repair loops, instead of terminating. Without time for the repair, every repair fails.
+// When the repair of an infeasible dual problem fails, the cuts of the nonconvex constraints are removed, as after
+// Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset repairs, instead of terminating. Without time for the repair,
+// every repair fails.
 bool TestCutResetAfterFailedRepair()
 {
     auto solver = createTestSolver();
@@ -8165,6 +8166,186 @@ bool TestCutResetAfterFailedRepair()
     if(osrl.find("\"NumberOfCutResetsPerformed\"") == std::string::npos)
     {
         std::cout << "  FAILED: the OSrL file lacks the number of cut resets." << std::endl;
+        passed = false;
+    }
+
+    return (passed);
+}
+
+// Adds a cut through the callback in each of the first maxCuts iterations that requires a variable to be below its
+// lower bound, so that the next dual problem is infeasible with every MIP solver. A cut from the callback that is not
+// global is relaxed and removed like the cuts of nonconvex constraints. Since the cut also cuts off the primal
+// solutions, Dual.MIP.InfeasibilityRepair.RelaxCutsViolatedByPrimal is turned off, which would relax it to them before
+// the dual problem is solved. Returns false when no variable has a finite lower bound
+bool registerInfeasibleCutCallback(std::unique_ptr<Solver>& solver, int maxCuts, int& addedCuts)
+{
+    VariablePtr boundedVariable;
+
+    for(auto& V : solver->getEnvironment()->reformulatedProblem->allVariables)
+    {
+        if(V->lowerBound > SHOT_DBL_MIN)
+        {
+            boundedVariable = V;
+            break;
+        }
+    }
+
+    if(!boundedVariable)
+    {
+        std::cout << "  FAILED: no variable with a finite lower bound." << std::endl;
+        return (false);
+    }
+
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.RelaxCutsViolatedByPrimal", false);
+
+    solver->registerCallback<HyperplaneSelectionContext>(
+        [boundedVariable, maxCuts, &addedCuts](HyperplaneSelectionContext& context)
+        {
+            if(addedCuts >= maxCuts)
+                return;
+
+            ExternalHyperplane hyperplane;
+            hyperplane.variableIndexes = { boundedVariable->getIndex() };
+            hyperplane.variableCoefficients = { 1.0 };
+            hyperplane.rhsValue = boundedVariable->lowerBound - 1.0;
+            hyperplane.isGlobal = false;
+            hyperplane.description = "below the lower bound";
+            hyperplane.source = E_HyperplaneSource::External;
+
+            context.addHyperplane(hyperplane);
+            addedCuts++;
+        });
+
+    return (true);
+}
+
+// The cuts of the nonconvex constraints are removed instead of repairing an infeasible dual problem after
+// Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset repairs without a primal improvement. With 0, the first infeasible
+// dual problem is not repaired; with more repairs than are made, the cuts are only removed after failed repairs.
+// Whether the dual problems of the instance become infeasible depends on the MIP solver and on the time, so a cut from
+// the callback makes them infeasible in the first two iterations.
+bool TestRepairsBeforeCutReset()
+{
+    bool passed = true;
+
+    for(int repairsBeforeReset : { 0, 1000 })
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset", repairsBeforeReset);
+        solver->updateSetting("Dual.MIP.InfeasibilityRepair.TimeLimit", 2.0);
+        solver->updateSetting("Termination.IterationLimit", 20);
+        solver->updateSetting("Termination.TimeLimit", 10.0);
+
+        if(!solver->setProblem("data/ex1252a.osil"))
+        {
+            std::cout << "  FAILED: could not read ex1252a.osil." << std::endl;
+            return (false);
+        }
+
+        auto env = solver->getEnvironment();
+        int addedCuts = 0;
+
+        if(!registerInfeasibleCutCallback(solver, 2, addedCuts))
+            return (false);
+
+        solver->solveProblem();
+
+        auto& statistics = env->solutionStatistics;
+        int resets = statistics.numberOfCutResetsPerformed;
+        int failedRepairs = statistics.numberOfUnsuccessfulDualRepairsPerformed;
+        int repairs = statistics.numberOfSuccessfulDualRepairsPerformed + failedRepairs;
+
+        std::cout << "  RepairsBeforeCutReset = " << repairsBeforeReset << ": " << addedCuts
+                  << " infeasible cuts added, " << repairs << " repairs, " << failedRepairs << " failed, " << resets
+                  << " cut resets." << std::endl;
+
+        if(addedCuts == 0)
+        {
+            std::cout << "  FAILED: the callback added no cut, so no dual problem was made infeasible." << std::endl;
+            passed = false;
+        }
+
+        if(repairsBeforeReset == 0 && resets <= failedRepairs)
+        {
+            std::cout << "  FAILED: no cut reset without a failed repair, so an infeasible dual problem was repaired "
+                         "although no repairs are allowed before the cuts are removed."
+                      << std::endl;
+            passed = false;
+        }
+
+        if(repairsBeforeReset > 0 && repairs == 0)
+        {
+            std::cout << "  FAILED: no infeasible dual problem was repaired." << std::endl;
+            passed = false;
+        }
+
+        if(repairsBeforeReset > 0 && resets > failedRepairs)
+        {
+            std::cout << "  FAILED: the cuts were removed after successful repairs, although more repairs are allowed "
+                         "than were made."
+                      << std::endl;
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+// Without a primal solution, a failed repair, or Dual.MIP.InfeasibilityRepair.IterationLimit repairs, remove the cuts
+// of the nonconvex constraints also after Dual.MIP.InfeasibilityRepair.CutResetLimit removals, since SHOT would
+// otherwise stop and report the feasible problem as infeasible, although the dual problem may only be infeasible with
+// these cuts. A cut from the callback makes the dual problem infeasible in every iteration, and with the limit 0, no
+// time for the repair and no primal heuristics, the repairs fail, or with MIP solvers that repair also without time,
+// reach the iteration limit of the repair before a primal solution is found. Since no cuts may be removed within the
+// limit 0, each removal is one beyond it.
+bool TestCutResetWithoutPrimalSolution()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.CutResetLimit", 0);
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.IterationLimit", 3);
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.TimeLimit", 0.0);
+    solver->updateSetting("Primal.FixedInteger.Use", false);
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Termination.IterationLimit", 50);
+    solver->updateSetting("Termination.TimeLimit", 10.0);
+
+    if(!solver->setProblem("data/windfac.osil"))
+    {
+        std::cout << "  FAILED: could not read windfac.osil." << std::endl;
+        return (false);
+    }
+
+    int addedCuts = 0;
+
+    if(!registerInfeasibleCutCallback(solver, std::numeric_limits<int>::max(), addedCuts))
+        return (false);
+
+    solver->solveProblem();
+
+    auto env = solver->getEnvironment();
+    auto& statistics = env->solutionStatistics;
+    int failedRepairs = statistics.numberOfUnsuccessfulDualRepairsPerformed;
+    int repairs = statistics.numberOfSuccessfulDualRepairsPerformed + failedRepairs;
+    int resets = statistics.numberOfCutResetsPerformed;
+
+    std::cout << "  " << addedCuts << " infeasible cuts added, " << repairs << " repairs, " << failedRepairs
+              << " failed, " << resets << " cut resets. " << env->results->terminationReasonDescription << std::endl;
+
+    bool passed = true;
+
+    if(env->results->terminationReason == E_TerminationReason::InfeasibleProblem)
+    {
+        std::cout << "  FAILED: the feasible problem was reported as infeasible." << std::endl;
+        passed = false;
+    }
+
+    if(resets == 0)
+    {
+        std::cout << "  FAILED: the cuts were not removed beyond the limit after a failed repair or the iteration "
+                     "limit of the repair."
+                  << std::endl;
         passed = false;
     }
 
@@ -9523,6 +9704,20 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the primal and dual integrals against references" << std::endl;
         passed = TestReferenceIntegrals();
         std::cout << "Finished test for the primal and dual integrals against references." << std::endl;
+        break;
+    case 84:
+        std::cout << "Starting test for the number of repairs before the cuts of nonconvex constraints are removed"
+                  << std::endl;
+        passed = TestRepairsBeforeCutReset();
+        std::cout << "Finished test for the number of repairs before the cuts of nonconvex constraints are removed."
+                  << std::endl;
+        break;
+    case 85:
+        std::cout << "Starting test for the removal of the cuts of nonconvex constraints without a primal solution"
+                  << std::endl;
+        passed = TestCutResetWithoutPrimalSolution();
+        std::cout << "Finished test for the removal of the cuts of nonconvex constraints without a primal solution."
+                  << std::endl;
         break;
     default:
         passed = false;
