@@ -30,7 +30,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   variable name and value per line, as `--evaluate-point` and
   `Output.Debug.ReferenceSolution` read it, so that the solution of one run
   can be checked in another. In debug mode it is also written as
-  `solution.txt` in the debug directory.
+  `solution.txt` in the debug directory ([#485]).
 - `Output.RunRecord.Path` writes the run record, `summary.json` of the debug
   directory, to a file of its own, also without debug mode, so that
   benchmarks can read the termination reason, the counts and the timers of a
@@ -1278,6 +1278,7 @@ Changes since SHOT 1.1.
 [#477]: https://github.com/coin-or/SHOT/pull/477
 [#479]: https://github.com/coin-or/SHOT/pull/479
 [#481]: https://github.com/coin-or/SHOT/pull/481
+[#485]: https://github.com/coin-or/SHOT/pull/485
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
