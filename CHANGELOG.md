@@ -358,7 +358,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The convexity detection recognizes the logarithm of a sum of exponentials
   of convex functions with positive factors and positive constants as convex,
   e.g., `log(exp(x) + exp(y))` and `log(1 + exp(x))` (log-sum-exp). Before,
-  its convexity was unknown.
+  its convexity was unknown ([#481]).
 - The bundled HiGHS is updated to 1.16.1, which fixes MIP presolve and
   solver bugs that could give a wrong infeasible or a suboptimal optimal result.
   Its MIP solver no longer uses the cutoff, which SHOT gives as
@@ -1252,6 +1252,7 @@ Changes since SHOT 1.1.
 [#475]: https://github.com/coin-or/SHOT/pull/475
 [#476]: https://github.com/coin-or/SHOT/pull/476
 [#477]: https://github.com/coin-or/SHOT/pull/477
+[#481]: https://github.com/coin-or/SHOT/pull/481
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
