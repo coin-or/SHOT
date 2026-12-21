@@ -979,6 +979,18 @@ if(TARGET SHOT)
         Executable_Version Executable_VersionShort PROPERTIES PASS_REGULAR_EXPRESSION
                                                               "^SHOT ${PROJECT_VERSION}${SHOT_VERSION_SUFFIX}\n$"
     )
+
+    # A problem with a function that SHOT does not support is refused with the name of the function
+    add_test(
+        NAME Executable_UnsupportedFunction COMMAND $<TARGET_FILE:SHOT>
+                                                    ${CMAKE_CURRENT_SOURCE_DIR}/data/unsupported_function.osil
+    )
+    set_tests_properties(
+        Executable_UnsupportedFunction
+        PROPERTIES PASS_REGULAR_EXPRESSION
+                   "Error when parsing nonlinear expressions: unsupported OSiL function gammaFn"
+    )
+
     add_test(
         NAME Executable_DebugOutput
         COMMAND
