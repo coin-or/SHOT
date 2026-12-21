@@ -351,7 +351,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   many repairs of infeasible dual problems without a primal improvement SHOT
   removes the cuts of the nonconvex constraints (`REP-RESET`). SHOT already
   did this after two repairs, but the log and the documentation called it the
-  detection of a repair loop, and the solutions were never compared.
+  detection of a repair loop, and the solutions were never compared
+  ([#479]).
 
 ### Changed
 
@@ -464,7 +465,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The removal of the cuts of the nonconvex constraints after a failed
   infeasibility repair is labelled `REP-FRESET` in the iteration table,
   instead of `REP-RESET`. When the repair gives up, the termination reason
-  says that no cuts of nonconvex constraints were left to remove.
+  says that no cuts of nonconvex constraints were left to remove ([#479]).
 
 ### Fixed
 
@@ -475,7 +476,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   cuts of the nonconvex constraints again instead, since they can cut off
   feasible points, and stops as infeasible only when none are left. Before,
   e.g., `chp_shorttermplan2d`, `waternd_fosspoly0` and `waternd_hanoi` with
-  Gurobi and `waternd_blacksburg` with HiGHS were reported infeasible.
+  Gurobi and `waternd_blacksburg` with HiGHS were reported infeasible
+  ([#479]).
 - A problem with a function that SHOT does not support, e.g., the gamma
   function in an OSiL file, is refused with an error that names the function,
   instead of only "Error when parsing nonlinear expressions" ([#476]).
@@ -1258,6 +1260,7 @@ Changes since SHOT 1.1.
 [#474]: https://github.com/coin-or/SHOT/pull/474
 [#475]: https://github.com/coin-or/SHOT/pull/475
 [#476]: https://github.com/coin-or/SHOT/pull/476
+[#479]: https://github.com/coin-or/SHOT/pull/479
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
