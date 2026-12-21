@@ -120,6 +120,7 @@ bool ModelTestOSiLWriter();
 bool ModelTestConvexityReasons();
 bool ModelTestConvexityOfCompositions();
 bool ModelTestPowerEvaluationAndExponentialsOverPowers();
+bool ModelTestConvexityOfLogSumExp();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -578,6 +579,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 97:
         passed = ModelTestPowerEvaluationAndExponentialsOverPowers();
+        break;
+    case 98:
+        passed = ModelTestConvexityOfLogSumExp();
         break;
     default:
         passed = false;
@@ -16710,6 +16714,136 @@ bool ModelTestPowerEvaluationAndExponentialsOverPowers()
                 "  FAILED: exp(x)*y^-2 with x in [{}, {}] and y in [0.5, 2] is not convex.\n", lowerBound, upperBound);
             passed = false;
         }
+    }
+
+    return (passed);
+}
+
+// The logarithm of a sum of exponentials of convex functions with positive factors and of positive constants is convex,
+// e.g., log(exp(x) + exp(y)) and log(1 + exp(x)), and the convex claims hold by the second differences on a grid
+bool ModelTestConvexityOfLogSumExp()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Debug.Enable", true);
+
+    auto problem = std::make_shared<Problem>(solver->getEnvironment());
+    problem->name = "log_sum_exp";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -2.0, 1.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 2.0);
+    problem->add(x);
+    problem->add(y);
+
+    using Expression = NonlinearExpressionPtr;
+
+    auto X = [&x]() -> Expression { return (std::make_shared<ExpressionVariable>(x)); };
+    auto Y = [&y]() -> Expression { return (std::make_shared<ExpressionVariable>(y)); };
+    auto c = [](double value) -> Expression { return (std::make_shared<ExpressionConstant>(value)); };
+    auto sum = [](NonlinearExpressions terms) -> Expression { return (std::make_shared<ExpressionSum>(terms)); };
+    auto add = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionSum>(A, B)); };
+    auto product = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionProduct>(A, B)); };
+    auto negate = [](Expression A) -> Expression { return (std::make_shared<ExpressionNegate>(A)); };
+    auto square = [](Expression A) -> Expression { return (std::make_shared<ExpressionSquare>(A)); };
+    auto exponential = [](Expression A) -> Expression { return (std::make_shared<ExpressionExp>(A)); };
+    auto logarithm = [](Expression A) -> Expression { return (std::make_shared<ExpressionLog>(A)); };
+
+    std::vector<std::tuple<std::string, Expression, E_Convexity>> cases = {
+        { "log(exp(x) + exp(y))", logarithm(sum({ exponential(X()), exponential(Y()) })), E_Convexity::Convex },
+        { "log(exp(x + y) + exp(x - y))",
+            logarithm(sum({ exponential(add(X(), Y())), exponential(add(X(), negate(Y()))) })), E_Convexity::Convex },
+        { "log(1 + exp(x))", logarithm(sum({ c(1.0), exponential(X()) })), E_Convexity::Convex },
+        { "log(exp(x) + 2*exp(y^2) + 0.5)",
+            logarithm(sum({ exponential(X()), product(c(2.0), exponential(square(Y()))), c(0.5) })),
+            E_Convexity::Convex },
+        { "log(exp(x^2 + y) + exp(y^2))",
+            logarithm(sum({ exponential(add(square(X()), Y())), exponential(square(Y())) })), E_Convexity::Convex },
+        // A negative factor or constant, a concave argument, a term that is not an exponential and a product of
+        // exponentials are not of the rule
+        { "log(exp(x) - exp(y))", logarithm(sum({ exponential(X()), product(c(-1.0), exponential(Y())) })),
+            E_Convexity::Unknown },
+        { "log(exp(x) - 0.1)", logarithm(sum({ exponential(X()), c(-0.1) })), E_Convexity::Unknown },
+        { "log(exp(x) + exp(-y^2))", logarithm(sum({ exponential(X()), exponential(negate(square(Y()))) })),
+            E_Convexity::Unknown },
+        { "log(exp(x) + y^2 + 1)", logarithm(sum({ exponential(X()), square(Y()), c(1.0) })), E_Convexity::Unknown },
+        { "log(exp(x)*exp(y))", logarithm(product(exponential(X()), exponential(Y()))), E_Convexity::Unknown }
+    };
+
+    std::vector<std::pair<double, double>> directions = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } };
+
+    for(auto& [name, expression, expected] : cases)
+    {
+        auto convexity = expression->getConvexity();
+
+        if(convexity != expected)
+        {
+            std::cout << "  FAILED: the convexity of " << name << " is not the expected one.\n";
+            passed = false;
+            continue;
+        }
+
+        if(convexity != E_Convexity::Convex)
+            continue;
+
+        int numberOfPoints = 12;
+        double xStep = (x->upperBound - x->lowerBound) / numberOfPoints;
+        double yStep = (y->upperBound - y->lowerBound) / numberOfPoints;
+
+        // A copy, since a structured binding cannot be captured in C++17
+        auto function = expression;
+
+        auto value = [&](double xIndex, double yIndex)
+        {
+            return (
+                function->calculate(VectorDouble { x->lowerBound + xIndex * xStep, y->lowerBound + yIndex * yStep }));
+        };
+
+        for(int i = 1; i < numberOfPoints; i++)
+        {
+            for(int j = 1; j < numberOfPoints; j++)
+            {
+                double center = value(i, j);
+
+                for(auto& [dx, dy] : directions)
+                {
+                    double difference = value(i - dx, j - dy) - 2.0 * center + value(i + dx, j + dy);
+
+                    if(difference < -1e-9 * std::max(1.0, std::abs(center)))
+                    {
+                        std::cout << fmt::format("  FAILED: {} is convex, but its second difference at the grid point "
+                                                 "({}, {}) in the direction ({}, {}) is {}.\n",
+                            name, i, j, dx, dy, difference);
+                        passed = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // A constraint of the form is convex, with the rule as its reason
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    problem->add(objective);
+    problem->add(std::make_shared<NonlinearConstraint>(
+        "log_sum_exp", logarithm(sum({ exponential(X()), exponential(Y()) })), SHOT_DBL_MIN, 1.0));
+    problem->finalize();
+
+    auto constraint = std::find_if(problem->numericConstraints.begin(), problem->numericConstraints.end(),
+        [](const NumericConstraintPtr& C) { return (C->name == "log_sum_exp"); });
+
+    if(constraint == problem->numericConstraints.end())
+    {
+        std::cout << "  FAILED: the constraint log_sum_exp is missing.\n";
+        return (false);
+    }
+
+    if((*constraint)->properties.convexity != E_Convexity::Convex
+        || (*constraint)->properties.convexityReason.find("log-sum-exp") == std::string::npos)
+    {
+        std::cout << "  FAILED: the constraint log(exp(x) + exp(y)) <= 1 is not convex by the rule: \""
+                  << (*constraint)->properties.convexityReason << "\".\n";
+        passed = false;
     }
 
     return (passed);
