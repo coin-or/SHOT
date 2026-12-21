@@ -61,6 +61,10 @@ struct IterationRow
 
     int exploredNodes = 0;
     int openNodes = 0;
+
+    // The cuts of nonconvex constraints in the dual problem after the row, which the infeasibility repair can remove,
+    // or -1 when they are not kept, e.g., in the single-tree strategy
+    int nonconvexCuts = -1;
 };
 
 // The rows of the iteration table of a run, written to iterations.csv in the debug directory with one line per row,

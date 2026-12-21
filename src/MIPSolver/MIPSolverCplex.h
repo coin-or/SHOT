@@ -121,6 +121,7 @@ public:
 
     VectorInteger removeRepairableCuts() override { return (MIPSolverBase::removeRepairableCuts()); }
     size_t getNumberOfRepairableCuts() override { return (MIPSolverBase::getNumberOfRepairableCuts()); }
+    size_t getNumberOfActiveRepairableCuts() override { return (MIPSolverBase::getNumberOfActiveRepairableCuts()); }
 
     double getConstraintUpperBound(int constraintIndex) override;
     bool setConstraintUpperBound(int constraintIndex, double upperBound) override;

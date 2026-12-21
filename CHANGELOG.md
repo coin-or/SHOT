@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- The rows of the infeasibility repair give the number of cuts of nonconvex
+  constraints left in the dual problem (`Nonconvex cuts`), and
+  `iterations.csv` in the debug directory gives it for every row
+  (`nonconvex_cuts`). A stop as infeasible after a row with none shows that
+  the dual problem is infeasible without these cuts.
 - `Output.RunRecord.Path` writes the run record, `summary.json` of the debug
   directory, to a file of its own, also without debug mode, so that
   benchmarks can read the termination reason, the counts and the timers of a

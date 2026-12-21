@@ -559,6 +559,12 @@ VectorInteger MIPSolverBase::removeRepairableCuts()
     return (VectorInteger(sourceConstraintIndexes.begin(), sourceConstraintIndexes.end()));
 }
 
+size_t MIPSolverBase::getNumberOfActiveRepairableCuts()
+{
+    return (static_cast<size_t>(std::count_if(
+        repairableCuts.begin(), repairableCuts.end(), [](const RepairableCut& cut) { return (!cut.isRemoved); })));
+}
+
 bool MIPSolverBase::scaleHyperplaneTerms(std::pair<std::map<int, double>, double>& terms)
 {
     // Considers both the RHS and the linear term coefficients, since a cut gradient evaluated far out on a loosely

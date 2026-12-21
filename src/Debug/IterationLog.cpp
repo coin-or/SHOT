@@ -99,7 +99,7 @@ void IterationLog::add(const IterationRow& row)
 
         file << "run,row,iteration,number,type,kind,printed,time,cuts_added,cuts_total,dual_bound,primal_bound,"
                 "absolute_gap,relative_gap,global,objective,max_constraint,max_constraint_error,explored_nodes,"
-                "open_nodes\n";
+                "open_nodes,nonconvex_cuts\n";
     }
 
     file << runNumber << ',' << summary.numberOfRows << ',' << row.iteration << ',' << row.number << ','
@@ -108,7 +108,8 @@ void IterationLog::add(const IterationRow& row)
          << ',' << formatValue(row.primalBound) << ',' << formatValue(row.absoluteGap) << ','
          << formatValue(row.relativeGap) << ',' << (row.isGlobal ? "true" : "false") << ','
          << formatValue(row.objectiveValue) << ',' << (row.maxConstraint >= 0 ? std::to_string(row.maxConstraint) : "")
-         << ',' << formatValue(row.maxConstraintError) << ',' << row.exploredNodes << ',' << row.openNodes << '\n';
+         << ',' << formatValue(row.maxConstraintError) << ',' << row.exploredNodes << ',' << row.openNodes << ','
+         << (row.nonconvexCuts >= 0 ? std::to_string(row.nonconvexCuts) : "") << '\n';
 
     // Flushed after each row, so that the file shows the last iteration after a crash or a hang
     file.flush();
