@@ -121,6 +121,7 @@ bool ModelTestConvexityReasons();
 bool ModelTestConvexityOfCompositions();
 bool ModelTestPowerEvaluationAndExponentialsOverPowers();
 bool ModelTestConvexityOfLogSumExp();
+bool ModelTestReadMalformedOSiL();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -582,6 +583,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 98:
         passed = ModelTestConvexityOfLogSumExp();
+        break;
+    case 99:
+        passed = ModelTestReadMalformedOSiL();
         break;
     default:
         passed = false;
@@ -16844,6 +16848,184 @@ bool ModelTestConvexityOfLogSumExp()
         std::cout << "  FAILED: the constraint log(exp(x) + exp(y)) <= 1 is not convex by the rule: \""
                   << (*constraint)->properties.convexityReason << "\".\n";
         passed = false;
+    }
+
+    return (passed);
+}
+
+// An OSiL file without an element, attribute or value that is needed, or with an index out of range, is reported as an
+// error instead of crashing the reader, and the parts that OSiL makes optional can be left out
+bool ModelTestReadMalformedOSiL()
+{
+    // Two variables, a nonlinear and a quadratic constraint with linear terms in row format, a quadratic objective
+    // function and an SOS
+    const std::string validFile = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                  "<osil xmlns=\"os.optimizationservices.org\">"
+                                  "<instanceHeader><name>base</name></instanceHeader><instanceData>"
+                                  "<variables numberOfVariables=\"2\"><var name=\"x\" ub=\"4\"/>"
+                                  "<var name=\"y\" type=\"I\" ub=\"3\"/></variables>"
+                                  "<objectives numberOfObjectives=\"1\"><obj maxOrMin=\"min\" numberOfObjCoef=\"1\">"
+                                  "<coef idx=\"1\">2</coef></obj></objectives>"
+                                  "<constraints numberOfConstraints=\"2\"><con name=\"c1\" ub=\"5\"/>"
+                                  "<con name=\"c2\" lb=\"1\"/></constraints>"
+                                  "<linearConstraintCoefficients numberOfValues=\"3\">"
+                                  "<start><el>0</el><el>2</el><el>3</el></start>"
+                                  "<colIdx><el>0</el><el>1</el><el>0</el></colIdx>"
+                                  "<value><el>1</el><el>1</el><el>1</el></value></linearConstraintCoefficients>"
+                                  "<quadraticCoefficients numberOfQuadraticTerms=\"2\">"
+                                  "<qTerm idx=\"1\" idxOne=\"0\" idxTwo=\"1\" coef=\"1\"/>"
+                                  "<qTerm idx=\"-1\" idxOne=\"0\" idxTwo=\"0\" coef=\"1\"/></quadraticCoefficients>"
+                                  "<nonlinearExpressions numberOfNonlinearExpressions=\"1\">"
+                                  "<nl idx=\"0\"><exp><variable idx=\"0\" coef=\"0.5\"/></exp></nl>"
+                                  "</nonlinearExpressions>"
+                                  "<specialOrderedSets numberOfSOS=\"1\"><sos type=\"1\" numberOfVar=\"2\">"
+                                  "<var idx=\"0\"/><var idx=\"1\"/></sos></specialOrderedSets>"
+                                  "</instanceData></osil>";
+
+    struct MalformedCase
+    {
+        std::string name;
+        std::vector<std::pair<std::string, std::string>> replacements;
+        E_ProblemCreationStatus expectedStatus;
+    };
+
+    const std::string expression = "<exp><variable idx=\"0\" coef=\"0.5\"/></exp>";
+    const std::string rowIndices = "<colIdx><el>0</el><el>1</el><el>0</el></colIdx>";
+    const auto normal = E_ProblemCreationStatus::NormalCompletion;
+
+    std::vector<MalformedCase> cases = {
+        { "the valid file", { }, normal },
+        { "no header", { { "<instanceHeader><name>base</name></instanceHeader>", "" } }, normal },
+        { "an empty name", { { "<name>base</name>", "<name/>" } }, normal },
+        { "a comment before an argument",
+            { { expression, "<exp><!-- the argument --><variable idx=\"0\" coef=\"0.5\"/></exp>" } }, normal },
+        { "a number without a value", { { expression, "<plus><variable idx=\"0\"/><number/></plus>" } }, normal },
+        { "linear terms in column format", { { rowIndices, "<rowIdx><el>0</el><el>1</el><el>0</el></rowIdx>" } },
+            normal },
+        { "no element osil", { { "<osil ", "<problem " }, { "</osil>", "</problem>" } },
+            E_ProblemCreationStatus::ErrorInFile },
+        { "no instance data", { { "<instanceData>", "<data>" }, { "</instanceData>", "</data>" } },
+            E_ProblemCreationStatus::ErrorInFile },
+        { "no variables",
+            { { "<variables numberOfVariables=\"2\"><var name=\"x\" ub=\"4\"/><var name=\"y\" type=\"I\" "
+                "ub=\"3\"/></variables>",
+                "" } },
+            E_ProblemCreationStatus::ErrorInVariables },
+        { "an unknown variable type", { { "type=\"I\"", "type=\"X\"" } }, E_ProblemCreationStatus::ErrorInVariables },
+        { "a quadratic term without a second variable", { { "idxOne=\"0\" idxTwo=\"1\"", "idxOne=\"0\"" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a quadratic term of a missing constraint", { { "<qTerm idx=\"1\"", "<qTerm idx=\"5\"" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "an empty nonlinear expression", { { "<nl idx=\"0\">" + expression + "</nl>", "<nl idx=\"0\"/>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a nonlinear expression without an index", { { "<nl idx=\"0\">", "<nl>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a function without an argument", { { expression, "<exp/>" } }, E_ProblemCreationStatus::ErrorInConstraints },
+        { "a function with one of two arguments", { { expression, "<plus><variable idx=\"0\"/></plus>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a variable without an index", { { "<variable idx=\"0\" coef=\"0.5\"/>", "<variable coef=\"0.5\"/>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "an objective coefficient without a value", { { "<coef idx=\"1\">2</coef>", "<coef idx=\"1\"/>" } },
+            E_ProblemCreationStatus::ErrorInObjective },
+        { "an objective coefficient without an index", { { "<coef idx=\"1\">", "<coef>" } },
+            E_ProblemCreationStatus::ErrorInObjective },
+        { "an objective coefficient of a missing variable", { { "<coef idx=\"1\">", "<coef idx=\"7\">" } },
+            E_ProblemCreationStatus::ErrorInObjective },
+        { "an objective without a direction", { { "maxOrMin=\"min\" ", "" } },
+            E_ProblemCreationStatus::ErrorInObjective },
+        { "terms of the objective function without an objective function",
+            { { "<objectives numberOfObjectives=\"1\"><obj maxOrMin=\"min\" numberOfObjCoef=\"1\"><coef "
+                "idx=\"1\">2</coef></obj></objectives>",
+                "" } },
+            E_ProblemCreationStatus::ErrorInObjective },
+        { "linear terms without starts", { { "<start><el>0</el><el>2</el><el>3</el></start>", "" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "linear terms without indices", { { rowIndices, "" } }, E_ProblemCreationStatus::ErrorInConstraints },
+        { "linear terms without values", { { "<value><el>1</el><el>1</el><el>1</el></value>", "" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "linear terms without their number",
+            { { "<linearConstraintCoefficients numberOfValues=\"3\">", "<linearConstraintCoefficients>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "more linear terms than their number", { { "numberOfValues=\"3\"", "numberOfValues=\"2\"" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "more values of linear terms than their number",
+            { { "<value><el>1</el><el>1</el><el>1</el></value>", "<value><el mult=\"4\">1</el></value>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "fewer starts than constraints",
+            { { "<start><el>0</el><el>2</el><el>3</el></start>", "<start><el>0</el><el>2</el></start>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a start without a value", { { "<start><el>0</el><el>2</el>", "<start><el>0</el><el/>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a linear term of a missing variable", { { rowIndices, "<colIdx><el>0</el><el>9</el><el>0</el></colIdx>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "a linear term of a missing constraint",
+            { { rowIndices, "<rowIdx><el>0</el><el>4</el><el>0</el></rowIdx>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+        { "an SOS variable without an index", { { "<var idx=\"1\"/></sos>", "<var/></sos>" } },
+            E_ProblemCreationStatus::ErrorInConstraints },
+    };
+
+    bool passed = true;
+    auto directory = Utilities::createTemporaryDirectory("SHOT_malformed_osil_");
+    int caseNumber = 0;
+
+    for(auto& C : cases)
+    {
+        auto contents = validFile;
+        bool isChanged = true;
+
+        for(auto& [from, to] : C.replacements)
+        {
+            auto position = contents.find(from);
+
+            if(position == std::string::npos || contents.find(from, position + 1) != std::string::npos)
+            {
+                isChanged = false;
+                break;
+            }
+
+            contents.replace(position, from.size(), to);
+        }
+
+        if(!isChanged)
+        {
+            std::cout << "  FAILED (" << C.name << "): a replaced text is not found once in the file.\n";
+            passed = false;
+            continue;
+        }
+
+        auto filename = fmt::format("{}/case{}.osil", directory, caseNumber++);
+
+        if(!Utilities::writeStringToFile(filename, contents))
+        {
+            std::cout << "  FAILED (" << C.name << "): could not write " << filename << ".\n";
+            passed = false;
+            continue;
+        }
+
+        std::cout << "Reading the file with " << C.name << ":\n";
+
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        auto problem = std::make_shared<Problem>(env);
+        auto status = ModelingSystemOSiL(env).createProblem(problem, filename);
+
+        if(status != C.expectedStatus)
+        {
+            std::cout << "  FAILED (" << C.name << "): the status is " << static_cast<int>(status) << " instead of "
+                      << static_cast<int>(C.expectedStatus) << ".\n";
+            passed = false;
+            continue;
+        }
+
+        if(status == normal
+            && (problem->allVariables.size() != 2 || problem->numericConstraints.size() != 2
+                || problem->specialOrderedSets.size() != 1))
+        {
+            std::cout << "  FAILED (" << C.name << "): the problem does not have two variables, two constraints and "
+                      << "an SOS.\n";
+            passed = false;
+        }
     }
 
     return (passed);

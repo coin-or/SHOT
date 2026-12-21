@@ -478,6 +478,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- An OSiL file without an element, attribute or value that SHOT needs, or
+  with an index out of range, gives an error that says what is wrong instead
+  of crashing SHOT. A file without a header, comments in nonlinear expressions
+  and numbers without a value, which OSiL allows, are read.
 - The problem initialization time no longer continues when a problem file
   cannot be read, e.g., with an unknown variable type in an OSiL file or a
   capability problem in GAMS, and the eigenvalue computation time no longer
