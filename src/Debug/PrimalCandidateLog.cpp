@@ -141,6 +141,8 @@ std::string PrimalCandidateLog::getSourceName(E_PrimalSolutionSource source)
         return ("convex bounding");
     case E_PrimalSolutionSource::ExternalPrimalSolution:
         return ("external");
+    case E_PrimalSolutionSource::AccurateIncumbent:
+        return ("accurate incumbent");
     }
 
     return ("unknown");

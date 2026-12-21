@@ -76,6 +76,8 @@ std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
         return ("ConvexBounding");
     case E_PrimalSolutionSource::ExternalPrimalSolution:
         return ("ExternalPrimalSolution");
+    case E_PrimalSolutionSource::AccurateIncumbent:
+        return ("AccurateIncumbent");
     }
 
     return ("Unknown");
