@@ -62,11 +62,6 @@ static void prepareGlobalScheduler(int numberOfThreads)
     schedulerThreads = numberOfThreads;
 }
 
-#ifdef __MINGW32__
-// The number of HiGHS solvers on this thread, see ~MIPSolverHighs()
-static thread_local int numberOfSolversOnThread = 0;
-#endif
-
 // Callback that correctly indents Highs log messages and prints them using SHOT's logging functionality
 HighsCallbackFunctionType highsCallback
     = [](int callback_type, const std::string& message, const HighsCallbackOutput* data_out,
@@ -199,25 +194,18 @@ MIPSolverHighs::MIPSolverHighs(EnvironmentPtr envPtr)
 
     // Model loading can log before initializeSolverSettings() installs the logging callback.
     highsInstance.setOptionValue("log_to_console", false);
-
-#ifdef __MINGW32__
-    numberOfSolversOnThread++;
-#endif
 }
 
-MIPSolverHighs::~MIPSolverHighs()
+// A solver is usually solved on the thread that destroys it. If another solver of the thread is still used, its next
+// solve creates the scheduler again.
+MIPSolverHighs::~MIPSolverHighs() { stopThreadScheduler(); }
+
+void MIPSolverHighs::stopThreadScheduler()
 {
 #ifdef __MINGW32__
     // When a thread ends, HiGHS only signals and detaches the worker threads of its scheduler, and with MinGW-w64 the
-    // process can then hang at exit. Stop and join them when the last HiGHS solver of the thread is destroyed. The next
-    // solve creates the scheduler again.
-    numberOfSolversOnThread--;
-
-    if(numberOfSolversOnThread <= 0)
-    {
-        numberOfSolversOnThread = 0;
-        Highs::resetGlobalScheduler(true);
-    }
+    // process can then hang at exit
+    Highs::resetGlobalScheduler(true);
 #endif
 }
 
