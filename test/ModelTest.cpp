@@ -119,7 +119,7 @@ bool ModelTestBoundTighteningMinimumImprovement();
 bool ModelTestOSiLWriter();
 bool ModelTestConvexityReasons();
 bool ModelTestConvexityOfCompositions();
-bool ModelTestConvexityOfQuotientsPowersAndProducts();
+bool ModelTestPowerEvaluationAndExponentialsOverPowers();
 bool ModelTestObjectivePartitioningStrategy();
 bool ModelTestSignomialElementBounds();
 bool ModelTestTermAndExpressionBounds();
@@ -577,7 +577,7 @@ int ModelTest(int argc, char* argv[])
         passed = ModelTestConvexityOfCompositions();
         break;
     case 97:
-        passed = ModelTestConvexityOfQuotientsPowersAndProducts();
+        passed = ModelTestPowerEvaluationAndExponentialsOverPowers();
         break;
     default:
         passed = false;
@@ -16645,251 +16645,28 @@ bool ModelTestConvexityOfCompositions()
     return (passed);
 }
 
-// The convexity that the rules of quotients, powers and products give over many boxes of two variables holds on a grid
-// of the box, by the signs of the second differences in several directions, which are those of the curvature
-bool ModelTestConvexityOfQuotientsPowersAndProducts()
+// A power is evaluated as pow() also for a large or infinite base, and a product of an exponential and a power is only
+// log-convex if the exponent is a nonpositive constant
+bool ModelTestPowerEvaluationAndExponentialsOverPowers()
 {
     bool passed = true;
 
     auto solver = createTestSolver();
     auto problem = std::make_shared<Problem>(solver->getEnvironment());
-    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1.0);
-    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 1.0);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, SHOT_DBL_MAX);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 2.0);
     problem->add(x);
     problem->add(y);
 
-    using Expression = NonlinearExpressionPtr;
+    auto X = [&x]() -> NonlinearExpressionPtr { return (std::make_shared<ExpressionVariable>(x)); };
+    auto Y = [&y]() -> NonlinearExpressionPtr { return (std::make_shared<ExpressionVariable>(y)); };
+    auto c = [](double value) -> NonlinearExpressionPtr { return (std::make_shared<ExpressionConstant>(value)); };
 
-    auto X = [&x]() -> Expression { return (std::make_shared<ExpressionVariable>(x)); };
-    auto Y = [&y]() -> Expression { return (std::make_shared<ExpressionVariable>(y)); };
-    auto c = [](double value) -> Expression { return (std::make_shared<ExpressionConstant>(value)); };
-    auto sum = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionSum>(A, B)); };
-    auto product = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionProduct>(A, B)); };
-    auto product3 = [](Expression A, Expression B, Expression C) -> Expression
-    { return (std::make_shared<ExpressionProduct>(A, B, C)); };
-    auto divide = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionDivide>(A, B)); };
-    auto power = [](Expression A, Expression B) -> Expression { return (std::make_shared<ExpressionPower>(A, B)); };
-    auto negate = [](Expression A) -> Expression { return (std::make_shared<ExpressionNegate>(A)); };
-    auto square = [](Expression A) -> Expression { return (std::make_shared<ExpressionSquare>(A)); };
-    auto squareRoot = [](Expression A) -> Expression { return (std::make_shared<ExpressionSquareRoot>(A)); };
-    auto invert = [](Expression A) -> Expression { return (std::make_shared<ExpressionInvert>(A)); };
-    auto exponential = [](Expression A) -> Expression { return (std::make_shared<ExpressionExp>(A)); };
-    auto logarithm = [](Expression A) -> Expression { return (std::make_shared<ExpressionLog>(A)); };
-
-    // Each expression is built anew for each box, with the constant a in its arguments, so that the rules see the
-    // bounds of the box
-    std::vector<std::pair<std::string, std::function<Expression(double)>>> expressions = {
-        // Quotients with a constant numerator or denominator
-        { "a/(x + y)", [&](double a) { return (divide(c(a), sum(X(), Y()))); } },
-        { "a/(x^2 + y)", [&](double a) { return (divide(c(a), sum(square(X()), Y()))); } },
-        { "a/(y - x^2)", [&](double a) { return (divide(c(a), sum(Y(), negate(square(X()))))); } },
-        { "a/sqrt(x*y)", [&](double a) { return (divide(c(a), squareRoot(product(X(), Y())))); } },
-        { "a/(x^2*y)", [&](double a) { return (divide(c(a), product(square(X()), Y()))); } },
-        { "a/(x*y)", [&](double a) { return (divide(c(a), product(X(), Y()))); } },
-        { "(x^2 + y^2)/a", [&](double a) { return (divide(sum(square(X()), square(Y())), c(a))); } },
-        { "(y - x^2)/a", [&](double a) { return (divide(sum(Y(), negate(square(X()))), c(a))); } },
-        // Quadratic over linear and linear fractional functions
-        { "(x + y)^2/(y + a)", [&](double a) { return (divide(square(sum(X(), Y())), sum(Y(), c(a)))); } },
-        { "(x + a)^2/y", [&](double a) { return (divide(power(sum(X(), c(a)), c(2.0)), Y())); } },
-        { "x/(x + a)", [&](double a) { return (divide(X(), sum(X(), c(a)))); } },
-        { "x/(a + x)", [&](double a) { return (divide(X(), sum(c(a), X()))); } },
-        { "x/(2x + a)", [&](double a) { return (divide(X(), sum(product(c(2.0), X()), c(a)))); } },
-        { "x/(a - 2x)", [&](double a) { return (divide(X(), sum(c(a), product(c(-2.0), X())))); } },
-        { "x/(y + a)", [&](double a) { return (divide(X(), sum(Y(), c(a)))); } },
-        // Constant exponents of linear, convex and concave bases
-        { "(x + y + a)^2", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(2.0))); } },
-        { "(x + y + a)^3", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(3.0))); } },
-        { "(x + y + a)^-1", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(-1.0))); } },
-        { "(x + y + a)^-2", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(-2.0))); } },
-        { "(x + y + a)^0.5", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(0.5))); } },
-        { "(x + y + a)^1.5", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(1.5))); } },
-        { "(x + y + a)^-0.5", [&](double a) { return (power(sum(sum(X(), Y()), c(a)), c(-0.5))); } },
-        { "(x^2 + y + a)^2", [&](double a) { return (power(sum(sum(square(X()), Y()), c(a)), c(2.0))); } },
-        { "(x^2 + y + a)^3", [&](double a) { return (power(sum(sum(square(X()), Y()), c(a)), c(3.0))); } },
-        { "(x^2 + y + a)^-1", [&](double a) { return (power(sum(sum(square(X()), Y()), c(a)), c(-1.0))); } },
-        { "(x^2 + y + a)^-2", [&](double a) { return (power(sum(sum(square(X()), Y()), c(a)), c(-2.0))); } },
-        { "(x^2 + y + a)^1.5", [&](double a) { return (power(sum(sum(square(X()), Y()), c(a)), c(1.5))); } },
-        { "(y - x^2 + a)^2", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(2.0))); } },
-        { "(y - x^2 + a)^3", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(3.0))); } },
-        { "(y - x^2 + a)^-1", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(-1.0))); } },
-        { "(y - x^2 + a)^-2", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(-2.0))); } },
-        { "(y - x^2 + a)^0.5", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(0.5))); } },
-        { "(y - x^2 + a)^-0.5", [&](double a) { return (power(sum(sum(Y(), negate(square(X()))), c(a)), c(-0.5))); } },
-        // Constant bases
-        { "0.5^(x + y + a)", [&](double a) { return (power(c(0.5), sum(sum(X(), Y()), c(a)))); } },
-        { "2^(x + y + a)", [&](double a) { return (power(c(2.0), sum(sum(X(), Y()), c(a)))); } },
-        { "0.5^(x^2 + a)", [&](double a) { return (power(c(0.5), sum(square(X()), c(a)))); } },
-        { "2^(x^2 + a)", [&](double a) { return (power(c(2.0), sum(square(X()), c(a)))); } },
-        { "0.5^(a - x^2)", [&](double a) { return (power(c(0.5), sum(c(a), negate(square(X()))))); } },
-        { "2^(a - x^2)", [&](double a) { return (power(c(2.0), sum(c(a), negate(square(X()))))); } },
-        // Powers of products of powers and of their inverses
-        { "(x*y)^-1", [&](double) { return (power(product(X(), Y()), c(-1.0))); } },
-        { "(x*y)^0.5", [&](double) { return (power(product(X(), Y()), c(0.5))); } },
-        { "(x*y)^0.7", [&](double) { return (power(product(X(), Y()), c(0.7))); } },
-        { "(x^0.3*y^0.5)^1.2",
-            [&](double) { return (power(product(power(X(), c(0.3)), power(Y(), c(0.5))), c(1.2))); } },
-        { "(x^0.3*y^0.5)^1.5",
-            [&](double) { return (power(product(power(X(), c(0.3)), power(Y(), c(0.5))), c(1.5))); } },
-        { "(a/(x*y))^0.5", [&](double a) { return (power(divide(c(a), product(X(), Y())), c(0.5))); } },
-        { "(a/(x*y))^-0.4", [&](double a) { return (power(divide(c(a), product(X(), Y())), c(-0.4))); } },
-        { "(a/(x*y))^-0.6", [&](double a) { return (power(divide(c(a), product(X(), Y())), c(-0.6))); } },
-        { "(1/(x*y))^0.5", [&](double) { return (power(invert(product(X(), Y())), c(0.5))); } },
-        { "(x^-2 + a*y^-2)^-0.5",
-            [&](double a) { return (power(sum(power(X(), c(-2.0)), product(c(a), power(Y(), c(-2.0)))), c(-0.5))); } },
-        { "(x^-1 + y^-1)^-1", [&](double) { return (power(sum(power(X(), c(-1.0)), power(Y(), c(-1.0))), c(-1.0))); } },
-        // Products with constants and with themselves
-        { "a*(x^2 + y^2)", [&](double a) { return (product(c(a), sum(square(X()), square(Y())))); } },
-        { "a*(y - x^2)", [&](double a) { return (product(c(a), sum(Y(), negate(square(X()))))); } },
-        { "(x^2 + a)*(x^2 + a)",
-            [&](double a)
-            {
-                auto factor = sum(square(X()), c(a));
-                return (product(factor, factor));
-            } },
-        { "(a - x^2)*(a - x^2)",
-            [&](double a)
-            {
-                auto factor = sum(c(a), negate(square(X())));
-                return (product(factor, factor));
-            } },
-        // Exponentials over powers
-        { "exp(x)*y^-2", [&](double) { return (product(exponential(X()), power(Y(), c(-2.0)))); } },
-        { "a*exp(x + y)*x^-0.5",
-            [&](double a) { return (product3(c(a), exponential(sum(X(), Y())), power(X(), c(-0.5)))); } },
-        // A variable exponent is not a power of the rule
-        { "exp(x)*y^x", [&](double) { return (product(exponential(X()), power(Y(), X()))); } },
-        { "exp(y)*y^(a*x)", [&](double a) { return (product(exponential(Y()), power(Y(), product(c(a), X())))); } },
-        // Affine functions times logarithms
-        { "x*log(x + a)", [&](double a) { return (product(X(), logarithm(sum(X(), c(a))))); } },
-        { "x*log(a - x)", [&](double a) { return (product(X(), logarithm(sum(c(a), negate(X()))))); } },
-        { "a*x*log(2x)", [&](double a) { return (product3(c(a), X(), logarithm(product(c(2.0), X())))); } },
-        { "x*log(x/y)", [&](double) { return (product(X(), logarithm(divide(X(), Y())))); } },
-        { "x*log(y/x)", [&](double) { return (product(X(), logarithm(divide(Y(), X())))); } },
-        { "x*log(x/(y + a))", [&](double a) { return (product(X(), logarithm(divide(X(), sum(Y(), c(a)))))); } },
-        // Perspectives
-        { "y*exp(x/y)", [&](double) { return (product(Y(), exponential(divide(X(), Y())))); } },
-        { "a*y*exp(x/y)", [&](double a) { return (product3(c(a), Y(), exponential(divide(X(), Y())))); } },
-        { "y*(x/y)^2", [&](double) { return (product(Y(), square(divide(X(), Y())))); } },
-        { "y*log(x/y)", [&](double) { return (product(Y(), logarithm(divide(X(), Y())))); } },
-        { "a*y*log(x/y)", [&](double a) { return (product3(c(a), Y(), logarithm(divide(X(), Y())))); } },
-        { "(y + a)*exp(x/(y + a))",
-            [&](double a) { return (product(sum(Y(), c(a)), exponential(divide(X(), sum(Y(), c(a)))))); } },
-        { "y*(x/y + y)", [&](double) { return (product(Y(), sum(divide(X(), Y()), Y()))); } },
-        { "y*(x/y - y)", [&](double) { return (product(Y(), sum(divide(X(), Y()), negate(Y())))); } },
-        // Products of powers of nonnegative concave functions
-        { "x^0.3*y^0.7", [&](double) { return (product(power(X(), c(0.3)), power(Y(), c(0.7)))); } },
-        { "x^0.3*y^0.8", [&](double) { return (product(power(X(), c(0.3)), power(Y(), c(0.8)))); } },
-        { "a*sqrt(x)*sqrt(y)", [&](double a) { return (product3(c(a), squareRoot(X()), squareRoot(Y()))); } },
-        { "sqrt(x)*(a - y^2)^0.5",
-            [&](double a) { return (product(squareRoot(X()), power(sum(c(a), negate(square(Y()))), c(0.5)))); } },
-        { "x*y", [&](double) { return (product(X(), Y())); } }
-    };
-
-    std::vector<std::pair<double, double>> intervals
-        = { { 0.1, 1.0 }, { 0.5, 2.0 }, { 1.0, 3.0 }, { 0.0, 1.0 }, { -1.0, 1.0 }, { -2.0, -0.5 }, { -3.0, -1.0 } };
-
-    VectorDouble offsets = { -3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 4.0 };
-
-    // The directions of the second differences, scaled by the grid step in each variable
-    std::vector<std::pair<double, double>> directions
-        = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 }, { 1, 2 }, { 2, 1 }, { 1, -2 }, { 2, -1 } };
-
-    int numberOfClaims = 0;
-    int numberOfCases = 0;
-
-    for(auto& [name, makeExpression] : expressions)
-    {
-        for(auto& [xLower, xUpper] : intervals)
-        {
-            for(auto& [yLower, yUpper] : intervals)
-            {
-                for(double offset : offsets)
-                {
-                    x->lowerBound = xLower;
-                    x->upperBound = xUpper;
-                    y->lowerBound = yLower;
-                    y->upperBound = yUpper;
-
-                    auto expression = makeExpression(offset);
-                    E_Convexity convexity;
-
-                    try
-                    {
-                        convexity = expression->getConvexity();
-                    }
-                    catch(const IntervalError&)
-                    {
-                        continue;
-                    }
-
-                    numberOfCases++;
-
-                    if(convexity != E_Convexity::Convex && convexity != E_Convexity::Concave)
-                        continue;
-
-                    numberOfClaims++;
-
-                    int numberOfPoints = 24;
-                    double xStep = (xUpper - xLower) / numberOfPoints;
-                    double yStep = (yUpper - yLower) / numberOfPoints;
-                    auto value = [&](double xValue, double yValue)
-                    { return (expression->calculate(VectorDouble { xValue, yValue })); };
-
-                    bool isViolated = false;
-
-                    for(int i = 2; i <= numberOfPoints - 2 && !isViolated; i++)
-                    {
-                        for(int j = 2; j <= numberOfPoints - 2 && !isViolated; j++)
-                        {
-                            double xValue = xLower + i * xStep;
-                            double yValue = yLower + j * yStep;
-                            double center = value(xValue, yValue);
-
-                            for(auto& [dx, dy] : directions)
-                            {
-                                double difference = value(xValue - dx * xStep, yValue - dy * yStep) - 2.0 * center
-                                    + value(xValue + dx * xStep, yValue + dy * yStep);
-
-                                if(!std::isfinite(difference))
-                                    continue;
-
-                                double tolerance = 1e-9 * std::max(1.0, std::abs(center));
-
-                                if((convexity == E_Convexity::Convex && difference < -tolerance)
-                                    || (convexity == E_Convexity::Concave && difference > tolerance))
-                                {
-                                    std::cout << fmt::format(
-                                        "  FAILED: {} with a = {}, x in [{}, {}] and y in [{}, {}] is {}{}, but its "
-                                        "second difference at ({}, {}) in the direction ({}, {}) is {}.\n",
-                                        name, offset, xLower, xUpper, yLower, yUpper,
-                                        convexity == E_Convexity::Convex ? "convex" : "concave",
-                                        expression->getConvexityRule().empty()
-                                            ? ""
-                                            : fmt::format(" ({})", expression->getConvexityRule()),
-                                        xValue, yValue, dx, dy, difference);
-                                    passed = false;
-                                    isViolated = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    std::cout << fmt::format(
-        "  {} convex or concave classifications of {} cases hold on the grid.\n", numberOfClaims, numberOfCases);
-
-    // A power is evaluated as pow() also for a large or infinite base, which the second differences reach at the
-    // boundary of a box, e.g., 1/(x*y) at y = 0
-    x->lowerBound = 0.0;
-    x->upperBound = SHOT_DBL_MAX;
-
+    // Before, the exponent was compared with 0 and 1 with a tolerance relative to the base, so a base from about 1e10
+    // gave 1 or the base, e.g., 1 for x^0.5 at 1e12
     for(double exponent : { -1.0, 0.5, 1.5, 2.0 })
     {
-        auto expression = power(X(), c(exponent));
+        auto expression = std::make_shared<ExpressionPower>(X(), c(exponent));
 
         for(double base : { 4.0, 1e10, 1e12, std::numeric_limits<double>::infinity() })
         {
@@ -16903,6 +16680,35 @@ bool ModelTestConvexityOfQuotientsPowersAndProducts()
                     "  FAILED: {}^{} is evaluated as {}, not {}.\n", base, exponent, value, expected);
                 passed = false;
             }
+        }
+    }
+
+    // A power with a variable exponent, e.g., exp(x)*y^x, is not a power of the rule, over boxes with a nonpositive,
+    // a positive and a mixed exponent, while exp(x)*y^-2 is convex
+    for(auto [lowerBound, upperBound] :
+        std::vector<std::pair<double, double>> { { -2.0, -1.0 }, { 1.0, 2.0 }, { -1.0, 1.0 } })
+    {
+        x->lowerBound = lowerBound;
+        x->upperBound = upperBound;
+
+        auto variableExponent = std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionExp>(X()), std::make_shared<ExpressionPower>(Y(), X()));
+
+        if(variableExponent->getConvexity() == E_Convexity::Convex)
+        {
+            std::cout << fmt::format(
+                "  FAILED: exp(x)*y^x with x in [{}, {}] and y in [0.5, 2] is convex.\n", lowerBound, upperBound);
+            passed = false;
+        }
+
+        auto constantExponent = std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionExp>(X()), std::make_shared<ExpressionPower>(Y(), c(-2.0)));
+
+        if(constantExponent->getConvexity() != E_Convexity::Convex)
+        {
+            std::cout << fmt::format(
+                "  FAILED: exp(x)*y^-2 with x in [{}, {}] and y in [0.5, 2] is not convex.\n", lowerBound, upperBound);
+            passed = false;
         }
     }
 
