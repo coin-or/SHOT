@@ -942,6 +942,13 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
         largestCoefficientRatio
             = { { "ratio", cuts.largestCoefficientRatio }, { "cut", cuts.cutWithLargestCoefficientRatio } };
 
+    // The sections of the logs of debug mode are null without it, e.g., in a record of Output.RunRecord.Path, since
+    // the logs then collect nothing
+    bool isDebug = !directory.empty();
+
+    auto debugOnly = [isDebug](nlohmann::ordered_json section) -> nlohmann::ordered_json
+    { return (isDebug ? std::move(section) : nlohmann::ordered_json(nullptr)); };
+
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "result", getRunResult(env) },
@@ -955,10 +962,10 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
                 { "reformulated", getPresolveSummary(env->presolveSummary.reformulatedProblem) } } },
         { "reformulation", getReformulation(env) },
         { "iteration_rows",
-            { { "rows", iterationRows.numberOfRows }, { "hidden", iterationRows.numberOfHiddenRows },
-                { "kinds", iterationRows.numberOfRowsByKind } } },
+            debugOnly({ { "rows", iterationRows.numberOfRows }, { "hidden", iterationRows.numberOfHiddenRows },
+                { "kinds", iterationRows.numberOfRowsByKind } }) },
         { "mip_solution_check",
-            { { "solutions", mipSolutionCheck.numberOfSolutions },
+            debugOnly({ { "solutions", mipSolutionCheck.numberOfSolutions },
                 { "solutions_with_violations", mipSolutionCheck.numberOfSolutionsWithViolations },
                 { "largest_row_violation", mipSolutionCheck.largestRowViolation },
                 { "largest_bound_violation", mipSolutionCheck.largestBoundViolation },
@@ -966,38 +973,45 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
                 { "largest_objective_difference", mipSolutionCheck.largestObjectiveDifference },
                 { "largest_number_of_unchecked_rows", mipSolutionCheck.largestNumberOfUncheckedRows },
                 { "unchecked_objectives", mipSolutionCheck.numberOfUncheckedObjectives },
-                { "first_violations", mipSolutionCheck.firstViolations } } },
+                { "first_violations", mipSolutionCheck.firstViolations } }) },
         { "nlp_calls",
-            { { "calls", nlpCalls.numberOfCalls }, { "retries", nlpCalls.numberOfRetries },
+            debugOnly({ { "calls", nlpCalls.numberOfCalls }, { "retries", nlpCalls.numberOfRetries },
                 { "accepted_solutions", nlpCalls.numberOfAcceptedSolutions },
                 { "statuses", nlpCalls.numberOfCallsByStatus }, { "time", nlpCalls.totalTime },
-                { "iterations", nlpCalls.totalIterations }, { "slowest", slowestNLPCall } } },
+                { "iterations", nlpCalls.totalIterations }, { "slowest", slowestNLPCall } }) },
         { "primal_candidates",
-            { { "candidates", primalCandidates.numberOfCandidates },
+            debugOnly({ { "candidates", primalCandidates.numberOfCandidates },
                 { "accepted", primalCandidates.numberOfAcceptedCandidates },
                 { "projected", primalCandidates.numberOfProjectedCandidates },
                 { "rounded", primalCandidates.numberOfRoundedCandidates },
-                { "outcomes", primalCandidates.numberOfCandidatesByOutcome }, { "sources", primalCandidateSources } } },
+                { "outcomes", primalCandidates.numberOfCandidatesByOutcome },
+                { "sources", primalCandidateSources } }) },
         { "bound_changes",
-            { { "changes", boundChanges.numberOfChanges }, { "temporary", boundChanges.numberOfTemporaryChanges },
-                { "kinds", boundChanges.numberOfChangesByKind }, { "problems", boundChanges.numberOfChangesByProblem },
-                { "techniques", boundChanges.numberOfChangesByTechnique } } },
+            debugOnly({ { "changes", boundChanges.numberOfChanges },
+                { "temporary", boundChanges.numberOfTemporaryChanges }, { "kinds", boundChanges.numberOfChangesByKind },
+                { "problems", boundChanges.numberOfChangesByProblem },
+                { "techniques", boundChanges.numberOfChangesByTechnique } }) },
         { "cuts",
-            { { "cuts", cuts.numberOfCuts }, { "lazy", cuts.numberOfLazyCuts }, { "points", cuts.numberOfPoints },
-                { "kinds", cuts.numberOfCutsByKind }, { "statuses", cuts.numberOfCutsByStatus },
-                { "largest_coefficient_ratio", largestCoefficientRatio } } },
+            debugOnly(
+                { { "cuts", cuts.numberOfCuts }, { "lazy", cuts.numberOfLazyCuts }, { "points", cuts.numberOfPoints },
+                    { "kinds", cuts.numberOfCutsByKind }, { "statuses", cuts.numberOfCutsByStatus },
+                    { "largest_coefficient_ratio", largestCoefficientRatio } }) },
         { "reference_solution", reference }, { "timers", getTimers(env) },
         { "debug",
-            { { "directory", directory }, { "archive", nullIfEmpty(archive) },
+            debugOnly({ { "directory", directory }, { "archive", nullIfEmpty(archive) },
                 { "phase_log", env->output->isPhaseLogActive() },
-                { "flush_log", env->settings->getSetting<bool>("Output.Debug.FlushLog") } } } };
+                { "flush_log", env->settings->getSetting<bool>("Output.Debug.FlushLog") } }) } };
 
     return (run.dump());
 }
 
 void RunRecord::write(const EnvironmentPtr& env)
 {
-    if(directory.empty() || runNumber == 0)
+    // The record is written as summary.json in the debug directory and to the file of Output.RunRecord.Path, which
+    // needs no debug mode, e.g., for benchmarks
+    auto recordPath = env->settings->getSetting<std::string>("Output.RunRecord.Path");
+
+    if((directory.empty() && recordPath.empty()) || runNumber == 0)
         return;
 
     try
@@ -1041,21 +1055,31 @@ void RunRecord::write(const EnvironmentPtr& env)
                     { "mip_threads", env->settings->getSetting<int>("Dual.MIP.NumberOfThreads") } } },
             { "number_of_dropped_runs", numberOfDroppedRuns }, { "runs", runs } };
 
-        // Written to another file that then replaces the record, so that the record is never partly written
-        fs::filesystem::path filename(directory);
-        filename /= "summary.json";
-        auto temporaryFilename = filename;
-        temporaryFilename += ".tmp";
+        auto text = record.dump(2);
+        std::vector<fs::filesystem::path> filenames;
 
+        if(!directory.empty())
+            filenames.push_back(fs::filesystem::path(directory) / "summary.json");
+
+        if(!recordPath.empty())
+            filenames.emplace_back(recordPath);
+
+        for(auto& filename : filenames)
         {
-            std::ofstream file(temporaryFilename.string(), std::ios::binary | std::ios::trunc);
-            file << record.dump(2) << '\n';
+            // Written to another file that then replaces the record, so that the record is never partly written
+            auto temporaryFilename = filename;
+            temporaryFilename += ".tmp";
 
-            if(!file)
-                throw std::runtime_error("could not write " + temporaryFilename.string());
+            {
+                std::ofstream file(temporaryFilename.string(), std::ios::binary | std::ios::trunc);
+                file << text << '\n';
+
+                if(!file)
+                    throw std::runtime_error("could not write " + temporaryFilename.string());
+            }
+
+            fs::filesystem::rename(temporaryFilename, filename);
         }
-
-        fs::filesystem::rename(temporaryFilename, filename);
     }
     catch(const std::exception& e)
     {

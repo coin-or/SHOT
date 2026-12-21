@@ -270,7 +270,7 @@ execute_process(
         "${SHOT_EXECUTABLE}" "${problem}" "--debug=${debug_dir}" "--osrl=${SHOT_TEST_DIR}/solved.osrl"
         Presolve.InitialPOA.Use=false Presolve.OptimalityBased.Use=false Presolve.DualReductions=0
         Model.Reformulation.Complementarity.Formulation=1 Output.Debug.RotateDirectory=false
-        "Output.BoundHistory.Path=${SHOT_TEST_DIR}/bounds.csv"
+        "Output.BoundHistory.Path=${SHOT_TEST_DIR}/bounds.csv" "Output.RunRecord.Path=${SHOT_TEST_DIR}/record.json"
     WORKING_DIRECTORY "${SHOT_TEST_DIR}"
     RESULT_VARIABLE status
     OUTPUT_VARIABLE output
@@ -317,6 +317,46 @@ file(READ "${SHOT_TEST_DIR}/bounds.csv" bound_history)
 if(NOT bound_history STREQUAL output)
     message(FATAL_ERROR "The bound history in Output.BoundHistory.Path differs from bounds.csv.")
 endif()
+
+# The run record is written to the debug directory and to Output.RunRecord.Path, and without debug mode only to the
+# latter, without the sections of the debug logs
+file(READ "${debug_dir}/summary.json" output)
+file(READ "${SHOT_TEST_DIR}/record.json" run_record)
+if(NOT run_record STREQUAL output)
+    message(FATAL_ERROR "The run record in Output.RunRecord.Path differs from summary.json.")
+endif()
+
+set(record_dir "${SHOT_TEST_DIR}/record-without-debug")
+file(REMOVE_RECURSE "${record_dir}")
+file(MAKE_DIRECTORY "${record_dir}")
+execute_process(
+    COMMAND "${SHOT_EXECUTABLE}" "${problem}" Presolve.InitialPOA.Use=false Presolve.OptimalityBased.Use=false
+            "Output.RunRecord.Path=${record_dir}/summary.json"
+    WORKING_DIRECTORY "${record_dir}"
+    RESULT_VARIABLE status
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE error
+)
+if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "Solve with Output.RunRecord.Path returned ${status}.\n${output}\n${error}")
+endif()
+require_number_of_runs("${record_dir}" 1)
+require_record("${record_dir}" finished runs 0 state)
+require_record_type("${record_dir}" "^STRING$" runs 0 result termination_reason)
+require_record_type("${record_dir}" "^NUMBER$" runs 0 result iterations)
+require_record_type("${record_dir}" "^OBJECT$" runs 0 timers)
+foreach(
+    section
+    debug
+    cuts
+    nlp_calls
+    primal_candidates
+    bound_changes
+    iteration_rows
+    mip_solution_check
+)
+    require_record_type("${record_dir}" "^NULL$" runs 0 ${section})
+endforeach()
 
 set(archive_dir "${SHOT_TEST_DIR}/rotate")
 file(MAKE_DIRECTORY "${archive_dir}/nested")

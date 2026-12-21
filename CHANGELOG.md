@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- `Output.RunRecord.Path` writes the run record, `summary.json` of the debug
+  directory, to a file of its own, also without debug mode, so that
+  benchmarks can read the termination reason, the counts and the timers of a
+  run without parsing the log. The sections of the logs that only debug mode
+  keeps are then `null`.
 - The solution report and the OSrL file give the primal-dual integral, i.e.,
   the integral of the primal-dual gap over the solution time, and the average
   gap over the run (`PrimalDualIntegral` and `AveragePrimalDualGap`). It

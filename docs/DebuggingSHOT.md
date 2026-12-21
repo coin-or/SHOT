@@ -255,7 +255,11 @@ row counters and original/reformulated constraint indices, see
 run came. SHOT writes it when the debug directory is set up and rewrites it
 after reading, presolve, reformulation, at the start of the solve and when a
 run ends. It replaces the file in one step, so the file is never partly
-written.
+written. With `Output.RunRecord.Path=<file>`, SHOT also writes the record to
+that file, and does so without debug mode too, e.g., for benchmarks; the
+sections of the logs that only debug mode keeps (`cuts`, `nlp_calls`,
+`primal_candidates`, `bound_changes`, `iteration_rows`, `mip_solution_check`)
+and `debug` are then `null`.
 
 - `process`: interface (`command line`, `AMPL (ASL)`, `Python`, `C++ API`,
   `SHOT NLP solver`), command line, working directory, process id, start time
