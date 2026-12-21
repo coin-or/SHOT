@@ -483,6 +483,14 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The times of a problem are filled in and its own, also when several problems
+  are solved on one solver. Before, the timers of the solution strategies were
+  created again each time a strategy was selected, so that the run record gave
+  0 for them after the first problem, the NLP strategy did not time its NLP
+  problems, the solution time continued after `solveProblem()` returned in the
+  C++ and Python API, e.g., in an OSrL file written later, a problem kept the
+  problem initialization time of earlier ones, and a problem presolved again
+  in `solveProblem()` lost the time before ([#483]).
 - Without a primal solution, SHOT no longer stops and reports a nonconvex
   problem as infeasible when the repair of an infeasible dual problem fails or
   reaches `Dual.MIP.InfeasibilityRepair.IterationLimit` after
@@ -1278,6 +1286,7 @@ Changes since SHOT 1.1.
 [#477]: https://github.com/coin-or/SHOT/pull/477
 [#479]: https://github.com/coin-or/SHOT/pull/479
 [#481]: https://github.com/coin-or/SHOT/pull/481
+[#483]: https://github.com/coin-or/SHOT/pull/483
 [#485]: https://github.com/coin-or/SHOT/pull/485
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
