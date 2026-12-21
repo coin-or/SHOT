@@ -466,6 +466,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   a norm with a constant, e.g., `sqrt(x^2 + 1)`, and gives a tangent whose
   bounds reach a pole no convexity. No MINLPLib instance had the wrong
   classifications ([#471]).
+- A power is evaluated correctly for a large base: an exponent tolerance
+  relative to the base gave one, or the base itself, for bases from about
+  1e10, e.g., 1 for `x^0.5` at `x = 1e12`, while the gradient was right. A
+  product of exponentials and powers with a variable exponent, e.g.,
+  `exp(x)*y^x`, is no longer taken as convex ([#475]).
 - With HiGHS, the repair of an infeasible dual problem uses the best
   relaxation found when it reaches its time limit, and solves the relaxation
   again without presolve when presolve gives no solution. Before, the repair
@@ -1226,6 +1231,7 @@ Changes since SHOT 1.1.
 [#472]: https://github.com/coin-or/SHOT/pull/472
 [#473]: https://github.com/coin-or/SHOT/pull/473
 [#474]: https://github.com/coin-or/SHOT/pull/474
+[#475]: https://github.com/coin-or/SHOT/pull/475
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
