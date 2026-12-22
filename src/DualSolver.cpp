@@ -1133,4 +1133,12 @@ int DualSolver::removeCutsOfNonconvexConstraints()
     return ((int)sourceConstraintIndexes.size());
 }
 
+int DualSolver::getNumberOfCutsOfNonconvexConstraints()
+{
+    if(isSingleTree || !MIPSolver)
+        return (-1);
+
+    return (static_cast<int>(MIPSolver->getNumberOfActiveRepairableCuts()));
+}
+
 } // namespace SHOT

@@ -82,8 +82,16 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
             break;
         }
 
+        // The cuts of nonconvex constraints left in the dual problem, which the infeasibility repair can still remove,
+        // so that a stop as infeasible after the repair shows whether there were any. Counted only when written
+        bool isIterationLogActive = env->runRecord && env->runRecord->getIterationLog().isActive();
+        int nonconvexCuts = -1;
+
+        if(env->dualSolver && (isIterationLogActive || lineType == E_IterationLineType::DualRepair))
+            nonconvexCuts = env->dualSolver->getNumberOfCutsOfNonconvexConstraints();
+
         // Every row is written to iterations.csv, also the ones that the console hides
-        if(env->runRecord && env->runRecord->getIterationLog().isActive())
+        if(isIterationLogActive)
         {
             IterationRow row;
             row.iteration
@@ -109,6 +117,8 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
                 row.exploredNodes = env->solutionStatistics.numberOfExploredNodes;
                 row.openNodes = env->results->getCurrentIteration()->numberOfOpenNodes;
             }
+
+            row.nonconvexCuts = nonconvexCuts;
 
             env->runRecord->getIterationLog().add(row);
         }
@@ -155,9 +165,13 @@ void Report::outputIterationDetail(int iterationNumber, std::string iterationDes
 
         if(lineType == E_IterationLineType::DualRepair)
         {
-            combDualCuts = fmt::format(
-                "Relaxed constraints: {}. Total primal improvements after repair / reduction cut: {} / {}",
-                dualCutsAdded, env->solutionStatistics.numberOfPrimalImprovementsAfterInfeasibilityRepair,
+            combDualCuts = fmt::format("Relaxed constraints: {}. ", dualCutsAdded);
+
+            if(nonconvexCuts >= 0)
+                combDualCuts += fmt::format("Nonconvex cuts: {}. ", nonconvexCuts);
+
+            combDualCuts += fmt::format("Total primal improvements after repair / reduction cut: {} / {}",
+                env->solutionStatistics.numberOfPrimalImprovementsAfterInfeasibilityRepair,
                 env->solutionStatistics.numberOfPrimalImprovementsAfterReductionCut);
         }
         else if(lineType == E_IterationLineType::DualReductionCut)

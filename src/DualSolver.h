@@ -137,6 +137,11 @@ public:
     // cuts are generated anew, and returns how many source constraints the cuts were of
     int removeCutsOfNonconvexConstraints();
 
+    // The number of cuts of nonconvex constraints in the dual problem, also those relaxed by a repair, which the
+    // infeasibility repair can still remove, or -1 when there is no MIP solver or in the single-tree strategy, where
+    // the cuts are not kept
+    int getNumberOfCutsOfNonconvexConstraints();
+
     // Removes the bounds that have replaced missing bounds of the variables when the problem was read, in the problem,
     // the reformulated problem and the MIP solver. The dual bounds found so far may be too strong since they are
     // bounds for the problem with the artificial bounds, so they are reset.

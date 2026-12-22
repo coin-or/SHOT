@@ -166,6 +166,7 @@ public:
     int relaxRepairableCutsViolatedByPoint(const VectorDouble& point, size_t firstCut);
     VectorInteger removeRepairableCuts();
     size_t getNumberOfRepairableCuts() { return (repairableCuts.size()); }
+    size_t getNumberOfActiveRepairableCuts();
 
     // The upper bound of a constraint; a value of at least 1e20 removes it
     virtual double getConstraintUpperBound(int constraintIndex) = 0;

@@ -31,6 +31,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Output.Debug.ReferenceSolution` read it, so that the solution of one run
   can be checked in another. In debug mode it is also written as
   `solution.txt` in the debug directory ([#485]).
+- The rows of the infeasibility repair give the number of cuts of nonconvex
+  constraints left in the dual problem (`Nonconvex cuts`), and
+  `iterations.csv` in the debug directory gives it for every row
+  (`nonconvex_cuts`). A stop as infeasible after a row with none shows that
+  the dual problem is infeasible without these cuts ([#484]).
 - `Output.RunRecord.Path` writes the run record, `summary.json` of the debug
   directory, to a file of its own, also without debug mode, so that
   benchmarks can read the termination reason, the counts and the timers of a
@@ -1292,6 +1297,7 @@ Changes since SHOT 1.1.
 [#479]: https://github.com/coin-or/SHOT/pull/479
 [#481]: https://github.com/coin-or/SHOT/pull/481
 [#483]: https://github.com/coin-or/SHOT/pull/483
+[#484]: https://github.com/coin-or/SHOT/pull/484
 [#485]: https://github.com/coin-or/SHOT/pull/485
 [#486]: https://github.com/coin-or/SHOT/pull/486
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
