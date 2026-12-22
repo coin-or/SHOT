@@ -233,9 +233,9 @@ void TaskSolveIteration::run()
         if(env->output->isPhaseLogActive())
             env->output->outputPhase(fmt::format("Solve dual problem in iteration {}", currIter->iterationNumber));
 
-        env->timing->startTimer(solverTimer);
+        ScopedTimer mipTimer(env->timing, solverTimer);
         auto status = env->dualSolver->MIPSolver->solveProblem();
-        env->timing->stopTimer(solverTimer);
+        mipTimer.stop();
 
         // In debug mode, the solutions are checked against SHOT's copy of the MIP
         if(auto solver = std::dynamic_pointer_cast<MIPSolverBase>(env->dualSolver->MIPSolver))

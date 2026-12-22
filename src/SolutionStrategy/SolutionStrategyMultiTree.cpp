@@ -77,7 +77,6 @@
 #include "../Model/Problem.h"
 #include "../Model/ObjectiveFunction.h"
 #include "../Settings.h"
-#include "../Timing.h"
 
 namespace SHOT
 {
@@ -85,20 +84,6 @@ namespace SHOT
 SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
 {
     env = envPtr;
-
-    env->timing->createTimer("InteriorPointSearch", "- interior point search");
-
-    env->timing->createTimer("DualStrategy", "- dual strategy");
-    env->timing->createTimer("DualProblemsRelaxed", "  - solving relaxed problems");
-    env->timing->createTimer("DualProblemsDiscrete", "  - solving MIP problems");
-    env->timing->createTimer("DualCutGenerationRootSearch", "  - root search for constraint cuts");
-    env->timing->createTimer("DualObjectiveRootSearch", "  - root search for objective cut");
-
-    env->timing->createTimer("PrimalStrategy", "- primal strategy");
-    env->timing->createTimer("PrimalBoundStrategyNLP", "  - solving NLP problems");
-    env->timing->createTimer("PrimalBoundStrategyRootSearch", "  - performing root searches");
-
-    env->timing->createTimer("CallbackExternalHyperplaneGeneration", "  - callback: external hyperplane generation");
 
     auto tFinalizeSolution = std::make_shared<TaskSequential>(env);
 

@@ -774,11 +774,10 @@ E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, c
     {
         env->output->outputError("Problem file \"" + filename + "\" does not exist.");
 
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::FileDoesNotExist);
     }
 
-    env->timing->startTimer("ProblemInitialization");
+    ScopedTimer initializationTimer(env->timing, "ProblemInitialization");
 
     fs::filesystem::path problemFile(filename);
 
@@ -816,7 +815,6 @@ E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, c
     {
         env->output->outputError(fmt::format("Error when reading AMPL model from \"{}\": {}", filename, e.what()));
 
-        env->timing->stopTimer("ProblemInitialization");
         return (E_ProblemCreationStatus::Error);
     }
 
@@ -831,7 +829,6 @@ E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, c
             env->output->outputError(fmt::format(
                 "Error when reading AMPL model (variable names in col-file \"{}\" does not match).", colFile.string()));
 
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::Error);
         }
 
@@ -851,7 +848,6 @@ E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, c
                 fmt::format("Error when reading AMPL model (constraint names in row-file \"{}\" does not match).",
                     rowFile.string()));
 
-            env->timing->stopTimer("ProblemInitialization");
             return (E_ProblemCreationStatus::Error);
         }
 
@@ -863,7 +859,6 @@ E_ProblemCreationStatus ModelingSystemAMPL::createProblem(ProblemPtr& problem, c
 
     env->problem = problem;
 
-    env->timing->stopTimer("ProblemInitialization");
     return (E_ProblemCreationStatus::NormalCompletion);
 }
 

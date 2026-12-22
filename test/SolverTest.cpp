@@ -9374,6 +9374,279 @@ bool TestReferenceSolutionPresolve()
     return (passed);
 }
 
+// A linear problem with a variable that is only in the objective, so that presolve fixes it by monotonicity to a bound
+// that is not global
+static ProblemPtr MakeLinearProblemWithObjectiveVariable(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "linearobjectivevariable";
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Integer, 0.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 5.0);
+    problem->add({ x, y, z });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(2.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<LinearConstraint>("c", 2.5, SHOT_DBL_MAX);
+    constraint->add(std::make_shared<LinearTerm>(1.0, x));
+    constraint->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(constraint);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+// Each timer exists once, also when a strategy is selected again, the timers of a strategy are filled in for every
+// problem solved on one solver, also in the run record, and no timer runs when solveProblem() has returned. A problem
+// does not get the times of an earlier one, and a problem that is presolved again in solveProblem() keeps its time.
+bool TestTimersOfSeveralProblems()
+{
+    bool passed = true;
+
+    auto expect = [&passed](bool condition, const std::string& message)
+    {
+        if(!condition)
+        {
+            std::cout << "  FAILED: " << message << std::endl;
+            passed = false;
+        }
+    };
+
+    auto waitFor = [](int waitMilliseconds)
+    {
+        auto waitStart = std::chrono::steady_clock::now();
+
+        while(std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(waitMilliseconds))
+        {
+        }
+    };
+
+    auto checkTimers = [&](SHOT::Solver& solvedWith, const std::string& problemName)
+    {
+        auto timing = solvedWith.getEnvironment()->timing;
+        std::set<std::string> timerNames;
+        std::vector<double> elapsedTimes;
+
+        for(auto& T : timing->timers)
+        {
+            expect(
+                timerNames.insert(T.name).second, fmt::format("the timer {} exists twice for {}", T.name, problemName));
+            elapsedTimes.push_back(T.elapsed());
+        }
+
+        // A timer that still runs counts the time until the next problem, e.g., while the caller writes the results
+        waitFor(2);
+
+        for(size_t i = 0; i < elapsedTimes.size(); i++)
+        {
+            expect(timing->timers[i].elapsed() == elapsedTimes[i],
+                fmt::format("the timer {} runs after {} is solved", timing->timers[i].name, problemName));
+        }
+
+        expect(timing->getElapsedTime("DualStrategy") > 0.0, "the dual strategy has no time for " + problemName);
+
+        auto osrl = solvedWith.getResultsOSrL();
+        int occurrences = 0;
+
+        for(auto position = osrl.find("type=\"DualStrategy\""); position != std::string::npos;
+            position = osrl.find("type=\"DualStrategy\"", position + 1))
+        {
+            occurrences++;
+        }
+
+        expect(occurrences == 1,
+            fmt::format("the dual strategy is {} times in the results of {}", occurrences, problemName));
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_timers_");
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+
+    // A problem from a file, solved twice, since setting a problem selects the strategy again
+    for(int run = 1; run <= 2; run++)
+    {
+        auto runName = fmt::format("synthes1 in run {}", run);
+
+        if(!solver->setProblem("data/synthes1.osil") || !solver->solveProblem())
+        {
+            std::cout << "  FAILED: could not solve " << runName << "." << std::endl;
+            return (false);
+        }
+
+        checkTimers(*solver, runName);
+    }
+
+    // A problem given as an object has no problem initialization, also after problems read from files, and its
+    // solution time then starts when it is set
+    if(!solver->setProblem(MakeEx1223bProblem(env)))
+    {
+        std::cout << "  FAILED: could not set ex1223b." << std::endl;
+        return (false);
+    }
+
+    expect(env->timing->getElapsedTime("ProblemInitialization") == 0.0,
+        fmt::format("ex1223b has the problem initialization time {} of an earlier problem",
+            env->timing->getElapsedTime("ProblemInitialization")));
+
+    if(!solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve ex1223b." << std::endl;
+        return (false);
+    }
+
+    checkTimers(*solver, "ex1223b");
+
+    // The strategy is selected again in solveProblem() when a cut callback is removed after the problem is set, since
+    // the linear problem is then solved directly
+    auto cutHandle = solver->registerCallback<HyperplaneSelectionContext>([](HyperplaneSelectionContext&) { });
+
+    if(!solver->setProblem(MakeLinearProblemWithObjectiveVariable(env)) || !solver->removeCallback(cutHandle)
+        || !solver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve the linear problem after removing the cut callback." << std::endl;
+        return (false);
+    }
+
+    expect(env->results->usedSolutionStrategy == E_SolutionStrategy::MILP,
+        "the linear problem is not solved directly after the cut callback is removed");
+    checkTimers(*solver, "the linear problem without the cut callback");
+
+    // The run record has the timers of every run, each with its own time
+    std::ifstream recordFile(debugDirectory + "/summary.json");
+    auto record = nlohmann::json::parse(recordFile, nullptr, false);
+
+    if(record.is_discarded() || !record.contains("runs") || record["runs"].size() != 4)
+    {
+        std::cout << "  FAILED: the run record in " << debugDirectory << " does not have four runs." << std::endl;
+        passed = false;
+    }
+    else
+    {
+        for(auto& run : record["runs"])
+        {
+            expect(run.contains("timers") && run["timers"].value("DualStrategy", 0.0) > 0.0,
+                fmt::format("the run record has no time of the dual strategy in run {}", run.value("number", 0)));
+        }
+    }
+
+    recordFile.close();
+
+    // A cut callback registered after the problem is set makes solveProblem() presolve the problem again, which is
+    // the same run, so the time of the first presolve, here mostly spent in the presolve callback, is kept. The
+    // solution time of a problem given as an object starts when it is set if no earlier problem was read, so a solver
+    // of its own is used.
+    auto presolveSolver = createTestSolver();
+    auto presolveEnv = presolveSolver->getEnvironment();
+    presolveSolver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    presolveSolver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+
+    int numberOfPresolveCalls = 0;
+    const int presolveWait = 200;
+
+    presolveSolver->registerCallback<PresolveContext>(
+        [&](PresolveContext&)
+        {
+            if(numberOfPresolveCalls++ == 0)
+                waitFor(presolveWait);
+        });
+
+    if(!presolveSolver->setProblem(MakeLinearProblemWithObjectiveVariable(presolveEnv)))
+    {
+        std::cout << "  FAILED: could not set the linear problem with the cut callback." << std::endl;
+        return (false);
+    }
+
+    int numberOfFirstPresolveCalls = numberOfPresolveCalls;
+    presolveSolver->registerCallback<HyperplaneSelectionContext>([](HyperplaneSelectionContext&) { });
+
+    if(!presolveSolver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve the linear problem with the cut callback." << std::endl;
+        return (false);
+    }
+
+    expect(numberOfFirstPresolveCalls > 0 && numberOfPresolveCalls > numberOfFirstPresolveCalls,
+        "the linear problem is not presolved again in solveProblem() after the cut callback is registered");
+    expect(presolveEnv->timing->getElapsedTime("Total") >= presolveWait / 1000.0,
+        fmt::format("the solution time {} of the problem that is presolved again does not include the first presolve",
+            presolveEnv->timing->getElapsedTime("Total")));
+    checkTimers(*presolveSolver, "the linear problem presolved again");
+
+#ifdef HAS_IPOPT
+    // The NLP strategy solves fixed NLP problems for a nonconvex continuous problem, and has their timer
+    auto nlpSolver = createTestSolver();
+    nlpSolver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    nlpSolver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+
+    if(!nlpSolver->setProblem("data/instances/ampl_mp/unify_quad_expr_01.osil") || !nlpSolver->solveProblem())
+    {
+        std::cout << "  FAILED: could not solve unify_quad_expr_01." << std::endl;
+        return (false);
+    }
+
+    expect(nlpSolver->getEnvironment()->results->usedSolutionStrategy == E_SolutionStrategy::NLP,
+        "unify_quad_expr_01 is not solved with the NLP strategy");
+    expect(nlpSolver->getEnvironment()->timing->getElapsedTime("PrimalBoundStrategyNLP") > 0.0,
+        "the NLP strategy has no time for solving NLP problems");
+    checkTimers(*nlpSolver, "unify_quad_expr_01");
+#endif
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
+// A problem file that cannot be read stops the problem initialization, also when the reader returns early
+bool TestTimersAfterFailedProblemRead()
+{
+    auto problemFile = Utilities::createTemporaryDirectory("SHOT_failed_read_") + "/unknown_variable_type.osil";
+
+    {
+        std::ofstream file(problemFile);
+        file << "<?xml version=\"1.0\" encoding=\"UTF-8\"?><osil xmlns=\"os.optimizationservices.org\">"
+             << "<instanceHeader><name>unknown_variable_type</name></instanceHeader>"
+             << "<instanceData><variables numberOfVariables=\"2\"><var name=\"x1\" ub=\"2\"/>"
+             << "<var name=\"x2\" type=\"X\" ub=\"2\"/></variables></instanceData></osil>";
+    }
+
+    auto solver = createTestSolver();
+    auto timing = solver->getEnvironment()->timing;
+
+    if(solver->setProblem(problemFile))
+    {
+        std::cout << "  FAILED: the problem with an unknown variable type was read." << std::endl;
+        return (false);
+    }
+
+    double elapsedTime = timing->getElapsedTime("ProblemInitialization");
+    auto waitStart = std::chrono::steady_clock::now();
+
+    while(std::chrono::steady_clock::now() - waitStart < std::chrono::milliseconds(2))
+    {
+    }
+
+    if(timing->getElapsedTime("ProblemInitialization") != elapsedTime)
+    {
+        std::cout << "  FAILED: the problem initialization runs after the problem could not be read." << std::endl;
+        return (false);
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -9810,6 +10083,16 @@ int SolverTest(int argc, char* argv[])
                   << std::endl;
         break;
     case 86:
+        std::cout << "Starting test for the timers of several problems and strategies" << std::endl;
+        passed = TestTimersOfSeveralProblems();
+        std::cout << "Finished test for the timers of several problems and strategies." << std::endl;
+        break;
+    case 87:
+        std::cout << "Starting test for the timers after a problem file cannot be read" << std::endl;
+        passed = TestTimersAfterFailedProblemRead();
+        std::cout << "Finished test for the timers after a problem file cannot be read." << std::endl;
+        break;
+    case 88:
         std::cout << "Starting test for the number of cuts of nonconvex constraints in iterations.csv" << std::endl;
         passed = TestNumberOfNonconvexCuts();
         std::cout << "Finished test for the number of cuts of nonconvex constraints in iterations.csv." << std::endl;

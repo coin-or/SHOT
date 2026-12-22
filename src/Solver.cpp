@@ -116,6 +116,23 @@ namespace
         int exceptionsAtStart;
     };
 
+    // Pauses the solution time when solveProblem() is left, also by an early return or an exception, as setProblem()
+    // does at its end, so that the time until the next call, e.g., while the caller writes the results or waits in
+    // another cell of a notebook, is not part of it. The timer is paused also if it was already running at the start.
+    class TotalTimerPause
+    {
+    public:
+        explicit TotalTimerPause(TimingPtr timingPtr) : solverTiming(std::move(timingPtr)) { }
+
+        TotalTimerPause(const TotalTimerPause&) = delete;
+        TotalTimerPause& operator=(const TotalTimerPause&) = delete;
+
+        ~TotalTimerPause() { solverTiming->stopTimer("Total"); }
+
+    private:
+        TimingPtr solverTiming;
+    };
+
     fs::filesystem::path archiveDebugDirectory(const fs::filesystem::path& directory)
     {
         fs::filesystem::path archive;
@@ -192,6 +209,22 @@ void Solver::createTimers()
     env->timing->createTimer("PresolveFBBTOriginal", "  - feasibility-based (original problem)");
     env->timing->createTimer("PresolveFBBTReformulated", "  - feasibility-based (reformulated problem)");
     env->timing->createTimer("BoundTighteningDuringSolution", "- bound tightening during the solution");
+
+    // The timers of the solution strategies are also created here, all of them and only once, since a strategy can be
+    // selected several times for the same solver, and since the time of a task is lost if its strategy lacks the timer
+    env->timing->createTimer("InteriorPointSearch", "- interior point search");
+
+    env->timing->createTimer("DualStrategy", "- dual strategy");
+    env->timing->createTimer("DualProblemsRelaxed", "  - solving relaxed problems");
+    env->timing->createTimer("DualProblemsDiscrete", "  - solving MIP problems");
+    env->timing->createTimer("DualCutGenerationRootSearch", "  - root search for constraint cuts");
+    env->timing->createTimer("DualObjectiveRootSearch", "  - root search for objective cut");
+
+    env->timing->createTimer("PrimalStrategy", "- primal strategy");
+    env->timing->createTimer("PrimalBoundStrategyNLP", "  - solving NLP problems");
+    env->timing->createTimer("PrimalBoundStrategyRootSearch", "  - performing root searches");
+
+    env->timing->createTimer("CallbackExternalHyperplaneGeneration", "  - callback: external hyperplane generation");
 }
 
 Solver::Solver()
@@ -366,12 +399,17 @@ void Solver::clearEarlierProblem()
     env->solutionStatistics = SolutionStatistics();
     env->reformulatedProblem.reset();
 
-    // A caller that read the problem itself, as the GAMS entry point does, has timed that as the problem
-    // initialization, which is part of the solution time of this problem
+    // A caller that read the first problem of the solver itself, as the GAMS entry point does, has timed that as the
+    // problem initialization, which is part of the solution time of this problem. The initialization of an earlier
+    // problem is not, and its time would also keep the solution time of a problem set as an object from starting.
+    bool hasEarlierProblem = (env->problem != nullptr);
+
     for(auto& T : env->timing->timers)
     {
-        if(T.name != "ProblemInitialization" && T.name != "Total")
-            T.reset();
+        if(T.name == "Total" || (T.name == "ProblemInitialization" && !hasEarlierProblem))
+            continue;
+
+        T.reset();
     }
 }
 
@@ -659,8 +697,9 @@ bool Solver::setProblem(
     // The solution time starts here for a problem built through the API, e.g. in Python, since the time since the
     // solver was created is spent in the caller's code, or waiting between the cells of a notebook, and would count
     // against the time limit. A caller that read the problem itself, as the GAMS entry point does, has timed that as
-    // the problem initialization, which is kept in the solution time as when reading a problem file.
-    if(env->timing->getElapsedTime("ProblemInitialization") == 0.0)
+    // the problem initialization, which is kept in the solution time as when reading a problem file. When
+    // solveProblem() presolves the problem again, it is the same run, which keeps its time.
+    if(!isPresolvingAgain && env->timing->getElapsedTime("ProblemInitialization") == 0.0)
     {
         env->timing->restartTimer("Total");
         env->results->boundHistory.clear();
@@ -1065,8 +1104,9 @@ bool Solver::solveProblem()
 
     RunFailureGuard runGuard(env, true);
 
-    // Paused at the end of setProblem()
+    // Paused at the end of setProblem(), and again when this function is left
     env->timing->startTimer("Total");
+    TotalTimerPause totalTimerPause(env->timing);
 
     // Verify settings in case they were changed after setProblem() was called
     verifySettings();
@@ -1202,8 +1242,7 @@ bool Solver::solveProblem()
         }
     }
 
-    // The solution time continues until the timer is restarted, e.g., while the results are written, but the
-    // primal-dual integral ends here
+    // The solution time continues while the results are written below, but the primal-dual integral ends here
     env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
     writeBoundHistory();
     writeSolveTrace();

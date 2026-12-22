@@ -59,6 +59,18 @@ Interval Term::getBounds()
     return (calculate(IntervalVector()));
 }
 
+namespace
+{
+    // The timing of the solver of the problem that owns the terms; terms without a problem are not timed
+    TimingPtr getOwnerTiming(const std::weak_ptr<Problem>& owner)
+    {
+        if(auto sharedOwner = owner.lock(); sharedOwner && sharedOwner->env)
+            return (sharedOwner->env->timing);
+
+        return (nullptr);
+    }
+} // namespace
+
 void QuadraticTerms::updateConvexity()
 {
     if(size() == 0)
@@ -253,8 +265,7 @@ void QuadraticTerms::updateConvexity()
             return (factorization.info() == Eigen::Success && (factorization.vectorD().array() > 0.0).all());
         };
 
-        if(auto sharedOwnerProblem = ownerProblem.lock())
-            sharedOwnerProblem->env->timing->startTimer("EigenvalueComputation");
+        ScopedTimer factorizationTimer(getOwnerTiming(ownerProblem), "EigenvalueComputation");
 
         minEigenValueWithinTolerance = isPositiveDefinite(1.0, eigenvalueTolerance);
         maxEigenValueWithinTolerance = isPositiveDefinite(-1.0, eigenvalueTolerance);
@@ -265,8 +276,7 @@ void QuadraticTerms::updateConvexity()
         maxEigenValue = maxEigenValueWithinTolerance ? (isPositiveDefinite(-1.0, 0.0) ? 0.0 : eigenvalueTolerance)
                                                      : SHOT::SHOT_DBL_MAX;
 
-        if(auto sharedOwnerProblem = ownerProblem.lock())
-            sharedOwnerProblem->env->timing->stopTimer("EigenvalueComputation");
+        factorizationTimer.stop();
 
         matrixData->eigenvalues.resize(0);
 
@@ -280,10 +290,7 @@ void QuadraticTerms::updateConvexity()
         return;
     }
 
-    if(auto sharedOwnerProblem = ownerProblem.lock())
-    {
-        sharedOwnerProblem->env->timing->startTimer("EigenvalueComputation");
-    }
+    ScopedTimer eigenvalueTimer(getOwnerTiming(ownerProblem), "EigenvalueComputation");
 
     // The eigenvectors are only needed by the eigenvalue decomposition of the reformulation, and computing them
     // takes a large part of the time for a dense matrix, so they are computed on demand in computeEigenvectors()
@@ -300,10 +307,7 @@ void QuadraticTerms::updateConvexity()
     matrixData->eigenvalues = eigenSolver.eigenvalues();
     eigenvectorsComputed = false;
 
-    if(auto sharedOwnerProblem = ownerProblem.lock())
-    {
-        sharedOwnerProblem->env->timing->stopTimer("EigenvalueComputation");
-    }
+    eigenvalueTimer.stop();
 
     // std::cout << eigenvalues << std::endl;
 
@@ -349,18 +353,12 @@ void QuadraticTerms::computeEigenvectors()
     Eigen::SparseMatrix<double> matrix(numberOfVariables, numberOfVariables);
     matrix.setFromTriplets(matrixData->elements.begin(), matrixData->elements.end());
 
-    if(auto sharedOwnerProblem = ownerProblem.lock())
-    {
-        sharedOwnerProblem->env->timing->startTimer("EigenvalueComputation");
-    }
+    ScopedTimer eigenvectorTimer(getOwnerTiming(ownerProblem), "EigenvalueComputation");
 
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenSolver(
         matrix, Eigen::DecompositionOptions::ComputeEigenvectors);
 
-    if(auto sharedOwnerProblem = ownerProblem.lock())
-    {
-        sharedOwnerProblem->env->timing->stopTimer("EigenvalueComputation");
-    }
+    eigenvectorTimer.stop();
 
     if(eigenSolver.info() != Eigen::Success)
         return;

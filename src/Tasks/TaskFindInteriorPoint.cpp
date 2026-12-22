@@ -80,7 +80,9 @@ std::shared_ptr<InteriorPoint> TaskFindInteriorPoint::retreatToUsableInteriorPoi
 void TaskFindInteriorPoint::run()
 {
     env->output->outputPhase("Search for interior points");
-    env->timing->startTimer("InteriorPointSearch");
+
+    // Also measures finalizeInteriorPoints(), with which each path of the search ends
+    ScopedTimer interiorPointTimer(env->timing, "InteriorPointSearch");
 
     env->report->outputInteriorPointPreReport();
 
@@ -309,8 +311,6 @@ void TaskFindInteriorPoint::finalizeInteriorPoints()
 
     for(auto& IP : env->dualSolver->interiorPts)
         env->primalSolver->addPrimalSolutionCandidate(IP->point, E_PrimalSolutionSource::InteriorPointSearch, 0);
-
-    env->timing->stopTimer("InteriorPointSearch");
 }
 
 std::optional<std::vector<VectorDouble>> TaskFindInteriorPoint::invokeInteriorPointCallbacks()
