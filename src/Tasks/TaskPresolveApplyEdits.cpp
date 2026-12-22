@@ -55,7 +55,11 @@ void TaskPresolveApplyEdits::run()
     if(!record->initialBounds.empty())
         boundCarriers = getBoundCarriers();
 
+    int contradictionsBefore = problem->numberOfBoundContradictions;
     auto result = problem->applyPresolveEdits(buffer->edits);
+
+    if(buffer->hasStep)
+        problem->setBoundContradictionTechnique(contradictionsBefore, buffer->step.description);
 
     // A known solution that the edits cut off is found with the edit
     if(auto reference = getReferenceSolution(env); reference && reference->isActive())

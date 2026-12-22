@@ -1388,6 +1388,44 @@ void Problem::setVariableBounds(int variableIndex, double lowerBound, double upp
     }
 }
 
+void Problem::addBoundContradiction(BoundContradiction contradiction)
+{
+    numberOfBoundContradictions++;
+
+    if(firstBoundContradiction)
+        return;
+
+    contradiction.number = numberOfBoundContradictions;
+    firstBoundContradiction = std::move(contradiction);
+}
+
+void Problem::restoreNumberOfBoundContradictions(int number)
+{
+    numberOfBoundContradictions = number;
+
+    if(firstBoundContradiction && firstBoundContradiction->number > number)
+        firstBoundContradiction.reset();
+}
+
+void Problem::setBoundContradictionContext(int numberBefore, const std::string& constraint, const std::string& reason)
+{
+    if(!firstBoundContradiction || firstBoundContradiction->number <= numberBefore)
+        return;
+
+    if(firstBoundContradiction->constraint.empty())
+        firstBoundContradiction->constraint = constraint;
+
+    if(firstBoundContradiction->reason.empty())
+        firstBoundContradiction->reason = reason;
+}
+
+void Problem::setBoundContradictionTechnique(int numberBefore, const std::string& technique)
+{
+    if(firstBoundContradiction && firstBoundContradiction->number > numberBefore
+        && firstBoundContradiction->technique.empty())
+        firstBoundContradiction->technique = technique;
+}
+
 void Problem::recordBoundChange(const Variable& variable, double oldLowerBound, double oldUpperBound,
     double newLowerBound, double newUpperBound, E_BoundChangeKind kind)
 {
@@ -2589,10 +2627,39 @@ namespace
     }
 } // namespace
 
+namespace
+{
+    // E.g., "x^2+2*x <= -1 has no solution in the domain [0, 1] of x"
+    std::string describeQuadraticGroupContradiction(double squareCoefficient, double linearCoefficient,
+        const std::string& name, const Interval& groupBound, const Interval& domain)
+    {
+        auto formatValue = [](double value) { return (Utilities::toStringFormat(value, "{:g}", true, "inf")); };
+
+        auto formatTerm = [&name](double coefficient, const std::string& power, bool isFirst)
+        {
+            std::string sign = (coefficient < 0.0) ? "-" : (isFirst ? "" : "+");
+            double magnitude = std::abs(coefficient);
+            std::string factor = (magnitude == 1.0) ? "" : fmt::format("{:g}*", magnitude);
+            return (sign + factor + name + power);
+        };
+
+        std::string expression = formatTerm(squareCoefficient, "^2", true) + formatTerm(linearCoefficient, "", false);
+
+        std::string bound = (groupBound.u() > 1e20) ? ">= " + formatValue(groupBound.l())
+            : (groupBound.l() < -1e20)
+            ? "<= " + formatValue(groupBound.u())
+            : fmt::format("in [{}, {}]", formatValue(groupBound.l()), formatValue(groupBound.u()));
+
+        return (fmt::format("{} {} has no solution in the domain [{}, {}] of {}", expression, bound,
+            formatValue(domain.l()), formatValue(domain.u()), name));
+    }
+} // namespace
+
 bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwatch, double timeEnd)
 {
     bool boundsUpdated = false;
     ScopedBoundChangeCause boundCause(getBoundChangeLog(env), constraint->name);
+    int contradictionsBefore = numberOfBoundContradictions;
 
     try
     {
@@ -2699,7 +2766,15 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
 
             if(isInfeasible)
             {
-                numberOfBoundContradictions++;
+                BoundContradiction contradiction;
+                contradiction.constraint = constraint->name;
+                contradiction.variable = G.variable->name;
+                contradiction.domainLowerBound = G.variable->lowerBound;
+                contradiction.domainUpperBound = G.variable->upperBound;
+                contradiction.reason = describeQuadraticGroupContradiction(
+                    G.squareCoefficient, G.linearCoefficient, G.variable->name, groupBound, G.variable->getBound());
+                addBoundContradiction(contradiction);
+
                 env->output->outputDebug(fmt::format("  Bound [{},{}] of {}*{}^2{:+}*{} in constraint {} cannot be "
                                                      "reached in the domain of {} and is not applied.",
                     groupBound.l(), groupBound.u(), G.squareCoefficient, G.variable->name, G.linearCoefficient,
@@ -3041,6 +3116,9 @@ bool Problem::doFBBTOnConstraint(NumericConstraintPtr constraint, Timer& stopwat
         env->output->outputDebug(
             fmt::format("  error when tightening bound in constraint {}: {}", constraint->name, e.what()));
     }
+
+    // A variable does not know the constraint its bound is from
+    setBoundContradictionContext(contradictionsBefore, constraint->name);
 
     return (boundsUpdated);
 }

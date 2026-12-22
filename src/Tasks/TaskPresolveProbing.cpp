@@ -472,7 +472,7 @@ void TaskPresolveProbing::run()
         }
 
         restore();
-        problem->numberOfBoundContradictions = numberOfContradictionsBefore;
+        problem->restoreNumberOfBoundContradictions(numberOfContradictionsBefore);
 
         return (box);
     };
@@ -614,7 +614,7 @@ void TaskPresolveProbing::run()
             setBounds(S.index, S.lowerBound, S.upperBound);
         }
 
-        problem->numberOfBoundContradictions = numberOfContradictionsBefore;
+        problem->restoreNumberOfBoundContradictions(numberOfContradictionsBefore);
     };
 
     // The problem is only read by a presolve task, so the trial bounds are also restored if the propagation throws

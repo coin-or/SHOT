@@ -962,6 +962,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("Upper", E_ConstraintSide::Upper, "f(x) <= U");
     py::class_<PresolveStep> presolveStepClass(
         m, "PresolveStep", "One step of presolve, e.g., a round of optimality-based bound tightening, and what it did");
+    py::class_<BoundContradiction> boundContradictionClass(m, "BoundContradiction",
+        "A bound that would have emptied the domain of a variable, or a constraint left by presolve without variables\n"
+        "that cannot be fulfilled, which shows that a problem is infeasible");
     py::class_<PresolveProblemSummary> presolveProblemSummaryClass(
         m, "PresolveProblemSummary", "What presolve did to one problem, the original or the reformulated one");
     py::class_<PresolveSummary> presolveSummaryClass(
@@ -3897,6 +3900,26 @@ PYBIND11_MODULE(SHOTpy, m)
             "The round of the reductions the step is in, or 0 for the bound tightening before them")
         .def_readonly("time", &PresolveStep::time, "The time of the step in seconds");
 
+    boundContradictionClass
+        .def_readonly("technique", &BoundContradiction::technique,
+            "The presolve step that found it, e.g., 'Feasibility-based' or 'Probing', or empty if it is not known")
+        .def_readonly("constraint", &BoundContradiction::constraint,
+            "The constraint that gave the bound, or that cannot be fulfilled, or empty if there is none")
+        .def_readonly("variable", &BoundContradiction::variable,
+            "The variable whose domain the bound would have emptied, or empty for a constraint that cannot be\n"
+            "fulfilled")
+        .def_readonly("lowerBound", &BoundContradiction::lowerBound,
+            "The lower bound that was not applied, or None if it is not a bound of the variable")
+        .def_readonly("upperBound", &BoundContradiction::upperBound,
+            "The upper bound that was not applied, or None if it is not a bound of the variable")
+        .def_readonly("domainLowerBound", &BoundContradiction::domainLowerBound,
+            "The lower bound of the variable that the bound contradicts, or None")
+        .def_readonly("domainUpperBound", &BoundContradiction::domainUpperBound,
+            "The upper bound of the variable that the bound contradicts, or None")
+        .def_readonly("reason", &BoundContradiction::reason,
+            "Why the presolve edit that found it was made, e.g., 'fix z to 0, since probing shows that 1 is\n"
+            "infeasible', or a description of a contradiction that is not a bound of the variable");
+
     presolveProblemSummaryClass
         .def_readonly("isPerformed", &PresolveProblemSummary::isPerformed, "Whether presolve was run on the problem")
         .def_readonly("steps", &PresolveProblemSummary::steps, "The steps run, in order, as a list of PresolveStep")
@@ -3906,6 +3929,9 @@ PYBIND11_MODULE(SHOTpy, m)
         .def_readonly("numberOfContradictions", &PresolveProblemSummary::numberOfContradictions,
             "The number of bounds that would have emptied the domain of a variable, which were not applied")
         .def_readonly("outcome", &PresolveProblemSummary::outcome, "The outcome of the bound tightening")
+        .def_readonly("firstContradiction", &PresolveProblemSummary::firstContradiction,
+            "The first BoundContradiction, which the presolve report gives as the cause of an infeasible problem, or\n"
+            "None if there was none")
         .def_readonly("numberOfFoldedVariables", &PresolveProblemSummary::numberOfFoldedVariables,
             "The number of fixed variables replaced by their values in the nonlinear terms, in all rounds")
         .def_readonly("numberOfRemovedConstraints", &PresolveProblemSummary::numberOfRemovedConstraints,

@@ -290,6 +290,26 @@ public:
     // and of presolve edits that left a constraint that cannot be fulfilled
     int numberOfBoundContradictions = 0;
 
+    // The first contradiction counted since presolve started, which it reports as the reason that the problem is
+    // infeasible
+    std::optional<BoundContradiction> firstBoundContradiction;
+
+    // Counts a contradiction, and keeps it if it is the first one
+    void addBoundContradiction(BoundContradiction contradiction);
+
+    // Sets the number of contradictions back, e.g., after the trial bounds of probing, and forgets the first one if it
+    // was counted after that
+    void restoreNumberOfBoundContradictions(int number);
+
+    // Gives the first contradiction, if it was counted after the number of contradictions was numberBefore, the
+    // constraint and the reason, unless it already has them
+    void setBoundContradictionContext(
+        int numberBefore, const std::string& constraint, const std::string& reason = std::string());
+
+    // Gives the first contradiction, if it was counted after the number of contradictions was numberBefore, the
+    // presolve step that found it, unless it already has one
+    void setBoundContradictionTechnique(int numberBefore, const std::string& technique);
+
     std::shared_ptr<std::vector<std::pair<NumericConstraintPtr, Variables>>> getConstraintsJacobianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getConstraintsHessianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getLagrangianHessianSparsityPattern();
@@ -404,6 +424,11 @@ public:
     // Gives the eliminated variables of a point, whose first values are those of the variables of this problem, their
     // values from the variables that replaced them, in the reverse order of elimination
     void recoverEliminatedVariables(VectorDouble& point) const;
+
+    // The eliminated variable, by its index, whose definition the point violates the most, and the violation relative
+    // to the size of the terms of the definition; an index of -1 if the point fulfils all definitions, e.g., after
+    // recoverEliminatedVariables(). As there, a substitution beyond the end of the point is skipped.
+    PairIndexValue getMaxEliminationViolation(const VectorDouble& point) const;
 
     // The bounds on the variable that replaced an eliminated variable, given bounds on the eliminated one, i.e., the
     // index of the representative and its bounds; for a variable that is not eliminated, or one eliminated by a
