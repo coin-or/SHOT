@@ -3526,6 +3526,10 @@ PYBIND11_MODULE(SHOTpy, m)
             "no setting with the name, if the value is of the wrong type, or if it is outside the valid values; an\n"
             "integer is accepted for a floating point setting. Change settings before setProblem(), since most of\n"
             "them are fixed by it")
+        .def("setNumberOfThreads", py::overload_cast<int>(&Solver::setNumberOfThreads), py::arg("numberOfThreads"),
+            "Set the number of threads as the command line, GAMS and Pyomo interfaces do: Dual.MIP.NumberOfThreads\n"
+            "(0: automatic), and Primal.FixedInteger.NumberOfThreads too if more than one thread is given. Raises\n"
+            "RuntimeError if the value is outside the valid values")
         .def(
             "registerCallback",
             // The types only give the signature; toCallbackLocations() checks the locations

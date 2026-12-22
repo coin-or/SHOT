@@ -371,6 +371,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Changed
 
+- `SHOT --threads=<n>` also sets `Primal.FixedInteger.NumberOfThreads` when
+  `<n>` is more than 1, as the GAMS and Pyomo interfaces do. Before, it only
+  set `Dual.MIP.NumberOfThreads`. The rule is in `Solver::setNumberOfThreads()`,
+  which is also in SHOTpy as `Solver.setNumberOfThreads()`.
 - The convexity detection recognizes the logarithm of a sum of exponentials
   of convex functions with positive factors and positive constants as convex,
   e.g., `log(exp(x) + exp(y))` and `log(1 + exp(x))` (log-sum-exp). Before,

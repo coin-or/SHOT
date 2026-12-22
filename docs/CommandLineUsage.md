@@ -76,7 +76,7 @@ Options on the command line take precedence over those in `shot_options`.
 | `--mip=<cbc\|highs\|cplex\|gurobi\|scip>` | Selects the MIP (dual) solver — only the ones the build was compiled with are available |
 | `--nlp=<ipopt\|gams\|shot\|uno\|conopt>` | Selects the primal NLP solver |
 | `--tree=<single\|multi>` | Selects single-tree (branch-and-cut) vs. multi-tree dual strategy — single-tree requires solver callback support, currently only available with CPLEX or Gurobi; Cbc, HiGHS and SCIP are always forced to multi-tree |
-| `--threads=<n>` | Maximum number of threads (`Dual.MIP.NumberOfThreads`) |
+| `--threads=<n>` | Maximum number of threads (`Dual.MIP.NumberOfThreads`, and `Primal.FixedInteger.NumberOfThreads` too if `<n>` is more than 1, as in the GAMS interface) |
 | `--absgap=<value>` | Absolute objective gap termination tolerance (`Termination.ObjectiveGap.Absolute`) |
 | `--relgap=<value>` | Relative objective gap termination tolerance (`Termination.ObjectiveGap.Relative`) |
 | `--timelimit=<value>` | Time limit in seconds (`Termination.TimeLimit`) |

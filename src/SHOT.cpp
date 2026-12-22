@@ -502,7 +502,7 @@ int main(int argc, char* argv[])
     {
         try
         {
-            solver.updateSetting("Dual.MIP.NumberOfThreads", std::stoi(argValue), E_SettingPriority::UserAPI);
+            solver.setNumberOfThreads(std::stoi(argValue));
         }
         catch(const std::exception&)
         {

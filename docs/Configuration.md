@@ -34,6 +34,10 @@ assert solver.getDoubleSetting("Termination.TimeLimit") == 60.0
 assert solver.getIntSetting("Dual.MIP.NumberOfThreads") == 1
 ```
 
+`solver.setNumberOfThreads(n)` sets the number of threads as `--threads=<n>`
+and the GAMS and Pyomo interfaces do: `Dual.MIP.NumberOfThreads`, and
+`Primal.FixedInteger.NumberOfThreads` too if `n` is more than 1.
+
 C++ uses the same `solver.updateSetting("Category.Name", value)` convention.
 Use the type listed in the reference; an integer is also accepted for a
 floating-point setting.

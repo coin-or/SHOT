@@ -115,6 +115,28 @@ class TestSettingsValidation:
         assert solver.getBoolSetting("Presolve.FeasibilityBased.Use") is False
 
 
+class TestSetNumberOfThreads:
+    """setNumberOfThreads() sets the threads as the command line, GAMS and Pyomo interfaces do."""
+
+    @pytest.mark.parametrize("threads", [0, 1])
+    def test_at_most_one_thread_keeps_the_nlp_threads(self, solver, threads):
+        nlp_threads = solver.getIntSetting("Primal.FixedInteger.NumberOfThreads")
+        solver.setNumberOfThreads(threads)
+
+        assert solver.getIntSetting("Dual.MIP.NumberOfThreads") == threads
+        assert solver.getIntSetting("Primal.FixedInteger.NumberOfThreads") == nlp_threads
+
+    def test_more_threads_also_sets_the_nlp_threads(self, solver):
+        solver.setNumberOfThreads(4)
+
+        assert solver.getIntSetting("Dual.MIP.NumberOfThreads") == 4
+        assert solver.getIntSetting("Primal.FixedInteger.NumberOfThreads") == 4
+
+    def test_invalid_value_raises(self, solver):
+        with pytest.raises(RuntimeError):
+            solver.setNumberOfThreads(-1)
+
+
 class TestSettingsWithEnums:
     """Tests for using enum types with settings."""
 
