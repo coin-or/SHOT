@@ -1305,6 +1305,55 @@ void Problem::recoverEliminatedVariables(VectorDouble& point) const
         double remainder = S->definition->calculateFunctionValue(point) - S->factor * current;
         point[S->variableIndex] = (S->value - remainder) / S->factor;
     }
+
+#ifndef NDEBUG
+    // The recovery is exact up to rounding, so a violated definition means that it has missed or overwritten a value
+    [[maybe_unused]] auto violation = getMaxEliminationViolation(point);
+    assert(violation.index == -1 && "A recovered eliminated variable violates its definition");
+#endif
+}
+
+PairIndexValue Problem::getMaxEliminationViolation(const VectorDouble& point) const
+{
+    // Rounding gives an error of a few units in the last place of the largest term, which can be much larger than the
+    // terms below when they cancel, e.g., in (x + y)^2 with x close to -y. A value that recovery has missed or
+    // overwritten is usually off by much more.
+    const double tolerance = 1e-6;
+    PairIndexValue maxViolation;
+
+    for(auto& S : eliminatedVariables)
+    {
+        if(static_cast<size_t>(std::max(S.variableIndex, S.representativeIndex)) >= point.size())
+            continue;
+
+        double residual = 0.0;
+        double scale = 1.0;
+
+        if(S.isAffine())
+        {
+            double value = S.factor * point[S.representativeIndex];
+            residual = point[S.variableIndex] - value - S.offset;
+            scale = std::max({ scale, std::abs(point[S.variableIndex]), std::abs(value), std::abs(S.offset) });
+        }
+        else
+        {
+            double functionValue = S.definition->calculateFunctionValue(point);
+            residual = functionValue - S.value;
+            scale = std::max({ scale, std::abs(S.value), std::abs(S.factor * point[S.variableIndex]),
+                std::abs(functionValue - S.factor * point[S.variableIndex]) });
+        }
+
+        // A definition that cannot be evaluated at the point, e.g., outside the domain of a function, is not checked
+        if(!std::isfinite(residual))
+            continue;
+
+        double violation = std::abs(residual) / scale;
+
+        if(violation > tolerance && violation > maxViolation.value)
+            maxViolation = PairIndexValue(S.variableIndex, violation);
+    }
+
+    return (maxViolation);
 }
 
 std::tuple<int, double, double> Problem::translateVariableBounds(
