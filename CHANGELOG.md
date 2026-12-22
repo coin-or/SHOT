@@ -503,6 +503,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Extracting the monomial and signomial terms of a product in `finalize()` is
+  no longer quadratic in its number of factors, so that a product of 100000
+  variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
+  extraction. The terms are not changed.
 - An OSiL file without an element, attribute or value that SHOT needs, or
   with an index out of range, gives an error that says what is wrong instead
   of crashing SHOT. A file without a header, comments in nonlinear expressions
