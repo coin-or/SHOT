@@ -146,6 +146,8 @@ public:
     // objective function is -1
     virtual VectorInteger removeRepairableCuts() = 0;
     virtual size_t getNumberOfRepairableCuts() = 0;
+    // The number of cuts that may be relaxed and are not removed, i.e., that are still in the dual problem
+    virtual size_t getNumberOfActiveRepairableCuts() = 0;
 
     virtual std::optional<std::pair<std::map<int, double>, double>> createHyperplaneTerms(HyperplanePtr hyperplane) = 0;
 

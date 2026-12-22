@@ -339,8 +339,13 @@ action. Their counters are separate from dual iterations.
 | `REDCUT-<n>` | Objective cutoff was tightened in an attempt to find an improved primal solution. The suffix counts successive updates without improvement. |
 
 `Relaxed constraints` is the repair count; `Obj.cut` is the objective cutoff.
-A repair row also shows `Total primal improvements after repair / reduction
-cut`, the number of primal improvements associated with those strategies.
+A repair row also shows `Nonconvex cuts`, the number of cuts of nonconvex
+constraints left in the dual problem after it, also those that a repair
+relaxed, which a later repair can still remove. It is 0 after `REP-RESET` and
+`REP-FRESET`, and a stop as infeasible after a row with 0 shows that the dual
+problem is infeasible without these cuts. The row also shows `Total primal
+improvements after repair / reduction cut`, the number of primal improvements
+associated with those strategies.
 
 Without a primal solution, no objective reduction cut can be added, so the
 repairs go on after `CutResetLimit` resets. The cuts of the nonconvex

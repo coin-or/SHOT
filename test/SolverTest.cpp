@@ -8352,6 +8352,95 @@ bool TestCutResetWithoutPrimalSolution()
     return (passed);
 }
 
+// iterations.csv gives the number of cuts of nonconvex constraints in the dual problem after each row, which the repair
+// can remove, so that a stop as infeasible after the repair shows whether any were left. The callback makes the dual
+// problems of the first two iterations infeasible, and with no repairs before the cuts are removed, these are removed
+// at once
+bool TestNumberOfNonconvexCuts()
+{
+    bool passed = true;
+
+    auto fail = [&](const std::string& message)
+    {
+        std::cout << "  FAILED: " << message << '\n';
+        passed = false;
+    };
+
+    auto debugDirectory = Utilities::createTemporaryDirectory("SHOT_nonconvex_cuts_");
+    auto solver = createTestSolver();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Dual.MIP.InfeasibilityRepair.RepairsBeforeCutReset", 0);
+    solver->updateSetting("Output.Debug.Enable", true);
+    solver->updateSetting("Output.Debug.Path", debugDirectory);
+    solver->updateSetting("Termination.IterationLimit", 20);
+    solver->updateSetting("Termination.TimeLimit", 10.0);
+
+    if(!solver->setProblem("data/ex1252a.osil"))
+    {
+        std::cout << "  FAILED: could not read ex1252a.osil." << std::endl;
+        return (false);
+    }
+
+    int addedCuts = 0;
+
+    if(!registerInfeasibleCutCallback(solver, 2, addedCuts))
+        return (false);
+
+    solver->solveProblem();
+
+    auto lines = ReadCSVFile(debugDirectory + "/iterations.csv");
+    int numberOfResets = 0;
+    int maxCutsBeforeReset = 0;
+
+    if(lines.empty() || lines.front().size() != 21 || lines.front()[20] != "nonconvex_cuts")
+        fail("iterations.csv does not have the column nonconvex_cuts.");
+
+    for(size_t i = 1; i < lines.size(); i++)
+    {
+        auto& line = lines[i];
+
+        // The minimax problem of the interior point search is not the dual problem
+        if(line.size() == 21 && line[5] == "interior point" && line[20].empty())
+            continue;
+
+        if(line.size() != 21 || line[20].empty())
+        {
+            fail(fmt::format("line {} does not have the number of cuts of nonconvex constraints.", i));
+            continue;
+        }
+
+        int cuts = std::stoi(line[20]);
+
+        if(line[4] == "REP-RESET")
+        {
+            numberOfResets++;
+
+            if(cuts != 0)
+                fail(fmt::format("the removal of the cuts on line {} leaves {} cuts.", i, cuts));
+        }
+        else if(numberOfResets == 0)
+        {
+            maxCutsBeforeReset = std::max(maxCutsBeforeReset, cuts);
+        }
+    }
+
+    std::cout << "  " << addedCuts << " infeasible cuts added, " << numberOfResets << " cut removals, at most "
+              << maxCutsBeforeReset << " cuts of nonconvex constraints before the first." << std::endl;
+
+    if(numberOfResets == 0)
+        fail("the cuts of the nonconvex constraints were not removed.");
+
+    if(maxCutsBeforeReset == 0)
+        fail("no row before the first removal has cuts of nonconvex constraints.");
+
+    solver.reset();
+
+    std::error_code error;
+    fs::filesystem::remove_all(debugDirectory, error);
+
+    return (passed);
+}
+
 // Problems solved one after the other on one solver are each solved from the start: the primal solutions, bounds,
 // iterations and the bound history of an earlier problem are not kept when a new problem is set
 bool TestSolvingSeveralProblems()
@@ -8982,7 +9071,8 @@ bool TestResultsAndIterations()
     int numberOfHiddenRows = 0;
     int numberOfDualRows = 0;
 
-    if(lines.empty() || lines.front().size() != 20 || lines.front()[0] != "run" || lines.front()[19] != "open_nodes")
+    if(lines.empty() || lines.front().size() != 21 || lines.front()[0] != "run"
+        || lines.front()[20] != "nonconvex_cuts")
         fail("iterations.csv does not have its header.");
 
     for(int i = 1; i <= numberOfRows; i++)
@@ -8990,7 +9080,7 @@ bool TestResultsAndIterations()
         auto& line = lines[i];
         auto number = std::to_string(i);
 
-        if(line.size() != 20 || line[0] != "1" || line[1] != number)
+        if(line.size() != 21 || line[0] != "1" || line[1] != number)
         {
             fail("line " + number + " does not have its fields or its number.");
             continue;
@@ -10001,6 +10091,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the timers after a problem file cannot be read" << std::endl;
         passed = TestTimersAfterFailedProblemRead();
         std::cout << "Finished test for the timers after a problem file cannot be read." << std::endl;
+        break;
+    case 88:
+        std::cout << "Starting test for the number of cuts of nonconvex constraints in iterations.csv" << std::endl;
+        passed = TestNumberOfNonconvexCuts();
+        std::cout << "Finished test for the number of cuts of nonconvex constraints in iterations.csv." << std::endl;
         break;
     default:
         passed = false;
