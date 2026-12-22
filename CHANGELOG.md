@@ -506,7 +506,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Extracting the monomial and signomial terms of a product in `finalize()` is
   no longer quadratic in its number of factors, so that a product of 100000
   variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
-  extraction. The terms are not changed.
+  extraction. The terms are not changed ([#495]).
 - An OSiL file without an element, attribute or value that SHOT needs, or
   with an index out of range, gives an error that says what is wrong instead
   of crashing SHOT. A file without a header, comments in nonlinear expressions
@@ -1328,6 +1328,7 @@ Changes since SHOT 1.1.
 [#491]: https://github.com/coin-or/SHOT/pull/491
 [#493]: https://github.com/coin-or/SHOT/pull/493
 [#494]: https://github.com/coin-or/SHOT/pull/494
+[#495]: https://github.com/coin-or/SHOT/pull/495
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
