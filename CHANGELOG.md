@@ -375,7 +375,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `<n>` when it is more than 1 and to 1 otherwise, as the GAMS interface does.
   Before, it only set `Dual.MIP.NumberOfThreads`. The rule is in
   `Solver::setNumberOfThreads()`, which is also in SHOTpy as
-  `Solver.setNumberOfThreads()`.
+  `Solver.setNumberOfThreads()` ([#489]).
 - The convexity detection recognizes the logarithm of a sum of exponentials
   of convex functions with positive factors and positive constants as convex,
   e.g., `log(exp(x) + exp(y))` and `log(1 + exp(x))` (log-sum-exp). Before,
@@ -1310,6 +1310,7 @@ Changes since SHOT 1.1.
 [#485]: https://github.com/coin-or/SHOT/pull/485
 [#486]: https://github.com/coin-or/SHOT/pull/486
 [#488]: https://github.com/coin-or/SHOT/pull/488
+[#489]: https://github.com/coin-or/SHOT/pull/489
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
