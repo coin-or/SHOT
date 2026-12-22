@@ -13,6 +13,7 @@
 #include "TaskPerformOptimalityBasedBoundTightening.h"
 
 #include "../Debug/RunRecord.h"
+#include "../Model/Problem.h"
 #include "../Output.h"
 
 #include <utility>
@@ -46,6 +47,7 @@ void TaskPresolveOptimalityBasedBoundTighteningRound::run()
     if(record->isDuringSolution)
         taskPerformOBBT.timer = "BoundTighteningDuringSolution";
 
+    int contradictionsBefore = record->problem->numberOfBoundContradictions;
     taskPerformOBBT.run();
 
     record->OBBTTime += taskPerformOBBT.time;
@@ -62,10 +64,13 @@ void TaskPresolveOptimalityBasedBoundTighteningRound::run()
         = (record->OBBTRound > 1) ? fmt::format("Optimality-based, round {}", record->OBBTRound) : "Optimality-based";
     step.numberOfTightenedVariables = taskPerformOBBT.numberOfTightenedVariables;
     step.numberOfPasses = taskPerformOBBT.numberOfSolves;
+    step.numberOfContradictions = record->problem->numberOfBoundContradictions - contradictionsBefore;
     step.stopReason = taskPerformOBBT.stopReason;
     step.objectiveCutoff = taskPerformOBBT.objectiveCutoff;
     step.time = taskPerformOBBT.time;
     record->steps.push_back(step);
+
+    record->problem->setBoundContradictionTechnique(contradictionsBefore, step.description);
 }
 
 std::string TaskPresolveOptimalityBasedBoundTighteningRound::getType()

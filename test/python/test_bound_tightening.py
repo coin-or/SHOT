@@ -220,6 +220,34 @@ class TestInfeasibility:
 class TestPresolveSummary:
     """getPresolveSummary() shows the steps of presolve on the original and the reformulated problem."""
 
+    def test_first_contradiction(self):
+        """x + y >= 5 with x and y in [0, 2] gives x a lower bound of 3, which is the first contradiction, also in the
+        summary of a problem that is infeasible."""
+        import SHOTpy
+
+        solver = make_solver()
+        problem = SHOTpy.Problem(solver)
+        x = problem.addVariable("x", SHOTpy.VariableType.Real, 0.0, 2.0)
+        y = problem.addVariable("y", SHOTpy.VariableType.Real, 0.0, 2.0)
+        problem.setObjective(x + y)
+        problem.addConstraint(x + y >= 5, "c1")
+        problem.addConstraint(x - y <= 1, "c2")
+        problem.finalize()
+
+        assert solver.setProblem(problem)
+        original = solver.getPresolveSummary().originalProblem
+        assert original.outcome == SHOTpy.BoundTighteningOutcome.Infeasible
+
+        contradiction = original.firstContradiction
+        assert contradiction is not None
+        assert contradiction.technique == "Feasibility-based"
+        assert contradiction.constraint == "c1"
+        assert contradiction.variable == "x"
+        assert contradiction.lowerBound == pytest.approx(3.0)
+        assert contradiction.domainLowerBound == 0.0
+        assert contradiction.domainUpperBound == 2.0
+        assert contradiction.reason == ""
+
     def make_problem(self, solver):
         """2*i1 >= 3 gives i1 >= 2, and i1 + 3*i2 <= 4.5 then gives i2 <= 0. i2 is also in the nonlinear constraint,
         so that the problem is not solved by the MIP solver alone and its bounds are tightened."""
@@ -263,6 +291,7 @@ class TestPresolveSummary:
         assert original.steps[1].numberOfPasses >= 1
         assert original.numberOfTightenedVariables == sum(S.numberOfTightenedVariables for S in original.steps)
         assert original.numberOfContradictions == 0
+        assert original.firstContradiction is None
         assert original.outcome == SHOTpy.BoundTighteningOutcome.Reduced
         assert original.objectiveLowerBound is not None and original.objectiveUpperBound is not None
         assert original.objectiveLowerBound <= original.objectiveUpperBound

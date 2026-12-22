@@ -217,6 +217,34 @@ struct PresolveStep
     double time = 0.0;
 };
 
+// A bound that would have emptied the domain of a variable, or a constraint left by presolve without variables that
+// cannot be fulfilled, which shows that a problem is infeasible
+struct BoundContradiction
+{
+    // The presolve step that found it, e.g., "Feasibility-based" or "Probing", or empty if it is not known
+    std::string technique;
+
+    // The constraint that gave the bound, or that cannot be fulfilled, or empty if there is none, e.g., for a bound
+    // from optimality-based bound tightening
+    std::string constraint;
+
+    // The variable whose domain the bound would have emptied, or empty for a constraint that cannot be fulfilled
+    std::string variable;
+
+    // The bound that was not applied and the bounds of the variable it contradicts, if it is a bound of the variable
+    std::optional<double> lowerBound;
+    std::optional<double> upperBound;
+    std::optional<double> domainLowerBound;
+    std::optional<double> domainUpperBound;
+
+    // Why the presolve edit that found it was made, e.g., "fix z to 0, since probing shows that 1 is infeasible", or a
+    // description of a contradiction that is not a bound of the variable
+    std::string reason;
+
+    // The number of contradictions of the problem when it was counted, which tells which step it is from
+    int number = 0;
+};
+
 // What presolve did to one problem, the original or the reformulated one
 struct PresolveProblemSummary
 {
@@ -230,6 +258,9 @@ struct PresolveProblemSummary
 
     int numberOfContradictions = 0;
     E_BoundTighteningOutcome outcome = E_BoundTighteningOutcome::Unchanged;
+
+    // The first contradiction, which the presolve report gives as the reason that the problem is infeasible
+    std::optional<BoundContradiction> firstContradiction;
 
     // The totals of the reductions, and the number of rounds they were performed in
     int numberOfFoldedVariables = 0;

@@ -92,6 +92,7 @@ void TaskPerformIncumbentOptimalityBasedBoundTightening::run()
     record->useFBBT = env->settings->getSetting<bool>("Presolve.FeasibilityBased.Use");
     record->useOBBT = true;
     record->numberOfContradictionsBefore = record->problem->numberOfBoundContradictions;
+    record->problem->firstBoundContradiction.reset();
 
     tightenBounds->run();
 

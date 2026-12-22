@@ -35,6 +35,9 @@ void TaskPresolveFinalize::run()
     record->result.numberOfContradictions
         = record->problem->numberOfBoundContradictions - record->numberOfContradictionsBefore;
 
+    if(record->result.numberOfContradictions > 0)
+        record->firstContradiction = record->problem->firstBoundContradiction;
+
     if(record->result.getOutcome() == E_BoundTighteningOutcome::Infeasible)
         terminateIfInfeasible();
 
