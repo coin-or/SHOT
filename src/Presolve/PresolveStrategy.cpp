@@ -18,6 +18,7 @@
 #include "../Settings.h"
 #include "../TaskHandler.h"
 #include "../Timing.h"
+#include "../Utilities.h"
 
 #include "../Model/OSiLWriter.h"
 #include "../Model/Problem.h"
@@ -43,6 +44,7 @@
 #include "../Tasks/TaskPresolveStartRound.h"
 #include "../Tasks/TaskSequential.h"
 
+#include <sstream>
 #include <utility>
 
 namespace SHOT
@@ -305,6 +307,18 @@ void PresolveStrategy::run()
     {
         writeDebugProblemOSiL(env, record->problem,
             record->problem->properties.isReformulated ? "reformulatedproblem.osil" : "presolvedproblem.osil");
+
+        // The presolved problem as originalproblem.txt, to compare the two. The reformulated problem is written to
+        // reformulatedproblem.txt before its presolve.
+        if(!record->problem->properties.isReformulated)
+        {
+            std::stringstream problemText;
+            problemText << record->problem;
+
+            Utilities::writeStringToFile(
+                env->settings->getSetting<std::string>("Output.Debug.Path") + "/presolvedproblem.txt",
+                problemText.str());
+        }
     }
 }
 
