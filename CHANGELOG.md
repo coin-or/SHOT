@@ -26,6 +26,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- In debug mode, `presolvedproblem.txt` gives the problem after presolve in the
+  format of `originalproblem.txt`, with the convexity of each function, so
+  that the two can be compared.
 - `Output.SolutionPoint.Path=<file>` writes the primal solution, with a
   variable name and value per line, as `--evaluate-point` and
   `Output.Debug.ReferenceSolution` read it, so that the solution of one run

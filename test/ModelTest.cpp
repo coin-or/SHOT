@@ -16331,13 +16331,22 @@ bool ModelTestOSiLWriter()
             passed = false;
 
         // Written in debug mode after the presolve of each problem
-        for(auto& debugFile : { "presolvedproblem.osil", "reformulatedproblem.osil" })
+        for(auto& debugFile : { "presolvedproblem.osil", "presolvedproblem.txt", "reformulatedproblem.osil" })
         {
             if(!fs::filesystem::exists(debugDirectory + "/" + debugFile))
             {
                 std::cout << "  FAILED (" << name << "): " << debugFile << " is not written.\n";
                 passed = false;
             }
+        }
+
+        // The presolved problem in the format of originalproblem.txt
+        auto presolvedText = Utilities::getFileAsString(debugDirectory + "/presolvedproblem.txt");
+
+        if(presolvedText.find("variables:") == std::string::npos)
+        {
+            std::cout << "  FAILED (" << name << "): presolvedproblem.txt does not list the variables.\n";
+            passed = false;
         }
     }
 
