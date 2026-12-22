@@ -195,7 +195,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
     variable in the other constraints and the objective, except in convex ones
     (`Presolve.DefinedExpressions.Use`, off by default; [#436]),
   - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
-    [#382]).
+    [#382]), and a variable in no constraint and not in the objective at 0 or
+    the bound nearest to it, also if its bounds are infinite ([#493]).
 
   Reductions that keep only optimal solutions, instead of every feasible
   point, are limited by `Presolve.DualReductions`. The solution gets values for
@@ -1318,6 +1319,7 @@ Changes since SHOT 1.1.
 [#488]: https://github.com/coin-or/SHOT/pull/488
 [#489]: https://github.com/coin-or/SHOT/pull/489
 [#491]: https://github.com/coin-or/SHOT/pull/491
+[#493]: https://github.com/coin-or/SHOT/pull/493
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

@@ -288,6 +288,7 @@ void TaskPresolveMonotonicity::run()
 
         double value;
         E_PresolveReductionClass reductionClass;
+        bool isEmptyColumn = false;
 
         if(lowerIsStrict || upperIsStrict)
         {
@@ -299,15 +300,40 @@ void TaskPresolveMonotonicity::run()
             value = lowerIsWeak ? V->lowerBound : V->upperBound;
             reductionClass = E_PresolveReductionClass::OneOptimum;
         }
+        else if(allowsOneOptimum && canDecrease[index] && canIncrease[index] && objective.l() == 0.0
+            && objective.u() == 0.0)
+        {
+            // An empty column, i.e., a variable that neither the constraints nor the objective depend on, can have any
+            // value within its bounds, also when they are infinite or artificial. Zero is used if it is within them.
+            double lowerBound = isDiscrete ? std::ceil(V->lowerBound) : V->lowerBound;
+            double upperBound = isDiscrete ? std::floor(V->upperBound) : V->upperBound;
+
+            if(lowerBound > upperBound)
+                continue;
+
+            value = std::clamp(0.0, lowerBound, upperBound);
+            reductionClass = E_PresolveReductionClass::OneOptimum;
+            isEmptyColumn = true;
+        }
         else
         {
             continue;
         }
 
         auto edit = PresolveEdit::tightenVariableBounds(index, value, value, reductionClass);
-        edit.reason = fmt::format("fix {} to {:g}, since moving it there keeps the constraints fulfilled and {} the "
-                                  "objective",
-            V->name, value, reductionClass == E_PresolveReductionClass::AllOptima ? "improves" : "does not worsen");
+
+        if(isEmptyColumn)
+        {
+            edit.reason = fmt::format(
+                "fix {} to {:g}, since neither the constraints nor the objective depend on it", V->name, value);
+        }
+        else
+        {
+            edit.reason = fmt::format("fix {} to {:g}, since moving it there keeps the constraints fulfilled and {} "
+                                      "the objective",
+                V->name, value, reductionClass == E_PresolveReductionClass::AllOptima ? "improves" : "does not worsen");
+        }
+
         buffer->edits.push_back(edit);
     }
 

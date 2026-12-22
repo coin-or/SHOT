@@ -2172,7 +2172,9 @@ bool presolveProportionalVariablesTest()
 // - y is kept, since c2 and c6 have opposite signs,
 // - t is kept, since it is in the two-sided c4,
 // - s is kept, since its lower bound is infinite,
-// - q is kept, since sqrt(q) is not differentiable at 0.
+// - q is kept, since sqrt(q) is not differentiable at 0,
+// - e and m are fixed to 0, since they are in no constraint and not in the objective, which keeps one optimum, also
+//   if their bounds are infinite (m is an integer).
 // With maximize, the objective is negated, which gives the same fixings.
 ProblemPtr createMonotonicityModel(EnvironmentPtr env, bool isMaximize)
 {
@@ -2188,7 +2190,9 @@ ProblemPtr createMonotonicityModel(EnvironmentPtr env, bool isMaximize)
     auto t = std::make_shared<Variable>("t", E_VariableType::Real, 0.0, 1.0);
     auto s = std::make_shared<Variable>("s", E_VariableType::Real, -1e50, 1e50);
     auto q = std::make_shared<Variable>("q", E_VariableType::Real, 0.0, 4.0);
-    problem->add(Variables { x, y, w, u, v, n, t, s, q });
+    auto e = std::make_shared<Variable>("e", E_VariableType::Real, SHOT_DBL_MIN, SHOT_DBL_MAX);
+    auto m = std::make_shared<Variable>("m", E_VariableType::Integer, SHOT_DBL_MIN, SHOT_DBL_MAX);
+    problem->add(Variables { x, y, w, u, v, n, t, s, q, e, m });
 
     double sign = isMaximize ? -1.0 : 1.0;
     auto objective = std::make_shared<LinearObjectiveFunction>(
@@ -2313,11 +2317,12 @@ bool presolveMonotonicityTest()
         std::vector<std::pair<int, double>> fixed;
     };
 
-    std::vector<Run> runs = { { false, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 } } },
-        { true, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 } } },
-        { false, 1, true, { { 0, 1.0 }, { 5, 10.0 } } }, { false, 2, false, { } } };
+    std::vector<Run> runs
+        = { { false, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 }, { 9, 0.0 }, { 10, 0.0 } } },
+              { true, 2, true, { { 0, 1.0 }, { 5, 10.0 }, { 4, 0.0 }, { 3, 2.0 }, { 9, 0.0 }, { 10, 0.0 } } },
+              { false, 1, true, { { 0, 1.0 }, { 5, 10.0 } } }, { false, 2, false, { } } };
 
-    std::vector<std::string> names = { "x", "y", "w", "u", "v", "n", "t", "s", "q" };
+    std::vector<std::string> names = { "x", "y", "w", "u", "v", "n", "t", "s", "q", "e", "m" };
     VectorDouble objectiveValues;
 
     for(auto& R : runs)
