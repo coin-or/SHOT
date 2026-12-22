@@ -189,7 +189,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
     variable in the other constraints and the objective, except in convex ones
     (`Presolve.DefinedExpressions.Use`, off by default; [#436]),
   - fixes variables at a bound by monotonicity (`Presolve.Monotonicity.Use`;
-    [#382]).
+    [#382]), and a variable in no constraint and not in the objective at 0 or
+    the bound nearest to it, also if its bounds are infinite.
 
   Reductions that keep only optimal solutions, instead of every feasible
   point, are limited by `Presolve.DualReductions`. The solution gets values for
