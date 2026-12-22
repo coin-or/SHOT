@@ -317,8 +317,10 @@ and `debug` are then `null`.
   - `messages`: the numbers of warnings and errors, with the first five of each;
   - `presolve`: for the original and the reformulated problem, whether
     presolve was performed, its outcome, rounds, totals of the reductions,
-    objective bounds and time, and each step with its round, counts, stop
-    reason and time, as in the presolve table of the console;
+    objective bounds and time, the first bound contradiction
+    (`first_contradiction`, with its technique, constraint, variable, bounds
+    and reason), and each step with its round, counts, stop reason and time,
+    as in the presolve table of the console;
   - `reformulation`: the number of transformations of each kind, as in the
     solution report;
   - `iteration_rows`: the rows of `iterations.csv` in the run, the hidden ones

@@ -1637,6 +1637,9 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
 
     // A substitution or a folded variable can leave a constraint without variables. It is removed if its constant
     // fulfils its sides, and shows that the problem is infeasible otherwise, which is returned.
+    // The first constraint of the current edit that is left without variables and cannot be fulfilled
+    NumericConstraintPtr unfulfilledConstraint;
+
     auto removeConstantConstraints = [&](const std::vector<size_t>& functions, const NumericConstraintPtr& skipped)
     {
         bool isContradiction = false;
@@ -1656,6 +1659,9 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             else
             {
                 isContradiction = true;
+
+                if(!unfulfilledConstraint)
+                    unfulfilledConstraint = constraint;
             }
         }
 
@@ -1785,6 +1791,7 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             referenceClass.emplace(reference, edit.reductionClass);
 
         int contradictionsBeforeEdit = numberOfBoundContradictions;
+        unfulfilledConstraint.reset();
 
         switch(edit.type)
         {
@@ -2567,8 +2574,23 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
         // with the bounds that would have, which presolve uses to stop and show that the problem is infeasible
         if(status == E_PresolveEditStatus::Infeasible)
         {
+            // The constraint left that cannot be fulfilled, or the constraint of the edit, e.g., the definition of a
+            // substitution whose bounds empty the domain of its variable
+            std::string constraintName = unfulfilledConstraint ? unfulfilledConstraint->name
+                : edit.constraint                              ? edit.constraint->name
+                                                               : std::string();
+
             if(numberOfBoundContradictions == contradictionsBeforeEdit)
-                numberOfBoundContradictions++;
+            {
+                BoundContradiction contradiction;
+                contradiction.constraint = constraintName;
+                contradiction.reason = edit.reason;
+                addBoundContradiction(contradiction);
+            }
+            else
+            {
+                setBoundContradictionContext(contradictionsBeforeEdit, constraintName, edit.reason);
+            }
 
             result.isInfeasible = true;
             break;
@@ -2634,7 +2656,10 @@ PresolveEditResult Problem::applyPresolveEdits(const PresolveEdits& edits)
             }
             else if(!result.isInfeasible)
             {
-                numberOfBoundContradictions++;
+                BoundContradiction contradiction;
+                contradiction.constraint = C->name;
+                contradiction.reason = "its expression of fixed variables is a constant";
+                addBoundContradiction(contradiction);
                 result.isInfeasible = true;
             }
         }

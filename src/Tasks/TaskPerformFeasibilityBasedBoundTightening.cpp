@@ -42,6 +42,9 @@ void TaskPerformFeasibilityBasedBoundTightening::run()
     step.time = result.time;
     step.round = record->round;
 
+    record->problem->setBoundContradictionTechnique(
+        record->problem->numberOfBoundContradictions - result.numberOfContradictions, description);
+
     if(result.hasNewlyTightenedVariable)
         record->isChangedInRound = true;
 

@@ -27,6 +27,7 @@
 #include "Model/Problem.h"
 
 #include <algorithm>
+#include <cctype>
 
 namespace SHOT
 {
@@ -728,6 +729,56 @@ namespace
     }
 } // namespace
 
+std::string Report::describeBoundContradiction(const BoundContradiction& contradiction)
+{
+    const auto& C = contradiction;
+    std::string description;
+    bool isReasonUsed = false;
+
+    auto formatValue = [](double value) { return (Utilities::toStringFormat(value, "{:g}", true, "inf")); };
+
+    if(!C.variable.empty() && C.lowerBound && C.upperBound && C.domainLowerBound && C.domainUpperBound)
+    {
+        // A bound with an infinite side is a bound on the other side
+        std::string bound = (*C.upperBound > 1e20) ? "the lower bound " + formatValue(*C.lowerBound)
+            : (*C.lowerBound < -1e20)
+            ? "the upper bound " + formatValue(*C.upperBound)
+            : fmt::format("the bounds [{}, {}]", formatValue(*C.lowerBound), formatValue(*C.upperBound));
+
+        description = C.constraint.empty() ? fmt::format("{} gets {}", C.variable, bound)
+                                           : fmt::format("constraint {} gives {} {}", C.constraint, C.variable, bound);
+
+        description += fmt::format(
+            ", outside its domain [{}, {}]", formatValue(*C.domainLowerBound), formatValue(*C.domainUpperBound));
+    }
+    else if(!C.variable.empty())
+    {
+        // A bound of an expression of the variable, e.g., of a*x^2+b*x, that the reason describes
+        description = C.constraint.empty() ? C.reason : fmt::format("constraint {}: {}", C.constraint, C.reason);
+        isReasonUsed = true;
+    }
+    else
+    {
+        description = C.constraint.empty() ? "a constraint cannot be fulfilled"
+                                           : fmt::format("constraint {} cannot be fulfilled", C.constraint);
+    }
+
+    if(!isReasonUsed && !C.reason.empty())
+        description += fmt::format(" ({})", C.reason);
+
+    if(C.technique.empty())
+    {
+        if(!description.empty())
+            description[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(description[0])));
+    }
+    else
+    {
+        description = C.technique + ": " + description;
+    }
+
+    return (description + ".");
+}
+
 void Report::outputPresolveReport(const PresolveProblemSummary& summary, const ProblemPtr& problem)
 {
     bool reformulated = problem->properties.isReformulated;
@@ -736,7 +787,12 @@ void Report::outputPresolveReport(const PresolveProblemSummary& summary, const P
         fmt::format(" {:35s}{:.2f} s", reformulated ? "Reformulated problem:" : "Original problem:", summary.time));
 
     if(env->results->isInfeasibilityProven)
+    {
         writePresolveRow(env, "Infeasible", "Presolve proved the problem infeasible.");
+
+        if(summary.firstContradiction)
+            writePresolveRow(env, "Cause", describeBoundContradiction(*summary.firstContradiction));
+    }
     else if(summary.numberOfContradictions > 0)
     {
         if(problem->hasArtificialBounds() || env->problem->hasArtificialBounds())
@@ -745,6 +801,10 @@ void Report::outputPresolveReport(const PresolveProblemSummary& summary, const P
         else
             env->output->outputWarning(
                 formatPresolveRow("Bound contradiction", "SHOT continues with Presolve.TerminateIfInfeasible off."));
+
+        if(summary.firstContradiction)
+            env->output->outputWarning(
+                formatPresolveRow("Cause", describeBoundContradiction(*summary.firstContradiction)));
     }
 
     if(env->tasks->isTerminated())
