@@ -198,7 +198,7 @@ extern "C"
 
             modelingSystem->updateSettings(env->settings);
 
-            env->timing->startTimer("ProblemInitialization");
+            ScopedTimer initializationTimer(env->timing, "ProblemInitialization");
             SHOT::ProblemPtr problem = std::make_shared<SHOT::Problem>(env);
             switch(modelingSystem->createProblem(problem))
             {
@@ -215,7 +215,7 @@ extern "C"
             }
 
             env->settings->updateSetting("Input.ModelingSystem", static_cast<int>(ES_ModelingSystem::GAMS));
-            env->timing->stopTimer("ProblemInitialization");
+            initializationTimer.stop();
 
             solver.registerCallback<TerminationCheckContext>(
                 [gev = (gevHandle_t)gmoEnvironment(gs->gmo)](TerminationCheckContext& context)

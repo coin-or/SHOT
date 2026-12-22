@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cassert>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,7 +37,7 @@ public:
     }
 
     // Returns false if the timer was already running or does not exist
-    inline bool startTimer(std::string name)
+    inline bool startTimer(std::string_view name)
     {
         auto timer = findTimer(name);
 
@@ -49,7 +50,7 @@ public:
         return (timer->start());
     }
 
-    inline void stopTimer(std::string name)
+    inline void stopTimer(std::string_view name)
     {
         auto timer = findTimer(name);
 
@@ -62,7 +63,7 @@ public:
         timer->stop();
     }
 
-    inline void restartTimer(std::string name)
+    inline void restartTimer(std::string_view name)
     {
         auto timer = findTimer(name);
 
@@ -75,7 +76,7 @@ public:
         timer->restart();
     }
 
-    inline double getElapsedTime(std::string name)
+    inline double getElapsedTime(std::string_view name)
     {
         auto timer = findTimer(name);
 
@@ -91,7 +92,7 @@ public:
     std::vector<Timer> timers;
 
 private:
-    inline std::vector<Timer>::iterator findTimer(const std::string& name)
+    inline std::vector<Timer>::iterator findTimer(std::string_view name)
     {
         return (std::find_if(
             timers.begin(), timers.end(), [&name](const Timer& candidate) { return (candidate.name == name); }));
@@ -101,12 +102,13 @@ private:
 // Measures the time of a scope: the timer is started unless it is already running, and stopped at the end of the scope,
 // or by stop(), only if it was started here. A nested scope with the same timer then does not stop the timer of the
 // enclosing one, and the timer is also stopped when the scope is left by an early return or an exception.
+// Without a timing, e.g., for a problem whose solver is gone, nothing is measured.
 class ScopedTimer
 {
 public:
     ScopedTimer(TimingPtr timingPtr, std::string timerName) : timing(std::move(timingPtr)), name(std::move(timerName))
     {
-        isStarted = timing->startTimer(name);
+        isStarted = timing && timing->startTimer(name);
     }
 
     ~ScopedTimer() { stop(); }
