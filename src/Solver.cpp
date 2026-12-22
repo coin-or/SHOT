@@ -1874,6 +1874,15 @@ void Solver::setConvexityBasedSettings()
 
 VectorString Solver::getSettingIdentifiers(E_SettingType type) { return (env->settings->getSettingIdentifiers(type)); }
 
+void Solver::setNumberOfThreads(EnvironmentPtr env, int numberOfThreads, E_SettingPriority priority)
+{
+    env->settings->updateSetting("Dual.MIP.NumberOfThreads", numberOfThreads, priority);
+
+    // Also for at most one thread, so that the last call sets the threads of the NLP problems too
+    env->settings->updateSetting(
+        "Primal.FixedInteger.NumberOfThreads", (numberOfThreads > 1) ? numberOfThreads : 1, priority);
+}
+
 double Solver::getCurrentDualBound() { return (env->results->getCurrentDualBound()); }
 
 double Solver::getGlobalDualBound() { return (env->results->getGlobalDualBound()); }

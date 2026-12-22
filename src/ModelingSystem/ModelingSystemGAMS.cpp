@@ -14,6 +14,7 @@
 #include "../Output.h"
 #include "../Results.h"
 #include "../Settings.h"
+#include "../Solver.h"
 #include "../Timing.h"
 #include "../Utilities.h"
 #include "../Enums.h"
@@ -157,20 +158,14 @@ void ModelingSystemGAMS::updateSettings(SettingsPtr settings)
         // Sets the number of threads
         // gevThreadsRaw >= 0 from GAMS have the same meaning in SHOT for Dual.MIP.NumberOfThreads
         // for gevThreadsRaw < 0, use gevThreads() to translate to number of processors to use
-        // for Primal.FixedInteger.NumberOfThreads, overwrite the default (1; not 0:automatic) only if nthreads > 1
         int nthreads = gevGetIntOpt(modelingEnvironment, gevThreadsRaw);
         if(nthreads < 0)
             nthreads = gevThreads(modelingEnvironment);
-        env->settings->updateSetting("Dual.MIP.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
-        env->output->outputDebug(fmt::format(
-            " MIP number of threads set to {} by GAMS", env->settings->getSetting<int>("Dual.MIP.NumberOfThreads")));
-        if(nthreads > 1)
-        {
-            env->settings->updateSetting(
-                "Primal.FixedInteger.NumberOfThreads", nthreads, E_SettingPriority::OptionsFile);
-            env->output->outputDebug(fmt::format(" NLP number of threads set to {} by GAMS",
-                env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads")));
-        }
+        Solver::setNumberOfThreads(env, nthreads, E_SettingPriority::OptionsFile);
+        env->output->outputDebug(fmt::format(" Number of threads set by GAMS: {} in the MIP solver and {} in each NLP "
+                                             "problem",
+            env->settings->getSetting<int>("Dual.MIP.NumberOfThreads"),
+            env->settings->getSetting<int>("Primal.FixedInteger.NumberOfThreads")));
 
 #ifdef GAMS_BUILD
         // if GAMS/CONOPT licensed, then use SHOT's interface to CONOPT by default

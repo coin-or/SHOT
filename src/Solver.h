@@ -255,6 +255,15 @@ public:
         env->settings->updateSetting(settingName, value, priority);
     }
 
+    // Sets the number of threads as the command line and GAMS interfaces do: Dual.MIP.NumberOfThreads (0: automatic)
+    // to the value, and Primal.FixedInteger.NumberOfThreads to the value if it is more than one, and to one otherwise.
+    // Throws SettingOutsideBoundsException for an invalid value.
+    void setNumberOfThreads(int numberOfThreads)
+    {
+        setNumberOfThreads(env, numberOfThreads, E_SettingPriority::UserAPI);
+    }
+    static void setNumberOfThreads(EnvironmentPtr env, int numberOfThreads, E_SettingPriority priority);
+
     template <typename T> T getSetting(std::string settingName) { return (env->settings->getSetting<T>(settingName)); }
 
     E_SettingPriority getSettingPriority(std::string settingName)

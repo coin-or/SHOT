@@ -41,6 +41,7 @@ bool TestConditionalValues();
 bool TestConditionalValueRegistration();
 bool TestRecommendedSettingsForProblems();
 bool TestSettingsOfAllBackends();
+bool TestSetNumberOfThreads();
 
 int SettingsTest(int argc, char* argv[])
 {
@@ -103,6 +104,9 @@ int SettingsTest(int argc, char* argv[])
         break;
     case 13:
         passed = TestSettingsOfAllBackends();
+        break;
+    case 14:
+        passed = TestSetNumberOfThreads();
         break;
     default:
         passed = false;
@@ -376,6 +380,99 @@ bool TestSolverWrapperPriorityRouting()
     if(passed)
         std::cout << "  PASS: Solver wrapper routes to correct priorities." << std::endl;
     std::cout << "Finished Solver wrapper priority routing test." << std::endl;
+    return passed;
+}
+
+// Solver::setNumberOfThreads() sets the threads of the MIP solver, and those of each NLP problem to the same number for
+// more than one thread and to one otherwise, as the command line and GAMS interfaces do
+bool TestSetNumberOfThreads()
+{
+    bool passed = true;
+    std::cout << "Starting test of Solver::setNumberOfThreads():" << std::endl;
+
+    auto check = [&](Solver& solver, int expectedMIPThreads, int expectedNLPThreads, std::string description)
+    {
+        int MIPThreads = solver.getSetting<int>("Dual.MIP.NumberOfThreads");
+        int NLPThreads = solver.getSetting<int>("Primal.FixedInteger.NumberOfThreads");
+
+        if(MIPThreads != expectedMIPThreads || NLPThreads != expectedNLPThreads)
+        {
+            std::cout << "  FAIL: " << description << ": Dual.MIP.NumberOfThreads is " << MIPThreads << " (expected "
+                      << expectedMIPThreads << ") and Primal.FixedInteger.NumberOfThreads is " << NLPThreads
+                      << " (expected " << expectedNLPThreads << ")." << std::endl;
+            passed = false;
+        }
+    };
+
+    for(int threads : { 0, 1 })
+    {
+        std::unique_ptr<Solver> solver = createTestSolver();
+        solver->setNumberOfThreads(threads);
+        check(*solver, threads, 1, fmt::format("{} threads", threads));
+    }
+
+    {
+        std::unique_ptr<Solver> solver = createTestSolver();
+        solver->setNumberOfThreads(4);
+        check(*solver, 4, 4, "4 threads");
+
+        if(solver->getSettingPriority("Dual.MIP.NumberOfThreads") != E_SettingPriority::UserAPI
+            || solver->getSettingPriority("Primal.FixedInteger.NumberOfThreads") != E_SettingPriority::UserAPI)
+        {
+            std::cout << "  FAIL: Solver::setNumberOfThreads(4) did not set the settings with the UserAPI priority."
+                      << std::endl;
+            passed = false;
+        }
+
+        // The last call decides the threads of the NLP problems too
+        solver->setNumberOfThreads(1);
+        check(*solver, 1, 1, "4 and then 1 thread");
+    }
+
+    // The form for the modeling systems, which only have the environment, with their own priority
+    {
+        std::unique_ptr<Solver> solver = createTestSolver();
+        Solver::setNumberOfThreads(solver->getEnvironment(), 3, E_SettingPriority::OptionsFile);
+        check(*solver, 3, 3, "3 threads through the environment");
+
+        if(solver->getSettingPriority("Primal.FixedInteger.NumberOfThreads") != E_SettingPriority::OptionsFile)
+        {
+            std::cout << "  FAIL: Solver::setNumberOfThreads(env, 3, OptionsFile) did not use the given priority."
+                      << std::endl;
+            passed = false;
+        }
+    }
+
+    // An invalid value is an exception, as for updateSetting(), and leaves both settings unchanged
+    for(int threads : { -1, 1000 })
+    {
+        std::unique_ptr<Solver> solver = createTestSolver();
+        int defaultMIPThreads = solver->getSetting<int>("Dual.MIP.NumberOfThreads");
+        int defaultNLPThreads = solver->getSetting<int>("Primal.FixedInteger.NumberOfThreads");
+        bool thrown = false;
+
+        try
+        {
+            solver->setNumberOfThreads(threads);
+        }
+        catch(const SettingOutsideBoundsException&)
+        {
+            thrown = true;
+        }
+
+        if(!thrown)
+        {
+            std::cout << "  FAIL: " << threads << " threads did not throw SettingOutsideBoundsException." << std::endl;
+            passed = false;
+        }
+
+        check(*solver, defaultMIPThreads, defaultNLPThreads, fmt::format("{} threads", threads));
+    }
+
+    if(passed)
+        std::cout << "  PASS: Solver::setNumberOfThreads() sets the threads of the MIP solver and the NLP problems."
+                  << std::endl;
+    std::cout << "Finished test of Solver::setNumberOfThreads()." << std::endl;
     return passed;
 }
 
