@@ -131,6 +131,11 @@ public:
     // number of explored nodes, the time, the primal and the global dual bound, or na for a missing bound
     std::string getSolveTrace(const std::string& fileName, double timeFrequency);
 
+    // The primal solution in the format of a point file of --evaluate-point and Output.Debug.ReferenceSolution: comment
+    // lines with the problem, the objective value and the termination, and a line with the name and the value of each
+    // variable of the original problem, or only a comment if there is no primal solution
+    std::string getSolutionPointText();
+
     void createIteration();
     IterationPtr getCurrentIteration();
     IterationPtr getPreviousIteration();

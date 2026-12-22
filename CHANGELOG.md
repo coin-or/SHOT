@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- `Output.SolutionPoint.Path=<file>` writes the primal solution, with a
+  variable name and value per line, as `--evaluate-point` and
+  `Output.Debug.ReferenceSolution` read it, so that the solution of one run
+  can be checked in another. In debug mode it is also written as
+  `solution.txt` in the debug directory ([#485]).
 - The rows of the infeasibility repair give the number of cuts of nonconvex
   constraints left in the dual problem (`Nonconvex cuts`), and
   `iterations.csv` in the debug directory gives it for every row
@@ -1293,6 +1298,7 @@ Changes since SHOT 1.1.
 [#481]: https://github.com/coin-or/SHOT/pull/481
 [#483]: https://github.com/coin-or/SHOT/pull/483
 [#484]: https://github.com/coin-or/SHOT/pull/484
+[#485]: https://github.com/coin-or/SHOT/pull/485
 [#486]: https://github.com/coin-or/SHOT/pull/486
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

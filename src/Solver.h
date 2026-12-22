@@ -46,6 +46,9 @@ private:
     void writeBoundHistory();
     // Writes the bound history as a GAMS solve trace file to Output.SolveTrace.Path
     void writeSolveTrace();
+    // Writes the primal solution as a point file to solution.txt in the debug directory and to
+    // Output.SolutionPoint.Path
+    void writeSolutionPoint();
     void setMIPSolverCompatibilitySettings();
 
     // The conditions of the conditional setting values that hold for the problem and the selected MIP solver

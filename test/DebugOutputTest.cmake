@@ -271,6 +271,7 @@ execute_process(
         Presolve.InitialPOA.Use=false Presolve.OptimalityBased.Use=false Presolve.DualReductions=0
         Model.Reformulation.Complementarity.Formulation=1 Output.Debug.RotateDirectory=false
         "Output.BoundHistory.Path=${SHOT_TEST_DIR}/bounds.csv" "Output.RunRecord.Path=${SHOT_TEST_DIR}/record.json"
+        "Output.SolutionPoint.Path=${SHOT_TEST_DIR}/solution.txt"
     WORKING_DIRECTORY "${SHOT_TEST_DIR}"
     RESULT_VARIABLE status
     OUTPUT_VARIABLE output
@@ -317,6 +318,19 @@ file(READ "${SHOT_TEST_DIR}/bounds.csv" bound_history)
 if(NOT bound_history STREQUAL output)
     message(FATAL_ERROR "The bound history in Output.BoundHistory.Path differs from bounds.csv.")
 endif()
+
+# The primal solution is written to solution.txt in the debug directory and to Output.SolutionPoint.Path, as a point
+# file that --evaluate-point reads back
+file(READ "${debug_dir}/solution.txt" output)
+require_output("^# The primal solution of [^\n]* by SHOT [^\n]*\n# Objective value: [^\n]*\n# Terminated [^\n]*\n")
+require_output("\nx [-0-9.e]+\ny [-0-9.e]+\n$")
+file(READ "${SHOT_TEST_DIR}/solution.txt" solution_point)
+if(NOT solution_point STREQUAL output)
+    message(FATAL_ERROR "The primal solution in Output.SolutionPoint.Path differs from solution.txt.")
+endif()
+run_shot(0 "${SHOT_TEST_DIR}/solution.txt")
+require_output("Point is complete and finite")
+require_output("Violations above tolerance: 0")
 
 # The run record is written to the debug directory and to Output.RunRecord.Path, and without debug mode only to the
 # latter, without the sections of the debug logs

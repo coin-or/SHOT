@@ -1246,6 +1246,7 @@ bool Solver::solveProblem()
     env->results->boundHistory.finish(env->timing->getElapsedTime("Total"));
     writeBoundHistory();
     writeSolveTrace();
+    writeSolutionPoint();
 
     this->finalizeSolution();
 
@@ -1311,6 +1312,32 @@ void Solver::writeSolveTrace()
 
     if(!Utilities::writeStringToFile(path, trace))
         env->output->outputWarning(fmt::format(" Could not write the solve trace to {}.", path));
+}
+
+void Solver::writeSolutionPoint()
+{
+    VectorString fileNames;
+
+    if(env->settings->getSetting<bool>("Output.Debug.Enable"))
+    {
+        fs::filesystem::path debugFile(env->settings->getSetting<std::string>("Output.Debug.Path"));
+        debugFile /= "solution.txt";
+        fileNames.push_back(debugFile.string());
+    }
+
+    if(auto path = env->settings->getSetting<std::string>("Output.SolutionPoint.Path"); !path.empty())
+        fileNames.push_back(path);
+
+    if(fileNames.empty())
+        return;
+
+    std::string text = env->results->getSolutionPointText();
+
+    for(auto& F : fileNames)
+    {
+        if(!Utilities::writeStringToFile(F, text))
+            env->output->outputWarning(fmt::format(" Could not write the primal solution to {}.", F));
+    }
 }
 
 void Solver::finalizeSolution()
