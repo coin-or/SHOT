@@ -28,7 +28,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - In debug mode, `presolvedproblem.txt` gives the problem after presolve in the
   format of `originalproblem.txt`, with the convexity of each function, so
-  that the two can be compared.
+  that the two can be compared ([#494]).
 - `Output.SolutionPoint.Path=<file>` writes the primal solution, with a
   variable name and value per line, as `--evaluate-point` and
   `Output.Debug.ReferenceSolution` read it, so that the solution of one run
@@ -1314,6 +1314,7 @@ Changes since SHOT 1.1.
 [#486]: https://github.com/coin-or/SHOT/pull/486
 [#488]: https://github.com/coin-or/SHOT/pull/488
 [#489]: https://github.com/coin-or/SHOT/pull/489
+[#494]: https://github.com/coin-or/SHOT/pull/494
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
