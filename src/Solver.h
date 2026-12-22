@@ -255,10 +255,9 @@ public:
         env->settings->updateSetting(settingName, value, priority);
     }
 
-    // Sets the number of threads as the command line, GAMS and Pyomo interfaces do: Dual.MIP.NumberOfThreads (0:
-    // automatic), and Primal.FixedInteger.NumberOfThreads too if more than one thread is given; otherwise the NLP
-    // problems keep their own setting, by default one thread each. Throws SettingOutsideBoundsException for an invalid
-    // value.
+    // Sets the number of threads as the command line and GAMS interfaces do: Dual.MIP.NumberOfThreads (0: automatic)
+    // to the value, and Primal.FixedInteger.NumberOfThreads to the value if it is more than one, and to one otherwise.
+    // Throws SettingOutsideBoundsException for an invalid value.
     void setNumberOfThreads(int numberOfThreads)
     {
         setNumberOfThreads(env, numberOfThreads, E_SettingPriority::UserAPI);

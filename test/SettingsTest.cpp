@@ -383,8 +383,8 @@ bool TestSolverWrapperPriorityRouting()
     return passed;
 }
 
-// Solver::setNumberOfThreads() sets the threads of the MIP solver, and those of each NLP problem only for more than one
-// thread, as the command line, GAMS and Pyomo interfaces do
+// Solver::setNumberOfThreads() sets the threads of the MIP solver, and those of each NLP problem to the same number for
+// more than one thread and to one otherwise, as the command line and GAMS interfaces do
 bool TestSetNumberOfThreads()
 {
     bool passed = true;
@@ -407,15 +407,8 @@ bool TestSetNumberOfThreads()
     for(int threads : { 0, 1 })
     {
         std::unique_ptr<Solver> solver = createTestSolver();
-        int defaultNLPThreads = solver->getSetting<int>("Primal.FixedInteger.NumberOfThreads");
         solver->setNumberOfThreads(threads);
-        check(*solver, threads, defaultNLPThreads, fmt::format("{} threads", threads));
-
-        if(solver->getSettingPriority("Primal.FixedInteger.NumberOfThreads") != E_SettingPriority::Default)
-        {
-            std::cout << "  FAIL: " << threads << " threads changed Primal.FixedInteger.NumberOfThreads." << std::endl;
-            passed = false;
-        }
+        check(*solver, threads, 1, fmt::format("{} threads", threads));
     }
 
     {
@@ -430,6 +423,10 @@ bool TestSetNumberOfThreads()
                       << std::endl;
             passed = false;
         }
+
+        // The last call decides the threads of the NLP problems too
+        solver->setNumberOfThreads(1);
+        check(*solver, 1, 1, "4 and then 1 thread");
     }
 
     // The form for the modeling systems, which only have the environment, with their own priority

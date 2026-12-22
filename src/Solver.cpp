@@ -1878,8 +1878,9 @@ void Solver::setNumberOfThreads(EnvironmentPtr env, int numberOfThreads, E_Setti
 {
     env->settings->updateSetting("Dual.MIP.NumberOfThreads", numberOfThreads, priority);
 
-    if(numberOfThreads > 1)
-        env->settings->updateSetting("Primal.FixedInteger.NumberOfThreads", numberOfThreads, priority);
+    // Also for at most one thread, so that the last call sets the threads of the NLP problems too
+    env->settings->updateSetting(
+        "Primal.FixedInteger.NumberOfThreads", (numberOfThreads > 1) ? numberOfThreads : 1, priority);
 }
 
 double Solver::getCurrentDualBound() { return (env->results->getCurrentDualBound()); }
