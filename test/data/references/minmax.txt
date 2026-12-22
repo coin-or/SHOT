@@ -1,0 +1,3 @@
+# The optimal solution of minmax, max(x, y) - min(x, y) = 2.5 at the bounds that the constraints give
+x 1.5
+y -1

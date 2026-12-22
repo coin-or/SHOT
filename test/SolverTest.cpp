@@ -9647,6 +9647,63 @@ bool TestTimersAfterFailedProblemRead()
     return (true);
 }
 
+// The optimal solutions of test instances, convex and nonconvex, with presolve substitutions and reformulations, are
+// given as optimal references, and no stage of the solution process cuts them off, so that a change that cuts off a
+// known optimum fails. The references are in data/references, one variable name and value per line.
+bool TestReferenceSolutionOfTestInstances()
+{
+    bool passed = true;
+
+    for(auto& instance : { "alan", "tls2", "synthes1", "flay02h", "windfac", "minmax" })
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Output.Debug.ReferenceSolution", fmt::format("data/references/{}.txt", instance));
+        solver->updateSetting("Output.Debug.ReferenceSolutionIsOptimal", true);
+        solver->updateSetting("Output.Debug.StopOnReferenceViolation", true);
+
+        if(!solver->setProblem(fmt::format("data/{}.osil", instance)))
+        {
+            std::cout << "  FAILED: could not read " << instance << ".\n";
+            passed = false;
+            continue;
+        }
+
+        solver->solveProblem();
+
+        auto env = solver->getEnvironment();
+        auto reference = getReferenceSolution(env);
+
+        std::cout << fmt::format(
+            "  {}: reference {}, {}\n", instance, reference->getStatus(), env->results->terminationReasonDescription);
+
+        if(!reference->isActive())
+        {
+            std::cout << fmt::format(
+                "  FAILED: the reference of {} is not checked: {}.\n", instance, reference->getStatusDescription());
+            passed = false;
+            continue;
+        }
+
+        for(auto& [name, stage] : reference->getStages())
+        {
+            if(stage.numberOfViolations > 0)
+            {
+                std::cout << fmt::format("  FAILED: the stage {} cuts off the optimal solution of {}: {}\n", name,
+                    instance, stage.firstViolation);
+                passed = false;
+            }
+            else if(stage.numberOfSuspiciousViolations > 0)
+            {
+                std::cout << fmt::format("  The stage {} has {} suspicious violations of the optimal solution of {}.\n",
+                    name, stage.numberOfSuspiciousViolations, instance);
+            }
+        }
+    }
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10096,6 +10153,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the number of cuts of nonconvex constraints in iterations.csv" << std::endl;
         passed = TestNumberOfNonconvexCuts();
         std::cout << "Finished test for the number of cuts of nonconvex constraints in iterations.csv." << std::endl;
+        break;
+    case 89:
+        std::cout << "Starting test for the optimal solutions of test instances as references" << std::endl;
+        passed = TestReferenceSolutionOfTestInstances();
+        std::cout << "Finished test for the optimal solutions of test instances as references." << std::endl;
         break;
     default:
         passed = false;

@@ -1,0 +1,9 @@
+# An optimal solution of alan, found by SHOT with the primal constraint tolerances 1e-10, with the objective value 2.924999994 (MINLPLib: 2.925)
+x1 0.37499999167420306
+x2 9.983372976407633e-09
+x3 0.5249999976718104
+x4 0.10000000067061353
+b6 1
+b7 0
+b8 1
+b9 1

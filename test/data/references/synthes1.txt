@@ -1,0 +1,7 @@
+# An optimal solution of synthes1, found by SHOT with the primal constraint tolerances 1e-10, with the objective value 6.009758909 (MINLPLib: 6.00975909)
+x1 1.3009758908928242
+x2 0.0
+x3 1.0
+b4 0
+b5 1
+b6 0

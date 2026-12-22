@@ -150,6 +150,17 @@ introduced, or reproduce a failure in isolation instead of debugging a full
   ./test/test_runner FullInstancetest 1 -v
   ```
 
+- **Known optima as references: `Solver_89`**: `test/data/references/` has
+  an optimal solution of some `test/data` instances, one `variable value`
+  pair per line. `Solver_89` solves each instance with it as
+  `Output.Debug.ReferenceSolution`, given as optimal, with every compiled MIP
+  solver, and fails if a bound, presolve step, reformulation, cut, dual bound
+  or the termination cuts it off. Take a reference from a solve with tight
+  primal tolerances, e.g., `Primal.Tolerance.LinearConstraint=1e-10` and
+  `Primal.Tolerance.NonlinearConstraint=1e-10` (or `1e-8` if SHOT then finds
+  no primal solution), and compare its objective
+  with the known optimum: a solution within the default tolerances can be
+  better than the optimum, so that a valid dual bound passes it.
 - **Checking a reformulation at points: `CheckAuxiliaryVariableValues()`**
   in `test/SolverTest.cpp`. It takes the original problem, the reformulated
   problem from `setProblem()` and a list of points of the original problem.
