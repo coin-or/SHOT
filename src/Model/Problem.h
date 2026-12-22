@@ -405,6 +405,11 @@ public:
     // values from the variables that replaced them, in the reverse order of elimination
     void recoverEliminatedVariables(VectorDouble& point) const;
 
+    // The eliminated variable, by its index, whose definition the point violates the most, and the violation relative
+    // to the size of the terms of the definition; an index of -1 if the point fulfils all definitions, e.g., after
+    // recoverEliminatedVariables(). As there, a substitution beyond the end of the point is skipped.
+    PairIndexValue getMaxEliminationViolation(const VectorDouble& point) const;
+
     // The bounds on the variable that replaced an eliminated variable, given bounds on the eliminated one, i.e., the
     // index of the representative and its bounds; for a variable that is not eliminated, or one eliminated by a
     // nonlinear definition, the variable and the bounds

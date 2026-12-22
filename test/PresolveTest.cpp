@@ -854,6 +854,14 @@ bool presolvePostsolveTest()
         auto point = getRandomPoint(presolved, generator);
         presolved->recoverEliminatedVariables(point);
 
+        if(auto violation = presolved->getMaxEliminationViolation(point); violation.index != -1)
+        {
+            std::cout << "  A recovered point violates the definition of variable " << violation.index << " by "
+                      << violation.value << ".\n";
+            passed = false;
+            break;
+        }
+
         bool isPresolvedFeasible = presolved->areNumericConstraintsFulfilled(point, tolerance)
             && presolved->areVariableBoundsFulfilled(point, tolerance);
         bool isOriginalFeasible = problem->areNumericConstraintsFulfilled(point, tolerance)
@@ -885,6 +893,17 @@ bool presolvePostsolveTest()
     if(point[2] != 0.5 || point[0] != 1.5)
     {
         std::cout << "  The chain is recovered as z = " << point[2] << " and x = " << point[0] << ".\n";
+        passed = false;
+    }
+
+    // x = 2 instead of 1.5 violates x = 2z + 0.5, and z = 0.5w - 1 still holds
+    point[0] = 2.0;
+    auto violation = presolved->getMaxEliminationViolation(point);
+
+    if(violation.index != 0 || !isClose(violation.value, 0.25))
+    {
+        std::cout << "  x = 2 violates the definition of variable " << violation.index << " by " << violation.value
+                  << " instead of x by 0.25.\n";
         passed = false;
     }
 
@@ -2518,6 +2537,19 @@ bool presolveDefinitionSubstitutionTest()
         {
             std::cout << "  The recovered values are t1 = " << point[3] << " and t2 = " << point[4]
                       << " instead of 1.25 and 0.25.\n";
+            passed = false;
+        }
+
+        // t2 = 1 instead of 0.25 violates t2 - (x + y)^2 = 0 by 0.75, relative to t2 = 1
+        auto violation = copy->getMaxEliminationViolation(point);
+        point[4] = 1.0;
+        auto changedViolation = copy->getMaxEliminationViolation(point);
+
+        if(violation.index != -1 || changedViolation.index != 4 || !isClose(changedViolation.value, 0.75))
+        {
+            std::cout << "  The definitions are violated by " << violation.value << " at variable " << violation.index
+                      << ", and by " << changedViolation.value << " at variable " << changedViolation.index
+                      << " with t2 = 1.\n";
             passed = false;
         }
 
