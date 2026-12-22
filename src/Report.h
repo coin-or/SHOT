@@ -29,6 +29,10 @@ public:
 
     void outputProblemInstanceReport();
 
+    // The cause of an infeasible problem in the presolve report, e.g., "Feasibility-based: constraint c1 gives x the
+    // lower bound 3, outside its domain [0, 2]."
+    static std::string describeBoundContradiction(const BoundContradiction& contradiction);
+
     void outputPresolveReport(const PresolveProblemSummary& summary, const ProblemPtr& problem);
     void outputPresolveReport(const std::vector<PresolveStep>& steps, bool isReformulatedProblem);
 

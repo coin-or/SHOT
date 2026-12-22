@@ -41,6 +41,7 @@ void TaskPresolveInitialize::run()
         && problem->properties.numberOfNonlinearVariables > 0;
 
     record->numberOfContradictionsBefore = problem->numberOfBoundContradictions;
+    problem->firstBoundContradiction.reset();
 
     // The reductions change the structure of the problem, which is only allowed in the presolved problem when it is a
     // copy, and not in the problem given by the user or in the reformulated problem, which has its own reformulations

@@ -290,6 +290,26 @@ public:
     // and of presolve edits that left a constraint that cannot be fulfilled
     int numberOfBoundContradictions = 0;
 
+    // The first contradiction counted since presolve started, which it reports as the reason that the problem is
+    // infeasible
+    std::optional<BoundContradiction> firstBoundContradiction;
+
+    // Counts a contradiction, and keeps it if it is the first one
+    void addBoundContradiction(BoundContradiction contradiction);
+
+    // Sets the number of contradictions back, e.g., after the trial bounds of probing, and forgets the first one if it
+    // was counted after that
+    void restoreNumberOfBoundContradictions(int number);
+
+    // Gives the first contradiction, if it was counted after the number of contradictions was numberBefore, the
+    // constraint and the reason, unless it already has them
+    void setBoundContradictionContext(
+        int numberBefore, const std::string& constraint, const std::string& reason = std::string());
+
+    // Gives the first contradiction, if it was counted after the number of contradictions was numberBefore, the
+    // presolve step that found it, unless it already has one
+    void setBoundContradictionTechnique(int numberBefore, const std::string& technique);
+
     std::shared_ptr<std::vector<std::pair<NumericConstraintPtr, Variables>>> getConstraintsJacobianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getConstraintsHessianSparsityPattern();
     std::shared_ptr<std::vector<std::pair<VariablePtr, VariablePtr>>> getLagrangianHessianSparsityPattern();

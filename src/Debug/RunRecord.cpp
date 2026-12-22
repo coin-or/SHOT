@@ -526,9 +526,20 @@ namespace
                 { "time", S.time } });
         }
 
+        nlohmann::ordered_json firstContradiction = nullptr;
+
+        if(const auto& C = summary.firstContradiction)
+        {
+            firstContradiction = { { "technique", nullIfEmpty(C->technique) },
+                { "constraint", nullIfEmpty(C->constraint) }, { "variable", nullIfEmpty(C->variable) },
+                { "lower_bound", nullIfMissing(C->lowerBound) }, { "upper_bound", nullIfMissing(C->upperBound) },
+                { "domain_lower_bound", nullIfMissing(C->domainLowerBound) },
+                { "domain_upper_bound", nullIfMissing(C->domainUpperBound) }, { "reason", nullIfEmpty(C->reason) } };
+        }
+
         return { { "performed", summary.isPerformed }, { "outcome", getBoundTighteningOutcomeName(summary.outcome) },
             { "rounds", summary.numberOfRounds }, { "tightened_variables", summary.numberOfTightenedVariables },
-            { "contradictions", summary.numberOfContradictions },
+            { "contradictions", summary.numberOfContradictions }, { "first_contradiction", firstContradiction },
             { "folded_variables", summary.numberOfFoldedVariables },
             { "removed_constraints", summary.numberOfRemovedConstraints },
             { "removed_constraint_sides", summary.numberOfRemovedConstraintSides },

@@ -26,6 +26,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- When presolve shows that a problem is infeasible, the presolve report gives
+  the cause: the technique, and the constraint and the variable of the first
+  bound contradiction, e.g., `Feasibility-based: constraint c1 gives x the
+  lower bound 3, outside its domain [0, 2].` It is also in
+  `getPresolveSummary()` as `firstContradiction`, and in `summary.json` of the
+  debug directory.
 - `Output.SolutionPoint.Path=<file>` writes the primal solution, with a
   variable name and value per line, as `--evaluate-point` and
   `Output.Debug.ReferenceSolution` read it, so that the solution of one run

@@ -22,6 +22,7 @@
 #include "../src/Model/Problem.h"
 #include "../src/Model/Terms.h"
 #include "../src/Model/Variables.h"
+#include "../src/Report.h"
 #include "../src/Results.h"
 #include "TestSolverCommon.h"
 
@@ -42,6 +43,34 @@ using namespace SHOT;
 
 namespace
 {
+
+// The presolve summary of the original problem gives the first contradiction, from the technique, with the constraint
+// and the variable, and a cause in the presolve report that starts with the text
+bool hasFirstContradiction(const EnvironmentPtr& env, const std::string& technique, const std::string& constraint,
+    const std::string& variable, const std::string& causeStart)
+{
+    const auto& contradiction = env->presolveSummary.originalProblem.firstContradiction;
+
+    if(!contradiction)
+    {
+        std::cout << "  The presolve summary has no first contradiction.\n";
+        return (false);
+    }
+
+    std::string cause = Report::describeBoundContradiction(*contradiction);
+
+    if(contradiction->technique != technique || contradiction->constraint != constraint
+        || contradiction->variable != variable || cause.rfind(causeStart, 0) != 0)
+    {
+        std::cout << "  The first contradiction is from '" << contradiction->technique << "', with the constraint '"
+                  << contradiction->constraint << "' and the variable '" << contradiction->variable
+                  << "', and its cause is '" << cause << "', instead of from '" << technique << "', with '"
+                  << constraint << "' and '" << variable << "', and a cause starting with '" << causeStart << "'.\n";
+        return (false);
+    }
+
+    return (true);
+}
 
 std::string toText(const ProblemPtr& problem)
 {
@@ -1209,6 +1238,11 @@ bool presolveFoldFixedVariablesTest()
             std::cout << "  Presolve does not show that the problem is infeasible after folding.\n";
             passed = false;
         }
+
+        // The constraint left without variables is the cause, with the edit that left it
+        passed = hasFirstContradiction(infeasibleEnv, "Fixed variables folded", "square", "",
+                     "Fixed variables folded: constraint square cannot be fulfilled (fold the fixed variable x).")
+            && passed;
     }
 
     return (passed);
@@ -3582,6 +3616,12 @@ bool presolveProbingTest()
             std::cout << "  Presolve does not show that the problem is infeasible.\n";
             passed = false;
         }
+
+        // The second fixing of z1 contradicts the first one, and the reason of its edit tells why
+        passed = hasFirstContradiction(env, "Probing", "", "z1",
+                     "Probing: z1 gets the bounds [0, 0], outside its domain [1, 1] (fix z1 to 0, since probing shows "
+                     "that 1 is infeasible).")
+            && passed;
     }
 
     return (passed);
@@ -3840,6 +3880,124 @@ bool presolveCancellingTermsTest()
     return (passed);
 }
 
+// The presolve report and summary give the technique, the constraint and the variable of the first contradiction, also
+// when SHOT continues with Presolve.TerminateIfInfeasible off
+bool presolveInfeasibilityCauseTest()
+{
+    bool passed = true;
+
+    // x + y >= 5 and x - y <= 1 with x and y in [0, 2], or x^2 + 2*x <= -1 and y^2 + 2*y + x^2 <= 4 with x and y in
+    // [0, 1], where x^2 + 2*x is tightened as a group of a square and a linear term of x
+    auto createProblem = [](const EnvironmentPtr& env, bool isQuadratic)
+    {
+        auto problem = std::make_shared<Problem>(env);
+        double upperBound = isQuadratic ? 1.0 : 2.0;
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, upperBound);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, upperBound);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        objective->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(objective);
+
+        if(isQuadratic)
+        {
+            auto group = std::make_shared<QuadraticConstraint>("g1", SHOT_DBL_MIN, -1.0);
+            group->add(std::make_shared<LinearTerm>(2.0, x));
+            group->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+            problem->add(group);
+
+            auto other = std::make_shared<QuadraticConstraint>("g2", SHOT_DBL_MIN, 4.0);
+            other->add(std::make_shared<LinearTerm>(2.0, y));
+            other->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+            other->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+            problem->add(other);
+        }
+        else
+        {
+            auto sum = std::make_shared<LinearConstraint>("c1", 5.0, SHOT_DBL_MAX);
+            sum->add(std::make_shared<LinearTerm>(1.0, x));
+            sum->add(std::make_shared<LinearTerm>(1.0, y));
+            problem->add(sum);
+
+            auto difference = std::make_shared<LinearConstraint>("c2", SHOT_DBL_MIN, 1.0);
+            difference->add(std::make_shared<LinearTerm>(1.0, x));
+            difference->add(std::make_shared<LinearTerm>(-1.0, y));
+            problem->add(difference);
+        }
+
+        problem->finalize();
+        return (problem);
+    };
+
+    for(bool isQuadratic : { false, true })
+    {
+        for(bool isTerminated : { true, false })
+        {
+            auto solver = createTestSolver();
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            solver->updateSetting("Presolve.TerminateIfInfeasible", isTerminated);
+
+            if(!solver->setProblem(createProblem(env, isQuadratic)))
+            {
+                std::cout << "  The problem could not be set.\n";
+                return (false);
+            }
+
+            if(env->results->isInfeasibilityProven != isTerminated)
+            {
+                std::cout << "  Presolve " << (isTerminated ? "does not show" : "shows")
+                          << " that the problem is infeasible with Presolve.TerminateIfInfeasible "
+                          << (isTerminated ? "on" : "off") << ".\n";
+                passed = false;
+            }
+
+            // The first contradiction is a bound of x from the first constraint, in both problems
+            if(isQuadratic)
+                passed = hasFirstContradiction(env, "Feasibility-based", "g1", "x",
+                             "Feasibility-based: constraint g1: x^2+2*x <= -1 has no solution in the domain [0, 1] of "
+                             "x.")
+                    && passed;
+            else
+                passed = hasFirstContradiction(env, "Feasibility-based", "c1", "x",
+                             "Feasibility-based: constraint c1 gives x the lower bound 3, outside its domain [0, 2].")
+                    && passed;
+        }
+    }
+
+    // A constraint that cannot be fulfilled, without a technique, and a bound with an upper side
+    BoundContradiction constraint;
+    constraint.constraint = "e1";
+    constraint.reason = "substitute x = y";
+
+    BoundContradiction bound;
+    bound.technique = "Optimality-based";
+    bound.variable = "y";
+    bound.lowerBound = SHOT_DBL_MIN;
+    bound.upperBound = -1.0;
+    bound.domainLowerBound = 0.0;
+    bound.domainUpperBound = SHOT_DBL_MAX;
+
+    for(auto& [contradiction, expected] : std::vector<std::pair<BoundContradiction, std::string>> {
+            { constraint,
+                "Constraint e1 cannot be fulfilled (substitute x = "
+                "y)." },
+            { bound, "Optimality-based: y gets the upper bound -1, outside its domain [0, inf]." } })
+    {
+        std::string cause = Report::describeBoundContradiction(contradiction);
+
+        if(cause != expected)
+        {
+            std::cout << "  The cause is '" << cause << "' instead of '" << expected << "'.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -3930,6 +4088,10 @@ int PresolveTest(int argc, char* argv[])
     case 20:
         std::cout << "Starting test of replacing expressions defined by equalities:\n";
         passed = presolveDefinedExpressionsTest();
+        break;
+    case 21:
+        std::cout << "Starting test of the cause of an infeasible problem in the presolve report:\n";
+        passed = presolveInfeasibilityCauseTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";

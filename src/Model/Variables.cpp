@@ -59,7 +59,13 @@ bool Variable::tightenBounds(const Interval bound)
     {
         if(auto sharedOwnerProblem = ownerProblem.lock())
         {
-            sharedOwnerProblem->numberOfBoundContradictions++;
+            BoundContradiction contradiction;
+            contradiction.variable = this->name;
+            contradiction.lowerBound = newLowerBound;
+            contradiction.upperBound = newUpperBound;
+            contradiction.domainLowerBound = this->lowerBound;
+            contradiction.domainUpperBound = this->upperBound;
+            sharedOwnerProblem->addBoundContradiction(contradiction);
 
             // The bound that was not applied is given as the new bound
             sharedOwnerProblem->recordBoundChange(*this, this->lowerBound, this->upperBound, newLowerBound,

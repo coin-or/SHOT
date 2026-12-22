@@ -104,6 +104,9 @@ struct PresolveRecord
     // The steps run, in order, which the presolve report shows
     std::vector<PresolveStep> steps;
 
+    // The first contradiction, which shows that the problem is infeasible
+    std::optional<BoundContradiction> firstContradiction;
+
     // The bounds of the objective function after the tightening, in the sense of the problem
     std::optional<double> objectiveLowerBound;
     std::optional<double> objectiveUpperBound;
@@ -117,6 +120,7 @@ struct PresolveRecord
         summary.numberOfTightenedVariables = result.numberOfTightenedVariables;
         summary.numberOfContradictions = result.numberOfContradictions;
         summary.outcome = result.getOutcome();
+        summary.firstContradiction = firstContradiction;
         summary.objectiveLowerBound = objectiveLowerBound;
         summary.objectiveUpperBound = objectiveUpperBound;
         summary.numberOfRounds = round;

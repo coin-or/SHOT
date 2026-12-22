@@ -63,8 +63,23 @@ For example:
 
 **No change** lists techniques that ran and produced no change across their
 steps. **Stopped early** gives the reason a technique stopped and any changes
-it made still appear in its result row. A proof of infeasibility appears first.
-The original problem's time includes making the presolve copy.
+it made still appear in its result row. A proof of infeasibility appears first,
+followed by its **Cause**: the technique, and the constraint and the variable
+of the first bound that would have emptied the domain of a variable, or the
+constraint that presolve left without variables and that cannot be fulfilled,
+e.g.:
+
+```text
+  - Infeasible:                     Presolve proved the problem infeasible.
+  - Cause:                          Feasibility-based: constraint c1 gives x the lower bound 3, outside its domain [0, 2].
+```
+
+A reduction also gives the reason of its edit, e.g., `(fix z1 to 0, since
+probing shows that 1 is infeasible)`. The cause is also given when SHOT
+continues after a bound contradiction, e.g., with
+`Presolve.TerminateIfInfeasible=false`. Check it with
+`Output.Debug.ReferenceSolution` if the problem should be feasible. The
+original problem's time includes making the presolve copy.
 
 A variable tightened more than once in one step counts once. When several
 steps of one technique tighten bounds, the report gives the number of variable
