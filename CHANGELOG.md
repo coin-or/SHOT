@@ -488,6 +488,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- An OSiL file without an element, attribute or value that SHOT needs, or
+  with an index out of range, gives an error that says what is wrong instead
+  of crashing SHOT. A file without a header, comments in nonlinear expressions
+  and numbers without a value, which OSiL allows, are read ([#488]).
 - The problem initialization time no longer continues when a problem file
   cannot be read, e.g., with an unknown variable type in an OSiL file or a
   capability problem in GAMS, and the eigenvalue computation time no longer
@@ -1300,6 +1304,7 @@ Changes since SHOT 1.1.
 [#484]: https://github.com/coin-or/SHOT/pull/484
 [#485]: https://github.com/coin-or/SHOT/pull/485
 [#486]: https://github.com/coin-or/SHOT/pull/486
+[#488]: https://github.com/coin-or/SHOT/pull/488
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
