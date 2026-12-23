@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace SHOT
 {
@@ -42,6 +44,53 @@ NonlinearExpressionPtr copyNonlinearExpression(
     NonlinearExpression* expression, Problem* destination = nullptr, bool keepFixedVariables = false);
 
 inline NonlinearExpressionPtr simplify(NonlinearExpressionPtr expression);
+
+// The positions of the elements of a signomial term by their variables, for merging the elements of the same variable.
+// A short list is searched linearly, and a long one, e.g., of a product of many factors, through a hash map, so that
+// merging the factors of a product is linear in their number instead of quadratic.
+class SignomialElementPositions
+{
+public:
+    // The position of the element of the variable in the elements, which must only have been extended with add()
+    std::optional<size_t> find(const SignomialElements& elements, const VariablePtr& variable)
+    {
+        if(positions.empty() && elements.size() <= maximumLinearSearch)
+        {
+            for(size_t i = 0; i < elements.size(); i++)
+            {
+                if(elements[i]->variable == variable)
+                    return (i);
+            }
+
+            return (std::nullopt);
+        }
+
+        if(positions.empty())
+        {
+            positions.reserve(2 * elements.size());
+
+            for(size_t i = 0; i < elements.size(); i++)
+                positions.emplace(elements[i]->variable, i);
+        }
+
+        if(auto position = positions.find(variable); position != positions.end())
+            return (position->second);
+
+        return (std::nullopt);
+    }
+
+    void add(SignomialElements& elements, SignomialElementPtr element)
+    {
+        if(!positions.empty())
+            positions.emplace(element->variable, elements.size());
+
+        elements.push_back(std::move(element));
+    }
+
+private:
+    static constexpr size_t maximumLinearSearch = 32;
+    std::unordered_map<VariablePtr, size_t> positions;
+};
 
 inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionConstant> expression)
 {
@@ -1919,6 +1968,7 @@ inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(std::sha
 
     auto signomialTerm = std::make_shared<SignomialTerm>();
     signomialTerm->coefficient = 1.0;
+    SignomialElementPositions positions;
 
     for(auto& C : product->children)
     {
@@ -1935,22 +1985,12 @@ inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(std::sha
 
         signomialTerm->coefficient *= childSignomial->get()->coefficient;
 
-        for(auto& E2 : childSignomial->get()->elements)
+        for(auto& E : childSignomial->get()->elements)
         {
-            bool added = false;
-
-            for(auto& E1 : signomialTerm->elements)
-            {
-                if(E1->variable == E2->variable)
-                {
-                    E1->power += E2->power;
-                    added = true;
-                    break;
-                }
-            }
-
-            if(!added)
-                signomialTerm->elements.push_back(E2);
+            if(auto position = positions.find(signomialTerm->elements, E->variable); position)
+                signomialTerm->elements[*position]->power += E->power;
+            else
+                positions.add(signomialTerm->elements, E);
         }
     }
 
@@ -2180,11 +2220,13 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
 
             constant += expandedConstant;
         }
-        else if(auto monomialTerm = convertProductToMonomialTerm(product); monomialTerm && extractMonomials)
+        else if(auto monomialTerm = extractMonomials ? convertProductToMonomialTerm(product) : std::nullopt;
+            monomialTerm)
         {
             monomialTerms.add(monomialTerm.value());
         }
-        else if(auto signomialTerm = convertExpressionToSignomialTerm(product); signomialTerm && extractSignomials)
+        else if(auto signomialTerm = extractSignomials ? convertExpressionToSignomialTerm(product) : std::nullopt;
+            signomialTerm)
         {
             signomialTerms.add(signomialTerm.value());
         }
@@ -2340,15 +2382,31 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
     // A variable repeated in a monomial term, e.g. x in x*x*y, is a power, so the term is turned into the signomial
     // term x^2*y, which is processed with the other signomial terms below. A binary variable is its own power, so a
     // repeated one is only kept once.
+    // The few variables of a usual term are compared pairwise, and those of a long product, e.g., of many factors,
+    // through a hash set, so that the check is linear in their number instead of quadratic
     auto hasRepeatedVariable = [](const Variables& variables)
     {
-        for(size_t i = 1; i < variables.size(); i++)
+        if(variables.size() <= 32)
         {
-            for(size_t j = 0; j < i; j++)
+            for(size_t i = 1; i < variables.size(); i++)
             {
-                if(variables[i] == variables[j])
-                    return (true);
+                for(size_t j = 0; j < i; j++)
+                {
+                    if(variables[i] == variables[j])
+                        return (true);
+                }
             }
+
+            return (false);
+        }
+
+        std::unordered_set<VariablePtr> seenVariables;
+        seenVariables.reserve(2 * variables.size());
+
+        for(auto& V : variables)
+        {
+            if(!seenVariables.insert(V).second)
+                return (true);
         }
 
         return (false);
@@ -2369,29 +2427,27 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
 
         double coefficient = MT->coefficient;
         Variables variables;
+        std::unordered_set<VariablePtr> binaryVariables;
 
         for(auto& V : MT->variables)
         {
             if(V->lowerBound == V->upperBound)
                 coefficient *= V->lowerBound;
-            else if(V->properties.type != E_VariableType::Binary
-                || std::find(variables.begin(), variables.end(), V) == variables.end())
+            else if(V->properties.type != E_VariableType::Binary || binaryVariables.insert(V).second)
                 variables.push_back(V);
         }
 
         if(extractSignomials && hasRepeatedVariable(variables))
         {
             SignomialElements elements;
+            SignomialElementPositions positions;
 
             for(auto& V : variables)
             {
-                auto element = std::find_if(elements.begin(), elements.end(),
-                    [&V](const SignomialElementPtr& E) { return (E->variable == V); });
-
-                if(element != elements.end())
-                    (*element)->power += 1.0;
+                if(auto position = positions.find(elements, V); position)
+                    elements[*position]->power += 1.0;
                 else
-                    elements.push_back(std::make_shared<SignomialElement>(V, 1.0));
+                    positions.add(elements, std::make_shared<SignomialElement>(V, 1.0));
             }
 
             signomialTerms.push_back(std::make_shared<SignomialTerm>(coefficient, elements));
@@ -2408,6 +2464,7 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
     {
         double coefficient = ST->coefficient;
         SignomialElements elements;
+        SignomialElementPositions positions;
 
         // The powers of the same variable are added, e.g. x^0.5*x^-0.5 is x^0, and a variable with the power zero is
         // removed. The elements are not changed, since they may be shared with another term.
@@ -2419,13 +2476,11 @@ inline std::tuple<LinearTerms, QuadraticTerms, MonomialTerms, SignomialTerms, No
                 continue;
             }
 
-            auto element = std::find_if(elements.begin(), elements.end(),
-                [&E](const SignomialElementPtr& other) { return (other->variable == E->variable); });
-
-            if(element == elements.end())
-                elements.push_back(E);
+            if(auto position = positions.find(elements, E->variable); position)
+                elements[*position]
+                    = std::make_shared<SignomialElement>(E->variable, elements[*position]->power + E->power);
             else
-                *element = std::make_shared<SignomialElement>(E->variable, (*element)->power + E->power);
+                positions.add(elements, E);
         }
 
         elements.erase(std::remove_if(elements.begin(), elements.end(),

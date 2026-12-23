@@ -70,6 +70,55 @@ class TestLongSums:
 
         assert problem.numericConstraints[0].calculateFunctionValue([1.0] * count) == pytest.approx(-1.0)
 
+    @pytest.mark.parametrize("extract_monomials", [True, False])
+    def test_products_with_repeated_factors_are_merged(self, solver, problem, extract_monomials):
+        import SHOTpy
+
+        # Products of more factors than a pairwise search is used for, with repeated continuous and binary factors
+        # and shared variables. With monomial extraction, the product becomes a monomial term whose repeated
+        # variables make it a signomial term, and without it, the factors are merged when it is converted to a
+        # signomial term directly.
+        solver.updateSetting("Model.Reformulation.Monomials.Extract", extract_monomials)
+
+        count = 40
+        x = add_variables(problem, count, 0.5, 2.0)
+        b = [problem.addVariable(f"b{i}", SHOTpy.VariableType.Binary, 0.0, 1.0) for i in range(2)]
+
+        first = x[0] * x[1]
+        for variable in x[2:] + [x[0], b[0], b[1], b[0]]:
+            first = first * variable
+
+        second = x[count - 1] * x[count - 2]
+        for variable in list(reversed(x[: count - 2])) + [x[1], x[1]]:
+            second = second * variable
+
+        problem.addConstraint(first <= 10.0, "c1")
+        problem.addConstraint(second <= 10.0, "c2")
+        problem.setObjective(SHOTpy.sum(x), SHOTpy.ObjectiveDirection.Minimize)
+        problem.finalize()
+
+        point = [1.0] * (count + 2)
+        point[0] = 1.5
+        point[1] = 1.2
+        c1, c2 = problem.numericConstraints
+
+        assert c1.calculateFunctionValue(point) == pytest.approx(1.5**2 * 1.2)
+        assert c2.calculateFunctionValue(point) == pytest.approx(1.5 * 1.2**3)
+
+        for constraint, powers in [(c1, {"x0": 2.0, "x1": 1.0}), (c2, {"x0": 1.0, "x1": 3.0})]:
+            assert len(constraint.monomialTerms) == 0
+            assert len(constraint.signomialTerms) == 1
+
+            elements = {E.variable.name: E.power for E in constraint.signomialTerms[0].elements}
+            assert len(elements) == len(constraint.signomialTerms[0].elements)
+            assert {name: elements[name] for name in powers} == powers
+            assert all(elements[f"x{i}"] == 1.0 for i in range(2, count))
+
+        # The repeated binary is only kept once with the monomial extraction, and has the power 2 without it
+        c1Elements = {E.variable.name: E.power for E in c1.signomialTerms[0].elements}
+        assert c1Elements["b0"] == (1.0 if extract_monomials else 2.0)
+        assert c1Elements["b1"] == 1.0
+
     def test_unfinalized_sum_is_printed_evaluated_and_deleted(self, problem):
         import SHOTpy
 
