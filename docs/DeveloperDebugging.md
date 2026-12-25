@@ -570,6 +570,18 @@ in this codebase — add to this list as you find more.
   constraints by name, never by index. Linear constraints keep both bounds,
   and so do quadratic ones when the MIP solver gets nonconvex quadratic
   constraints (Gurobi with `Model.Reformulation.Quadratics.Strategy` 3).
+- Since `<name>_rf` has the negated terms of `<name>`, the two sides of one
+  constraint reach the reformulation as sums of opposite sign. A
+  reformulation that shares auxiliary variables between equal sums, keyed by
+  their terms and coefficients, only shares them between the two sides if
+  it normalizes the sign first; otherwise it creates every auxiliary
+  variable twice (the factored binary monomials do this: the first
+  coefficient of a plan is made positive). Tests that compare the
+  reformulated with the original problem must also count `<name>_rf` as an
+  original constraint, and compare the larger normalized value of the two
+  sides with that of the original constraint (`CheckAuxiliaryVariableValues`
+  in `test/SolverTest.cpp`); matched by name only, the lower side looks like
+  a violated auxiliary constraint.
 - The constraint is rewritten **before** its terms are partitioned, in
   `TaskReformulateProblem::reformulateConstraints()`. An auxiliary variable
   `w` from a partitioning is only bounded from one direction, by
