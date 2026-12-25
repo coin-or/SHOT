@@ -503,6 +503,57 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
         reformulatedProblem->add(std::move(variable));
     }
 
+    // With few products of binaries, the formulation Simple gives the MIP solvers better dual bounds, and factoring
+    // pays off only for many products
+    if(env->settings->getSetting<bool>("Model.Reformulation.Monomials.Factor")
+        && env->settings->getSetting<int>("Model.Reformulation.Monomials.Formulation")
+            == static_cast<int>(ES_ReformulationBinaryMonomials::Simple))
+    {
+        std::set<std::vector<int>> binaryProducts;
+
+        auto addBinaryProducts = [&binaryProducts](const MonomialTerms& terms)
+        {
+            for(auto& T : terms)
+            {
+                if(!T->isBinary)
+                    continue;
+
+                std::vector<int> indexes;
+                indexes.reserve(T->variables.size());
+
+                for(auto& V : T->variables)
+                    indexes.push_back(V->getIndex());
+
+                std::sort(indexes.begin(), indexes.end());
+                indexes.erase(std::unique(indexes.begin(), indexes.end()), indexes.end());
+
+                if(indexes.size() > 1)
+                    binaryProducts.insert(std::move(indexes));
+            }
+        };
+
+        if(sourceProblem->objectiveFunction->properties.hasMonomialTerms)
+        {
+            addBinaryProducts(
+                std::dynamic_pointer_cast<NonlinearObjectiveFunction>(sourceProblem->objectiveFunction)->monomialTerms);
+        }
+
+        for(auto& C : sourceProblem->numericConstraints)
+        {
+            if(C->properties.hasMonomialTerms)
+                addBinaryProducts(std::dynamic_pointer_cast<NonlinearConstraint>(C)->monomialTerms);
+        }
+
+        auto minimumProducts = env->settings->getSetting<int>("Model.Reformulation.Monomials.FactorMinimumProducts");
+        factorBinaryProducts = binaryProducts.size() > 0 && binaryProducts.size() >= (size_t)minimumProducts;
+
+        if(binaryProducts.size() > 0)
+        {
+            env->output->outputDebug(fmt::format(" {} distinct products of binaries; they are {}factored.",
+                binaryProducts.size(), factorBinaryProducts ? "" : "not "));
+        }
+    }
+
     env->output->outputPhase("Reformulate constraints");
     reformulateConstraints();
 
@@ -2832,9 +2883,73 @@ std::tuple<LinearTerms, MonomialTerms> TaskReformulateProblem::reformulateMonomi
             binaryMonomialAuxVariables.reserve(binaryMonomialAuxVariables.size() + binaryCount);
     }
 
+    // The binary products are factored together, and the loop below only handles the other terms
+    bool factorProducts = factorBinaryProducts
+        && std::count_if(
+               monomialTerms.begin(), monomialTerms.end(), [](const MonomialTermPtr& term) { return term->isBinary; })
+            >= 2;
+
+    if(factorProducts)
+    {
+        std::vector<BinaryProduct> products;
+        products.reserve(monomialTerms.size());
+
+        for(auto& T : monomialTerms)
+        {
+            if(!T->isBinary)
+                continue;
+
+            // A power of a binary is the binary
+            std::vector<int> indexes;
+            indexes.reserve(T->variables.size());
+
+            for(auto& V : T->variables)
+                indexes.push_back(V->getIndex());
+
+            std::sort(indexes.begin(), indexes.end());
+            indexes.erase(std::unique(indexes.begin(), indexes.end()), indexes.end());
+            products.emplace_back(std::move(indexes), T->coefficient);
+        }
+
+        // The rows of the formulation Simple: two per product of degree n, with n + 1 nonzeros each
+        size_t simpleSize = 0;
+        std::set<std::vector<int>> simpleProducts;
+
+        for(const auto& [indexes, coefficient] : products)
+        {
+            if(indexes.size() > 1 && binaryMonomialAuxVariables.count(indexes) == 0
+                && simpleProducts.insert(indexes).second)
+                simpleSize += 2 * (indexes.size() + 1);
+        }
+
+        auto [sumFactor, sum] = planBinaryProductFactoring(std::move(products));
+
+        std::set<int> countedSums;
+        std::set<std::pair<int, int>> countedProducts;
+        std::set<std::vector<int>> countedMonomials;
+        size_t factoredSize = getFactoredBinarySumSize(sum, countedSums, countedProducts, countedMonomials);
+
+        // Factoring is only used if its rows are smaller
+        factorProducts = factoredSize < simpleSize;
+
+        if(factorProducts)
+        {
+            createFactoredBinarySum(sum);
+
+            // Only sums with a removed factor have a constant
+            assert(sum->constant == 0.0);
+
+            for(const auto& [coefficient, variable] : sum->terms)
+                resultTerms.push_back(std::make_shared<LinearTerm>(signfactor * sumFactor * coefficient, variable));
+        }
+    }
+
     for(auto& T : monomialTerms)
     {
         std::vector<int> binaryMonomialKey;
+
+        if(T->isBinary && factorProducts)
+            continue;
 
         if(T->isBinary)
         {
@@ -3038,6 +3153,368 @@ std::tuple<LinearTerms, MonomialTerms> TaskReformulateProblem::reformulateMonomi
     resultLinearTerms.add(LinearTerms(std::move(resultTerms)));
 
     return std::tuple(resultLinearTerms, resultMonomialTerms);
+}
+
+std::pair<double, std::shared_ptr<TaskReformulateProblem::FactoredBinarySum>>
+    TaskReformulateProblem::planBinaryProductFactoring(std::vector<BinaryProduct> products)
+{
+    // Equal products are merged, so that a sum has one key whatever the order of its terms
+    std::sort(products.begin(), products.end());
+
+    std::vector<BinaryProduct> mergedProducts;
+    mergedProducts.reserve(products.size());
+
+    for(auto& P : products)
+    {
+        if(!mergedProducts.empty() && mergedProducts.back().first == P.first)
+            mergedProducts.back().second += P.second;
+        else
+            mergedProducts.push_back(std::move(P));
+    }
+
+    mergedProducts.erase(std::remove_if(mergedProducts.begin(), mergedProducts.end(),
+                             [](const BinaryProduct& P) { return P.second == 0.0; }),
+        mergedProducts.end());
+
+    // A sum and its negation, e.g., in the two sides of a constraint, share the plan with a positive first coefficient
+    double sign = (!mergedProducts.empty() && mergedProducts.front().second < 0.0) ? -1.0 : 1.0;
+
+    if(sign < 0.0)
+    {
+        for(auto& P : mergedProducts)
+            P.second = -P.second;
+    }
+
+    if(auto sumIterator = factoredBinarySums.find(mergedProducts); sumIterator != factoredBinarySums.end())
+        return std::make_pair(sign, sumIterator->second);
+
+    auto sum = std::make_shared<FactoredBinarySum>();
+    sum->id = factoredBinarySumCounter++;
+    factoredBinarySums.emplace(mergedProducts, sum);
+
+    std::vector<BinaryProduct> remaining = std::move(mergedProducts);
+
+    while(!remaining.empty())
+    {
+        std::vector<BinaryProduct> nonlinearProducts;
+        nonlinearProducts.reserve(remaining.size());
+        std::unordered_map<int, int> occurrences;
+
+        for(auto& P : remaining)
+        {
+            if(P.first.empty())
+            {
+                sum->constant += P.second;
+            }
+            else if(P.first.size() == 1)
+            {
+                sum->binaries.emplace_back(P.first[0], P.second);
+            }
+            else
+            {
+                for(int index : P.first)
+                    occurrences[index]++;
+
+                nonlinearProducts.push_back(std::move(P));
+            }
+        }
+
+        if(nonlinearProducts.empty())
+            break;
+
+        // The binary in most products, and the one with the smallest index of these, so that the result does not
+        // depend on the order of the hash table
+        int factorIndex = -1;
+        int factorOccurrences = 0;
+
+        for(const auto& [index, count] : occurrences)
+        {
+            if(count > factorOccurrences || (count == factorOccurrences && index < factorIndex))
+            {
+                factorIndex = index;
+                factorOccurrences = count;
+            }
+        }
+
+        // No binary is in two products: each product gets its own auxiliary variable
+        if(factorOccurrences < 2)
+        {
+            for(auto& P : nonlinearProducts)
+                sum->monomials.push_back(std::move(P));
+
+            break;
+        }
+
+        std::vector<BinaryProduct> factoredProducts;
+        remaining.clear();
+
+        for(auto& P : nonlinearProducts)
+        {
+            auto position = std::find(P.first.begin(), P.first.end(), factorIndex);
+
+            if(position == P.first.end())
+            {
+                remaining.push_back(std::move(P));
+                continue;
+            }
+
+            P.first.erase(position);
+            factoredProducts.push_back(std::move(P));
+        }
+
+        // The binary times a sum with terms of both signs is the binary times the positive part minus the binary
+        // times the negative part: the bounds of each part are tighter than those of the whole sum
+        std::vector<std::vector<BinaryProduct>> parts;
+
+        if(std::any_of(
+               factoredProducts.begin(), factoredProducts.end(), [](const BinaryProduct& P) { return P.second > 0.0; })
+            && std::any_of(factoredProducts.begin(), factoredProducts.end(),
+                [](const BinaryProduct& P) { return P.second < 0.0; }))
+        {
+            parts.resize(2);
+
+            for(auto& P : factoredProducts)
+                parts[P.second > 0.0 ? 0 : 1].push_back(std::move(P));
+        }
+        else
+        {
+            parts.push_back(std::move(factoredProducts));
+        }
+
+        for(auto& part : parts)
+        {
+            auto [factor, factoredSum] = planBinaryProductFactoring(std::move(part));
+
+            // A constant, a binary or a single product times the binary is a binary or a product of binaries
+            bool isConstant
+                = factoredSum->binaries.empty() && factoredSum->monomials.empty() && factoredSum->products.empty();
+            bool isSingleBinary = factoredSum->constant == 0.0 && factoredSum->binaries.size() == 1
+                && factoredSum->monomials.empty() && factoredSum->products.empty();
+            bool isSingleMonomial = factoredSum->constant == 0.0 && factoredSum->binaries.empty()
+                && factoredSum->monomials.size() == 1 && factoredSum->products.empty();
+
+            if(isConstant)
+            {
+                sum->binaries.emplace_back(factorIndex, factor * factoredSum->constant);
+            }
+            else if(isSingleBinary)
+            {
+                auto [index, coefficient] = factoredSum->binaries[0];
+                sum->monomials.emplace_back(
+                    std::vector<int> { std::min(factorIndex, index), std::max(factorIndex, index) },
+                    factor * coefficient);
+            }
+            else if(isSingleMonomial)
+            {
+                auto indexes = factoredSum->monomials[0].first;
+                indexes.insert(std::upper_bound(indexes.begin(), indexes.end(), factorIndex), factorIndex);
+                sum->monomials.emplace_back(std::move(indexes), factor * factoredSum->monomials[0].second);
+            }
+            else
+            {
+                sum->products.emplace_back(factorIndex, factoredSum, factor);
+            }
+        }
+    }
+
+    return std::make_pair(sign, sum);
+}
+
+size_t TaskReformulateProblem::getFactoredBinarySumSize(const std::shared_ptr<FactoredBinarySum>& sum,
+    std::set<int>& countedSums, std::set<std::pair<int, int>>& countedProducts,
+    std::set<std::vector<int>>& countedMonomials)
+{
+    if(sum->isCreated || !countedSums.insert(sum->id).second)
+        return 0;
+
+    size_t size = 0;
+
+    // Two rows with the binaries and the auxiliary variable
+    for(const auto& [indexes, coefficient] : sum->monomials)
+    {
+        if(binaryMonomialAuxVariables.count(indexes) == 0 && countedMonomials.insert(indexes).second)
+            size += 2 * (indexes.size() + 1);
+    }
+
+    // Two rows with the binary and the auxiliary variable, and two with the terms of the sum as well
+    for(const auto& [index, factoredSum, factor] : sum->products)
+    {
+        auto key = std::make_pair(index, factoredSum->id);
+
+        if(factoredBinaryProductAuxVariables.count(key) > 0 || !countedProducts.insert(key).second)
+            continue;
+
+        size_t terms = factoredSum->binaries.size() + factoredSum->monomials.size() + factoredSum->products.size();
+        size += 4 + 2 * (terms + 2);
+        size += getFactoredBinarySumSize(factoredSum, countedSums, countedProducts, countedMonomials);
+    }
+
+    return size;
+}
+
+void TaskReformulateProblem::createFactoredBinarySum(const std::shared_ptr<FactoredBinarySum>& sum)
+{
+    if(sum->isCreated)
+        return;
+
+    // The terms are collected by the variable, in the order in which they are added
+    std::unordered_map<VariablePtr, size_t> termPositions;
+
+    auto addTerm = [&](double coefficient, const VariablePtr& variable)
+    {
+        if(auto position = termPositions.find(variable); position != termPositions.end())
+        {
+            sum->terms[position->second].first += coefficient;
+            return;
+        }
+
+        termPositions.emplace(variable, sum->terms.size());
+        sum->terms.emplace_back(coefficient, variable);
+    };
+
+    for(const auto& [index, coefficient] : sum->binaries)
+        addTerm(coefficient, reformulatedProblem->getVariable(index));
+
+    for(const auto& [indexes, coefficient] : sum->monomials)
+        addTerm(coefficient, getBinaryMonomialAuxiliaryVariable(indexes));
+
+    for(const auto& [index, factoredSum, factor] : sum->products)
+    {
+        createFactoredBinarySum(factoredSum);
+        addTerm(factor, getFactoredBinaryProduct(index, factoredSum));
+    }
+
+    sum->terms.erase(std::remove_if(sum->terms.begin(), sum->terms.end(), [](const auto& T) { return T.first == 0.0; }),
+        sum->terms.end());
+
+    sum->lowerBound = sum->constant;
+    sum->upperBound = sum->constant;
+
+    for(const auto& [coefficient, variable] : sum->terms)
+    {
+        double first = coefficient * variable->lowerBound;
+        double second = coefficient * variable->upperBound;
+        sum->lowerBound += std::min(first, second);
+        sum->upperBound += std::max(first, second);
+    }
+
+    sum->isCreated = true;
+}
+
+AuxiliaryVariablePtr TaskReformulateProblem::getFactoredBinaryProduct(
+    int binaryIndex, const std::shared_ptr<FactoredBinarySum>& sum)
+{
+    auto key = std::make_pair(binaryIndex, sum->id);
+
+    if(auto auxIterator = factoredBinaryProductAuxVariables.find(key);
+        auxIterator != factoredBinaryProductAuxVariables.end())
+        return auxIterator->second;
+
+    auto binary = reformulatedProblem->getVariable(binaryIndex);
+    double lower = sum->lowerBound;
+    double upper = sum->upperBound;
+
+    // w = b * s, with s in [l, u]: w is zero if b is zero and s if b is one
+    auto auxVariable = std::make_shared<AuxiliaryVariable>("s_monf" + std::to_string(auxVariableCounter + 1),
+        E_VariableType::Real, std::min(0.0, lower), std::max(0.0, upper));
+    auxVariableCounter++;
+    auxVariable->properties.auxiliaryType = E_AuxiliaryVariableType::BinaryMonomialFactor;
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomialFactor);
+
+    // The value of w in a point is b * (c + sum of a * y)
+    if(sum->constant != 0.0)
+        auxVariable->linearTerms.add(std::make_shared<LinearTerm>(sum->constant, binary));
+
+    for(const auto& [coefficient, variable] : sum->terms)
+        auxVariable->quadraticTerms.add(std::make_shared<QuadraticTerm>(coefficient, binary, variable));
+
+    // w <= u * b and w >= l * b
+    auto upperConstraint
+        = std::make_shared<LinearConstraint>("s_monf1_" + std::to_string(auxConstraintCounter++), SHOT_DBL_MIN, 0.0);
+    upperConstraint->add(std::make_shared<LinearTerm>(1.0, auxVariable));
+    upperConstraint->add(std::make_shared<LinearTerm>(-upper, binary));
+
+    auto lowerConstraint
+        = std::make_shared<LinearConstraint>("s_monf2_" + std::to_string(auxConstraintCounter++), SHOT_DBL_MIN, 0.0);
+    lowerConstraint->add(std::make_shared<LinearTerm>(-1.0, auxVariable));
+    lowerConstraint->add(std::make_shared<LinearTerm>(lower, binary));
+
+    // w <= s - l * (1 - b) and w >= s - u * (1 - b), i.e., w - sum of a * y - l * b <= c - l and
+    // w - sum of a * y - u * b >= c - u
+    auto sumUpperConstraint = std::make_shared<LinearConstraint>(
+        "s_monf3_" + std::to_string(auxConstraintCounter++), SHOT_DBL_MIN, sum->constant - lower);
+    auto sumLowerConstraint = std::make_shared<LinearConstraint>(
+        "s_monf4_" + std::to_string(auxConstraintCounter++), sum->constant - upper, SHOT_DBL_MAX);
+
+    for(const auto& constraint : { sumUpperConstraint, sumLowerConstraint })
+    {
+        constraint->linearTerms.reserve(sum->terms.size() + 2);
+        constraint->add(std::make_shared<LinearTerm>(1.0, auxVariable));
+
+        for(const auto& [coefficient, variable] : sum->terms)
+            constraint->linearTerms.push_back(std::make_shared<LinearTerm>(-coefficient, variable));
+    }
+
+    sumUpperConstraint->add(std::make_shared<LinearTerm>(-lower, binary));
+    sumLowerConstraint->add(std::make_shared<LinearTerm>(-upper, binary));
+
+    factoredBinaryProductAuxVariables.emplace(key, auxVariable);
+
+    reformulatedProblem->add(auxVariable);
+    reformulatedProblem->add(std::move(upperConstraint));
+    reformulatedProblem->add(std::move(lowerConstraint));
+    reformulatedProblem->add(std::move(sumUpperConstraint));
+    reformulatedProblem->add(std::move(sumLowerConstraint));
+
+    return auxVariable;
+}
+
+AuxiliaryVariablePtr TaskReformulateProblem::getBinaryMonomialAuxiliaryVariable(const std::vector<int>& indexes)
+{
+    if(auto auxIterator = binaryMonomialAuxVariables.find(indexes); auxIterator != binaryMonomialAuxVariables.end())
+        return auxIterator->second;
+
+    auto N = indexes.size();
+
+    // N * w <= sum of b and sum of b - w <= N - 1
+    auto auxConstraint1
+        = std::make_shared<LinearConstraint>("s_mon1" + std::to_string(auxConstraintCounter), SHOT_DBL_MIN, 0.0);
+    auxConstraintCounter++;
+
+    auto auxConstraint2
+        = std::make_shared<LinearConstraint>("s_mon2" + std::to_string(auxConstraintCounter), SHOT_DBL_MIN, N - 1.0);
+    auxConstraintCounter++;
+
+    auto auxVariable = std::make_shared<AuxiliaryVariable>(
+        "s_monb" + std::to_string(auxVariableCounter + 1), E_VariableType::Binary, 0.0, 1.0);
+    auxVariableCounter++;
+    auxVariable->properties.auxiliaryType = E_AuxiliaryVariableType::BinaryMonomial;
+    env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomial);
+
+    Variables variables;
+    variables.reserve(N);
+
+    auxConstraint1->linearTerms.reserve(N + 1);
+    auxConstraint2->linearTerms.reserve(N + 1);
+    auxConstraint1->add(std::make_shared<LinearTerm>(static_cast<double>(N), auxVariable));
+    auxConstraint2->add(std::make_shared<LinearTerm>(-1.0, auxVariable));
+
+    for(int index : indexes)
+    {
+        auto variable = reformulatedProblem->getVariable(index);
+        variables.push_back(variable);
+        auxConstraint1->linearTerms.push_back(std::make_shared<LinearTerm>(-1.0, variable));
+        auxConstraint2->linearTerms.push_back(std::make_shared<LinearTerm>(1.0, variable));
+    }
+
+    auxVariable->monomialTerms.add(std::make_shared<MonomialTerm>(1.0, variables));
+    binaryMonomialAuxVariables.emplace(indexes, auxVariable);
+
+    reformulatedProblem->add(auxVariable);
+    reformulatedProblem->add(std::move(auxConstraint1));
+    reformulatedProblem->add(std::move(auxConstraint2));
+
+    return auxVariable;
 }
 
 template <class T>

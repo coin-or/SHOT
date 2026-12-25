@@ -981,6 +981,15 @@ std::string Results::getResultsOSrL()
         otherResultsNode->InsertEndChild(otherNode);
     }
 
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomialFactor); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfFactoredBinaryMonomialReformulations");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Factored binary monomial reformulations");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
     if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AbsoluteValue); count > 0)
     {
         otherNode = osrlDocument.NewElement("other");

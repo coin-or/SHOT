@@ -61,6 +61,9 @@ private:
     // Whether a second-order cone constraint is rewritten as a convex Euclidean norm constraint
     bool useSecondOrderConeReformulation = true;
 
+    // Whether the binary products of a sum of monomials are factored before they are linearized
+    bool factorBinaryProducts = false;
+
     bool extractQuadraticTermsFromNonconvexExpressions = false;
     bool extractQuadraticTermsFromConvexExpressions = false;
 
@@ -341,6 +344,72 @@ private:
 
     // The auxiliary variables w = b1 * ... * bn of the products of binary variables, found by the variable indexes
     std::unordered_map<std::vector<int>, AuxiliaryVariablePtr, BinaryMonomialKeyHash> binaryMonomialAuxVariables;
+
+    // A product of distinct binary variables, given by their sorted indexes, and its coefficient
+    using BinaryProduct = std::pair<std::vector<int>, double>;
+
+    // A sum of binary products with the common binaries factored out. The plan has the binaries, the products that
+    // share no binary, and the products of a binary and a multiple of a factored sum; the linear form is only created
+    // if it is used.
+    struct FactoredBinarySum
+    {
+        int id = 0;
+        double constant = 0.0;
+        std::vector<std::pair<int, double>> binaries;
+        std::vector<BinaryProduct> monomials;
+        std::vector<std::tuple<int, std::shared_ptr<FactoredBinarySum>, double>> products;
+
+        // The linear form: a combination of binaries and of auxiliary variables of products, and its bounds
+        bool isCreated = false;
+        std::vector<std::pair<double, VariablePtr>> terms;
+        double lowerBound = 0.0;
+        double upperBound = 0.0;
+    };
+
+    struct BinaryProductSumKeyHash
+    {
+        size_t operator()(const std::vector<BinaryProduct>& products) const noexcept
+        {
+            size_t hash = products.size();
+
+            for(const auto& [indexes, coefficient] : products)
+            {
+                hash = hash * 1315423911U + BinaryMonomialKeyHash { }(indexes);
+                hash = hash * 1315423911U + std::hash<double> { }(coefficient);
+            }
+
+            return hash;
+        }
+    };
+
+    // The factored sums, found by their products, so that equal sums in different products or constraints are shared
+    std::unordered_map<std::vector<BinaryProduct>, std::shared_ptr<FactoredBinarySum>, BinaryProductSumKeyHash>
+        factoredBinarySums;
+
+    int factoredBinarySumCounter = 0;
+
+    // The auxiliary variables w = b * s of a binary b and a factored sum s, found by the index of b and the id of s
+    std::map<std::pair<int, int>, AuxiliaryVariablePtr> factoredBinaryProductAuxVariables;
+
+    // Plans to factor the binary that is in most products out of them, recursively, until no binary is in two
+    // products. The sum is a multiple of the returned plan, whose first coefficient is positive, so that equal sums
+    // and sums of opposite sign share one plan.
+    std::pair<double, std::shared_ptr<FactoredBinarySum>> planBinaryProductFactoring(
+        std::vector<BinaryProduct> products);
+
+    // The number of nonzeros in the rows that the plan adds, without the sums, products and monomials already counted
+    // or created
+    size_t getFactoredBinarySumSize(const std::shared_ptr<FactoredBinarySum>& sum, std::set<int>& countedSums,
+        std::set<std::pair<int, int>>& countedProducts, std::set<std::vector<int>>& countedMonomials);
+
+    // Creates the linear form of a planned sum, with the auxiliary variables of its products
+    void createFactoredBinarySum(const std::shared_ptr<FactoredBinarySum>& sum);
+
+    // The auxiliary variable w = b * s of a binary and a created factored sum
+    AuxiliaryVariablePtr getFactoredBinaryProduct(int binaryIndex, const std::shared_ptr<FactoredBinarySum>& sum);
+
+    // The auxiliary variable w = b1 * ... * bn of distinct binaries, with the linearization of the formulation Simple
+    AuxiliaryVariablePtr getBinaryMonomialAuxiliaryVariable(const std::vector<int>& indexes);
 
     // The problem that is reformulated, i.e., the presolved problem
     ProblemPtr sourceProblem;

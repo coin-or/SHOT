@@ -1293,6 +1293,10 @@ void Report::outputProblemInstanceReport()
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomial); value > 0)
             writeTransformation(env, " - binary monomial term reformulation:", resultColumn, value);
 
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::BinaryMonomialFactor);
+            value > 0)
+            writeTransformation(env, " - factored binary monomial reformulation:", resultColumn, value);
+
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::AbsoluteValue); value > 0)
             writeTransformation(env, " - absolute value reformulation:", resultColumn, value);
 

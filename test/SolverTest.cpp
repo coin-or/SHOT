@@ -1742,8 +1742,9 @@ static bool CheckAuxiliaryVariableValues(
 
         for(auto& C : reformulatedProblem->numericConstraints)
         {
-            bool isOriginalConstraint = std::any_of(problem->numericConstraints.begin(),
-                problem->numericConstraints.end(), [&C](auto& O) { return (O->name == C->name); });
+            bool isOriginalConstraint
+                = std::any_of(problem->numericConstraints.begin(), problem->numericConstraints.end(),
+                    [&C](auto& O) { return (O->name == C->name || O->name + "_rf" == C->name); });
 
             // Rows added by probing are cuts, which the points do not need to fulfill, and not definitions of
             // auxiliary variables
@@ -1765,9 +1766,10 @@ static bool CheckAuxiliaryVariableValues(
             double originalValue = O->calculateNumericValue(originalPoint).normalizedValue;
             double reformulatedValue = SHOT_DBL_MIN;
 
+            // The lower side of a nonlinear constraint with both bounds is a constraint of its own
             for(auto& C : reformulatedProblem->numericConstraints)
             {
-                if(C->name == O->name)
+                if(C->name == O->name || C->name == O->name + "_rf")
                     reformulatedValue = std::max(reformulatedValue, C->calculateNumericValue(point).normalizedValue);
             }
 
@@ -1788,6 +1790,159 @@ static bool CheckAuxiliaryVariableValues(
     }
 
     return (passed);
+}
+
+// Sums of products of binaries with common factors. The first constraint is b1 * b2 * (2 b3 - b4 + 3 b5 + b6)
+// multiplied out, the second b2 * b7 * (2 b3 - b4 + 3 b5 + b6), which shares the inner sum, and the third the first one
+// again and a product that shares no binary with the others.
+static ProblemPtr MakeFactoredBinaryMonomialProblem(EnvironmentPtr env)
+{
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "factoredbinarymonomials";
+
+    Variables b;
+
+    for(int i = 1; i <= 12; i++)
+        b.push_back(std::make_shared<Variable>("b" + std::to_string(i), E_VariableType::Binary));
+
+    problem->add(b);
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+
+    for(int i = 0; i < 12; i++)
+        objective->add(std::make_shared<LinearTerm>(-1.0 - 0.1 * i, b[i]));
+
+    problem->add(objective);
+
+    std::vector<std::pair<int, double>> innerSum
+        = { { 2, 2.0 }, { 3, -1.0 }, { 4, 3.0 }, { 5, 1.0 }, { 7, 1.0 }, { 8, 1.0 }, { 10, 2.0 }, { 11, -2.0 } };
+
+    auto c1 = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 1.0);
+    auto c2 = std::make_shared<NonlinearConstraint>("c2", -0.5, 2.0);
+    auto c3 = std::make_shared<NonlinearConstraint>("c3", SHOT_DBL_MIN, 2.5);
+
+    for(auto [index, coefficient] : innerSum)
+    {
+        c1->add(std::make_shared<MonomialTerm>(coefficient, Variables({ b[0], b[1], b[index] })));
+        c2->add(std::make_shared<MonomialTerm>(coefficient, Variables({ b[1], b[6], b[index] })));
+        c3->add(std::make_shared<MonomialTerm>(coefficient, Variables({ b[0], b[1], b[index] })));
+    }
+
+    c3->add(std::make_shared<MonomialTerm>(2.0, Variables({ b[7], b[8], b[9] })));
+
+    problem->add(c1);
+    problem->add(c2);
+    problem->add(c3);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    return (problem);
+}
+
+bool TestFactoredBinaryMonomials()
+{
+    bool passed = true;
+
+    std::vector<VectorDouble> points;
+
+    for(int i = 0; i < 4096; i++)
+    {
+        VectorDouble point(12);
+
+        for(int j = 0; j < 12; j++)
+            point[j] = double((i >> j) & 1);
+
+        points.push_back(point);
+    }
+
+    // The problem has 17 distinct products of binaries, so they are not factored with a larger minimum
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Model.Reformulation.Monomials.FactorMinimumProducts", 18);
+
+        if(!solver->setProblem(MakeFactoredBinaryMonomialProblem(env)))
+        {
+            std::cout << "Could not set the problem\n";
+            return (false);
+        }
+
+        auto factored
+            = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::BinaryMonomialFactor)
+                  .size();
+        auto monomials
+            = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::BinaryMonomial).size();
+
+        if(factored != 0 || monomials != 17)
+        {
+            std::cout << "With at least 18 products required, the reformulation has " << factored
+                      << " factored products and " << monomials << " binary monomials, but should have 0 and 17\n";
+            passed = false;
+        }
+    }
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Model.Reformulation.Monomials.FactorMinimumProducts", 17);
+
+    auto problem = MakeFactoredBinaryMonomialProblem(env);
+
+    // The optimum, by enumerating the binary points
+    double optimum = SHOT_DBL_MAX;
+
+    for(auto& point : points)
+    {
+        bool isFeasible = std::all_of(problem->numericConstraints.begin(), problem->numericConstraints.end(),
+            [&point](auto& C) { return (C->calculateNumericValue(point).error <= 1e-9); });
+
+        if(isFeasible)
+            optimum = std::min(optimum, problem->objectiveFunction->calculateValue(point));
+    }
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    // c1: b2 * (2 b3 - b4 + 3 b5 + b6 + b8 + b9 + 2 b11 - 2 b12) and b1 times it; c2: b7 times the same inner sum
+    // and b2 times that, also in its lower side with the opposite sign; c3 shares the product of c1 and has one
+    // product of binaries
+    auto factored
+        = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::BinaryMonomialFactor).size();
+    auto monomials
+        = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::BinaryMonomial).size();
+
+    // b1 and b2 of c1, and b2 and b7 of c2, are factored out of the positive and the negative parts of the inner sum
+    // separately
+    if(factored != 8 || monomials != 1)
+    {
+        std::cout << "The reformulation has " << factored << " factored products and " << monomials
+                  << " binary monomials, but should have 8 and 1\n";
+        passed = false;
+    }
+
+    if(!CheckAuxiliaryVariableValues(problem, env->reformulatedProblem, points))
+        passed = false;
+
+    if(!solver->solveProblem() || env->results->primalSolution.size() == 0)
+    {
+        std::cout << "Could not solve the problem\n";
+        return (false);
+    }
+
+    double objective = env->results->getPrimalBound();
+
+    if(std::abs(objective - optimum) > 1e-6)
+    {
+        std::cout << "The objective is " << objective << " but the optimum is " << optimum << '\n';
+        passed = false;
+    }
+
+    return passed;
 }
 
 // Binary and continuous monomials sharing variables, in two constraints and the objective
@@ -10158,6 +10313,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the optimal solutions of test instances as references" << std::endl;
         passed = TestReferenceSolutionOfTestInstances();
         std::cout << "Finished test for the optimal solutions of test instances as references." << std::endl;
+        break;
+    case 90:
+        std::cout << "Starting test for factored sums of binary monomials" << std::endl;
+        passed = TestFactoredBinaryMonomials();
+        std::cout << "Finished test for factored sums of binary monomials." << std::endl;
         break;
     default:
         passed = false;
