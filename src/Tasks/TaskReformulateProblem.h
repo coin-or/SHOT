@@ -114,15 +114,20 @@ private:
     // the constraint, if a pair can be given neither, e.g., without bounds for the binary formulation.
     bool reformulateComplementarityConstraint(const std::vector<std::pair<VariablePtr, VariablePtr>>& pairs);
 
-    // Whether the bounds of a variable can be big-M values in the binary formulation: each nonzero bound must be
-    // finite, not an artificial bound, and at most Model.Reformulation.Complementarity.MaximumBigM in absolute value
-    bool hasComplementarityBounds(const VariablePtr& variable);
+    // Whether the bounds of a variable can be big-M values of a binary formulation: each nonzero bound must be finite,
+    // not an artificial bound, and at most the maximum in absolute value
+    bool hasBigMBounds(const VariablePtr& variable, double maximum);
 
     // Adds xL * b <= x <= xU * b and yL * (1 - b) <= y <= yU * (1 - b) with a binary b
     void addComplementarityBinary(const VariablePtr& first, const VariablePtr& second);
 
     // Adds the SOS1 constraint {x, y}
     void addComplementaritySOS1(const VariablePtr& first, const VariablePtr& second);
+
+    // Replaces a special ordered set of type 1 with a binary b for each variable that is not fixed at zero, with
+    // xL * b <= x <= xU * b and a sum of the binaries of at most one; a binary variable is its own binary. Returns
+    // false, and tells why, if a variable has no bounds for this.
+    bool reformulateSpecialOrderedSet1(const SpecialOrderedSetPtr& set, int setIndex);
 
     // The reformulated complementarity pairs, by the indexes of their variables, so that a pair in several
     // constraints is reformulated once

@@ -1062,6 +1062,15 @@ std::string Results::getResultsOSrL()
         otherResultsNode->InsertEndChild(otherNode);
     }
 
+    if(auto count = getAuxiliaryVariableCounter(E_AuxiliaryVariableType::SpecialOrderedSet1); count > 0)
+    {
+        otherNode = osrlDocument.NewElement("other");
+        otherNode->SetAttribute("name", "NumberOfSpecialOrderedSet1Binaries");
+        otherNode->SetAttribute("value", count);
+        otherNode->SetAttribute("description", "Binaries of variables in special ordered sets of type 1");
+        otherResultsNode->InsertEndChild(otherNode);
+    }
+
     generalNode->InsertFirstChild(otherResultsNode);
 
     osrlNode->InsertFirstChild(generalNode);

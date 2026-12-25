@@ -385,6 +385,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   are much smaller, e.g., 4,528 instead of 362,962 variables for hadamard_9,
   and Gurobi solves mbtd in about 80 s instead of finding no bound in 300 s.
   `Model.Reformulation.Monomials.Factor` turns this off ([#496]).
+- With a MIP solver without special ordered sets (HiGHS), SOS1 sets are
+  replaced with a binary for each variable and a sum of the binaries of at
+  most one, if their variables have finite bounds after presolve. Problems
+  with SOS1 sets, e.g., the water instances of MINLPLib, stopped with an
+  error before. When the MIP solver does not support a problem, the error
+  names the MIP solvers that do; the problem is checked after it is
+  reformulated, i.e., also after presolve ([#497]).
 
 ### Changed
 
@@ -1337,6 +1344,7 @@ Changes since SHOT 1.1.
 [#494]: https://github.com/coin-or/SHOT/pull/494
 [#495]: https://github.com/coin-or/SHOT/pull/495
 [#496]: https://github.com/coin-or/SHOT/pull/496
+[#497]: https://github.com/coin-or/SHOT/pull/497
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

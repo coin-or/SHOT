@@ -558,9 +558,6 @@ bool Solver::setProblem(std::string fileName)
         }
 #endif
 
-        if(!validateMIPFeatures(env->problem))
-            return false;
-
         if(env->problem->name == "")
             env->problem->name = problemName.string();
 
@@ -734,9 +731,6 @@ bool Solver::setProblem(
     getReferenceSolution(env)->initialize(env);
 
     setReformulationSettings();
-
-    if(!validateMIPFeatures(env->problem))
-        return false;
 
     // The cutoff the dual solver starts from, as in the overload reading the problem from a file. Without this
     // Dual.MIP.CutOff.InitialValue would silently have no effect on this path.
@@ -963,14 +957,30 @@ bool Solver::validateMIPFeatures(ProblemPtr problem)
     if(!capabilities)
         return false;
 
-    if(auto feature = getUnsupportedMIPFeature(*capabilities, *problem))
+    auto feature = getUnsupportedMIPFeature(*capabilities, *problem);
+
+    if(!feature)
+        return true;
+
+    auto solverNames = env->settings->getEnumDescription("MIP.Solver", "Dual");
+    std::string alternatives;
+
+    for(int i = 0; i < static_cast<int>(ES_MIPSolver::NotUsed); i++)
     {
-        env->output->outputError(fmt::format(" The selected MIP solver ({}) does not support {}.",
-            env->settings->getEnumDescription("MIP.Solver", "Dual").at(static_cast<int>(solver)).second, *feature));
-        return false;
+        auto otherCapabilities = getMIPSolverCapabilities(static_cast<ES_MIPSolver>(i));
+
+        if(i == static_cast<int>(solver) || !otherCapabilities
+            || getUnsupportedMIPFeature(*otherCapabilities, *problem))
+            continue;
+
+        alternatives += (alternatives.empty() ? "" : ", ") + solverNames.at(i).second;
     }
 
-    return true;
+    env->output->outputError(fmt::format(" The selected MIP solver ({}) does not support {}.{}",
+        solverNames.at(static_cast<int>(solver)).second, *feature,
+        alternatives.empty() ? "" : fmt::format(" These MIP solvers do: {} (Dual.MIP.Solver).", alternatives)));
+
+    return false;
 }
 
 bool Solver::selectStrategy()

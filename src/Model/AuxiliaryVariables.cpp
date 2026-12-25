@@ -41,6 +41,11 @@ double AuxiliaryVariable::calculate(const VectorDouble& point) const
         && nonlinearExpression)
         return (nonlinearExpression->calculate(point) >= 0.0 ? 1.0 : 0.0);
 
+    // The binary of a variable in a SOS1 set has the expression |x| minus the absolute values of the other variables,
+    // so that it is one if x is the nonzero variable and zero if all the variables are
+    if(properties.auxiliaryType == E_AuxiliaryVariableType::SpecialOrderedSet1 && nonlinearExpression)
+        return (nonlinearExpression->calculate(point) > 0.0 ? 1.0 : 0.0);
+
     double value = constant;
 
     value += linearTerms.calculate(point);
@@ -58,7 +63,8 @@ Interval AuxiliaryVariable::calculate(const IntervalVector& intervalVector) cons
 {
     if(properties.auxiliaryType == E_AuxiliaryVariableType::AbsoluteValueSign
         || properties.auxiliaryType == E_AuxiliaryVariableType::IntegerDiscretization
-        || properties.auxiliaryType == E_AuxiliaryVariableType::Complementarity)
+        || properties.auxiliaryType == E_AuxiliaryVariableType::Complementarity
+        || properties.auxiliaryType == E_AuxiliaryVariableType::SpecialOrderedSet1)
         return (Interval(0.0, 1.0));
 
     Interval interval = constant;
@@ -236,6 +242,10 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
 
     case E_AuxiliaryVariableType::ComplementaritySOS1:
         auxtype << "complementarity SOS1";
+        break;
+
+    case E_AuxiliaryVariableType::SpecialOrderedSet1:
+        auxtype << "SOS1 binary";
         break;
 
     default:
