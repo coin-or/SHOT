@@ -202,6 +202,10 @@ std::ostream& operator<<(std::ostream& stream, AuxiliaryVariablePtr var)
         auxtype << "bin. monomial lin.";
         break;
 
+    case E_AuxiliaryVariableType::BinaryMonomialFactor:
+        auxtype << "bin. monomial factor";
+        break;
+
     case E_AuxiliaryVariableType::AbsoluteValue:
         auxtype << "abs. value ref.";
         break;

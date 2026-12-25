@@ -26,6 +26,7 @@ enum class E_AuxiliaryVariableType
     BinaryContinuousBilinear, // From linearizing a bilinear term b1 * x2 where b1 is binary and x2 is continuous
     IntegerBilinear, // From linearizing a bilinear term i1 * x2, where i1 is integer and x2 is continuous or discrete
     BinaryMonomial, // Fram linearizing a monomial term b1 * b2 * ... * bn, where bi are binary
+    BinaryMonomialFactor, // From linearizing a binary b times a sum of binary products with b factored out
     AbsoluteValue, // From rewriting an absolute value
     AbsoluteValueSign, // The binary that tells the sign of the argument of an absolute value (one if nonnegative)
     EigenvalueDecomposition, // From performing an eigenvalue decomposition on quadratic sums

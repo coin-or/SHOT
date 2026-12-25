@@ -779,6 +779,14 @@ void Solver::initializeSettings()
         enumBinaryMonomialReformulation, 0);
     enumBinaryMonomialReformulation.clear();
 
+    env->settings->createSetting("Model.Reformulation.Monomials.Factor", true,
+        "Factor the binary in most products out of a sum of binary monomials, recursively and separately for the "
+        "positive and the negative products, before linearizing them with the formulation Simple");
+
+    env->settings->createSetting("Model.Reformulation.Monomials.FactorMinimumProducts", 20000,
+        "Factor binary monomials only if the problem has at least this number of distinct products of binaries", 0,
+        SHOT_INT_MAX);
+
     // Reformulations for objective functions
     VectorString enumObjectiveEpigraphStrategy;
     enumObjectiveEpigraphStrategy.push_back("Unchanged");

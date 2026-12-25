@@ -725,6 +725,8 @@ std::string getAuxiliaryVariableTransformationName(E_AuxiliaryVariableType type)
         return ("integer bilinear term reformulation");
     case E_AuxiliaryVariableType::BinaryMonomial:
         return ("binary monomial term reformulation");
+    case E_AuxiliaryVariableType::BinaryMonomialFactor:
+        return ("factored binary monomial reformulation");
     case E_AuxiliaryVariableType::AbsoluteValue:
         return ("absolute value reformulation");
     case E_AuxiliaryVariableType::AbsoluteValueSign:

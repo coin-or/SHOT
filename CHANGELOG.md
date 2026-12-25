@@ -378,6 +378,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   did this after two repairs, but the log and the documentation called it the
   detection of a repair loop, and the solutions were never compared
   ([#479]).
+- When a problem has at least `Model.Reformulation.Monomials.FactorMinimumProducts`
+  (20,000) distinct products of binary variables, SHOT factors the binary in
+  most products out of each sum of them, recursively and separately for the
+  positive and negative products, before linearizing them. The MIP problems
+  are much smaller, e.g., 4,528 instead of 362,962 variables for hadamard_9,
+  and Gurobi solves mbtd in about 80 s instead of finding no bound in 300 s.
+  `Model.Reformulation.Monomials.Factor` turns this off ([#496]).
 
 ### Changed
 
@@ -1329,6 +1336,7 @@ Changes since SHOT 1.1.
 [#493]: https://github.com/coin-or/SHOT/pull/493
 [#494]: https://github.com/coin-or/SHOT/pull/494
 [#495]: https://github.com/coin-or/SHOT/pull/495
+[#496]: https://github.com/coin-or/SHOT/pull/496
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
