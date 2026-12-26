@@ -1324,6 +1324,10 @@ void Report::outputProblemInstanceReport()
         if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
             value > 0)
             writeTransformation(env, " - complementarity constraints (SOS1):", resultColumn, value);
+
+        if(auto value = env->results->getAuxiliaryVariableCounter(E_AuxiliaryVariableType::SpecialOrderedSet1);
+            value > 0)
+            writeTransformation(env, " - SOS1 sets as binaries:", resultColumn, value);
     }
 }
 

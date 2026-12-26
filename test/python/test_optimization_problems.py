@@ -573,10 +573,11 @@ def build_sos2a(env, problem):
     return problem
 
 
-def skip_if_mip_solver_has_no_sos(solver):
-    """HiGHS does not support special ordered sets, and it is the default MIP solver without Gurobi or CPLEX."""
+def skip_if_mip_solver_has_no_sos2(solver):
+    """HiGHS does not support special ordered sets, and it is the default MIP solver without Gurobi or CPLEX. SHOT
+    replaces SOS1 sets with binaries for it, but not SOS2 sets."""
     if solver.getIntSetting("Dual.MIP.Solver") == int(SHOTpy.MIPSolver.Highs):
-        pytest.skip("Special ordered sets are not supported with HiGHS")
+        pytest.skip("SOS2 sets are not supported with HiGHS")
 
 
 class TestSOS1(OptimizationTestBase):
@@ -588,7 +589,6 @@ class TestSOS1(OptimizationTestBase):
     def test_sos1_solve_exact(self):
         """Test solving sos1a and verify optimal objective."""
         solver, env, problem = self.create_solver_and_problem()
-        skip_if_mip_solver_has_no_sos(solver)
         build_sos1a(env, problem)
         self.solve_and_verify(
             solver,
@@ -617,7 +617,7 @@ class TestSOS2(OptimizationTestBase):
     def test_sos2_solve_exact(self):
         """Test solving sos2a and verify optimal objective."""
         solver, env, problem = self.create_solver_and_problem()
-        skip_if_mip_solver_has_no_sos(solver)
+        skip_if_mip_solver_has_no_sos2(solver)
         build_sos2a(env, problem)
         self.solve_and_verify(
             solver,

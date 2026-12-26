@@ -745,6 +745,8 @@ std::string getAuxiliaryVariableTransformationName(E_AuxiliaryVariableType type)
         return ("complementarity constraints (binary)");
     case E_AuxiliaryVariableType::ComplementaritySOS1:
         return ("complementarity constraints (SOS1)");
+    case E_AuxiliaryVariableType::SpecialOrderedSet1:
+        return ("SOS1 sets as binaries");
     }
 
     return ("unknown");

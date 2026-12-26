@@ -35,7 +35,8 @@ enum class E_AuxiliaryVariableType
     LinearArgument, // From extracting a linear argument of a nonlinear expression to an equality constraint
     QuadraticArgument, // From extracting a quadratic argument of a nonlinear expression to an equality constraint
     Complementarity, // The binary of a complementarity constraint x * y = 0, which is one if x may be nonzero
-    ComplementaritySOS1 // Counts complementarity constraints given as special ordered sets, which have no variable
+    ComplementaritySOS1, // Counts complementarity constraints given as special ordered sets, which have no variable
+    SpecialOrderedSet1 // The binary of a variable in a SOS1 set, which is one if the variable may be nonzero
 };
 
 // The outcome of bound tightening, from least to most significant. Infeasible: a bound would have emptied the domain of

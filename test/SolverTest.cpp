@@ -12,6 +12,7 @@
 #include "../src/DualSolver.h"
 #include "../src/Environment.h"
 #include "../src/MIPSolver/IMIPSolver.h"
+#include "../src/MIPSolver/MIPSolverCapabilities.h"
 #include "../src/NLPSolver/NLPSolverSHOT.h"
 #include "../src/PrimalSolver.h"
 #include "../src/Results.h"
@@ -1939,6 +1940,137 @@ bool TestFactoredBinaryMonomials()
     if(std::abs(objective - optimum) > 1e-6)
     {
         std::cout << "The objective is " << objective << " but the optimum is " << optimum << '\n';
+        passed = false;
+    }
+
+    return passed;
+}
+
+// Two SOS1 sets that share a binary, with a variable of each sign and one with only a negative lower bound. A variable
+// without a finite upper bound is added to the first set if unbounded is true.
+static ProblemPtr MakeSpecialOrderedSet1Problem(EnvironmentPtr env, bool unbounded)
+{
+    auto problem = std::make_shared<SHOT::Problem>(env);
+    problem->name = "sos1";
+
+    auto x1 = std::make_shared<Variable>("x1", E_VariableType::Real, 0.0, 3.0);
+    auto x2 = std::make_shared<Variable>("x2", E_VariableType::Real, -2.0, 2.0);
+    auto b3 = std::make_shared<Variable>("b3", E_VariableType::Binary, 0.0, 1.0);
+    auto x4 = std::make_shared<Variable>("x4", E_VariableType::Real, 0.0, 4.0);
+    auto x5 = std::make_shared<Variable>("x5", E_VariableType::Real, -1.0, 0.0);
+
+    Variables variables { x1, x2, b3, x4, x5 };
+
+    for(auto& V : variables)
+        problem->add(V);
+
+    // Maximize 2 x1 - 3 x2 + 4 b3 + x4 - 2 x5 subject to x1 + x4 <= 5
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+    VectorDouble coefficients { 2.0, -3.0, 4.0, 1.0, -2.0 };
+
+    for(size_t i = 0; i < variables.size(); i++)
+        objective->add(std::make_shared<LinearTerm>(coefficients[i], variables[i]));
+
+    auto constraint = std::make_shared<LinearConstraint>("c1", SHOT_DBL_MIN, 5.0);
+    constraint->add(std::make_shared<LinearTerm>(1.0, x1));
+    constraint->add(std::make_shared<LinearTerm>(1.0, x4));
+    problem->add(constraint);
+
+    Variables firstSet { x1, x2, b3 };
+
+    if(unbounded)
+    {
+        auto x6 = std::make_shared<Variable>("x6", E_VariableType::Real, 0.0, SHOT_DBL_MAX);
+        problem->add(x6);
+        objective->add(std::make_shared<LinearTerm>(-1.0, x6));
+        firstSet.push_back(x6);
+    }
+
+    problem->add(objective);
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, firstSet, VectorDouble { }));
+    problem->add(std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { b3, x4, x5 }, VectorDouble { }));
+
+    problem->finalize();
+
+    return (problem);
+}
+
+bool TestSpecialOrderedSet1Binaries()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    bool isSupported
+        = getMIPSolverCapabilities(static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver")))->SOS1;
+
+    auto problem = MakeSpecialOrderedSet1Problem(env, false);
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    // Without SOS1 support, x1, x2, x4 and x5 get binaries, and b3 is its own
+    auto binaries
+        = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::SpecialOrderedSet1).size();
+    auto sets = env->reformulatedProblem->specialOrderedSets.size();
+
+    if(binaries != (isSupported ? 0 : 4) || sets != (isSupported ? 2 : 0))
+    {
+        std::cout << "The reformulated problem has " << binaries << " SOS1 binaries and " << sets
+                  << " special ordered sets\n";
+        passed = false;
+    }
+
+    // The points that fulfill both sets
+    std::vector<VectorDouble> points;
+
+    for(double x1 : { 0.0, 1.5, 3.0 })
+    {
+        for(double x2 : { -2.0, 0.0, 1.0 })
+        {
+            for(double b3 : { 0.0, 1.0 })
+            {
+                for(double x4 : { 0.0, 2.0, 4.0 })
+                {
+                    for(double x5 : { -1.0, -0.5, 0.0 })
+                    {
+                        int first = (x1 != 0.0) + (x2 != 0.0) + (b3 != 0.0);
+                        int second = (b3 != 0.0) + (x4 != 0.0) + (x5 != 0.0);
+
+                        if(first <= 1 && second <= 1)
+                            points.push_back(VectorDouble { x1, x2, b3, x4, x5 });
+                    }
+                }
+            }
+        }
+    }
+
+    if(!CheckAuxiliaryVariableValues(problem, env->reformulatedProblem, points))
+        passed = false;
+
+    // The first set gives at most 6 with x1 = 3 or x2 = -2, and the second at most 4 with x4 = 4, which x1 = 3 does
+    // not allow; b3 = 1 uses both sets for 4
+    if(!solver->solveProblem() || env->results->primalSolution.size() == 0
+        || std::abs(env->results->getPrimalBound() - 10.0) > 1e-6)
+    {
+        std::cout << "The objective is " << env->results->getPrimalBound() << " but the optimum is 10\n";
+        passed = false;
+    }
+
+    // Without finite bounds, the set can only be given to a MIP solver with SOS1 support
+    auto unboundedSolver = createTestSolver();
+    unboundedSolver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    if(unboundedSolver->setProblem(MakeSpecialOrderedSet1Problem(unboundedSolver->getEnvironment(), true))
+        != isSupported)
+    {
+        std::cout << "The problem with an unbounded variable in a set was "
+                  << (isSupported ? "not accepted" : "accepted") << '\n';
         passed = false;
     }
 
@@ -10318,6 +10450,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for factored sums of binary monomials" << std::endl;
         passed = TestFactoredBinaryMonomials();
         std::cout << "Finished test for factored sums of binary monomials." << std::endl;
+        break;
+    case 91:
+        std::cout << "Starting test for SOS1 sets as binaries" << std::endl;
+        passed = TestSpecialOrderedSet1Binaries();
+        std::cout << "Finished test for SOS1 sets as binaries." << std::endl;
         break;
     default:
         passed = false;

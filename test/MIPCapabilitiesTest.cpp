@@ -219,7 +219,8 @@ bool sosTest()
             problem->finalize();
             bool accepted = solver.setProblem(problem);
 
-            if(backend == ES_MIPSolver::Highs)
+            // SOS1 sets are replaced with binaries for a MIP solver without them, but SOS2 sets are not
+            if(backend == ES_MIPSolver::Highs && type == E_SOSType::Two)
             {
                 if(accepted)
                     return false;

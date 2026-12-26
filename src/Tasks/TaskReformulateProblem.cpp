@@ -557,9 +557,14 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
     env->output->outputPhase("Reformulate constraints");
     reformulateConstraints();
 
-    // Copying special ordered sets
-    for(auto& S : sourceProblem->specialOrderedSets)
+    // Copying special ordered sets; a MIP solver without support for those of type 1 gets binaries instead
+    for(size_t i = 0; i < sourceProblem->specialOrderedSets.size(); i++)
     {
+        auto& S = sourceProblem->specialOrderedSets[i];
+
+        if(S->type == E_SOSType::One && !capabilities->SOS1 && reformulateSpecialOrderedSet1(S, static_cast<int>(i)))
+            continue;
+
         auto SOS = std::make_shared<SpecialOrderedSet>();
         SOS->type = S->type;
         SOS->weights = S->weights;
@@ -1370,7 +1375,10 @@ bool TaskReformulateProblem::reformulateComplementarityConstraint(
         || complementarityFormulation == ES_ComplementarityFormulation::Automatic;
 
     auto isBinaryPossible = [&](const std::pair<VariablePtr, VariablePtr>& pair)
-    { return (useBinary && hasComplementarityBounds(pair.first) && hasComplementarityBounds(pair.second)); };
+    {
+        return (useBinary && hasBigMBounds(pair.first, maximumComplementarityBigM)
+            && hasBigMBounds(pair.second, maximumComplementarityBigM));
+    };
 
     if(!useComplementaritySOS1 && !std::all_of(pairs.begin(), pairs.end(), isBinaryPossible))
     {
@@ -1394,10 +1402,10 @@ bool TaskReformulateProblem::reformulateComplementarityConstraint(
     return (true);
 }
 
-bool TaskReformulateProblem::hasComplementarityBounds(const VariablePtr& variable)
+bool TaskReformulateProblem::hasBigMBounds(const VariablePtr& variable, double maximum)
 {
-    auto isUsable = [&](double bound)
-    { return (bound == 0.0 || (std::isfinite(bound) && std::abs(bound) <= maximumComplementarityBigM)); };
+    auto isUsable
+        = [&](double bound) { return (bound == 0.0 || (std::isfinite(bound) && std::abs(bound) <= maximum)); };
 
     if(!isUsable(variable->lowerBound) || !isUsable(variable->upperBound))
         return (false);
@@ -1460,6 +1468,97 @@ void TaskReformulateProblem::addComplementaritySOS1(const VariablePtr& first, co
     reformulatedProblem->add(
         std::make_shared<SpecialOrderedSet>(E_SOSType::One, Variables { first, second }, VectorDouble { 1.0, 2.0 }));
     env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::ComplementaritySOS1);
+}
+
+bool TaskReformulateProblem::reformulateSpecialOrderedSet1(const SpecialOrderedSetPtr& set, int setIndex)
+{
+    Variables variables;
+    variables.reserve(set->variables.size());
+
+    for(auto& V : set->variables)
+        variables.push_back(reformulatedProblem->getVariable(V->getIndex()));
+
+    // Without another way to give the set to the MIP solver, any finite bound is used as a big-M value
+    for(auto& V : variables)
+    {
+        if(!hasBigMBounds(V, SHOT_DBL_MAX))
+        {
+            env->output->outputInfo(fmt::format(" SOS1 set {} is not replaced with binaries: variable '{}' has no "
+                                                "finite bounds.",
+                setIndex, V->name));
+            return (false);
+        }
+    }
+
+    env->output->outputPhase("Reformulate special ordered sets");
+
+    LinearTerms binaryTerms;
+    binaryTerms.takeOwnership(reformulatedProblem);
+
+    for(auto& V : variables)
+    {
+        // A variable fixed at zero is never the nonzero one
+        if(V->lowerBound == 0.0 && V->upperBound == 0.0)
+            continue;
+
+        if(V->properties.type == E_VariableType::Binary)
+        {
+            binaryTerms.add(std::make_shared<LinearTerm>(1.0, V));
+            continue;
+        }
+
+        // The binary is one in a point if the variable is larger in absolute value than the others together, so that
+        // at most one binary is one and it is zero if all the variables are
+        NonlinearExpressions absoluteValues;
+        absoluteValues.push_back(std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(V)));
+
+        for(auto& O : variables)
+        {
+            if(O != V)
+            {
+                absoluteValues.push_back(std::make_shared<ExpressionNegate>(
+                    std::make_shared<ExpressionAbs>(std::make_shared<ExpressionVariable>(O))));
+            }
+        }
+
+        auto binary = std::make_shared<AuxiliaryVariable>(
+            "s_sos1b_" + std::to_string(auxVariableCounter + 1), E_VariableType::Binary, 0.0, 1.0);
+        binary->properties.auxiliaryType = E_AuxiliaryVariableType::SpecialOrderedSet1;
+        binary->nonlinearExpression = std::make_shared<ExpressionSum>(absoluteValues);
+        auxVariableCounter++;
+        env->results->increaseAuxiliaryVariableCounter(E_AuxiliaryVariableType::SpecialOrderedSet1);
+        reformulatedProblem->add(binary);
+
+        // x - xU * b <= 0 and x - xL * b >= 0, for a nonzero bound
+        for(auto [bound, isUpper] : { std::pair(V->upperBound, true), std::pair(V->lowerBound, false) })
+        {
+            if(bound == 0.0)
+                continue;
+
+            auto constraint = std::make_shared<LinearConstraint>("s_sos1_" + std::to_string(auxConstraintCounter),
+                isUpper ? SHOT_DBL_MIN : 0.0, isUpper ? 0.0 : SHOT_DBL_MAX);
+            auxConstraintCounter++;
+
+            constraint->add(std::make_shared<LinearTerm>(1.0, V));
+            constraint->add(std::make_shared<LinearTerm>(-bound, binary));
+            reformulatedProblem->add(std::move(constraint));
+        }
+
+        binaryTerms.add(std::make_shared<LinearTerm>(1.0, binary));
+    }
+
+    // With one binary, there is nothing to choose between
+    if(binaryTerms.size() > 1)
+    {
+        auto constraint
+            = std::make_shared<LinearConstraint>("s_sos1_" + std::to_string(auxConstraintCounter), SHOT_DBL_MIN, 1.0);
+        auxConstraintCounter++;
+
+        constraint->add(binaryTerms);
+        reformulatedProblem->add(std::move(constraint));
+    }
+
+    return (true);
 }
 
 void TaskReformulateProblem::reformulateLowerSide(const NumericConstraintPtr& C, std::set<std::string>& usedNames)

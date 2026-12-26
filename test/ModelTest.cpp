@@ -2309,23 +2309,9 @@ bool ModelTestSOS1WithSolver(ES_MIPSolver mipSolver)
 
     problem->finalize();
 
+    // A MIP solver without special ordered sets, i.e., HiGHS, gets the SOS1 set as binaries
     if(!solver->setProblem(problem))
     {
-        // The HiGHS interface does not support special ordered sets, so the problem cannot be set
-        if(mipSolver == ES_MIPSolver::Highs)
-        {
-            std::cout << "HiGHS does not support SOS, skipping.\n";
-
-            // Solving a problem that could not be set must fail instead of crashing
-            if(solver->solveProblem())
-            {
-                std::cout << "Solving a problem that was not set successfully did not fail!\n";
-                passed = false;
-            }
-
-            return passed;
-        }
-
         std::cout << "Failed to set problem!\n";
         return false;
     }
