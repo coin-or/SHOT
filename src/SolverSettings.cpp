@@ -1221,8 +1221,8 @@ void Solver::initializeSettings()
         0, SHOT_INT_MAX);
 
     env->settings->createSetting("Primal.FeasibilityPump.NLPTimeLimit", 5.0,
-        "Time limit (s) for each NLP problem of the feasibility pump with integrality relaxed. If the first one of a "
-        "call reaches it, the feasibility pump is not called again",
+        "Time limit (s) for each NLP problem of the feasibility pump with integrality relaxed. If one reaches it "
+        "before any has been solved, the feasibility pump is not called again",
         0.0, SHOT_DBL_MAX);
 
     env->settings->createSetting("Primal.FeasibilityPump.StallRounds", 2,
@@ -1266,7 +1266,8 @@ void Solver::initializeSettings()
         1, SHOT_INT_MAX);
 
     env->settings->createSetting("Primal.NLPDiving.NLPTimeLimit", 5.0,
-        "Time limit (s) for each NLP problem of NLP diving with integrality relaxed. The dive ends if one reaches it",
+        "Time limit (s) for each NLP problem of NLP diving with integrality relaxed. The dive ends if one reaches it, "
+        "and NLP diving is not called again if none has been solved before",
         0.0, SHOT_DBL_MAX);
 
     env->settings->createSetting("Primal.NLPDiving.TimeLimit", 10.0,

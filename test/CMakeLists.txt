@@ -25,6 +25,8 @@ if(HAS_IPOPT)
         6
         7
         8
+        9
+        10
     )
 endif()
 
@@ -831,6 +833,8 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     PrimalNLP_6
     PrimalNLP_7
     PrimalNLP_8
+    PrimalNLP_9
+    PrimalNLP_10
     Settings_9
     Settings_12
     Solver_1
