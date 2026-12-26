@@ -145,6 +145,8 @@ std::string PrimalCandidateLog::getSourceName(E_PrimalSolutionSource source)
         return ("accurate incumbent");
     case E_PrimalSolutionSource::FeasibilityPump:
         return ("feasibility pump");
+    case E_PrimalSolutionSource::NLPDiving:
+        return ("NLP diving");
     }
 
     return ("unknown");

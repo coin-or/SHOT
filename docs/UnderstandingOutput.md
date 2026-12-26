@@ -291,6 +291,8 @@ problem**; the `O` here has a different meaning from a dual row's optimal suffix
 | `NLPNEWDB` | First dual solution associated with a dual-bound update. |
 | `NLPENUM` | Enumeration of discrete variable assignments. |
 | `NLPSTART` | Given starting point. |
+| `NLPPUMP` | Integer assignment of the feasibility pump. |
+| `NLPDIVE` | Integer assignment at the end of a dive with NLP problems. |
 | `NLPFINAL` | Final polishing after the search, from a dual solution or the incumbent. It is skipped when the problem has no continuous variables. |
 
 The number at the start of an NLP row is the cumulative number of fixed-integer

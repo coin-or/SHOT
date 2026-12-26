@@ -466,6 +466,15 @@ struct SolutionStatistics
     double feasibilityPumpNLPTime = 0.0;
     double feasibilityPumpMIPTime = 0.0;
 
+    // NLP diving: its calls, the calls that gave a primal solution, the reversed batches of bounds, its NLP problems
+    // with integrality relaxed and their time (s). The fixed-integer NLP problems it solves are counted in
+    // numberOfProblemsFixedNLP
+    int numberOfNLPDivingCalls = 0;
+    int numberOfNLPDivingSuccessfulCalls = 0;
+    int numberOfNLPDivingReversals = 0;
+    int numberOfNLPDivingNLPs = 0;
+    double NLPDivingNLPTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

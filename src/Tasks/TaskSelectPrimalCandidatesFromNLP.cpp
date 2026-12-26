@@ -371,10 +371,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         // TaskEnumerateFixedIntegerCombinations::createCandidate()
         bool isEnumeration = (CAND.sourceType == E_PrimalNLPSource::Enumeration);
 
-        // The candidates of other primal strategies, e.g., the exhaustive search or the feasibility pump, add no cuts
-        // and change neither the call frequency nor the used candidates of the fixed-integer strategy
+        // The candidates of other primal strategies, i.e., the exhaustive search, the feasibility pump and NLP diving,
+        // add no cuts and change neither the call frequency nor the used candidates of the fixed-integer strategy
         bool isFixedIntegerStrategyCandidate = (CAND.sourceType != E_PrimalNLPSource::Enumeration
-            && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump);
+            && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump
+            && CAND.sourceType != E_PrimalNLPSource::NLPDiving);
 
         // This task can process several candidates in one SHOT iteration. Stop before starting another NLP once
         // the overall deadline has passed; the main iteration's time-limit check has not run yet.
@@ -603,6 +604,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             sourceDesc = "PUMP-" + source;
             candidateSource = "integer assignment of the feasibility pump";
             break;
+        case E_PrimalNLPSource::NLPDiving:
+            env->output->outputDebug("         Source from candidate point is NLP diving.");
+            sourceDesc = "DIVE-" + source;
+            candidateSource = "integer assignment of NLP diving";
+            break;
         default:
             break;
         }
@@ -657,9 +663,12 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             double tmpObj = NLPSolver->getObjectiveValue();
             auto variableSolution = NLPSolver->getSolution();
 
-            auto primalSource = (CAND.sourceType == E_PrimalNLPSource::FeasibilityPump)
-                ? E_PrimalSolutionSource::FeasibilityPump
-                : E_PrimalSolutionSource::NLPFixedIntegers;
+            auto primalSource = E_PrimalSolutionSource::NLPFixedIntegers;
+
+            if(CAND.sourceType == E_PrimalNLPSource::FeasibilityPump)
+                primalSource = E_PrimalSolutionSource::FeasibilityPump;
+            else if(CAND.sourceType == E_PrimalNLPSource::NLPDiving)
+                primalSource = E_PrimalSolutionSource::NLPDiving;
 
             bool isAccepted = env->primalSolver->addPrimalSolutionCandidate(
                 variableSolution, primalSource, currIter->iterationNumber);
@@ -787,8 +796,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             env->runRecord->addNLPCall(call);
         }
 
-        // The exhaustive search and the feasibility pump are not calls of the fixed-integer strategy, so they do not
-        // change when this is called the next time, and they decide themselves which candidates have been used
+        // The other primal strategies are not calls of the fixed-integer strategy, so they do not change when this is
+        // called the next time, and they decide themselves which candidates have been used
         if(!isFixedIntegerStrategyCandidate)
         {
             counter++;

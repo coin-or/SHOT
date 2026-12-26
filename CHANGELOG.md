@@ -398,6 +398,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   relaxed and a MIP problem that each minimize the distance to the solution of
   the other, and solves the fixed-integer NLP problem for each integer
   assignment. It needs Ipopt and is off by default ([#498]).
+- `Primal.NLPDiving.Use` turns on NLP diving for a first primal solution of a
+  discrete problem when the fixed-integer NLP problems give none. It solves the
+  NLP problem with integrality relaxed, bounds some of the fractional discrete
+  variables toward integers, and repeats this until the solution is integral.
+  It needs Ipopt and is off by default.
 
 ### Changed
 

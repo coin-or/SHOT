@@ -11,12 +11,10 @@
 #include "TaskFeasibilityPump.h"
 
 #include "TaskCreateMIPProblem.h"
-#include "TaskSelectPrimalCandidatesFromNLP.h"
 
 #include "../DualSolver.h"
 #include "../Iteration.h"
 #include "../Output.h"
-#include "../PrimalSolver.h"
 #include "../Results.h"
 #include "../Settings.h"
 #include "../TaskHandler.h"
@@ -34,6 +32,8 @@
 #ifdef HAS_IPOPT
 #include "../NLPSolver/NLPSolverIpoptRelaxed.h"
 #endif
+
+#include "../Primal/IntegerAssignmentSolver.h"
 
 #include <algorithm>
 #include <chrono>
@@ -75,18 +75,11 @@ bool TaskFeasibilityPump::createPump()
         return (false);
     }
 
-    for(auto& V : env->reformulatedProblem->allVariables)
-    {
-        if(V->properties.type == E_VariableType::Binary)
-        {
-            discreteVariableIndexes.push_back(V->getIndex());
-        }
-        else if(V->properties.type == E_VariableType::Integer)
-        {
-            discreteVariableIndexes.push_back(V->getIndex());
-            areAllDiscreteVariablesBinary = false;
-        }
-    }
+    assignmentSolver = std::make_shared<IntegerAssignmentSolver>(env);
+    discreteVariableIndexes = assignmentSolver->getDiscreteVariableIndexes();
+
+    areAllDiscreteVariablesBinary = std::all_of(discreteVariableIndexes.begin(), discreteVariableIndexes.end(),
+        [&](int I) { return (env->reformulatedProblem->getVariable(I)->properties.type == E_VariableType::Binary); });
 
     if(discreteVariableIndexes.empty())
         return (false);
@@ -120,22 +113,7 @@ bool TaskFeasibilityPump::createPump()
         return (false);
     }
 
-    auto NLPProblemSource
-        = static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        fixedNLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true));
-
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
-        fixedNLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false));
-
-    fixedNLPTasks.erase(
-        std::remove_if(fixedNLPTasks.begin(), fixedNLPTasks.end(), [](auto& T) { return (!T->hasNLPSolver()); }),
-        fixedNLPTasks.end());
-
-    return (!fixedNLPTasks.empty());
+    return (assignmentSolver->initialize());
 #else
     env->output->outputInfo(" Feasibility pump not used: it needs Ipopt.");
     return (false);
@@ -195,50 +173,6 @@ bool TaskFeasibilityPump::createMIPProblem()
             env->dualSolver->generatedHyperplanes.size(), numberOfIntegerCuts));
 
     return (true);
-}
-
-std::optional<VectorDouble> TaskFeasibilityPump::selectStartingPoint()
-{
-    auto& solutions = env->results->getCurrentIteration()->solutionPoints;
-    auto numberOfVariables = static_cast<size_t>(env->reformulatedProblem->properties.numberOfVariables);
-
-    std::optional<size_t> best;
-
-    for(size_t i = 0; i < solutions.size(); i++)
-    {
-        if(solutions[i].point.size() < numberOfVariables)
-            continue;
-
-        if(!best || solutions[i].maxDeviation.value < solutions[*best].maxDeviation.value)
-            best = i;
-    }
-
-    if(!best)
-        return (std::nullopt);
-
-    auto& point = solutions[*best].point;
-    return (VectorDouble(point.begin(), point.begin() + static_cast<long>(numberOfVariables)));
-}
-
-VectorDouble TaskFeasibilityPump::getAssignment(const VectorDouble& point)
-{
-    VectorDouble assignment;
-    assignment.reserve(discreteVariableIndexes.size());
-
-    for(auto I : discreteVariableIndexes)
-        assignment.push_back(std::round(point[I]));
-
-    return (assignment);
-}
-
-double TaskFeasibilityPump::getFractionality(const VectorDouble& point)
-{
-    double fractionality = 0.0;
-
-    for(auto I : discreteVariableIndexes)
-        fractionality = std::max(fractionality, std::abs(point[I] - std::round(point[I])));
-
-    return (fractionality);
 }
 
 double TaskFeasibilityPump::getSquaredDistance(const VectorDouble& point, const VectorDouble& assignment)
@@ -324,7 +258,7 @@ std::optional<VectorDouble> TaskFeasibilityPump::solveNLPProblem(
 
     env->output->outputDebug(fmt::format(
         "   Feasibility pump: NLP problem solved in {:.3f} s, squared distance {:.6g}, fractionality {:.3g}.",
-        elapsed.count(), NLPSolver->getObjectiveValue(), getFractionality(solution)));
+        elapsed.count(), NLPSolver->getObjectiveValue(), assignmentSolver->getFractionality(solution)));
 
     return (solution);
 }
@@ -412,36 +346,6 @@ bool TaskFeasibilityPump::excludeAssignment(const VectorDouble& assignment)
     return (MIPSolver->createIntegerCut(cut));
 }
 
-bool TaskFeasibilityPump::solveFixedNLPProblems(
-    const VectorDouble& assignment, const VectorDouble& point, double timeLimit)
-{
-    VectorDouble candidatePoint(point);
-
-    for(size_t k = 0; k < discreteVariableIndexes.size(); k++)
-        candidatePoint[discreteVariableIndexes[k]] = assignment[k];
-
-    auto candidate = env->primalSolver->createFixedNLPCandidate(candidatePoint, E_PrimalNLPSource::FeasibilityPump, NAN,
-        env->results->getCurrentIteration()->iterationNumber, PairIndexValue(-1, 0.0));
-
-    double startTime = env->timing->getElapsedTime("Total");
-
-    for(auto& T : fixedNLPTasks)
-    {
-        double timeLeft = timeLimit - (env->timing->getElapsedTime("Total") - startTime);
-
-        if(timeLeft <= 0.0 || env->tasks->isTerminated())
-            break;
-
-        T->solveFixedNLPCandidates(
-            { candidate }, std::min(timeLeft, env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit")));
-
-        if(env->results->hasPrimalSolution())
-            return (true);
-    }
-
-    return (false);
-}
-
 void TaskFeasibilityPump::run()
 {
     if(!isCallNeeded())
@@ -456,7 +360,7 @@ void TaskFeasibilityPump::run()
     if(!isUsable)
         return;
 
-    auto startingPoint = selectStartingPoint();
+    auto startingPoint = assignmentSolver->selectStartingPoint();
 
     if(!startingPoint)
         return;
@@ -485,7 +389,7 @@ void TaskFeasibilityPump::run()
     else
     {
         VectorDouble point = *startingPoint;
-        VectorDouble assignment = getAssignment(point);
+        VectorDouble assignment = assignmentSolver->getAssignment(point);
 
         // The fixed-integer NLP problems have been solved for the starting assignment
         assignments.clear();
@@ -564,9 +468,9 @@ void TaskFeasibilityPump::run()
             }
 
             // An integral NLP solution is a new assignment itself
-            auto nextAssignment = getAssignment(point);
+            auto nextAssignment = assignmentSolver->getAssignment(point);
 
-            if(getFractionality(point) > env->settings->getSetting<double>("Primal.Tolerance.Integer")
+            if(assignmentSolver->getFractionality(point) > env->settings->getSetting<double>("Primal.Tolerance.Integer")
                 || assignments.count(nextAssignment) > 0)
             {
                 auto MIPPoint = solveMIPProblem(point, std::min(MIPTimeLimit, getTimeLeft()));
@@ -577,7 +481,7 @@ void TaskFeasibilityPump::run()
                     break;
                 }
 
-                nextAssignment = getAssignment(*MIPPoint);
+                nextAssignment = assignmentSolver->getAssignment(*MIPPoint);
 
                 // A repeated assignment is excluded once, and the MIP problem solved again
                 if(assignments.count(nextAssignment) > 0)
@@ -596,7 +500,7 @@ void TaskFeasibilityPump::run()
                         break;
                     }
 
-                    nextAssignment = getAssignment(*MIPPoint);
+                    nextAssignment = assignmentSolver->getAssignment(*MIPPoint);
 
                     if(assignments.count(nextAssignment) > 0)
                     {
@@ -609,7 +513,9 @@ void TaskFeasibilityPump::run()
             assignments.insert(nextAssignment);
             assignment = nextAssignment;
 
-            if(solveFixedNLPProblems(assignment, point, getTimeLeft()))
+            if(assignmentSolver->solveFixedNLPProblems(
+                   assignmentSolver->createCandidate(assignment, point, E_PrimalNLPSource::FeasibilityPump),
+                   getTimeLeft()))
             {
                 isSuccessful = true;
                 endReason = "primal solution found";

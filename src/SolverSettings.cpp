@@ -1238,6 +1238,40 @@ void Solver::initializeSettings()
         "Time limit (s) for each call of the feasibility pump, including its fixed-integer NLP problems", 0.0,
         SHOT_DBL_MAX);
 
+    // Primal settings: NLP diving
+
+    env->settings->createSettingGroup("Primal", "NLPDiving", "NLP diving",
+        "A primal strategy for the first primal solution when the fixed-integer NLP problems give none. It solves the "
+        "NLP problem with integrality relaxed, bounds some of the discrete variables with fractional values toward an "
+        "integer, and repeats this from the last solution. The fixed-integer NLP problem is solved for the integer "
+        "assignment at the end. Only in the multi-tree strategy.");
+
+    env->settings->createSetting("Primal.NLPDiving.Use", false,
+        "Use NLP diving when there is no primal solution after Primal.NLPDiving.FixedNLPAttempts fixed-integer NLP "
+        "problems");
+
+    env->settings->createSetting("Primal.NLPDiving.BatchFraction", 0.25,
+        "Share of the discrete variables with fractional values that are bounded before each NLP problem, at least one",
+        0.0, 1.0);
+
+    env->settings->createSetting("Primal.NLPDiving.FixedNLPAttempts", 3,
+        "Number of fixed-integer NLP problems solved without a primal solution before each call of NLP diving", 1,
+        SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.NLPDiving.MaxCalls", 3, "Max number of calls of NLP diving", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.NLPDiving.MaxNLPs", 30,
+        "Max number of NLP problems with integrality relaxed in each call of NLP diving. The values that are still "
+        "fractional after these are rounded",
+        1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.NLPDiving.NLPTimeLimit", 5.0,
+        "Time limit (s) for each NLP problem of NLP diving with integrality relaxed. The dive ends if one reaches it",
+        0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.NLPDiving.TimeLimit", 10.0,
+        "Time limit (s) for each call of NLP diving, including its fixed-integer NLP problems", 0.0, SHOT_DBL_MAX);
+
     // Primal settings: rootsearch
 
     env->settings->createSettingGroup("Primal", "Rootsearch", "Primal root search",

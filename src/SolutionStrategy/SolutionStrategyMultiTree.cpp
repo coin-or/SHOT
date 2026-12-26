@@ -62,6 +62,7 @@
 #include "../Tasks/TaskSelectPrimalCandidatesFromRootsearch.h"
 #include "../Tasks/TaskEnumerateFixedIntegerCombinations.h"
 #include "../Tasks/TaskFeasibilityPump.h"
+#include "../Tasks/TaskNLPDiving.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromExternalSource.h"
@@ -297,6 +298,13 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
         {
             auto tFeasibilityPump = std::make_shared<TaskFeasibilityPump>(env);
             env->tasks->addTask(tFeasibilityPump, "FeasibilityPump");
+        }
+
+        // As the feasibility pump, it looks for a first primal solution
+        if(env->settings->getSetting<bool>("Primal.NLPDiving.Use"))
+        {
+            auto tNLPDiving = std::make_shared<TaskNLPDiving>(env);
+            env->tasks->addTask(tNLPDiving, "NLPDiving");
         }
 
         auto tClearPrimNLPCands = std::make_shared<TaskClearFixedPrimalCandidates>(env);
