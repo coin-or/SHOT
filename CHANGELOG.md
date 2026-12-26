@@ -403,6 +403,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   NLP problem with integrality relaxed, bounds some of the fractional discrete
   variables toward integers, and repeats this until the solution is integral.
   It needs Ipopt and is off by default ([#499]).
+- `Primal.FixedInteger.Restarts.Use` turns on feasibility-directed restarts for
+  nonconvex fixed-integer NLP problems in the multi-tree strategy. The NLP
+  problem of an integer assignment that did not improve the primal bound is
+  solved again from new starting points, which constraint-consensus steps move
+  toward the feasible set. `Primal.FixedInteger.Restarts.MaxTimeShare` limits
+  their time to a share of the other fixed-integer NLP problems' time. The
+  restarts are off by default.
 
 ### Changed
 

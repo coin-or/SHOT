@@ -176,7 +176,8 @@ enum class E_PrimalNLPSource
     Enumeration,
     StartingPoint, // Given by the modeling system or the user, e.g., the levels of the variables in GAMS
     FeasibilityPump, // An integer assignment from the auxiliary MIP problem of the feasibility pump
-    NLPDiving // The integer assignment at the end of a dive with NLP problems
+    NLPDiving, // The integer assignment at the end of a dive with NLP problems
+    FeasibilityRestart // A new starting point for an assignment that did not improve the primal bound
 };
 
 enum class E_PrimalSolutionSource
@@ -198,7 +199,9 @@ enum class E_PrimalSolutionSource
     // A fixed-integer NLP problem solved for an integer assignment of the feasibility pump
     FeasibilityPump,
     // A fixed-integer NLP problem solved for the integer assignment of NLP diving
-    NLPDiving
+    NLPDiving,
+    // A fixed-integer NLP problem solved again from a starting point of the feasibility-directed restarts
+    FeasibilityRestart
 };
 
 // What the primal solver did with a solution candidate: the first ones reject it, the others accept it

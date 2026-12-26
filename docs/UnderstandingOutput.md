@@ -293,6 +293,7 @@ problem**; the `O` here has a different meaning from a dual row's optimal suffix
 | `NLPSTART` | Given starting point. |
 | `NLPPUMP` | Integer assignment of the feasibility pump. |
 | `NLPDIVE` | Integer assignment at the end of a dive with NLP problems. |
+| `NLPRSTRT` | Feasibility-directed restart of an assignment that did not improve the primal bound. |
 | `NLPFINAL` | Final polishing after the search, from a dual solution or the incumbent. It is skipped when the problem has no continuous variables. |
 
 The number at the start of an NLP row is the cumulative number of fixed-integer
@@ -315,6 +316,21 @@ starts; the start limit controls its size. Both selected NLP formulations use
 the same starts, so selecting both can solve twice as many NLPs. Model starting
 points, final polishing and exhaustive integer enumeration have their own
 controls and are not limited by this setting.
+
+With `Primal.FixedInteger.Restarts.Use=true`, a batch in the multi-tree strategy
+is followed by `NLPRSTRT` rows when its fixed-integer NLP problems can be
+nonconvex and an integer assignment did not improve the primal bound. The NLP
+problem of that assignment is solved again from new starting points: the batch
+starts, the points where the NLP solver stopped, other dual solutions and given
+starting points with the same assignment, and perturbations of them, moved
+toward the feasible set by constraint-consensus steps
+(`Primal.FixedInteger.Restarts.ConsensusSteps`) and ranked by their scaled
+constraint violation. `Primal.FixedInteger.Restarts.MaxStartsPerCall` limits the
+restarts of a batch, and `MaxStartsPerAssignment` those of an assignment during
+the whole solution process. `MaxTimeShare` limits the total time of the restarts,
+including creating their starting points, to a share of the time of the other
+fixed-integer NLP problems (default 0.25). The restarts add no cuts, and they do
+not change the call frequency of the fixed-integer NLP problems.
 
 An NLP call need not find or improve a primal solution. Check whether the primal
 bound changes, and enable `Output.Console.PrimalSolver.Show=true` or debug logging

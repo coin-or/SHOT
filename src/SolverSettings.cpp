@@ -1153,6 +1153,30 @@ void Solver::initializeSettings()
         "formulation: 0: Unlimited. Does not limit model starting points, final polishing or exhaustive integer search",
         0, SHOT_INT_MAX);
 
+    env->settings->createSetting("Primal.FixedInteger.Restarts.Use", false,
+        "After the fixed-integer NLP problems of a call in the multi-tree strategy, solve the NLP problems of the "
+        "integer assignments that did not improve the primal bound again, from starting points moved toward the "
+        "feasible set with constraint-consensus steps. Only if the fixed-integer NLP problems can be nonconvex, and "
+        "with Primal.FixedInteger.Warmstart");
+
+    env->settings->createSetting("Primal.FixedInteger.Restarts.ConsensusSteps", 20,
+        "Max number of constraint-consensus steps from each seed of the restarts: 0: The seeds and their "
+        "perturbations are only deduplicated and ranked by their constraint violation",
+        0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FixedInteger.Restarts.MaxStartsPerAssignment", 6,
+        "Max number of restarts of an integer assignment during the solution process, so that an assignment the "
+        "dual problem returns repeatedly leaves the restarts to others",
+        1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FixedInteger.Restarts.MaxStartsPerCall", 3,
+        "Max number of NLP problems solved from restarts per call, for each selected NLP formulation", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FixedInteger.Restarts.MaxTimeShare", 0.25,
+        "Max time of the restarts, including creating their starting points, as a share of the time of the other "
+        "fixed-integer NLP problems, so that the restarts leave most of the time to new integer assignments",
+        0.0, SHOT_DBL_MAX);
+
     VectorString enumPrimalBoundNLPProblemSource;
     enumPrimalBoundNLPProblemSource.push_back("Original problem");
     enumPrimalBoundNLPProblemSource.push_back("Reformulated problem");
