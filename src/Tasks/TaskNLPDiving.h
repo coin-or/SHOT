@@ -71,6 +71,9 @@ private:
     bool isInitialized = false;
     bool isUsable = true;
 
+    // Whether the NLP problem without additional bounds has been solved in any call
+    bool hasSolvedRelaxedNLP = false;
+
     int numberOfFixedNLPsAtLastCall = 0;
 
     // Has its own variable bounds, so the reformulated problem is not changed

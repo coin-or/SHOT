@@ -70,6 +70,9 @@ private:
     bool isInitialized = false;
     bool isUsable = true;
 
+    // Whether an NLP problem has been solved in any call
+    bool hasSolvedNLP = false;
+
     int numberOfFixedNLPsAtLastCall = 0;
 
     VectorInteger discreteVariableIndexes;

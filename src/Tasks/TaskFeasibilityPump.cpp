@@ -425,18 +425,19 @@ void TaskFeasibilityPump::run()
             {
                 endReason = "NLP problem not solved";
 
-                // A first NLP problem that reaches its own time limit, and not the time left of the call, turns the
-                // feasibility pump off. The target and the starting point differ between calls, so a later call may
-                // still solve its first NLP problem within the limit
-                if(rounds == 1 && NLPStatus == E_NLPSolutionStatus::TimeLimit && NLPTimeLimit < timeLeft)
+                // The feasibility pump is turned off if an NLP problem reaches its own time limit, and not the time
+                // left of the call, before any has been solved. Otherwise, a later call may still solve its NLP
+                // problems, since the target and the starting point differ between calls
+                if(!hasSolvedNLP && NLPStatus == E_NLPSolutionStatus::TimeLimit && NLPTimeLimit < timeLeft)
                 {
                     isUsable = false;
-                    endReason = "first NLP problem at its time limit, not called again";
+                    endReason = "NLP problem at its time limit and none solved before, not called again";
                 }
 
                 break;
             }
 
+            hasSolvedNLP = true;
             point = *NLPPoint;
 
             double distance = getSquaredDistance(point, assignment);

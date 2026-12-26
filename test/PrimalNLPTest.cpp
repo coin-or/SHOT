@@ -495,6 +495,75 @@ bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide,
             "the first primal solution does not come from NLP diving")
         && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-4, "wrong optimal value");
 }
+
+// A problem without a solution, whose relaxed NLP problem has one: exp(x) is in [1, 1.35], so y1 + y2 = 4.7 - exp(x)
+// has no integer value. The primal strategy, i.e., Primal.FeasibilityPump or Primal.NLPDiving, is therefore called
+// until its limit unless it turns itself off, which it should only do if an NLP problem reaches its time limit before
+// any has been solved. An NLP problem reaches its time limit immediately from the call isLimitReachedFrom.
+bool turnOffTest(const std::string& strategy, int isLimitReachedFrom, int expectedCalls)
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting(strategy + ".Use", true);
+    solver->updateSetting(strategy + ".FixedNLPAttempts", 1);
+    solver->updateSetting(strategy + ".MaxCalls", 3);
+    solver->updateSetting("Primal.FixedInteger.CallStrategy", static_cast<int>(ES_PrimalNLPStrategy::AlwaysUse));
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+    solver->updateSetting("Dual.Relaxation.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.OptimalityBased.Use", false);
+    solver->updateSetting("Presolve.Probing.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", false);
+    auto env = solver->getEnvironment();
+
+    auto getNumberOfCalls = [&]()
+    {
+        return (strategy == "Primal.NLPDiving" ? env->solutionStatistics.numberOfNLPDivingCalls
+                                               : env->solutionStatistics.numberOfFeasibilityPumpCalls);
+    };
+
+    if(isLimitReachedFrom == 1)
+        solver->updateSetting(strategy + ".NLPTimeLimit", 0.0);
+
+    // Called in each iteration
+    solver->registerCallback<TerminationCheckContext>(
+        [&](TerminationCheckContext&)
+        {
+            if(getNumberOfCalls() >= isLimitReachedFrom - 1)
+                solver->updateSetting(strategy + ".NLPTimeLimit", 0.0);
+        });
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 0.3);
+    auto y1 = std::make_shared<Variable>("y1", E_VariableType::Integer, 0.0, 3.0);
+    auto y2 = std::make_shared<Variable>("y2", E_VariableType::Integer, 0.0, 3.0);
+    problem->add({ x, y1, y2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y2));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<NonlinearConstraint>("constraint", 4.7, 4.7);
+    constraint->add(std::make_shared<LinearTerm>(1.0, y1));
+    constraint->add(std::make_shared<LinearTerm>(1.0, y2));
+    constraint->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    solver->solveProblem();
+
+    return expect(!env->results->hasPrimalSolution(), "a problem without a solution has a primal solution")
+        && expect(getNumberOfCalls() == expectedCalls,
+            strategy + " was called " + std::to_string(getNumberOfCalls()) + " times instead of "
+                + std::to_string(expectedCalls));
+}
 #endif
 } // namespace
 
@@ -533,6 +602,12 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 8:
         passed = NLPDivingTest(E_VariableType::Integer, 3.0, 4.5, 3.0);
+        break;
+    case 9:
+        passed = turnOffTest("Primal.FeasibilityPump", 1, 1) && turnOffTest("Primal.FeasibilityPump", 2, 3);
+        break;
+    case 10:
+        passed = turnOffTest("Primal.NLPDiving", 1, 1) && turnOffTest("Primal.NLPDiving", 2, 3);
         break;
 #endif
     }
