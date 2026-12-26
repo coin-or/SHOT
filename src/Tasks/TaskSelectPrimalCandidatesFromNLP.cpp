@@ -19,12 +19,14 @@
 #include "../Results.h"
 #include "../Settings.h"
 #include "../Solver.h"
+#include "../TaskHandler.h"
 #include "../Timing.h"
 #include "../Utilities.h"
 
 #include "../Model/Problem.h"
 #include "../NLPSolver/INLPSolver.h"
 
+#include "../Primal/FeasibilityRestarts.h"
 #include "../Tasks/TaskSelectHyperplanesESH.h"
 #include "../Tasks/TaskSelectHyperplanesECP.h"
 
@@ -49,6 +51,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 
 namespace SHOT
 {
@@ -238,6 +241,22 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         NLPSolver->updateVariableLowerBound(V->getIndex(), V->lowerBound);
         NLPSolver->updateVariableUpperBound(V->getIndex(), V->upperBound);
     }
+
+    // The restarts are starting points for the continuous variables, so they need the warm start, and only a nonconvex
+    // fixed-integer NLP problem can have other local solutions
+    if(!isFinalPolish && env->settings->getSetting<bool>("Primal.FixedInteger.Restarts.Use")
+        && env->settings->getSetting<bool>("Primal.FixedInteger.Warmstart") && !discreteVariableIndexes.empty())
+    {
+        feasibilityRestarts = std::make_shared<FeasibilityRestarts>(env, sourceProblem);
+
+        if(!feasibilityRestarts->canFixedProblemBeNonconvex())
+        {
+            env->output->outputDebug(fmt::format(" No feasibility-directed restarts for the {} problem, since its "
+                                                 "fixed-integer NLP problems are convex.",
+                sourceIsReformulatedProblem ? "reformulated" : "original"));
+            feasibilityRestarts = nullptr;
+        }
+    }
 }
 
 TaskSelectPrimalCandidatesFromNLP::~TaskSelectPrimalCandidatesFromNLP() = default;
@@ -256,6 +275,9 @@ void TaskSelectPrimalCandidatesFromNLP::run()
             auto objectiveValue = env->problem->objectiveFunction->calculateValue(P);
             env->primalSolver->addFixedNLPCandidate(
                 P, E_PrimalNLPSource::StartingPoint, objectiveValue, 0, PairIndexValue(-1, 0.0));
+
+            if(feasibilityRestarts)
+                givenStartingPoints.push_back(P);
         }
     }
 
@@ -348,7 +370,15 @@ bool TaskSelectPrimalCandidatesFromNLP::solveFixedNLP()
         return (false);
     }
 
+    auto started = std::chrono::steady_clock::now();
     solveFixedNLPCandidates(env->primalSolver->fixedPrimalNLPCandidates);
+    fixedNLPTime += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+
+    // Only in the multi-tree strategy for now, since the single-tree strategy solves the NLP problems in a callback
+    // of the MIP solver, and only during the search: the task is also run when the solution is finalized
+    if(feasibilityRestarts && env->results->usedSolutionStrategy == E_SolutionStrategy::MultiTree
+        && env->results->terminationReason == E_TerminationReason::NotTerminated)
+        solveFeasibilityRestarts(env->primalSolver->fixedPrimalNLPCandidates);
 
     return (true);
 }
@@ -365,56 +395,44 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
     // In debug mode, each NLP call is written to primalnlp_summary.csv and summarized in the run record
     bool isCallRecorded = env->runRecord && env->settings->getSetting<bool>("Output.Debug.Enable");
 
+    candidateOutcomes.clear();
+
     for(auto& CAND : candidates)
     {
         // The continuous values of a candidate of the exhaustive search are not a starting point, see
         // TaskEnumerateFixedIntegerCombinations::createCandidate()
         bool isEnumeration = (CAND.sourceType == E_PrimalNLPSource::Enumeration);
 
-        // The candidates of other primal strategies, i.e., the exhaustive search, the feasibility pump and NLP diving,
-        // add no cuts and change neither the call frequency nor the used candidates of the fixed-integer strategy
+        // The candidates of other primal strategies, i.e., the exhaustive search, the feasibility pump, NLP diving and
+        // the feasibility-directed restarts, add no cuts and change neither the call frequency nor the used candidates
+        // of the fixed-integer strategy. The restarts solve an assignment again from other starts: their solutions
+        // would add cuts of nonconvex constraints at more points, after which the dual bound is no longer global.
         bool isFixedIntegerStrategyCandidate = (CAND.sourceType != E_PrimalNLPSource::Enumeration
-            && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump
-            && CAND.sourceType != E_PrimalNLPSource::NLPDiving);
+            && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump && CAND.sourceType != E_PrimalNLPSource::NLPDiving
+            && CAND.sourceType != E_PrimalNLPSource::FeasibilityRestart);
 
         // This task can process several candidates in one SHOT iteration. Stop before starting another NLP once
         // the overall deadline has passed; the main iteration's time-limit check has not run yet.
         if(env->timing->getElapsedTime("Total") >= env->settings->getSetting<double>("Termination.TimeLimit"))
             return E_NLPSolutionStatus::TimeLimit;
 
-        VectorDouble fixedVariableValues(discreteVariableIndexes.size());
+        VectorInteger fixedVariableIndexes;
+        VectorDouble fixedVariableValues;
+        getFixedVariables(CAND.point, fixedVariableIndexes, fixedVariableValues);
 
         int sizeOfVariableVector = sourceProblem->properties.numberOfVariables;
 
         VectorInteger startingPointIndexes(sizeOfVariableVector);
         VectorDouble startingPointValues(sizeOfVariableVector);
 
-        // Sets the fixed values for discrete variables
-        for(size_t k = 0; k < discreteVariableIndexes.size(); k++)
+        // Sets the starting point of the discrete variables to their fixed values
+        if(!isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.Warmstart"))
         {
-            int currVarIndex = discreteVariableIndexes.at(k);
-
-            auto tmpSolPt = std::round(CAND.point.at(currVarIndex));
-
-            fixedVariableValues.at(k) = tmpSolPt;
-
-            // Sets the starting point to the fixed value
-            if(!isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.Warmstart"))
+            for(size_t k = 0; k < discreteVariableIndexes.size(); k++)
             {
-                startingPointIndexes.at(currVarIndex) = currVarIndex;
-                startingPointValues.at(currVarIndex) = tmpSolPt;
+                startingPointIndexes.at(discreteVariableIndexes.at(k)) = discreteVariableIndexes.at(k);
+                startingPointValues.at(discreteVariableIndexes.at(k)) = fixedVariableValues.at(k);
             }
-        }
-
-        // The variables of the special ordered sets that are not chosen in the candidate are fixed to zero as well,
-        // since the NLP solver does not know the sets, and its solution would otherwise not fulfill them
-        VectorInteger fixedVariableIndexes(discreteVariableIndexes);
-
-        if(sourceProblem->properties.numberOfSpecialOrderedSets > 0)
-        {
-            auto zeroVariables = sourceProblem->getSpecialOrderedSetZeroVariables(CAND.point);
-            fixedVariableIndexes.insert(fixedVariableIndexes.end(), zeroVariables.begin(), zeroVariables.end());
-            fixedVariableValues.resize(fixedVariableIndexes.size(), 0.0);
         }
 
         bool useContinuousWarmstart
@@ -537,9 +555,10 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         // the artificial bounds of unbounded variables, so a failure is retried with only the discrete variables in
         // the starting point. This includes local infeasibility, which depends on the starting point and the rounding
         // of the warm start: the same fixed NLP problem can end in local infeasibility on one platform and in a failed
-        // restoration phase on another.
+        // restoration phase on another. A start of the restarts is not a MIP solution, and the NLP problem of its
+        // assignment has already been solved without it.
         if((solvestatus == E_NLPSolutionStatus::Error || solvestatus == E_NLPSolutionStatus::Infeasible)
-            && useContinuousWarmstart
+            && useContinuousWarmstart && CAND.sourceType != E_PrimalNLPSource::FeasibilityRestart
             && env->timing->getElapsedTime("Total") < env->settings->getSetting<double>("Termination.TimeLimit"))
         {
             env->output->outputDebug(
@@ -552,6 +571,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         }
 
         NLPSolver->unfixVariables();
+
+        bool isAccepted = false;
+        bool isPrimalImprovement = false;
 
         std::string source = (sourceIsReformulatedProblem) ? "R" : "O";
 
@@ -608,6 +630,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             env->output->outputDebug("         Source from candidate point is NLP diving.");
             sourceDesc = "DIVE-" + source;
             candidateSource = "integer assignment of NLP diving";
+            break;
+        case E_PrimalNLPSource::FeasibilityRestart:
+            env->output->outputDebug("         Source from candidate point is a feasibility-directed restart.");
+            sourceDesc = "RSTRT-" + source;
+            candidateSource = "feasibility-directed restart";
             break;
         default:
             break;
@@ -669,9 +696,17 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                 primalSource = E_PrimalSolutionSource::FeasibilityPump;
             else if(CAND.sourceType == E_PrimalNLPSource::NLPDiving)
                 primalSource = E_PrimalSolutionSource::NLPDiving;
+            else if(CAND.sourceType == E_PrimalNLPSource::FeasibilityRestart)
+                primalSource = E_PrimalSolutionSource::FeasibilityRestart;
 
-            bool isAccepted = env->primalSolver->addPrimalSolutionCandidate(
+            bool hadPrimalSolution = env->results->hasPrimalSolution();
+            double previousPrimalBound = env->results->getPrimalBound();
+
+            isAccepted = env->primalSolver->addPrimalSolutionCandidate(
                 variableSolution, primalSource, currIter->iterationNumber);
+
+            isPrimalImprovement = isAccepted && env->results->hasPrimalSolution()
+                && (!hadPrimalSolution || env->results->getPrimalBound() != previousPrimalBound);
 
             if(!calls.empty())
             {
@@ -796,6 +831,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             env->runRecord->addNLPCall(call);
         }
 
+        if(feasibilityRestarts)
+            candidateOutcomes.push_back({ solvestatus, isPrimalImprovement, NLPSolver->getSolution() });
+
         // The other primal strategies are not calls of the fixed-integer strategy, so they do not change when this is
         // called the next time, and they decide themselves which candidates have been used
         if(!isFixedIntegerStrategyCandidate)
@@ -816,6 +854,282 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
     }
 
     return (solvestatus);
+}
+
+void TaskSelectPrimalCandidatesFromNLP::getFixedVariables(
+    const VectorDouble& point, VectorInteger& indexes, VectorDouble& values)
+{
+    indexes = discreteVariableIndexes;
+    values.clear();
+    values.reserve(discreteVariableIndexes.size());
+
+    for(auto I : discreteVariableIndexes)
+        values.push_back(std::round(point.at(I)));
+
+    // The variables of the special ordered sets that are not chosen in the candidate are fixed to zero as well,
+    // since the NLP solver does not know the sets, and its solution would otherwise not fulfill them
+    if(sourceProblem->properties.numberOfSpecialOrderedSets > 0)
+    {
+        auto zeroVariables = sourceProblem->getSpecialOrderedSetZeroVariables(point);
+        indexes.insert(indexes.end(), zeroVariables.begin(), zeroVariables.end());
+        values.resize(indexes.size(), 0.0);
+    }
+}
+
+void TaskSelectPrimalCandidatesFromNLP::solveFeasibilityRestarts(const std::vector<PrimalFixedNLPCandidate>& candidates)
+{
+    // The outcomes are replaced when the restarts are solved
+    auto outcomes = candidateOutcomes;
+
+    int maxStartsPerCall = env->settings->getSetting<int>("Primal.FixedInteger.Restarts.MaxStartsPerCall");
+    int maxStartsPerAssignment = env->settings->getSetting<int>("Primal.FixedInteger.Restarts.MaxStartsPerAssignment");
+    double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+    double timeLimit = env->settings->getSetting<double>("Termination.TimeLimit");
+    double maxTimeShare = env->settings->getSetting<double>("Primal.FixedInteger.Restarts.MaxTimeShare");
+    double sign = sourceProblem->objectiveFunction->properties.isMinimize ? 1.0 : -1.0;
+
+    // The restarts of this call, with creating their starts, may use the time the share leaves
+    auto callStarted = std::chrono::steady_clock::now();
+
+    auto isOverBudget = [&]()
+    {
+        std::chrono::duration<double> callTime = std::chrono::steady_clock::now() - callStarted;
+        return (env->solutionStatistics.feasibilityRestartTotalTime + callTime.count() >= maxTimeShare * fixedNLPTime);
+    };
+
+    if(isOverBudget())
+    {
+        env->output->outputDebug(
+            fmt::format("        Feasibility-directed restarts: no restarts, since their time {} s "
+                        "has reached the share {} of the other fixed NLP problems' time {} s.",
+                env->solutionStatistics.feasibilityRestartTotalTime, maxTimeShare, fixedNLPTime));
+        return;
+    }
+
+    size_t candidateSize = static_cast<size_t>(env->reformulatedProblem->properties.numberOfVariables);
+    size_t problemSize = static_cast<size_t>(sourceProblem->properties.numberOfVariables);
+
+    struct Assignment
+    {
+        VectorInteger indexes;
+        VectorDouble values;
+        std::vector<size_t> candidates;
+        bool isResolved = false;
+
+        // Where the NLP solver came closest to a solution: its scaled constraint violation, and then its objective
+        // value for a minimization problem
+        double violation = SHOT_DBL_MAX;
+        double objectiveValue = SHOT_DBL_MAX;
+    };
+
+    std::vector<Assignment> assignments;
+
+    for(size_t i = 0; i < candidates.size() && i < outcomes.size(); i++)
+    {
+        auto& CAND = candidates[i];
+
+        // Only the assignments of the dual solutions; the given starting points have rounded values, and the other
+        // primal strategies decide themselves what to do with their assignments
+        if(CAND.sourceType == E_PrimalNLPSource::StartingPoint || CAND.sourceType == E_PrimalNLPSource::Enumeration
+            || CAND.sourceType == E_PrimalNLPSource::FeasibilityPump || CAND.sourceType == E_PrimalNLPSource::NLPDiving
+            || CAND.sourceType == E_PrimalNLPSource::FeasibilityRestart)
+            continue;
+
+        VectorInteger indexes;
+        VectorDouble values;
+        getFixedVariables(CAND.point, indexes, values);
+
+        auto assignment = std::find_if(assignments.begin(), assignments.end(),
+            [&](const Assignment& A) { return (A.indexes == indexes && A.values == values); });
+
+        if(assignment == assignments.end())
+        {
+            assignments.push_back({ indexes, values, { }, false, SHOT_DBL_MAX, SHOT_DBL_MAX });
+            assignment = std::prev(assignments.end());
+        }
+
+        assignment->candidates.push_back(i);
+        assignment->isResolved = assignment->isResolved || outcomes[i].isPrimalImprovement;
+
+        if(outcomes[i].solution.size() < problemSize)
+            continue;
+
+        if(auto violation = feasibilityRestarts->calculateScaledViolation(outcomes[i].solution))
+        {
+            double objectiveValue = sign * sourceProblem->objectiveFunction->calculateValue(outcomes[i].solution);
+
+            if(!std::isfinite(objectiveValue))
+                objectiveValue = SHOT_DBL_MAX;
+
+            double scaledViolation = std::max(*violation, tolerance);
+
+            if(scaledViolation < assignment->violation
+                || (scaledViolation == assignment->violation && objectiveValue < assignment->objectiveValue))
+            {
+                assignment->violation = scaledViolation;
+                assignment->objectiveValue = objectiveValue;
+            }
+        }
+    }
+
+    // An assignment that improved the primal bound needs no restart, and one whose budget is used leaves the restarts
+    // of the call to the others
+    assignments.erase(std::remove_if(assignments.begin(), assignments.end(),
+                          [&](const Assignment& A)
+                          {
+                              auto used = restartsPerAssignment.find(A.values);
+                              return (A.isResolved
+                                  || (used != restartsPerAssignment.end() && used->second >= maxStartsPerAssignment));
+                          }),
+        assignments.end());
+
+    if(assignments.empty())
+        return;
+
+    std::stable_sort(assignments.begin(), assignments.end(),
+        [](const Assignment& first, const Assignment& second)
+        {
+            if(first.violation != second.violation)
+                return (first.violation < second.violation);
+
+            return (first.objectiveValue < second.objectiveValue);
+        });
+
+    // A point of the reformulated problem, as the candidates; the auxiliary variables are calculated for a point of
+    // the original problem
+    auto toCandidatePoint = [&](VectorDouble point) -> std::optional<VectorDouble>
+    {
+        if(point.size() > candidateSize)
+            point.resize(candidateSize);
+        else if(point.size() < candidateSize)
+        {
+            if(point.size() != static_cast<size_t>(env->problem->properties.numberOfVariables))
+                return (std::nullopt);
+
+            env->reformulatedProblem->augmentAuxiliaryVariableValues(point);
+
+            if(point.size() != candidateSize)
+                return (std::nullopt);
+        }
+
+        return (point);
+    };
+
+    auto currIter = env->results->getCurrentIteration();
+    int remainingStarts = maxStartsPerCall;
+    bool isCalled = false;
+
+    for(auto& A : assignments)
+    {
+        if(remainingStarts <= 0 || env->timing->getElapsedTime("Total") >= timeLimit || env->tasks->isTerminated()
+            || isOverBudget())
+            break;
+
+        int& usedStarts = restartsPerAssignment[A.values];
+        int numberOfStarts = std::min(remainingStarts, maxStartsPerAssignment - usedStarts);
+
+        if(numberOfStarts <= 0)
+            continue;
+
+        auto started = std::chrono::steady_clock::now();
+
+        // The starts of the candidates are seeds, the first of which is also perturbed, as are the points where the
+        // NLP solver stopped. Both have been tried, so the starts must differ from them.
+        std::vector<VectorDouble> seeds;
+        std::vector<VectorDouble> triedStarts;
+
+        for(auto I : A.candidates)
+        {
+            seeds.push_back(candidates[I].point);
+            triedStarts.push_back(candidates[I].point);
+        }
+
+        for(auto I : A.candidates)
+        {
+            if(outcomes[I].solution.size() < problemSize)
+                continue;
+
+            VectorDouble point(candidates[I].point);
+            std::copy(outcomes[I].solution.begin(), outcomes[I].solution.begin() + problemSize, point.begin());
+            seeds.push_back(point);
+            triedStarts.push_back(point);
+        }
+
+        // The other dual solutions with the same assignment, which the batch did not use, e.g., because of its limit
+        if(currIter)
+        {
+            for(auto& S : currIter->solutionPoints)
+            {
+                auto point = toCandidatePoint(S.point);
+
+                if(!point)
+                    continue;
+
+                VectorInteger indexes;
+                VectorDouble values;
+                getFixedVariables(*point, indexes, values);
+
+                if(indexes == A.indexes && values == A.values)
+                    seeds.push_back(*point);
+            }
+        }
+
+        for(auto& P : givenStartingPoints)
+        {
+            if(auto point = toCandidatePoint(P))
+                seeds.push_back(*point);
+        }
+
+        int stepsBefore = feasibilityRestarts->numberOfConsensusSteps;
+        auto starts = feasibilityRestarts->createStarts(A.indexes, A.values, seeds, triedStarts, numberOfStarts);
+
+        std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+        env->solutionStatistics.feasibilityRestartTime += elapsed.count();
+        env->solutionStatistics.numberOfFeasibilityRestartConsensusSteps
+            += feasibilityRestarts->numberOfConsensusSteps - stepsBefore;
+
+        env->output->outputDebug(
+            fmt::format("        Feasibility-directed restarts: {} starting points from {} seeds for "
+                        "an assignment that did not improve the primal bound.",
+                starts.size(), seeds.size()));
+
+        if(starts.empty())
+        {
+            // The same seeds would give no starts again
+            usedStarts = maxStartsPerAssignment;
+            continue;
+        }
+
+        env->solutionStatistics.numberOfFeasibilityRestartAssignments++;
+        isCalled = true;
+
+        // One start at a time, so that the time share is checked before each but the first, since creating the
+        // starts has taken its time already; the share then limits the next calls
+        for(auto& P : starts)
+        {
+            if((&P != &starts.front() && isOverBudget()) || env->timing->getElapsedTime("Total") >= timeLimit
+                || env->tasks->isTerminated())
+                break;
+
+            usedStarts++;
+            remainingStarts--;
+
+            solveFixedNLPCandidates(
+                { env->primalSolver->createFixedNLPCandidate(P, E_PrimalNLPSource::FeasibilityRestart, NAN,
+                    currIter ? currIter->iterationNumber : -1, PairIndexValue(-1, NAN)) });
+
+            env->solutionStatistics.numberOfFeasibilityRestartStarts += static_cast<int>(candidateOutcomes.size());
+            env->solutionStatistics.numberOfFeasibilityRestartSuccessfulStarts
+                += static_cast<int>(std::count_if(candidateOutcomes.begin(), candidateOutcomes.end(),
+                    [](const CandidateOutcome& O) { return (O.isPrimalImprovement); }));
+        }
+    }
+
+    if(isCalled)
+        env->solutionStatistics.numberOfFeasibilityRestartCalls++;
+
+    env->solutionStatistics.feasibilityRestartTotalTime
+        += std::chrono::duration<double>(std::chrono::steady_clock::now() - callStarted).count();
 }
 
 void TaskSelectPrimalCandidatesFromNLP::createInfeasibilityCut(const VectorDouble variableSolution)

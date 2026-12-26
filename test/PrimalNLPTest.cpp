@@ -13,6 +13,7 @@
 #include "../src/PrimalSolver.h"
 #include "../src/Results.h"
 #include "../src/Model/Problem.h"
+#include "../src/Primal/FeasibilityRestarts.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 
@@ -343,6 +344,105 @@ bool specialOrderedSetChoicesTest()
     return passed;
 }
 
+// The starting points of the feasibility-directed restarts for two continuous variables in the nonconvex constraints
+// x*y = 4 and x^2 + y^2 + b <= 10, with the binary variable b fixed: the consensus steps reach the feasible set from an
+// infeasible seed within the bounds, the starts are distinct and differ from the tried ones, and a product of a binary
+// and a continuous variable is linear when the binary variable is fixed
+bool feasibilityRestartStartsTest()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 10.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, y, b });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(objective);
+
+    auto product = std::make_shared<QuadraticConstraint>("product", 4.0, 4.0);
+    product->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+    problem->add(product);
+
+    auto ball = std::make_shared<QuadraticConstraint>("ball", SHOT_DBL_MIN, 10.0);
+    ball->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    ball->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    ball->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(ball);
+    problem->finalize();
+
+    FeasibilityRestarts restarts(env, problem);
+
+    VectorInteger fixedIndexes { b->getIndex() };
+    VectorDouble fixedValues { 1.0 };
+    std::vector<bool> isFixed { false, false, true };
+    VectorDouble seed { 0.5, 0.5, 0.0 };
+
+    auto seedViolation = restarts.calculateScaledViolation(seed);
+    auto moved = restarts.takeConsensusSteps({ 0.5, 0.5, 1.0 }, isFixed, 20);
+    auto movedViolation = restarts.calculateScaledViolation(moved);
+
+    bool isMovedWithinBounds = moved[0] >= 0.0 && moved[0] <= 10.0 && moved[1] >= 0.0 && moved[1] <= 10.0;
+
+    auto starts = restarts.createStarts(fixedIndexes, fixedValues, { seed }, { }, 3);
+
+    bool areStartsValid = !starts.empty() && starts.size() <= 3;
+
+    for(size_t i = 0; i < starts.size(); i++)
+    {
+        areStartsValid = areStartsValid && starts[i].size() == 3 && starts[i][2] == 1.0;
+
+        for(size_t j = 0; j < i; j++)
+        {
+            areStartsValid = areStartsValid
+                && (std::abs(starts[i][0] - starts[j][0]) > 1e-6 || std::abs(starts[i][1] - starts[j][1]) > 1e-6);
+        }
+    }
+
+    auto firstViolation = starts.empty() ? std::nullopt : restarts.calculateScaledViolation(starts[0]);
+
+    // The best start is a tried one the next time
+    auto otherStarts = starts.empty() ? std::vector<VectorDouble>()
+                                      : restarts.createStarts(fixedIndexes, fixedValues, { seed }, { starts[0] }, 3);
+
+    bool isTriedStartSkipped = std::none_of(otherStarts.begin(), otherStarts.end(), [&](const VectorDouble& P)
+        { return (std::abs(P[0] - starts[0][0]) < 1e-6 && std::abs(P[1] - starts[0][1]) < 1e-6); });
+
+    // z*c + z*d = 1 with the binary variables c and d fixed is linear in z
+    auto linearProblem = std::make_shared<Problem>(env);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 10.0);
+    auto c = std::make_shared<Variable>("c", E_VariableType::Binary, 0.0, 1.0);
+    auto d = std::make_shared<Variable>("d", E_VariableType::Binary, 0.0, 1.0);
+    linearProblem->add({ z, c, d });
+
+    auto linearObjective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    linearObjective->add(std::make_shared<LinearTerm>(1.0, z));
+    linearProblem->add(linearObjective);
+
+    auto bilinear = std::make_shared<QuadraticConstraint>("bilinear", 1.0, 1.0);
+    bilinear->add(std::make_shared<QuadraticTerm>(1.0, z, c));
+    bilinear->add(std::make_shared<QuadraticTerm>(1.0, z, d));
+    linearProblem->add(bilinear);
+    linearProblem->finalize();
+
+    FeasibilityRestarts linearRestarts(env, linearProblem);
+
+    return expect(restarts.canFixedProblemBeNonconvex(), "the fixed problem was not considered nonconvex")
+        && expect(!linearRestarts.canFixedProblemBeNonconvex(),
+            "products of binary and continuous variables were considered nonconvex")
+        && expect(seedViolation && *seedViolation > 0.5, "the seed is not infeasible")
+        && expect(movedViolation && *movedViolation <= 1e-5, "the consensus steps did not reach the feasible set")
+        && expect(isMovedWithinBounds, "the consensus steps left the bounds")
+        && expect(areStartsValid, "the starts are not distinct points with the fixed value")
+        && expect(firstViolation && *firstViolation <= 1e-5, "the best start is not feasible")
+        && expect(isTriedStartSkipped, "a tried start was selected again");
+}
+
 #ifdef HAS_IPOPT
 bool specialOrderedSetNLPTest()
 {
@@ -495,6 +595,55 @@ bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide,
             "the first primal solution does not come from NLP diving")
         && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-4, "wrong optimal value");
 }
+
+// A nonconvex problem with binary variables whose fixed-integer NLP problems often give no new incumbent, so that the
+// feasibility-directed restarts solve them again from other starting points without changing the optimal value
+bool feasibilityRestartsTest()
+{
+    // Solves the problem with the restarts and the given time share of the restarts
+    auto solve = [](double maxTimeShare) -> std::optional<std::pair<SolutionStatistics, double>>
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+        solver->updateSetting("Primal.FixedInteger.Restarts.Use", true);
+        solver->updateSetting("Primal.FixedInteger.Restarts.MaxTimeShare", maxTimeShare);
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+
+        if(!solver->setProblem("data/windfac.osil") || !solver->solveProblem())
+            return (std::nullopt);
+
+        return (std::make_pair(solver->getEnvironment()->solutionStatistics, solver->getPrimalBound()));
+    };
+
+    // A share large enough that the time does not limit the restarts
+    auto restarts = solve(100.0);
+
+    if(!restarts)
+        return expect(false, "the problem was not solved with the restarts");
+
+    auto& [statistics, primalBound] = *restarts;
+
+    if(!(expect(statistics.numberOfFeasibilityRestartCalls >= 1, "the restarts were not called")
+           && expect(statistics.numberOfFeasibilityRestartStarts >= 1, "no NLP problem was solved from a restart")
+           && expect(statistics.numberOfFeasibilityRestartAssignments <= statistics.numberOfFeasibilityRestartStarts,
+               "an assignment was restarted without an NLP problem")
+           && expect(statistics.feasibilityRestartTotalTime >= statistics.feasibilityRestartTime,
+               "the total time of the restarts is less than the time to create their starts")
+           && expect(std::abs(primalBound - 0.254487) < 1e-5, "wrong optimal value")))
+        return (false);
+
+    // Without time for the restarts, none is solved
+    auto noTime = solve(0.0);
+
+    if(!noTime)
+        return expect(false, "the problem was not solved without time for the restarts");
+
+    return expect(noTime->first.numberOfFeasibilityRestartCalls == 0, "the restarts were called without time")
+        && expect(noTime->first.numberOfFeasibilityRestartStarts == 0, "a restart was solved without time")
+        && expect(std::abs(noTime->second - 0.254487) < 1e-5, "wrong optimal value without time for the restarts");
+}
 #endif
 } // namespace
 
@@ -518,6 +667,9 @@ int PrimalNLPTest(int argc, char* argv[])
     case 4:
         passed = specialOrderedSetChoicesTest();
         break;
+    case 9:
+        passed = feasibilityRestartStartsTest();
+        break;
 #ifdef HAS_IPOPT
     case 3:
         passed = loggingTest();
@@ -533,6 +685,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 8:
         passed = NLPDivingTest(E_VariableType::Integer, 3.0, 4.5, 3.0);
+        break;
+    case 10:
+        passed = feasibilityRestartsTest();
         break;
 #endif
     }

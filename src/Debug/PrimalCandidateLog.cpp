@@ -147,6 +147,8 @@ std::string PrimalCandidateLog::getSourceName(E_PrimalSolutionSource source)
         return ("feasibility pump");
     case E_PrimalSolutionSource::NLPDiving:
         return ("NLP diving");
+    case E_PrimalSolutionSource::FeasibilityRestart:
+        return ("feasibility restart");
     }
 
     return ("unknown");

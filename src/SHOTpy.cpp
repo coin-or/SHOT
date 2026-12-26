@@ -3634,7 +3634,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("ExternalPrimalSolution", E_PrimalSolutionSource::ExternalPrimalSolution)
         .value("AccurateIncumbent", E_PrimalSolutionSource::AccurateIncumbent)
         .value("FeasibilityPump", E_PrimalSolutionSource::FeasibilityPump)
-        .value("NLPDiving", E_PrimalSolutionSource::NLPDiving);
+        .value("NLPDiving", E_PrimalSolutionSource::NLPDiving)
+        .value("FeasibilityRestart", E_PrimalSolutionSource::FeasibilityRestart);
 
     modelReturnStatusEnum.value("NotSet", E_ModelReturnStatus::NotSet)
         .value("OptimalGlobal", E_ModelReturnStatus::OptimalGlobal)

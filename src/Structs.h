@@ -475,6 +475,18 @@ struct SolutionStatistics
     int numberOfNLPDivingNLPs = 0;
     double NLPDivingNLPTime = 0.0;
 
+    // The feasibility-directed restarts of the fixed-integer strategy: the calls with a restart, the restarted
+    // assignments, the NLP problems solved from the restarts and those that improved the primal bound, the
+    // constraint-consensus steps, the time (s) to create the starting points and the total time (s) of the restarts,
+    // which includes their NLP problems. The NLP problems are also counted in numberOfProblemsFixedNLP
+    int numberOfFeasibilityRestartCalls = 0;
+    int numberOfFeasibilityRestartAssignments = 0;
+    int numberOfFeasibilityRestartStarts = 0;
+    int numberOfFeasibilityRestartSuccessfulStarts = 0;
+    int numberOfFeasibilityRestartConsensusSteps = 0;
+    double feasibilityRestartTime = 0.0;
+    double feasibilityRestartTotalTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

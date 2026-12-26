@@ -73,7 +73,8 @@ void TaskSelectPrimalFixedNLPPointsFromSolutionPool::run()
 
         auto& primalSolution = env->results->primalSolutions.at(0);
 
-        if(primalSolution.sourceType == E_PrimalSolutionSource::NLPFixedIntegers)
+        if(primalSolution.sourceType == E_PrimalSolutionSource::NLPFixedIntegers
+            || primalSolution.sourceType == E_PrimalSolutionSource::FeasibilityRestart)
             return;
 
         // The primal solution is often a solution of the dual problem already added, e.g. when the MIP solver solves

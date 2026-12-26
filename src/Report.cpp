@@ -1686,6 +1686,9 @@ void Report::outputSolutionReport()
             case E_PrimalSolutionSource::NLPDiving:
                 sourceDesc = "NLP diving";
                 break;
+            case E_PrimalSolutionSource::FeasibilityRestart:
+                sourceDesc = "feasibility-directed restart";
+                break;
             default:
                 sourceDesc = "other";
                 break;

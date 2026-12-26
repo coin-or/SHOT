@@ -11,6 +11,7 @@
 #pragma once
 #include "TaskBase.h"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 namespace SHOT
 {
 class INLPSolver;
+class FeasibilityRestarts;
 
 class TaskSelectPrimalCandidatesFromNLP : public TaskBase
 {
@@ -46,6 +48,39 @@ public:
 
 private:
     bool isFinalPolish;
+
+    // The outcome of the NLP problem of each candidate in the last call of solveFixedNLPCandidates(), in the order of
+    // the candidates: whether its solution improved the primal bound, and the solution where the NLP solver stopped,
+    // if any
+    struct CandidateOutcome
+    {
+        E_NLPSolutionStatus status = E_NLPSolutionStatus::Error;
+        bool isPrimalImprovement = false;
+        VectorDouble solution;
+    };
+
+    std::vector<CandidateOutcome> candidateOutcomes;
+
+    // The discrete variables and the variables of the special ordered sets that are zero in the point, and their
+    // values in the fixed-integer NLP problem
+    void getFixedVariables(const VectorDouble& point, VectorInteger& indexes, VectorDouble& values);
+
+    // The feasibility-directed restarts (Primal.FixedInteger.Restarts): after the candidates of a call, solves the
+    // NLP problems of the assignments that did not improve the primal bound again from new starting points
+    void solveFeasibilityRestarts(const std::vector<PrimalFixedNLPCandidate>& candidates);
+
+    // Only created when the restarts are used and the fixed-integer NLP problem can be nonconvex
+    std::shared_ptr<FeasibilityRestarts> feasibilityRestarts;
+
+    // The number of restarts of each assignment, as the values of the fixed variables, during the solution process
+    std::map<VectorDouble, int> restartsPerAssignment;
+
+    // The given starting points, e.g., of the modeling system, which are also seeds for the restarts
+    std::vector<VectorDouble> givenStartingPoints;
+
+    // The time (s) of the fixed-integer NLP problems other than the restarts, against which the time of the restarts
+    // is limited by Primal.FixedInteger.Restarts.MaxTimeShare
+    double fixedNLPTime = 0.0;
 
     // Makes the calls of the fixed-integer NLP strategy more frequent after a successful NLP solve and less frequent
     // otherwise, within 0.1 and 10 times Primal.FixedInteger.Frequency.Iteration and .Time
