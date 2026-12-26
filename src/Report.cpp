@@ -1680,6 +1680,9 @@ void Report::outputSolutionReport()
             case E_PrimalSolutionSource::InteriorPointSearch:
                 sourceDesc = "Interior point search";
                 break;
+            case E_PrimalSolutionSource::FeasibilityPump:
+                sourceDesc = "feasibility pump";
+                break;
             default:
                 sourceDesc = "other";
                 break;

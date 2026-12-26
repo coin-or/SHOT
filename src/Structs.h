@@ -454,6 +454,18 @@ struct SolutionStatistics
     int numberOfFixedIntegerEnumerationCombinationsUnresolved = 0;
     int numberOfFixedIntegerEnumerationCombinationsSkipped = 0;
 
+    // The feasibility pump: its calls, the calls that gave a primal solution, its rounds, the perturbations of its
+    // assignment after a stall, its NLP problems with integrality relaxed, its MIP problems and their times (s). The
+    // fixed-integer NLP problems it solves are counted in numberOfProblemsFixedNLP
+    int numberOfFeasibilityPumpCalls = 0;
+    int numberOfFeasibilityPumpSuccessfulCalls = 0;
+    int numberOfFeasibilityPumpRounds = 0;
+    int numberOfFeasibilityPumpPerturbations = 0;
+    int numberOfFeasibilityPumpNLPs = 0;
+    int numberOfFeasibilityPumpMIPs = 0;
+    double feasibilityPumpNLPTime = 0.0;
+    double feasibilityPumpMIPTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

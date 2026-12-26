@@ -174,7 +174,8 @@ enum class E_PrimalNLPSource
     SmallestDeviationSolution,
     FirstSolutionNewDualBound,
     Enumeration,
-    StartingPoint // Given by the modeling system or the user, e.g., the levels of the variables in GAMS
+    StartingPoint, // Given by the modeling system or the user, e.g., the levels of the variables in GAMS
+    FeasibilityPump // An integer assignment from the auxiliary MIP problem of the feasibility pump
 };
 
 enum class E_PrimalSolutionSource
@@ -192,7 +193,9 @@ enum class E_PrimalSolutionSource
     // Not a source of new solutions: the incumbent is replaced at the end of the solution process by an earlier
     // solution that fulfils the constraints to Termination.ConstraintTolerance, which is given as the source of the
     // change of the primal bound in the bound history, while the solution keeps its own source
-    AccurateIncumbent
+    AccurateIncumbent,
+    // A fixed-integer NLP problem solved for an integer assignment of the feasibility pump
+    FeasibilityPump
 };
 
 // What the primal solver did with a solution candidate: the first ones reject it, the others accept it

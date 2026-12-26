@@ -20,16 +20,9 @@
 
 #include "../MIPSolver/IMIPSolver.h"
 #include "../MIPSolver/MIPSolverBase.h"
+#include "../MIPSolver/MIPSolverFactory.h"
 #include "../Model/OptimalityBasedBoundTighteningRelaxation.h"
 #include "../Model/Problem.h"
-
-#ifdef HAS_CPLEX
-#include "../MIPSolver/MIPSolverCplex.h"
-#endif
-
-#ifdef HAS_GUROBI
-#include "../MIPSolver/MIPSolverGurobi.h"
-#endif
 
 #ifdef HAS_CBC
 #include "../MIPSolver/MIPSolverCbc.h"
@@ -57,44 +50,25 @@ namespace
 {
     constexpr double infiniteBound = OptimalityBasedBoundTighteningRelaxation::infiniteBound;
 
-    MIPSolverPtr createMIPSolver(EnvironmentPtr env)
+    MIPSolverPtr createRelaxationSolver(EnvironmentPtr env)
     {
         // The MIP solver has been changed to an available one before bound tightening
-        switch(static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver")))
-        {
-#ifdef HAS_CPLEX
-        case ES_MIPSolver::Cplex:
-            return (std::make_shared<MIPSolverCplex>(env));
-#endif
-#ifdef HAS_GUROBI
-        case ES_MIPSolver::Gurobi:
-            return (std::make_shared<MIPSolverGurobi>(env));
-#endif
+        auto solverType = static_cast<ES_MIPSolver>(env->settings->getSetting<int>("Dual.MIP.Solver"));
+        auto solver = createMIPSolver(env, solverType);
+
 #ifdef HAS_CBC
-        case ES_MIPSolver::Cbc:
-        {
-            // Cbc solves a copy of the problem without the previous basis, while Clp continues from it
-            auto solver = std::make_shared<MIPSolverCbc>(env);
-            solver->solveLPsWithLPSolver = true;
-            return (solver);
-        }
+        // Cbc solves a copy of the problem without the previous basis, while Clp continues from it
+        if(auto cbc = std::dynamic_pointer_cast<MIPSolverCbc>(solver))
+            cbc->solveLPsWithLPSolver = true;
 #endif
-#ifdef HAS_HIGHS
-        case ES_MIPSolver::Highs:
-            return (std::make_shared<MIPSolverHighs>(env));
-#endif
+
 #ifdef HAS_SCIP
-        case ES_MIPSolver::SCIP:
-        {
-            // SCIP itself gives no reliable dual values, which the bounds are computed from
-            auto solver = std::make_shared<MIPSolverSCIP>(env);
-            solver->solveLPsWithLPSolver = true;
-            return (solver);
-        }
+        // SCIP itself gives no reliable dual values, which the bounds are computed from
+        if(auto scip = std::dynamic_pointer_cast<MIPSolverSCIP>(solver))
+            scip->solveLPsWithLPSolver = true;
 #endif
-        default:
-            return (nullptr);
-        }
+
+        return (solver);
     }
 
     // The outcome of minimizing or maximizing a variable over the relaxation
@@ -297,7 +271,7 @@ void TaskPerformOptimalityBasedBoundTightening::run()
                 break;
         }
 
-        auto solver = createMIPSolver(env);
+        auto solver = createRelaxationSolver(env);
 
         if(numberOfThreads > 1)
         {

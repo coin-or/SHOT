@@ -61,6 +61,7 @@
 #include "../Tasks/TaskSelectPrimalCandidatesFromSolutionPool.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromRootsearch.h"
 #include "../Tasks/TaskEnumerateFixedIntegerCombinations.h"
+#include "../Tasks/TaskFeasibilityPump.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromExternalSource.h"
@@ -289,6 +290,13 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
             auto tSelectPrimNLPCheck = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true);
             env->tasks->addTask(tSelectPrimNLPCheck, "SelectPrimNLPCheckReformulated");
             std::dynamic_pointer_cast<TaskSequential>(tFinalizeSolution)->addTask(tSelectPrimNLPCheck);
+        }
+
+        // Only during the search, not in the finalize sequence, since it looks for a first primal solution
+        if(env->settings->getSetting<bool>("Primal.FeasibilityPump.Use"))
+        {
+            auto tFeasibilityPump = std::make_shared<TaskFeasibilityPump>(env);
+            env->tasks->addTask(tFeasibilityPump, "FeasibilityPump");
         }
 
         auto tClearPrimNLPCands = std::make_shared<TaskClearFixedPrimalCandidates>(env);

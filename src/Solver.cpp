@@ -223,6 +223,7 @@ void Solver::createTimers()
     env->timing->createTimer("PrimalStrategy", "- primal strategy");
     env->timing->createTimer("PrimalBoundStrategyNLP", "  - solving NLP problems");
     env->timing->createTimer("PrimalBoundStrategyRootSearch", "  - performing root searches");
+    env->timing->createTimer("PrimalBoundStrategyFeasibilityPump", "  - feasibility pump");
 
     env->timing->createTimer("CallbackExternalHyperplaneGeneration", "  - callback: external hyperplane generation");
 }

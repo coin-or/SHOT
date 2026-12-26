@@ -377,6 +377,61 @@ bool specialOrderedSetNLPTest()
             output.find("No integer cut: the discrete variables do not determine the choices") != std::string::npos,
             "an integer cut was created although it would exclude the other choices in the sets");
 }
+
+// Two binary variables that share a nonlinear equality constraint with a continuous variable: exp(x) + b1 + b2 = 2.5.
+// The objective rewards all of them, so the first MIP solution has b1 = b2 = 1, for which the fixed-integer NLP problem
+// is infeasible. The feasibility pump then has to give the first primal solution with one binary variable equal to one.
+bool feasibilityPumpTest()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting("Primal.FeasibilityPump.Use", true);
+    solver->updateSetting("Primal.FeasibilityPump.FixedNLPAttempts", 1);
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+    solver->updateSetting("Dual.Relaxation.Use", false);
+    solver->updateSetting("Presolve.Probing.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", false);
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, b1, b2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, b1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, b2));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<NonlinearConstraint>("constraint", 2.5, 2.5);
+    constraint->add(std::make_shared<LinearTerm>(1.0, b1));
+    constraint->add(std::make_shared<LinearTerm>(1.0, b2));
+    constraint->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    if(!solver->solveProblem())
+        return expect(false, "the problem was not solved");
+
+    auto& statistics = env->solutionStatistics;
+    auto& events = env->results->boundHistory.getEvents();
+    auto firstPrimal = std::find_if(
+        events.begin(), events.end(), [](const BoundHistoryEvent& event) { return event.primalSource.has_value(); });
+
+    return expect(statistics.numberOfFeasibilityPumpCalls >= 1, "the feasibility pump was not called")
+        && expect(statistics.numberOfFeasibilityPumpSuccessfulCalls >= 1, "the feasibility pump found no solution")
+        && expect(firstPrimal != events.end() && firstPrimal->primalSource == E_PrimalSolutionSource::FeasibilityPump,
+            "the first primal solution does not come from the feasibility pump")
+        && expect(std::abs(solver->getPrimalBound() - (-1.0 - std::log(1.5))) < 1e-4, "wrong optimal value");
+}
 #endif
 } // namespace
 
@@ -406,6 +461,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 5:
         passed = specialOrderedSetNLPTest();
+        break;
+    case 6:
+        passed = feasibilityPumpTest();
         break;
 #endif
     }
