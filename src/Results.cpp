@@ -867,6 +867,11 @@ std::string Results::getResultsOSrL()
             otherNode->SetAttribute(
                 "description", "The number of primal solutions found when searching for interior point");
             break;
+        case E_PrimalSolutionSource::FeasibilityPump:
+            otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundFeasibilityPump");
+            otherNode->SetAttribute("description",
+                "The number of primal solutions found by solving integer-fixed NLP problems from the feasibility pump");
+            break;
         default:
             otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundOther");
             otherNode->SetAttribute("description", "The number of primal solutions found with unknown method");

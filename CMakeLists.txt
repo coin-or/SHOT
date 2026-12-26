@@ -275,6 +275,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolutionLimitStrategyIncrease.h"
     "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverBase.h"
     "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverCapabilities.h"
+    "${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverFactory.h"
     "${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyBase.h"
     "${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyStandard.h"
     "${PROJECT_SOURCE_DIR}/src/NLPSolver/INLPSolver.h"
@@ -337,6 +338,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskCheckTimeLimit.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskClearFixedPrimalCandidates.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskEnumerateFixedIntegerCombinations.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectHyperplanesESH.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskCheckUserTermination.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskCheckPrimalStagnation.h"
@@ -1195,6 +1197,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolutionCheck.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverCapabilities.h
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverCapabilities.cpp
+    ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverFactory.h
+    ${PROJECT_SOURCE_DIR}/src/MIPSolver/MIPSolverFactory.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyBase.h
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyBase.cpp
     ${PROJECT_SOURCE_DIR}/src/MIPSolver/RelaxationStrategyStandard.h
@@ -1244,6 +1248,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskCreateDualProblem.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskEnumerateFixedIntegerCombinations.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskEnumerateFixedIntegerCombinations.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskCreateMIPProblem.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskCreateMIPProblem.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskException.h

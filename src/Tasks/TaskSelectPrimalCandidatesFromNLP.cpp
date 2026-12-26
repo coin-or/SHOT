@@ -354,7 +354,7 @@ bool TaskSelectPrimalCandidatesFromNLP::solveFixedNLP()
 }
 
 E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
-    const std::vector<PrimalFixedNLPCandidate>& candidates, bool isEnumeration, double timeLimit)
+    const std::vector<PrimalFixedNLPCandidate>& candidates, double timeLimit)
 {
     auto currIter = env->results->getCurrentIteration();
 
@@ -367,6 +367,15 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
     for(auto& CAND : candidates)
     {
+        // The continuous values of a candidate of the exhaustive search are not a starting point, see
+        // TaskEnumerateFixedIntegerCombinations::createCandidate()
+        bool isEnumeration = (CAND.sourceType == E_PrimalNLPSource::Enumeration);
+
+        // The candidates of other primal strategies, e.g., the exhaustive search or the feasibility pump, add no cuts
+        // and change neither the call frequency nor the used candidates of the fixed-integer strategy
+        bool isFixedIntegerStrategyCandidate = (CAND.sourceType != E_PrimalNLPSource::Enumeration
+            && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump);
+
         // This task can process several candidates in one SHOT iteration. Stop before starting another NLP once
         // the overall deadline has passed; the main iteration's time-limit check has not run yet.
         if(env->timing->getElapsedTime("Total") >= env->settings->getSetting<double>("Termination.TimeLimit"))
@@ -589,6 +598,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             sourceDesc = "START-" + source;
             candidateSource = "given starting point";
             break;
+        case E_PrimalNLPSource::FeasibilityPump:
+            env->output->outputDebug("         Source from candidate point is the feasibility pump.");
+            sourceDesc = "PUMP-" + source;
+            candidateSource = "integer assignment of the feasibility pump";
+            break;
         default:
             break;
         }
@@ -643,8 +657,12 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             double tmpObj = NLPSolver->getObjectiveValue();
             auto variableSolution = NLPSolver->getSolution();
 
+            auto primalSource = (CAND.sourceType == E_PrimalNLPSource::FeasibilityPump)
+                ? E_PrimalSolutionSource::FeasibilityPump
+                : E_PrimalSolutionSource::NLPFixedIntegers;
+
             bool isAccepted = env->primalSolver->addPrimalSolutionCandidate(
-                variableSolution, E_PrimalSolutionSource::NLPFixedIntegers, currIter->iterationNumber);
+                variableSolution, primalSource, currIter->iterationNumber);
 
             if(!calls.empty())
             {
@@ -681,7 +699,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
             // A convex fixed-integer problem can still contain a better solution if the NLP point was only feasible,
             // or if its optimum was rejected as a primal solution. Nonconvex problems keep the cut to avoid cycling.
-            if(!isEnumeration && env->settings->getSetting<bool>("Dual.HyperplaneCuts.UseIntegerCuts")
+            if(isFixedIntegerStrategyCandidate && env->settings->getSetting<bool>("Dual.HyperplaneCuts.UseIntegerCuts")
                 && sourceProblem->properties.numberOfDiscreteVariables > 0)
             {
                 if(env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex
@@ -692,10 +710,12 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                         "         No integer cut: the convex fixed NLP has no accepted optimal solution.");
             }
 
-            if(!isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.CreateInfeasibilityCut"))
+            if(isFixedIntegerStrategyCandidate
+                && env->settings->getSetting<bool>("Primal.FixedInteger.CreateInfeasibilityCut"))
                 createInfeasibilityCut(variableSolution);
 
-            if(!isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.CreateSupportingHyperplanes"))
+            if(isFixedIntegerStrategyCandidate
+                && env->settings->getSetting<bool>("Primal.FixedInteger.CreateSupportingHyperplanes"))
                 createSupportingHyperplanes(variableSolution, CAND.point, CAND.objValue);
         }
         else if(solvestatus == E_NLPSolutionStatus::Error || solvestatus == E_NLPSolutionStatus::Unbounded
@@ -709,7 +729,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
             // Add integer cut. Otherwise the MIP solver can return the same infeasible integer combination again, e.g.,
             // when the cuts of a nonconvex constraint in it cannot cut off the solution point.
-            if(solvestatus == E_NLPSolutionStatus::Infeasible && !isEnumeration
+            if(solvestatus == E_NLPSolutionStatus::Infeasible && isFixedIntegerStrategyCandidate
                 && env->settings->getSetting<bool>("Dual.HyperplaneCuts.UseIntegerCuts")
                 && sourceProblem->properties.numberOfDiscreteVariables > 0)
                 createIntegerCut(CAND.point);
@@ -725,7 +745,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             {
                 auto mostDevConstr = sourceProblem->getMostDeviatingNonlinearOrQuadraticConstraint(variableSolution);
 
-                if(!isEnumeration && env->settings->getSetting<bool>("Primal.FixedInteger.CreateInfeasibilityCut"))
+                if(isFixedIntegerStrategyCandidate
+                    && env->settings->getSetting<bool>("Primal.FixedInteger.CreateInfeasibilityCut"))
                     createInfeasibilityCut(variableSolution);
 
                 env->report->outputIterationDetail(env->solutionStatistics.numberOfProblemsFixedNLP,
@@ -766,9 +787,9 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             env->runRecord->addNLPCall(call);
         }
 
-        // The exhaustive search is not a call of the fixed-integer strategy, so it does not change when this is called
-        // the next time, and it decides itself which candidates have been used
-        if(isEnumeration)
+        // The exhaustive search and the feasibility pump are not calls of the fixed-integer strategy, so they do not
+        // change when this is called the next time, and they decide themselves which candidates have been used
+        if(!isFixedIntegerStrategyCandidate)
         {
             counter++;
             continue;

@@ -3632,7 +3632,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("InteriorPointSearch", E_PrimalSolutionSource::InteriorPointSearch)
         .value("ConvexBounding", E_PrimalSolutionSource::ConvexBounding)
         .value("ExternalPrimalSolution", E_PrimalSolutionSource::ExternalPrimalSolution)
-        .value("AccurateIncumbent", E_PrimalSolutionSource::AccurateIncumbent);
+        .value("AccurateIncumbent", E_PrimalSolutionSource::AccurateIncumbent)
+        .value("FeasibilityPump", E_PrimalSolutionSource::FeasibilityPump);
 
     modelReturnStatusEnum.value("NotSet", E_ModelReturnStatus::NotSet)
         .value("OptimalGlobal", E_ModelReturnStatus::OptimalGlobal)

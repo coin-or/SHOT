@@ -590,6 +590,19 @@ namespace
                 { "skipped", statistics.numberOfFixedIntegerEnumerationCombinationsSkipped } };
         }
 
+        nlohmann::ordered_json feasibilityPump = nullptr;
+
+        if(statistics.numberOfFeasibilityPumpCalls > 0)
+        {
+            feasibilityPump = { { "calls", statistics.numberOfFeasibilityPumpCalls },
+                { "successful_calls", statistics.numberOfFeasibilityPumpSuccessfulCalls },
+                { "rounds", statistics.numberOfFeasibilityPumpRounds },
+                { "perturbations", statistics.numberOfFeasibilityPumpPerturbations },
+                { "nlp_problems", statistics.numberOfFeasibilityPumpNLPs },
+                { "mip_problems", statistics.numberOfFeasibilityPumpMIPs },
+                { "nlp_time", statistics.feasibilityPumpNLPTime }, { "mip_time", statistics.feasibilityPumpMIPTime } };
+        }
+
         double timeLimit = settings->getSetting<double>("Termination.TimeLimit");
 
         return { { "termination_reason", getTerminationReasonName(results->terminationReason) },
@@ -642,7 +655,7 @@ namespace
                     { "significant_dual_iteration", statistics.lastIterationWithSignificantDualUpdate },
                     { "primal_stagnation_iterations", statistics.numberOfIterationsWithPrimalStagnation },
                     { "dual_stagnation_iterations", statistics.numberOfIterationsWithDualStagnation } } },
-            { "fixed_integer_enumeration", enumeration } };
+            { "fixed_integer_enumeration", enumeration }, { "feasibility_pump", feasibilityPump } };
     }
 
     // The time of every timer, in the order they were created

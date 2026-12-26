@@ -315,7 +315,7 @@ void TaskEnumerateFixedIntegerCombinations::enumerateCombinations()
 
                 double timeStart = env->timing->getElapsedTime("Total");
 
-                auto status = T->solveFixedNLPCandidates({ candidate }, true,
+                auto status = T->solveFixedNLPCandidates({ candidate },
                     std::min(timeLeft, env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit")));
 
                 timeUsed += env->timing->getElapsedTime("Total") - timeStart;

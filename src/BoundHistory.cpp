@@ -78,6 +78,8 @@ std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
         return ("ExternalPrimalSolution");
     case E_PrimalSolutionSource::AccurateIncumbent:
         return ("AccurateIncumbent");
+    case E_PrimalSolutionSource::FeasibilityPump:
+        return ("FeasibilityPump");
     }
 
     return ("Unknown");

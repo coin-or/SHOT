@@ -1191,6 +1191,53 @@ void Solver::initializeSettings()
         "dual solutions of this many last iterations, not for LP, MILP or convex continuous problems: 0: Off",
         0, SHOT_INT_MAX);
 
+    // Primal settings: feasibility pump
+
+    env->settings->createSettingGroup("Primal", "FeasibilityPump", "Nonlinear feasibility pump",
+        "A primal strategy for the first primal solution when the fixed-integer NLP problems give none. It alternates "
+        "between an NLP problem, which minimizes the distance of the discrete variables to an integer assignment with "
+        "integrality relaxed, and a MIP problem, which minimizes the distance of an integer assignment to the NLP "
+        "solution over the linear constraints and the valid cuts. The fixed-integer NLP problem is solved for each "
+        "assignment. Only in the multi-tree strategy.");
+
+    env->settings->createSetting("Primal.FeasibilityPump.Use", false,
+        "Use the feasibility pump when there is no primal solution after Primal.FeasibilityPump.FixedNLPAttempts "
+        "fixed-integer NLP problems");
+
+    env->settings->createSetting("Primal.FeasibilityPump.FixedNLPAttempts", 3,
+        "Number of fixed-integer NLP problems solved without a primal solution before each call of the feasibility "
+        "pump",
+        1, SHOT_INT_MAX);
+
+    env->settings->createSetting(
+        "Primal.FeasibilityPump.MaxCalls", 3, "Max number of calls of the feasibility pump", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.MaxRounds", 10,
+        "Max number of rounds of an NLP and a MIP problem in each call of the feasibility pump", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.MaxPerturbations", 2,
+        "Max number of perturbations of the assignment in each call of the feasibility pump. A stall after these ends "
+        "the call",
+        0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.NLPTimeLimit", 5.0,
+        "Time limit (s) for each NLP problem of the feasibility pump with integrality relaxed. If the first one of a "
+        "call reaches it, the feasibility pump is not called again",
+        0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.StallRounds", 2,
+        "Number of rounds in a row in which the squared distance of the NLP solution to its assignment does not fall "
+        "1 % below the smallest one since the start or the last perturbation, after which the feasibility pump stalls "
+        "and perturbs the assignment: 0: never",
+        0, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.MIPTimeLimit", 2.0,
+        "Time limit (s) for each MIP problem of the feasibility pump", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.FeasibilityPump.TimeLimit", 10.0,
+        "Time limit (s) for each call of the feasibility pump, including its fixed-integer NLP problems", 0.0,
+        SHOT_DBL_MAX);
+
     // Primal settings: rootsearch
 
     env->settings->createSettingGroup("Primal", "Rootsearch", "Primal root search",

@@ -37,11 +37,12 @@ public:
     bool usesReformulatedProblem() { return (sourceIsReformulatedProblem); }
 
     // Solves the NLP problems with the discrete variables fixed to their values in the candidates, and returns the
-    // status of the last one. In the exhaustive search (isEnumeration), no starting point is given for the continuous
-    // variables, no cuts are added, and neither the call frequency nor the used candidates of the fixed-integer
-    // strategy are updated
-    E_NLPSolutionStatus solveFixedNLPCandidates(const std::vector<PrimalFixedNLPCandidate>& candidates,
-        bool isEnumeration = false, double timeLimit = SHOT_DBL_MAX);
+    // status of the last one. For the candidates of another primal strategy, i.e., the exhaustive search or the
+    // feasibility pump, as given by their source, no cuts are added, and neither the call frequency nor the used
+    // candidates of the fixed-integer strategy are updated. The candidates of the exhaustive search give no starting
+    // point for the continuous variables
+    E_NLPSolutionStatus solveFixedNLPCandidates(
+        const std::vector<PrimalFixedNLPCandidate>& candidates, double timeLimit = SHOT_DBL_MAX);
 
 private:
     bool isFinalPolish;

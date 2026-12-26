@@ -17,28 +17,7 @@
 #include "../Timing.h"
 
 #include "../MIPSolver/IMIPSolver.h"
-
-#ifdef HAS_CPLEX
-#include "../MIPSolver/MIPSolverCplex.h"
-#include "../MIPSolver/MIPSolverCplexSingleTree.h"
-#endif
-
-#ifdef HAS_GUROBI
-#include "../MIPSolver/MIPSolverGurobi.h"
-#include "../MIPSolver/MIPSolverGurobiSingleTree.h"
-#endif
-
-#ifdef HAS_CBC
-#include "../MIPSolver/MIPSolverCbc.h"
-#endif
-
-#ifdef HAS_HIGHS
-#include "../MIPSolver/MIPSolverHighs.h"
-#endif
-
-#ifdef HAS_SCIP
-#include "../MIPSolver/MIPSolverSCIP.h"
-#endif
+#include "../MIPSolver/MIPSolverFactory.h"
 
 #include "../Results.h"
 #include "../Tasks/TaskCreateMIPProblem.h"
@@ -93,42 +72,7 @@ void TaskPerformConvexBounding::run()
 
     env->output->outputDebug(" Performing convex bounding.");
 
-    MIPSolverPtr MIPSolver;
-
-#ifdef HAS_CPLEX
-    if(env->results->usedMIPSolver == ES_MIPSolver::Cplex)
-    {
-        MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverCplex>(env));
-    }
-#endif
-
-#ifdef HAS_GUROBI
-    if(env->results->usedMIPSolver == ES_MIPSolver::Gurobi)
-    {
-        MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverGurobi>(env));
-    }
-#endif
-
-#ifdef HAS_CBC
-    if(env->results->usedMIPSolver == ES_MIPSolver::Cbc)
-    {
-        MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverCbc>(env));
-    }
-#endif
-
-#ifdef HAS_HIGHS
-    if(env->results->usedMIPSolver == ES_MIPSolver::Highs)
-    {
-        MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverHighs>(env));
-    }
-#endif
-
-#ifdef HAS_SCIP
-    if(env->results->usedMIPSolver == ES_MIPSolver::SCIP)
-    {
-        MIPSolver = MIPSolverPtr(std::make_shared<MIPSolverSCIP>(env));
-    }
-#endif
+    auto MIPSolver = createMIPSolver(env, env->results->usedMIPSolver);
 
     assert(MIPSolver != nullptr);
 
