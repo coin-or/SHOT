@@ -392,6 +392,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   error before. When the MIP solver does not support a problem, the error
   names the MIP solvers that do; the problem is checked after it is
   reformulated, i.e., also after presolve ([#497]).
+- `Primal.FeasibilityPump.Use` turns on a nonlinear feasibility pump that looks
+  for a first primal solution of a discrete problem when the fixed-integer NLP
+  problems give none. It alternates between an NLP problem with integrality
+  relaxed and a MIP problem that each minimize the distance to the solution of
+  the other, and solves the fixed-integer NLP problem for each integer
+  assignment. It needs Ipopt and is off by default ([#498]).
 
 ### Changed
 
@@ -1345,6 +1351,7 @@ Changes since SHOT 1.1.
 [#495]: https://github.com/coin-or/SHOT/pull/495
 [#496]: https://github.com/coin-or/SHOT/pull/496
 [#497]: https://github.com/coin-or/SHOT/pull/497
+[#498]: https://github.com/coin-or/SHOT/pull/498
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
