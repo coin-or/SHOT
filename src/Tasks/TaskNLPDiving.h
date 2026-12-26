@@ -25,10 +25,10 @@ namespace SHOT
 class INLPSolver;
 class IntegerAssignmentSolver;
 
-// NLP diving for the first primal solution when the fixed-integer NLP problems give none. It solves the NLP problem with
-// integrality relaxed, bounds some of the discrete variables with fractional values toward an integer, and repeats this
-// from the last solution until all discrete variables have integer values. The fixed-integer NLP problem is then solved
-// for this assignment. Unlike the feasibility pump, it keeps the objective function and needs no MIP problem.
+// NLP diving for the first primal solution when the fixed-integer NLP problems give none. It solves the NLP problem
+// with integrality relaxed, bounds some of the discrete variables with fractional values toward an integer, and repeats
+// this from the last solution until all discrete variables have integer values. The fixed-integer NLP problem is then
+// solved for this assignment. Unlike the feasibility pump, it keeps the objective function and needs no MIP problem.
 class TaskNLPDiving : public TaskBase
 {
 public:

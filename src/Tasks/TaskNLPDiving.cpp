@@ -302,8 +302,8 @@ void TaskNLPDiving::run()
         if(!nextPoint)
         {
             // More bounds do not make an NLP problem that takes too long easier in the time left
-            endReason = (NLPStatus == E_NLPSolutionStatus::TimeLimit) ? "NLP problem at its time limit"
-                                                                       : getLimitReached();
+            endReason
+                = (NLPStatus == E_NLPSolutionStatus::TimeLimit) ? "NLP problem at its time limit" : getLimitReached();
 
             if(!endReason.empty())
                 break;
