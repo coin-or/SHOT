@@ -402,7 +402,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   discrete problem when the fixed-integer NLP problems give none. It solves the
   NLP problem with integrality relaxed, bounds some of the fractional discrete
   variables toward integers, and repeats this until the solution is integral.
-  It needs Ipopt and is off by default.
+  It needs Ipopt and is off by default ([#499]).
 
 ### Changed
 
@@ -1357,6 +1357,7 @@ Changes since SHOT 1.1.
 [#496]: https://github.com/coin-or/SHOT/pull/496
 [#497]: https://github.com/coin-or/SHOT/pull/497
 [#498]: https://github.com/coin-or/SHOT/pull/498
+[#499]: https://github.com/coin-or/SHOT/pull/499
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
