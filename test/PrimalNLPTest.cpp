@@ -432,6 +432,69 @@ bool feasibilityPumpTest()
             "the first primal solution does not come from the feasibility pump")
         && expect(std::abs(solver->getPrimalBound() - (-1.0 - std::log(1.5))) < 1e-4, "wrong optimal value");
 }
+
+// Two discrete variables that share a nonlinear equality constraint with a continuous variable:
+// exp(x) + y1 + y2 = rightHandSide. The relaxed NLP problem has fractional values. The objective rewards all variables,
+// so the first MIP solution has both at their upper bounds, for which the fixed-integer NLP problem is infeasible. The
+// direction of the MIP solution makes a batch of NLP diving infeasible, so the first primal solution also needs a
+// reversal.
+bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide, double optimalSum)
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting("Primal.NLPDiving.Use", true);
+    solver->updateSetting("Primal.NLPDiving.FixedNLPAttempts", 1);
+    // A second solution in the pool could give another starting point
+    solver->updateSetting("Dual.MIP.SolutionPool.Capacity", 1);
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+    solver->updateSetting("Dual.Relaxation.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.Probing.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", false);
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto y1 = std::make_shared<Variable>("y1", type, 0.0, upperBound);
+    auto y2 = std::make_shared<Variable>("y2", type, 0.0, upperBound);
+    problem->add({ x, y1, y2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y2));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<NonlinearConstraint>("constraint", rightHandSide, rightHandSide);
+    constraint->add(std::make_shared<LinearTerm>(1.0, y1));
+    constraint->add(std::make_shared<LinearTerm>(1.0, y2));
+    constraint->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    if(!solver->solveProblem())
+        return expect(false, "the problem was not solved");
+
+    auto& statistics = env->solutionStatistics;
+    auto& events = env->results->boundHistory.getEvents();
+    auto firstPrimal = std::find_if(
+        events.begin(), events.end(), [](const BoundHistoryEvent& event) { return event.primalSource.has_value(); });
+
+    double optimalValue = -optimalSum - std::log(rightHandSide - optimalSum);
+
+    return expect(statistics.numberOfNLPDivingCalls >= 1, "NLP diving was not called")
+        && expect(statistics.numberOfNLPDivingSuccessfulCalls >= 1, "NLP diving found no solution")
+        && expect(statistics.numberOfNLPDivingReversals >= 1, "NLP diving reversed no batch")
+        && expect(firstPrimal != events.end() && firstPrimal->primalSource == E_PrimalSolutionSource::NLPDiving,
+            "the first primal solution does not come from NLP diving")
+        && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-4, "wrong optimal value");
+}
 #endif
 } // namespace
 
@@ -464,6 +527,12 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 6:
         passed = feasibilityPumpTest();
+        break;
+    case 7:
+        passed = NLPDivingTest(E_VariableType::Binary, 1.0, 2.5, 1.0);
+        break;
+    case 8:
+        passed = NLPDivingTest(E_VariableType::Integer, 3.0, 4.5, 3.0);
         break;
 #endif
     }

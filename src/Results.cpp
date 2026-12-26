@@ -872,6 +872,11 @@ std::string Results::getResultsOSrL()
             otherNode->SetAttribute("description",
                 "The number of primal solutions found by solving integer-fixed NLP problems from the feasibility pump");
             break;
+        case E_PrimalSolutionSource::NLPDiving:
+            otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundNLPDiving");
+            otherNode->SetAttribute("description",
+                "The number of primal solutions found by solving integer-fixed NLP problems from NLP diving");
+            break;
         default:
             otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundOther");
             otherNode->SetAttribute("description", "The number of primal solutions found with unknown method");

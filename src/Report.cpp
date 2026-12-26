@@ -1683,6 +1683,9 @@ void Report::outputSolutionReport()
             case E_PrimalSolutionSource::FeasibilityPump:
                 sourceDesc = "feasibility pump";
                 break;
+            case E_PrimalSolutionSource::NLPDiving:
+                sourceDesc = "NLP diving";
+                break;
             default:
                 sourceDesc = "other";
                 break;

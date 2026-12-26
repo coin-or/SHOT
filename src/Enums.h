@@ -175,7 +175,8 @@ enum class E_PrimalNLPSource
     FirstSolutionNewDualBound,
     Enumeration,
     StartingPoint, // Given by the modeling system or the user, e.g., the levels of the variables in GAMS
-    FeasibilityPump // An integer assignment from the auxiliary MIP problem of the feasibility pump
+    FeasibilityPump, // An integer assignment from the auxiliary MIP problem of the feasibility pump
+    NLPDiving // The integer assignment at the end of a dive with NLP problems
 };
 
 enum class E_PrimalSolutionSource
@@ -195,7 +196,9 @@ enum class E_PrimalSolutionSource
     // change of the primal bound in the bound history, while the solution keeps its own source
     AccurateIncumbent,
     // A fixed-integer NLP problem solved for an integer assignment of the feasibility pump
-    FeasibilityPump
+    FeasibilityPump,
+    // A fixed-integer NLP problem solved for the integer assignment of NLP diving
+    NLPDiving
 };
 
 // What the primal solver did with a solution candidate: the first ones reject it, the others accept it

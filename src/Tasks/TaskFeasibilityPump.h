@@ -24,9 +24,9 @@ namespace SHOT
 {
 
 class INLPSolver;
+class IntegerAssignmentSolver;
 class LinearTerm;
 class QuadraticObjectiveFunction;
-class TaskSelectPrimalCandidatesFromNLP;
 
 // A nonlinear feasibility pump for the first primal solution when the fixed-integer NLP problems give none. From an
 // integer assignment, it alternates between an NLP problem with integrality relaxed, which minimizes the squared
@@ -51,9 +51,6 @@ private:
     // Creates the MIP problem with the cuts that are valid when the pump is called
     bool createMIPProblem();
 
-    // The dual solution of the current iteration with the smallest constraint deviation
-    std::optional<VectorDouble> selectStartingPoint();
-
     // Returns the NLP solution, and sets NLPStatus
     std::optional<VectorDouble> solveNLPProblem(
         const VectorDouble& assignment, const VectorDouble& startingPoint, double timeLimit);
@@ -62,16 +59,6 @@ private:
 
     // Adds a cut to the MIP problem that excludes the assignment
     bool excludeAssignment(const VectorDouble& assignment);
-
-    // Solves the fixed-integer NLP problems for the assignment from the continuous values of the point, and returns
-    // whether there is a primal solution afterwards
-    bool solveFixedNLPProblems(const VectorDouble& assignment, const VectorDouble& point, double timeLimit);
-
-    // The rounded values of the discrete variables
-    VectorDouble getAssignment(const VectorDouble& point);
-
-    // The largest distance of a discrete variable to the closest integer
-    double getFractionality(const VectorDouble& point);
 
     // The squared distance of the discrete variables in the point to the assignment
     double getSquaredDistance(const VectorDouble& point, const VectorDouble& assignment);
@@ -105,6 +92,7 @@ private:
     // With a fixed seed, so that a run gives the same perturbations every time
     std::mt19937 randomGenerator;
 
-    std::vector<std::shared_ptr<TaskSelectPrimalCandidatesFromNLP>> fixedNLPTasks;
+    // For the starting point and the fixed-integer NLP problems
+    std::shared_ptr<IntegerAssignmentSolver> assignmentSolver;
 };
 } // namespace SHOT

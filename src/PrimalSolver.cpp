@@ -224,6 +224,9 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCand
     case E_PrimalSolutionSource::FeasibilityPump:
         sourceDesc = "feasibility pump";
         break;
+    case E_PrimalSolutionSource::NLPDiving:
+        sourceDesc = "NLP diving";
+        break;
     default:
         sourceDesc = "other";
         break;
@@ -587,6 +590,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCand
     // the iteration is marked repaired, so these points must always be checked, regardless of the repair flag.
     bool acceptableType = (primalSol.sourceType == E_PrimalSolutionSource::NLPFixedIntegers
         || primalSol.sourceType == E_PrimalSolutionSource::FeasibilityPump
+        || primalSol.sourceType == E_PrimalSolutionSource::NLPDiving
         || primalSol.sourceType == E_PrimalSolutionSource::LPFixedIntegers);
 
     if(!primalSol.integerRoundingPerformed && !primalSol.boundProjectionPerformed && acceptableType
