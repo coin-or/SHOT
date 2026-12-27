@@ -206,6 +206,7 @@ if(HAS_GUROBI)
         21
         22
         23
+        24
     )
     set(cpptests ${cpptests} Gurobi)
 endif()

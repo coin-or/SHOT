@@ -439,6 +439,46 @@ bool GurobiPrimalValidationAfterUnboundedLPTest(const std::string& filename)
     return passed;
 }
 
+// The previous MIP solution is given as a partial start, which must not remove the solution of the solve it is used
+// in
+bool GurobiSolutionAfterPartialStartTest(const std::string& filename)
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+    solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Gurobi));
+    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
+    solver->updateSetting("Dual.MIP.UseDualSolutionStart", true);
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+
+    if(!solver->setProblem(filename) || !solver->solveProblem())
+        return (false);
+
+    int numberOfMIPSolutions = 0;
+
+    for(auto& I : env->results->iterations)
+    {
+        if(!I->isMIP() || I->solutionStatus != E_ProblemSolutionStatus::Optimal)
+            continue;
+
+        if(I->solutionPoints.empty())
+        {
+            std::cout << "The solution in iteration " << I->iterationNumber << " has been lost\n";
+            return (false);
+        }
+
+        numberOfMIPSolutions++;
+    }
+
+    if(numberOfMIPSolutions < 2)
+    {
+        std::cout << "No partial start has been used\n";
+        return (false);
+    }
+
+    return (true);
+}
+
 bool GurobiQuadraticObjectiveWithoutRecommendedSettingsTest()
 {
     bool passed = true;
@@ -581,6 +621,11 @@ int GurobiTest(int argc, char* argv[])
         std::cout << "Starting test for an infeasible LP with an unbounded ray" << std::endl;
         passed = unboundedRayWithoutFeasiblePoint(ES_MIPSolver::Gurobi);
         std::cout << "Finished test for an infeasible LP with an unbounded ray." << std::endl;
+        break;
+    case 24:
+        std::cout << "Starting test for solutions after a partial MIP start" << std::endl;
+        passed = GurobiSolutionAfterPartialStartTest("data/synthes1.osil");
+        std::cout << "Finished test for solutions after a partial MIP start." << std::endl;
         break;
     default:
         passed = false;

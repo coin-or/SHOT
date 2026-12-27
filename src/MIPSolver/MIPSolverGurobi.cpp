@@ -961,11 +961,20 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
     {
         restoreTemporaryVariableBounds();
 
+        // An old partial start, which is start number 1, is not removed until now, since updating the model discards
+        // the solution of the previous solve
+        if(!partialMIPStartAdded && gurobiModel->get(GRB_IntAttr_NumStart) > 1)
+        {
+            gurobiModel->set(GRB_IntAttr_NumStart, 1);
+            modelUpdated = true;
+        }
+
         if(modelUpdated)
         {
             gurobiModel->update();
             modelUpdated = false;
         }
+
         if(gurobiCallback)
             gurobiCallback->isForMainDualMIPSolver = isMainDualMIPSolver();
 
@@ -1063,21 +1072,7 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
         }
     }
 
-    // Removes the partial start, which is start number 1
-    if(partialMIPStartAdded)
-    {
-        try
-        {
-            gurobiModel->set(GRB_IntAttr_NumStart, 1);
-            gurobiModel->update();
-        }
-        catch(GRBException& e)
-        {
-            env->output->outputError("        Error when removing partial MIP starting point", e.getMessage());
-        }
-
-        partialMIPStartAdded = false;
-    }
+    partialMIPStartAdded = false;
 
     return (MIPSolutionStatus);
 }

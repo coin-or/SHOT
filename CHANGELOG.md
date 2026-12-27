@@ -535,6 +535,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With Gurobi in the multi-tree strategy, the solution of a dual problem that
+  was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
+  lost, so that it is used for cuts and primal solutions ([#503]).
 - With `Dual.ReductionCut.Use=false`, SHOT no longer stops with an error after
   an infeasible dual problem of a nonconvex problem has been repaired in the
   multi-tree strategy ([#502]).
@@ -1374,7 +1377,8 @@ Changes since SHOT 1.1.
 [#498]: https://github.com/coin-or/SHOT/pull/498
 [#499]: https://github.com/coin-or/SHOT/pull/499
 [#501]: https://github.com/coin-or/SHOT/pull/501
-[#502]: https://github.com/coin-or/SHOT/pull/502
+[#502]: https://github.com/coin-or/SHOT/pull/502  
+[#503]: https://github.com/coin-or/SHOT/pull/503
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
