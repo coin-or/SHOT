@@ -2653,9 +2653,13 @@ LinearTerms TaskReformulateProblem::partitionSignomialTerms(const SignomialTerms
         // the stored bound vectors
         reformulatedProblem->add(auxVariable);
 
-        if(signomialTerm->coefficient < 0.0 && auxVariable->upperBound > 0.0)
+        // The sign of the term is only known from its coefficient if no variable can be negative, e.g., not for x^3
+        bool hasNonnegativeVariables = std::all_of(signomialTerm->elements.begin(), signomialTerm->elements.end(),
+            [](const SignomialElementPtr& E) { return (E->variable->lowerBound >= 0.0); });
+
+        if(hasNonnegativeVariables && signomialTerm->coefficient < 0.0 && auxVariable->upperBound > 0.0)
             reformulatedProblem->setVariableUpperBound(auxVariable->getIndex(), 0.0);
-        else if(signomialTerm->coefficient > 0.0 && auxVariable->lowerBound < 0.0)
+        else if(hasNonnegativeVariables && signomialTerm->coefficient > 0.0 && auxVariable->lowerBound < 0.0)
             reformulatedProblem->setVariableLowerBound(auxVariable->getIndex(), 0.0);
 
         auto numericConstraints = reformulateConstraint(auxConstraint);

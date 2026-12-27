@@ -281,6 +281,7 @@ set(MIPSolver_parts
     12
     13
     14
+    15
 )
 set(cpptests ${cpptests} MIPSolver)
 set(DualBound_parts
@@ -355,6 +356,7 @@ set(Presolve_parts
     19
     20
     21
+    22
 )
 set(cpptests ${cpptests} Presolve)
 
@@ -440,6 +442,7 @@ set(Solver_parts
     89
     90
     91
+    93
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
@@ -792,6 +795,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     MIPSolver_12
     MIPSolver_13
     MIPSolver_14
+    MIPSolver_15
     DualBound_15
     GAMS_2
     GAMS_6
@@ -922,6 +926,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_90
     Solver_91
     Solver_92
+    Solver_93
 )
 
 # Combinations that are not run: integer cuts are added for the fixed-integer NLP problems of ex1252a that the NLP

@@ -4035,6 +4035,65 @@ bool presolveInfeasibilityCauseTest()
     return (passed);
 }
 
+// (x + y)^2.5 + (y + z)^1.5 <= 1e9 with variables in [0, 300] is never violated, so all variables are fixed to zero.
+// The expressions are then the powers of a base that is exactly zero, whose bounds are the value zero
+bool presolvePowersOfZeroTest()
+{
+    for(double power : { 0.5, 1.5, 2.5, 2.0, 3.0 })
+    {
+        auto bounds = calculateIntervalPower(Interval(0.0), power);
+
+        if(bounds.l() != 0.0 || bounds.u() != 0.0)
+        {
+            std::cout << "  The bounds of 0^" << power << " are [" << bounds.l() << ", " << bounds.u() << "].\n";
+            return (false);
+        }
+    }
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 300.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 300.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 300.0);
+    problem->add(Variables { x, y, z });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    problem->add(objective);
+
+    auto createPower = [](const VariablePtr& first, const VariablePtr& second, double power) -> NonlinearExpressionPtr
+    {
+        return (std::make_shared<ExpressionPower>(
+            std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionVariable>(first), std::make_shared<ExpressionVariable>(second)),
+            std::make_shared<ExpressionConstant>(power)));
+    };
+
+    auto constraint = std::make_shared<NonlinearConstraint>("c1", SHOT_DBL_MIN, 1e9);
+    constraint->add(std::make_shared<ExpressionSum>(createPower(x, y, 2.5), createPower(y, z, 1.5)));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem) || !solver->solveProblem())
+    {
+        std::cout << "  The problem could not be solved.\n";
+        return (false);
+    }
+
+    if(!solver->hasPrimalSolution() || std::abs(solver->getPrimalSolution().objValue) > 1e-6)
+    {
+        std::cout << "  The optimal solution zero is not found.\n";
+        return (false);
+    }
+
+    return (true);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -4129,6 +4188,10 @@ int PresolveTest(int argc, char* argv[])
     case 21:
         std::cout << "Starting test of the cause of an infeasible problem in the presolve report:\n";
         passed = presolveInfeasibilityCauseTest();
+        break;
+    case 22:
+        std::cout << "Starting test of powers of expressions that presolve fixes to zero:\n";
+        passed = presolvePowersOfZeroTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
