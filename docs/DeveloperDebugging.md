@@ -284,8 +284,9 @@ in this codebase — add to this list as you find more.
   them does not depend on the processor of the runner.
 - Limit an NLP problem in a test by `Primal.FixedInteger.IterationLimit`
   rather than by time: Ipopt gets the time left as `max_wall_time` and the
-  per-problem limit as `max_cpu_time`, so the status it stops with depends on
-  the load of the runner.
+  per-problem limit as `max_cpu_time` (before Ipopt 3.14, e.g., in Ubuntu
+  24.04, the smallest one of them as `max_cpu_time`), so the status it stops
+  with depends on the load of the runner.
 
 ### CppAD / numerical domain errors
 

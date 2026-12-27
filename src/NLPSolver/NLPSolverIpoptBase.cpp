@@ -911,13 +911,24 @@ E_NLPSolutionStatus NLPSolverIpoptBase::solveProblemInstance()
     // own: a single NLP problem could then take longer than the whole solution time allowed, e.g. when its linear
     // solver runs into difficulties. The limit is kept positive, since a nonpositive one is rejected.
     double timeLeft = env->settings->getSetting<double>("Termination.TimeLimit") - env->timing->getElapsedTime("Total");
+    double solveTimeLimit = std::max(std::min(timeLeft, timeLimit), 0.00001);
+
+    // Ipopt has a limit on the wall-clock time from version 3.14. Before that, the one on the CPU time is used, which
+    // is then the smallest one of the limits for the solve and for each problem
+#if IPOPT_VERSION_MAJOR > 3 || (IPOPT_VERSION_MAJOR == 3 && IPOPT_VERSION_MINOR >= 14)
+    std::string timeLimitOption = "max_wall_time";
+#else
+    std::string timeLimitOption = "max_cpu_time";
+    solveTimeLimit = std::min(solveTimeLimit, CPUTimeLimit);
+#endif
+
     // It cannot be set if an options file sets it and Ipopt is older than 3.13, see applyOptionsFile()
-    if(!ipoptApplication->Options()->SetNumericValue("max_wall_time", std::max(std::min(timeLeft, timeLimit), 0.00001))
-        && !maxWallTimeWarningShown)
+    if(!ipoptApplication->Options()->SetNumericValue(timeLimitOption, solveTimeLimit) && !timeLimitWarningShown)
     {
-        env->output->outputWarning(" Ipopt does not accept the time limit, since max_wall_time is set in the Ipopt "
-                                   "options file. The time limit of SHOT is then not applied to Ipopt.");
-        maxWallTimeWarningShown = true;
+        env->output->outputWarning(fmt::format(" Ipopt does not accept the time limit, since {} is set in the Ipopt "
+                                               "options file. The time limit of SHOT is then not applied to Ipopt.",
+            timeLimitOption));
+        timeLimitWarningShown = true;
     }
 
     try

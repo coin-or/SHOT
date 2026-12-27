@@ -823,6 +823,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   problem no longer has the wrong sign in HiGHS's LP solver. HiGHS 1.16.1
   changes the sign of the bound itself, so SHOT's own change cut off the
   optimum, and gave a wrong dual bound and solution ([#356]).
+- SHOT's time limits also apply to the NLP problems with Ipopt before 3.14,
+  e.g., the package in Ubuntu 24.04. Such an Ipopt has no limit on the
+  wall-clock time, so only `Primal.FixedInteger.TimeLimit` applied, and SHOT
+  warned about a setting in the Ipopt options file. The limit is now on the CPU
+  time with these versions ([#501]).
 
 ## 2.0.0 — 2026-11-11
 
@@ -1368,6 +1373,7 @@ Changes since SHOT 1.1.
 [#497]: https://github.com/coin-or/SHOT/pull/497
 [#498]: https://github.com/coin-or/SHOT/pull/498
 [#499]: https://github.com/coin-or/SHOT/pull/499
+[#501]: https://github.com/coin-or/SHOT/pull/501
 [#503]: https://github.com/coin-or/SHOT/pull/503
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
