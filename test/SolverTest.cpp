@@ -10211,6 +10211,59 @@ bool TestPowersOfNegativeProducts()
     return (true);
 }
 
+// The absolute values of functions that only differ in the exponent of a signed power must not share an auxiliary
+// variable
+bool TestAbsoluteValuesOfSignedPowers()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 3.0);
+    problem->add({ x, y });
+
+    // |signpower(x, 3) - 2| + |signpower(x, 2) - 2| + y
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    NonlinearExpressions terms;
+
+    for(double exponent : { 3.0, 2.0 })
+    {
+        terms.push_back(std::make_shared<ExpressionAbs>(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionSignPower>(std::make_shared<ExpressionVariable>(x), exponent),
+            std::make_shared<ExpressionConstant>(-2.0))));
+    }
+
+    objective->add(std::make_shared<ExpressionSum>(terms));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<LinearConstraint>("sum", 1.0, SHOT_DBL_MAX);
+    constraint->add(std::make_shared<LinearTerm>(1.0, x));
+    constraint->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(constraint);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    auto numberOfAbsoluteValues
+        = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::AbsoluteValue).size();
+
+    if(numberOfAbsoluteValues != 2)
+    {
+        std::cout << "There are " << numberOfAbsoluteValues << " auxiliary variables for two absolute values\n";
+        return (false);
+    }
+
+    return (CheckAuxiliaryVariableValues(
+        problem, env->reformulatedProblem, { { 1.3, 0.0 }, { -0.5, 2.0 }, { 3.0, -1.0 } }));
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10695,6 +10748,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for powers of products with a negative constant" << std::endl;
         passed = TestPowersOfNegativeProducts();
         std::cout << "Finished test for powers of products with a negative constant." << std::endl;
+        break;
+    case 96:
+        std::cout << "Starting test for absolute values of signed powers" << std::endl;
+        passed = TestAbsoluteValuesOfSignedPowers();
+        std::cout << "Finished test for absolute values of signed powers." << std::endl;
         break;
     default:
         passed = false;

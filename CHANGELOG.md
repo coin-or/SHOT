@@ -546,6 +546,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The absolute values of two functions that only differ in the exponent of a
+  signed power, e.g., `|signpower(x,3) - 2|` and `|signpower(x,2) - 2|`, no
+  longer share an auxiliary variable in the reformulated problem, so that SHOT
+  finds better solutions of such problems ([#514]).
 - A noninteger power of a product with a negative constant, e.g.,
   `(-2*x)^1.5` with `x <= 0`, is no longer split into a power of the constant,
   which is not a number, and a power of the variable. The same applies to a
@@ -1434,6 +1438,7 @@ Changes since SHOT 1.1.
 [#511]: https://github.com/coin-or/SHOT/pull/511
 [#512]: https://github.com/coin-or/SHOT/pull/512
 [#513]: https://github.com/coin-or/SHOT/pull/513
+[#514]: https://github.com/coin-or/SHOT/pull/514
 [#516]: https://github.com/coin-or/SHOT/pull/516
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

@@ -37,13 +37,20 @@ static std::string getStructuralKey(const NonlinearExpression* expression)
 {
     std::string key = std::to_string(static_cast<int>(expression->getType()));
 
-    if(expression->getType() == E_NonlinearExpressionTypes::Constant)
+    // The hexadecimal format is exact, unlike the default output format with six significant digits
+    auto getExactValue = [](double value)
     {
-        // The hexadecimal format is exact, unlike the default output format with six significant digits
-        char constant[32];
-        std::snprintf(constant, sizeof(constant), "%a", static_cast<const ExpressionConstant*>(expression)->constant);
-        return (key + ":" + constant);
-    }
+        char text[32];
+        std::snprintf(text, sizeof(text), "%a", value);
+        return (std::string(text));
+    };
+
+    if(expression->getType() == E_NonlinearExpressionTypes::Constant)
+        return (key + ":" + getExactValue(static_cast<const ExpressionConstant*>(expression)->constant));
+
+    // The exponent is not a child of the expression
+    if(expression->getType() == E_NonlinearExpressionTypes::SignPower)
+        key += ":" + getExactValue(static_cast<const ExpressionSignPower*>(expression)->exponent);
 
     if(expression->getType() == E_NonlinearExpressionTypes::Variable)
         return (key + ":" + std::to_string(static_cast<const ExpressionVariable*>(expression)->variable->getIndex()));
