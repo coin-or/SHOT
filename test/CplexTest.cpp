@@ -624,6 +624,80 @@ bool CplexRelaxationConversionTest()
     return true;
 }
 
+// Cplex can prune all nodes of a MIP problem with the objective value of its MIP start, and then has an infinite bound.
+// The solution is optimal, so its objective value is the dual bound, and the gap is closed.
+bool CplexPrunedNodesDualBoundTest()
+{
+    for(bool isMinimize : { true, false })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(ES_MIPSolver::Cplex));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.2, 2.5);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.5, 3.5);
+        auto i = std::make_shared<Variable>("i", E_VariableType::Integer, -1.0, 2.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.2, 3.1);
+        problem->add({ x, y, i, z });
+
+        // The nonconvex objective function is solved by Cplex, and the constraints with several iterations
+        double sign = isMinimize ? 1.0 : -1.0;
+        auto objective = std::make_shared<QuadraticObjectiveFunction>(
+            isMinimize ? E_ObjectiveFunctionDirection::Minimize : E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<LinearTerm>(-0.042 * sign, x));
+        objective->add(std::make_shared<LinearTerm>(-0.076 * sign, i));
+        objective->add(std::make_shared<LinearTerm>(-0.093 * sign, z));
+        objective->add(std::make_shared<QuadraticTerm>(-0.027 * sign, i, x));
+        objective->add(std::make_shared<QuadraticTerm>(-0.093 * sign, i, y));
+        objective->add(std::make_shared<QuadraticTerm>(-0.104 * sign, i, z));
+        problem->add(objective);
+
+        auto createExponential = [](double coefficient, const VariablePtr& variable)
+        {
+            return (std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionConstant>(coefficient), std::make_shared<ExpressionVariable>(variable))));
+        };
+
+        auto first = std::make_shared<NonlinearConstraint>("first", SHOT_DBL_MIN, 8.23);
+        first->add(std::make_shared<ExpressionSum>(createExponential(0.51, y), createExponential(0.63, z)));
+        first->add(std::make_shared<QuadraticTerm>(0.96, i, i));
+        first->add(std::make_shared<QuadraticTerm>(0.84, z, z));
+        problem->add(first);
+
+        auto second = std::make_shared<NonlinearConstraint>("second", SHOT_DBL_MIN, 6.79);
+        second->add(std::make_shared<ExpressionSum>(createExponential(0.37, y), createExponential(0.54, i)));
+        second->add(std::make_shared<QuadraticTerm>(0.81, x, x));
+        second->add(std::make_shared<QuadraticTerm>(0.68, z, z));
+        problem->add(second);
+
+        problem->finalize();
+
+        if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "Could not solve the problem\n";
+            return (false);
+        }
+
+        double optimum = -0.821140 * sign;
+
+        std::cout << "Dual bound: " << solver->getGlobalDualBound() << ", primal bound: " << solver->getPrimalBound()
+                  << ", optimal objective value: " << optimum << '\n';
+
+        if(std::abs(solver->getPrimalBound() - optimum) > 1e-3
+            || std::abs(solver->getGlobalDualBound() - optimum) > 2e-3)
+        {
+            std::cout << "The bounds are not equal to the optimal objective value\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // Solves the problem with Cplex and the settings given by the function, and checks that the solution does not end with
 // an error, that there is a primal solution and that the primal bound is the optimum
 bool CplexSettingsTest(std::string filename, double correctObjectiveValue, std::function<void(Solver&)> setSettings)
@@ -861,6 +935,10 @@ int CplexTest(int argc, char* argv[])
     case 32:
         std::cout << "Testing Cplex on an infeasible LP with an unbounded ray.\n";
         passed = unboundedRayWithoutFeasiblePoint(ES_MIPSolver::Cplex);
+        break;
+    case 33:
+        std::cout << "Testing the Cplex dual bound when all nodes have been pruned.\n";
+        passed = CplexPrunedNodesDualBoundTest();
         break;
     default:
         passed = false;
