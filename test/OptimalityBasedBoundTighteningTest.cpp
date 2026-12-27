@@ -1922,6 +1922,54 @@ bool oddPowerRelaxationTest()
     return (passed);
 }
 
+// The error function of SHOT is the normal distribution function. The bounds from errorf(x) + errorf(y) >= 1.3 with x
+// and y in [-1, 1] must contain all feasible values, i.e., x >= -0.1038 where y = 1.
+bool errorFunctionTest()
+{
+    bool passed = true;
+
+    for(auto& [name, mipSolver] : getMIPSolvers())
+    {
+        auto solver = createSolver(mipSolver, true);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+        auto problem = std::make_shared<Problem>(solver->getEnvironment());
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 1.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 1.0);
+        problem->add(Variables { x, y });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        objective->add(std::make_shared<LinearTerm>(1.5, y));
+        problem->add(objective);
+
+        problem->add(std::make_shared<NonlinearConstraint>("sum",
+            std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionErrorFunction>(std::make_shared<ExpressionVariable>(x)),
+                std::make_shared<ExpressionErrorFunction>(std::make_shared<ExpressionVariable>(y))),
+            1.3, SHOT_DBL_MAX));
+        problem->finalize();
+
+        if(!solver->setProblem(problem))
+        {
+            std::cout << name << ": the problem could not be set.\n";
+            passed = false;
+            continue;
+        }
+
+        for(auto& V : { problem->getVariable(0), problem->getVariable(1) })
+        {
+            std::cout << name << ": " << V->name << " in [" << V->lowerBound << ", " << V->upperBound << "]\n";
+
+            // The smallest value is -0.10382
+            if(V->lowerBound > -0.1038 || V->lowerBound < -0.9 || V->upperBound != 1.0)
+                passed = false;
+        }
+    }
+
+    return (passed);
+}
+
 int OptimalityBasedBoundTighteningTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -1995,6 +2043,9 @@ int OptimalityBasedBoundTighteningTest(int argc, char* argv[])
         break;
     case 20:
         passed = parallelFilteringTest();
+        break;
+    case 21:
+        passed = errorFunctionTest();
         break;
     }
 
