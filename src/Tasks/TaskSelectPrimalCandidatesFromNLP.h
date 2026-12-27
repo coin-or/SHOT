@@ -13,6 +13,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ namespace SHOT
 {
 class INLPSolver;
 class FeasibilityRestarts;
+class FeasibilitySubproblem;
 
 class TaskSelectPrimalCandidatesFromNLP : public TaskBase
 {
@@ -77,6 +79,16 @@ private:
 
     // The given starting points, e.g., of the modeling system, which are also seeds for the restarts
     std::vector<VectorDouble> givenStartingPoints;
+
+    // The feasibility subproblem (Primal.FixedInteger.FeasibilitySubproblem) of an infeasible fixed-integer NLP
+    // problem of the candidate point, which has the size of the reformulated problem: adds the cutting planes of the
+    // violated convex constraints in its solution, and returns the solution, in the variables of the NLP problem, if
+    // it fulfills the nonlinear constraints
+    std::optional<VectorDouble> solveFeasibilitySubproblem(const VectorDouble& point, double timeLimit);
+
+    // Created at the first infeasible fixed-integer NLP problem; nullptr if it cannot be used
+    std::shared_ptr<FeasibilitySubproblem> feasibilitySubproblem;
+    bool isFeasibilitySubproblemCreated = false;
 
     // The time (s) of the fixed-integer NLP problems other than the restarts, against which the time of the restarts
     // is limited by Primal.FixedInteger.Restarts.MaxTimeShare

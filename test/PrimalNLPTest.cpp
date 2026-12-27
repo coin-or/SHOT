@@ -9,6 +9,7 @@
 */
 
 #include "../src/Solver.h"
+#include "../src/DualSolver.h"
 #include "../src/Iteration.h"
 #include "../src/PrimalSolver.h"
 #include "../src/Results.h"
@@ -675,6 +676,82 @@ bool feasibilityRestartsTest()
 // has no integer value. The primal strategy, i.e., Primal.FeasibilityPump or Primal.NLPDiving, is therefore called
 // until its limit unless it turns itself off, which it should only do if an NLP problem reaches its time limit before
 // any has been solved. An NLP problem reaches its time limit immediately from the call isLimitReachedFrom.
+// A convex problem, min -x - b1 - b2 s.t. exp(x) + 2 b1 + 2 b2 <= 4, whose first MIP solution has both binary variables
+// at one, for which the fixed-integer NLP problem is infeasible. The feasibility subproblem has its solution in x = 0
+// with the slack one, and the cutting plane there, 1 + x + 2 b1 + 2 b2 <= 4, excludes the assignment.
+bool feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm norm)
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting("Primal.FixedInteger.FeasibilitySubproblem.Use", true);
+    solver->updateSetting("Primal.FixedInteger.FeasibilitySubproblem.Norm", static_cast<int>(norm));
+    // In the single-tree strategy, the first MIP solution comes after the cuts of the interior point
+    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+    solver->updateSetting("Dual.Relaxation.Use", false);
+    solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+    solver->updateSetting("Presolve.Probing.Use", false);
+    solver->updateSetting("Presolve.InitialPOA.Use", false);
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Binary, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, b1, b2 });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, b1));
+    objective->add(std::make_shared<LinearTerm>(-1.0, b2));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<NonlinearConstraint>("constraint", SHOT_DBL_MIN, 4.0);
+    constraint->add(std::make_shared<LinearTerm>(2.0, b1));
+    constraint->add(std::make_shared<LinearTerm>(2.0, b2));
+    constraint->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    if(!solver->solveProblem())
+        return expect(false, "the problem was not solved");
+
+    auto& statistics = env->solutionStatistics;
+    auto& hyperplanes = env->dualSolver->generatedHyperplanes;
+
+    // The cutting plane of the subproblem, evaluated in the excluded assignment with x at its lower bound
+    bool isAssignmentExcluded = std::any_of(hyperplanes.begin(), hyperplanes.end(),
+        [&](const GeneratedHyperplanePtr& HP)
+        {
+            if(HP->sourceHyperplane->source != E_HyperplaneSource::FeasibilitySubproblem)
+                return (false);
+
+            auto hyperplane = std::dynamic_pointer_cast<ConstraintHyperplane>(HP->sourceHyperplane);
+            auto& point = hyperplane->generatedPoint;
+            auto gradient = hyperplane->sourceConstraint->calculateGradient(point, true);
+            double value
+                = hyperplane->sourceConstraint->calculateFunctionValue(point) - hyperplane->sourceConstraint->valueRHS;
+            VectorDouble assignment = { 0.0, 1.0, 1.0 };
+
+            for(auto& G : gradient)
+                value += G.second * (assignment[G.first->getIndex()] - point[G.first->getIndex()]);
+
+            return (value > 0.5);
+        });
+
+    return expect(statistics.numberOfFeasibilitySubproblems >= 1, "the feasibility subproblem was not solved")
+        && expect(statistics.numberOfFeasibilitySubproblemSolutions >= 1, "the feasibility subproblem has no solution")
+        && expect(statistics.numberOfFeasibilitySubproblemCuts >= 1, "the feasibility subproblem added no cuts")
+        && expect(isAssignmentExcluded, "no cut of the feasibility subproblem excludes the infeasible assignment")
+        && expect(std::abs(solver->getPrimalBound() - (-1.0 - std::log(2.0))) < 1e-4, "wrong optimal value");
+}
+
 bool turnOffTest(const std::string& strategy, int isLimitReachedFrom, int expectedCalls)
 {
     auto solver = createTestSolver();
@@ -822,6 +899,11 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 14:
         passed = RINSTest();
+        break;
+    case 15:
+        passed = feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::LInfinity)
+            && feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::L1)
+            && feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::L2);
         break;
 #endif
     }

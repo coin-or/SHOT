@@ -3619,7 +3619,8 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("ObjectiveRootsearch", E_HyperplaneSource::ObjectiveRootsearch)
         .value("ObjectiveCuttingPlane", E_HyperplaneSource::ObjectiveCuttingPlane)
         .value("External", E_HyperplaneSource::External)
-        .value("FixedIntegerNLPSolution", E_HyperplaneSource::FixedIntegerNLPSolution);
+        .value("FixedIntegerNLPSolution", E_HyperplaneSource::FixedIntegerNLPSolution)
+        .value("FeasibilitySubproblem", E_HyperplaneSource::FeasibilitySubproblem);
 
     py::enum_<E_PrimalSolutionSource>(m, "PrimalSolutionSource", py::arithmetic())
         .value("Rootsearch", E_PrimalSolutionSource::Rootsearch)

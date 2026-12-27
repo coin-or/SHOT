@@ -101,7 +101,8 @@ enum class E_HyperplaneSource
     ObjectiveRootsearch,
     ObjectiveCuttingPlane,
     External,
-    FixedIntegerNLPSolution // Supporting hyperplane in a feasible solution of the fixed-integer NLP problem
+    FixedIntegerNLPSolution, // Supporting hyperplane in a feasible solution of the fixed-integer NLP problem
+    FeasibilitySubproblem // Cutting plane in the solution of the feasibility subproblem of an infeasible assignment
 };
 
 enum class E_IntegerCutSource
@@ -479,6 +480,13 @@ enum class ES_PrimalNLPProblemSource
     OriginalProblem,
     ReformulatedProblem,
     Both
+};
+
+enum class ES_FeasibilitySubproblemNorm
+{
+    L1,
+    L2,
+    LInfinity
 };
 
 enum class ES_PrimalNLPSolver

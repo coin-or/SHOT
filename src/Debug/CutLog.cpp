@@ -271,6 +271,8 @@ std::string CutLog::getSourceName(E_HyperplaneSource source)
         return ("external");
     case E_HyperplaneSource::FixedIntegerNLPSolution:
         return ("fixed integer NLP solution");
+    case E_HyperplaneSource::FeasibilitySubproblem:
+        return ("feasibility subproblem");
     case E_HyperplaneSource::Unknown:
         break;
     }

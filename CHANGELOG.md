@@ -412,6 +412,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   restarts are off by default.
 - `Primal.RINS.Use` turns on RINS, which improves the incumbent with a sub-MIP
   problem when the primal bound has stalled. It is off by default ([#508]).
+- `Primal.FixedInteger.FeasibilitySubproblem.Use` turns on the feasibility
+  subproblem for infeasible fixed-integer NLP problems whose point fulfills the
+  linear constraints and violates a convex nonlinear one. It minimizes the
+  violation of the nonlinear constraints, with the norm given by
+  `Primal.FixedInteger.FeasibilitySubproblem.Norm` and at most
+  `Primal.FixedInteger.FeasibilitySubproblem.TimeLimit` seconds, adds cutting
+  planes for the violated convex constraints in its solution, which exclude the
+  integer assignment, and solves the NLP problem again from the solution if it
+  is feasible. It needs Ipopt and is off by default ([#516]).
 
 ### Changed
 
@@ -1426,6 +1435,7 @@ Changes since SHOT 1.1.
 [#511]: https://github.com/coin-or/SHOT/pull/511
 [#512]: https://github.com/coin-or/SHOT/pull/512
 [#515]: https://github.com/coin-or/SHOT/pull/515
+[#516]: https://github.com/coin-or/SHOT/pull/516
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

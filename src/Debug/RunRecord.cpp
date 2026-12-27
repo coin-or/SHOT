@@ -639,6 +639,18 @@ namespace
                 { "sub_mip_time", statistics.RINSSubMIPTime } };
         }
 
+        nlohmann::ordered_json feasibilitySubproblems = nullptr;
+
+        if(statistics.numberOfFeasibilitySubproblems > 0 || statistics.numberOfSkippedFeasibilitySubproblems > 0)
+        {
+            feasibilitySubproblems = { { "subproblems", statistics.numberOfFeasibilitySubproblems },
+                { "solved", statistics.numberOfFeasibilitySubproblemSolutions },
+                { "cuts", statistics.numberOfFeasibilitySubproblemCuts },
+                { "retries", statistics.numberOfFeasibilitySubproblemRetries },
+                { "skipped", statistics.numberOfSkippedFeasibilitySubproblems },
+                { "time", statistics.feasibilitySubproblemTime } };
+        }
+
         double timeLimit = settings->getSetting<double>("Termination.TimeLimit");
 
         return { { "termination_reason", getTerminationReasonName(results->terminationReason) },
@@ -692,7 +704,8 @@ namespace
                     { "primal_stagnation_iterations", statistics.numberOfIterationsWithPrimalStagnation },
                     { "dual_stagnation_iterations", statistics.numberOfIterationsWithDualStagnation } } },
             { "fixed_integer_enumeration", enumeration }, { "feasibility_pump", feasibilityPump },
-            { "nlp_diving", NLPDiving }, { "feasibility_restarts", feasibilityRestarts }, { "rins", RINS } };
+            { "nlp_diving", NLPDiving }, { "feasibility_restarts", feasibilityRestarts }, { "rins", RINS },
+            { "feasibility_subproblems", feasibilitySubproblems } };
     }
 
     // The time of every timer, in the order they were created

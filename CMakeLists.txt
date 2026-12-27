@@ -284,6 +284,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/NLPSolver/NLPSolverCuttingPlaneMinimax.h"
     "${PROJECT_SOURCE_DIR}/src/NLPSolver/NLPSolverSHOT.h"
     "${PROJECT_SOURCE_DIR}/src/Primal/FeasibilityRestarts.h"
+    "${PROJECT_SOURCE_DIR}/src/Primal/FeasibilitySubproblem.h"
     "${PROJECT_SOURCE_DIR}/src/SolutionStrategy/*.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskExecuteRelaxationStrategy.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskTerminate.h"
@@ -1166,6 +1167,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/NLPSolver/NLPSolverSHOT.cpp
     ${PROJECT_SOURCE_DIR}/src/Primal/FeasibilityRestarts.h
     ${PROJECT_SOURCE_DIR}/src/Primal/FeasibilityRestarts.cpp
+    ${PROJECT_SOURCE_DIR}/src/Primal/FeasibilitySubproblem.h
+    ${PROJECT_SOURCE_DIR}/src/Primal/FeasibilitySubproblem.cpp
 )
 target_link_libraries(SHOTPrimalStrategy SHOTModel SHOTBuildSettings)
 if(HAS_CONOPT)
