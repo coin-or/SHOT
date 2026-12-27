@@ -537,6 +537,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- A function that is only convex within the artificial bounds of an integer
+  variable without bounds, e.g., `(x + 3e9)^3`, is no longer regarded as
+  convex. The artificial bounds are removed if a solution is found at them, so
+  the cuts could be invalid, and a wrong solution be reported as globally
+  optimal.
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to

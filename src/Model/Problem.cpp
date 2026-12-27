@@ -14,6 +14,7 @@
 #include "../Settings.h"
 #include "../Timing.h"
 #include "../Utilities.h"
+#include "../Model/ScopedArtificialBoundRelaxation.h"
 #include "../Model/Simplifications.h"
 #include "../Debug/RunRecord.h"
 
@@ -644,9 +645,34 @@ void Problem::updateVariables()
     variablesUpdated = true;
 }
 
+void Problem::invalidateConvexityFromBounds()
+{
+    // The convexity of the quadratic terms does not depend on the bounds, and that of the nonlinear expressions is not
+    // stored
+    if(auto objective = std::dynamic_pointer_cast<NonlinearObjectiveFunction>(objectiveFunction))
+    {
+        objective->monomialTerms.invalidateProperties();
+        objective->signomialTerms.invalidateProperties();
+    }
+
+    for(auto& C : nonlinearConstraints)
+    {
+        C->monomialTerms.invalidateProperties();
+        C->signomialTerms.invalidateProperties();
+    }
+}
+
 void Problem::updateProperties()
 {
     env->output->outputTrace("Started updating properties of problem");
+
+    // The convexity of a function may depend on the bounds of its variables, and must also hold when the artificial
+    // bounds have been removed
+    ScopedArtificialBoundRelaxation artificialBoundRelaxation(shared_from_this());
+
+    if(artificialBoundRelaxation.isActive())
+        invalidateConvexityFromBounds();
+
     objectiveFunction->updateProperties();
 
     env->output->outputTrace("Updating constraints");

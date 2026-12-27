@@ -10,9 +10,9 @@
 
 #include "ScopedArtificialBoundRelaxation.h"
 
-#include "../Environment.h"
+#include "Problem.h"
 
-#include "../Model/Problem.h"
+#include "../Environment.h"
 
 #include <algorithm>
 #include <utility>

@@ -134,6 +134,10 @@ private:
     void updateVariables();
     void updateConstraints();
     void updateConvexity();
+
+    // Marks the convexity of the terms for which it depends on the bounds of the variables as not calculated
+    void invalidateConvexityFromBounds();
+
     void updateFactorableFunctions();
 
     // Restores the invariant that a constraint's index is its position in numericConstraints. Adding a
