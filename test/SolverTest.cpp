@@ -10144,6 +10144,126 @@ bool TestDiscretizedIntegerFactors()
     return (true);
 }
 
+// Powers of products with a negative constant are defined where the variable is negative, but the power of the constant
+// itself is not
+bool TestPowersOfNegativeProducts()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.2, 2.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -2.0, -0.5);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -2.0, -0.5);
+    problem->add({ x, y, z });
+
+    auto createProduct = [](double factor, const VariablePtr& variable)
+    {
+        return (std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionConstant>(factor), std::make_shared<ExpressionVariable>(variable)));
+    };
+
+    auto createPower = [](const NonlinearExpressionPtr& base, double power)
+    { return (std::make_shared<ExpressionPower>(base, std::make_shared<ExpressionConstant>(power))); };
+
+    // x + (-1.7 * y)^2.5 + x * (-1.7 * y)^1.5
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, x));
+    objective->add(std::make_shared<ExpressionSum>(createPower(createProduct(-1.7, y), 2.5),
+        std::make_shared<ExpressionProduct>(
+            std::make_shared<ExpressionVariable>(x), createPower(createProduct(-1.7, y), 1.5))));
+    problem->add(objective);
+
+    // (-1.3 * y)^(-1.5) + sqrt(-2 * z) + (y * z)^1.5 <= 20, where both factors of the last product are negative
+    auto constraint = std::make_shared<NonlinearConstraint>("powers", SHOT_DBL_MIN, 20.0);
+    constraint->add(std::make_shared<ExpressionSum>(createPower(createProduct(-1.3, y), -1.5),
+        std::make_shared<ExpressionSum>(std::make_shared<ExpressionSquareRoot>(createProduct(-2.0, z)),
+            createPower(std::make_shared<ExpressionProduct>(
+                            std::make_shared<ExpressionVariable>(y), std::make_shared<ExpressionVariable>(z)),
+                1.5))));
+    problem->add(constraint);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    for(auto& point : { VectorDouble { 0.5, -0.6, -1.9 }, VectorDouble { 2.0, -2.0, -0.7 } })
+    {
+        double objectiveValue = point[0] + std::pow(-1.7 * point[1], 2.5) + point[0] * std::pow(-1.7 * point[1], 1.5);
+        double constraintValue
+            = std::pow(-1.3 * point[1], -1.5) + std::sqrt(-2.0 * point[2]) + std::pow(point[1] * point[2], 1.5);
+
+        // A comparison with a value that is not a number is false
+        if(!(std::abs(problem->objectiveFunction->calculateValue(point) - objectiveValue) < 1e-9)
+            || !(std::abs(constraint->calculateFunctionValue(point) - constraintValue) < 1e-9))
+        {
+            std::cout << "The values are " << problem->objectiveFunction->calculateValue(point) << " and "
+                      << constraint->calculateFunctionValue(point) << " instead of " << objectiveValue << " and "
+                      << constraintValue << '\n';
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
+// The absolute values of functions that only differ in the exponent of a signed power must not share an auxiliary
+// variable
+bool TestAbsoluteValuesOfSignedPowers()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -1.0, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1.0, 3.0);
+    problem->add({ x, y });
+
+    // |signpower(x, 3) - 2| + |signpower(x, 2) - 2| + y
+    auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, y));
+    NonlinearExpressions terms;
+
+    for(double exponent : { 3.0, 2.0 })
+    {
+        terms.push_back(std::make_shared<ExpressionAbs>(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionSignPower>(std::make_shared<ExpressionVariable>(x), exponent),
+            std::make_shared<ExpressionConstant>(-2.0))));
+    }
+
+    objective->add(std::make_shared<ExpressionSum>(terms));
+    problem->add(objective);
+
+    auto constraint = std::make_shared<LinearConstraint>("sum", 1.0, SHOT_DBL_MAX);
+    constraint->add(std::make_shared<LinearTerm>(1.0, x));
+    constraint->add(std::make_shared<LinearTerm>(1.0, y));
+    problem->add(constraint);
+
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+    {
+        std::cout << "Could not set the problem\n";
+        return (false);
+    }
+
+    auto numberOfAbsoluteValues
+        = env->reformulatedProblem->getAuxiliaryVariablesOfType(E_AuxiliaryVariableType::AbsoluteValue).size();
+
+    if(numberOfAbsoluteValues != 2)
+    {
+        std::cout << "There are " << numberOfAbsoluteValues << " auxiliary variables for two absolute values\n";
+        return (false);
+    }
+
+    return (CheckAuxiliaryVariableValues(
+        problem, env->reformulatedProblem, { { 1.3, 0.0 }, { -0.5, 2.0 }, { 3.0, -1.0 } }));
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10623,6 +10743,16 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for discretized integer factors" << std::endl;
         passed = TestDiscretizedIntegerFactors();
         std::cout << "Finished test for discretized integer factors." << std::endl;
+        break;
+    case 95:
+        std::cout << "Starting test for powers of products with a negative constant" << std::endl;
+        passed = TestPowersOfNegativeProducts();
+        std::cout << "Finished test for powers of products with a negative constant." << std::endl;
+        break;
+    case 96:
+        std::cout << "Starting test for absolute values of signed powers" << std::endl;
+        passed = TestAbsoluteValuesOfSignedPowers();
+        std::cout << "Finished test for absolute values of signed powers." << std::endl;
         break;
     default:
         passed = false;
