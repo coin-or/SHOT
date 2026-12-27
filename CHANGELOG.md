@@ -420,7 +420,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `Primal.FixedInteger.FeasibilitySubproblem.TimeLimit` seconds, adds cutting
   planes for the violated convex constraints in its solution, which exclude the
   integer assignment, and solves the NLP problem again from the solution if it
-  is feasible. It needs Ipopt and is off by default.
+  is feasible. It needs Ipopt and is off by default ([#516]).
 
 ### Changed
 
@@ -1418,6 +1418,7 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#516]: https://github.com/coin-or/SHOT/pull/516
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
