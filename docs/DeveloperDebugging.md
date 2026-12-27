@@ -425,7 +425,9 @@ in this codebase — add to this list as you find more.
   `Solver_43` with Cbc a wrong primal bound.
   Do not derive bounds of other variables from an artificial bound, since they
   remain when it is removed: `ScopedArtificialBoundRelaxation` makes the
-  artificial bounds infinite during feasibility-based bound tightening.
+  artificial bounds infinite during feasibility-based bound tightening, and
+  when the convexity of the functions is determined in
+  `Problem::updateProperties`.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether
   the cuts or something else make the dual problem infeasible, take the
   infeasible `dualiter*_problem.lp` and solve it without the rows whose names

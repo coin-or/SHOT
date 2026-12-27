@@ -1757,6 +1757,139 @@ bool testNoBoundsAreDerivedFromArtificialBounds(ES_MIPSolver mipSolver)
     return passed;
 }
 
+// The artificial bounds of integer variables can be removed during the solution, so a function that is only convex
+// within them must not be regarded as convex.
+bool testConvexityDoesNotDependOnArtificialBounds(ES_MIPSolver mipSolver)
+{
+    bool passed = true;
+
+    auto check = [&](bool condition, const std::string& description)
+    {
+        if(!condition)
+        {
+            std::cout << name(mipSolver) << ": " << description << '\n';
+            passed = false;
+        }
+    };
+
+    // The optimum is at x = -600, in the concave part of the powers, and has a value of about -178
+    auto f = [](double x) { return (std::pow(0.01 * x + 1.5, 3.0) + std::pow(0.01 * x + 1.4, 3.0)); };
+    double optimum = SHOT_DBL_MAX;
+
+    for(int value = -600; value <= 100; value++)
+        optimum = std::min(optimum, f(value) - 0.018 * value);
+
+    for(bool isArtificial : { true, false })
+    {
+        // Minimize y - 0.018x with y >= (0.01x + 1.5)^3 + (0.01x + 1.4)^3 and x >= -600 from 2x - v >= -1200, where the
+        // powers are only convex for x >= -140. The lower bound -100 of x is either artificial or a bound of the
+        // problem.
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Termination.TimeLimit", isArtificial ? 3.0 : 30.0);
+
+        // The auxiliary variables of partitioned sums still get bounds from the artificial ones
+        solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
+            static_cast<int>(ES_PartitionNonlinearSums::Never));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -100.0, 100.0);
+        x->properties.hasArtificialLowerBound = isArtificial;
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -1000.0, 1000.0);
+        auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 1.0);
+        problem->add(x);
+        problem->add(y);
+        problem->add(v);
+
+        auto createCube = [&](double constant)
+        {
+            auto base = std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(0.01), std::make_shared<ExpressionVariable>(x)),
+                std::make_shared<ExpressionConstant>(constant));
+            return (std::make_shared<ExpressionPower>(base, std::make_shared<ExpressionConstant>(3.0)));
+        };
+
+        auto powers = std::make_shared<NonlinearConstraint>(
+            "powers", std::make_shared<ExpressionSum>(createCube(1.5), createCube(1.4)), SHOT_DBL_MIN, 0.0);
+        powers->add(std::make_shared<LinearTerm>(-1.0, y));
+        problem->add(powers);
+
+        auto lower = std::make_shared<LinearConstraint>("lower", -1200.0, SHOT_DBL_MAX);
+        lower->add(std::make_shared<LinearTerm>(2.0, x));
+        lower->add(std::make_shared<LinearTerm>(-1.0, v));
+        problem->add(lower);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, y));
+        objective->add(std::make_shared<LinearTerm>(-0.018, x));
+        problem->add(objective);
+        problem->finalize();
+
+        check(x->lowerBound == -100.0 && x->properties.hasArtificialLowerBound == isArtificial,
+            "the bound was not given back after the convexity was determined");
+
+        check(solver->setProblem(problem), "the problem could not be set");
+
+        auto expected = isArtificial ? E_ProblemConvexity::Nonconvex : E_ProblemConvexity::Convex;
+
+        for(auto& P : { env->problem, env->reformulatedProblem })
+            check(P->properties.convexity == expected,
+                isArtificial ? "a problem that is only convex within an artificial bound was regarded as convex"
+                             : "a problem that is convex within its bounds was not regarded as convex");
+
+        solver->solveProblem();
+
+        if(isArtificial)
+            check(solver->getGlobalDualBound() <= optimum + 1e-2,
+                "the dual bound " + std::to_string(solver->getGlobalDualBound()) + " is past the optimum "
+                    + std::to_string(optimum));
+        else
+            check(solver->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal,
+                "the convex problem was not solved to optimality");
+    }
+
+    // The convexity of signomial terms is stored when they are added, i.e., with the artificial bounds: x1^3 + x2^3
+    // is only convex for nonnegative variables
+    for(bool isArtificial : { true, false })
+    {
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = std::make_shared<Problem>(env);
+        SignomialTerms terms;
+
+        for(auto variableName : { "x1", "x2" })
+        {
+            auto variable = std::make_shared<Variable>(variableName, E_VariableType::Integer, 1.0, 100.0);
+            variable->properties.hasArtificialLowerBound = isArtificial;
+            problem->add(variable);
+            terms.add(std::make_shared<SignomialTerm>(
+                1.0, SignomialElements { std::make_shared<SignomialElement>(variable, 3.0) }));
+        }
+
+        check(terms.getConvexity() == E_Convexity::Convex, "the terms are not convex within the bounds");
+
+        auto constraint = std::make_shared<NonlinearConstraint>("signomial", SHOT_DBL_MIN, 1000.0);
+        constraint->add(terms);
+        problem->add(constraint);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, problem->allVariables[0]));
+        problem->add(objective);
+        problem->finalize();
+
+        check((constraint->properties.convexity == E_Convexity::Convex) == !isArtificial,
+            "the convexity of signomial terms depends on an artificial bound");
+    }
+
+    return passed;
+}
+
 int DualBoundTest(int argc, char* argv[])
 {
     int choice = 1;
@@ -1909,6 +2042,12 @@ int DualBoundTest(int argc, char* argv[])
         for(auto mipSolver : compiledSolvers())
             passed = testNoBoundsAreDerivedFromArtificialBounds(mipSolver) && passed;
         std::cout << "Finished test that no bounds are derived from artificial bounds.\n";
+        break;
+    case 24:
+        std::cout << "Starting test that the convexity does not depend on artificial bounds:\n";
+        for(auto mipSolver : compiledSolvers())
+            passed = testConvexityDoesNotDependOnArtificialBounds(mipSolver) && passed;
+        std::cout << "Finished test that the convexity does not depend on artificial bounds.\n";
         break;
     default:
         passed = false;

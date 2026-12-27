@@ -9,7 +9,6 @@
 */
 
 #include "FeasibilityBasedBoundTightening.h"
-#include "ScopedArtificialBoundRelaxation.h"
 
 #include "../Output.h"
 #include "../Settings.h"
@@ -17,6 +16,7 @@
 #include "../Timing.h"
 
 #include "../Model/Problem.h"
+#include "../Model/ScopedArtificialBoundRelaxation.h"
 
 #include <algorithm>
 #include <vector>

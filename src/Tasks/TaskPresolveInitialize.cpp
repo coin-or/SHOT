@@ -16,7 +16,7 @@
 #include "../Settings.h"
 
 #include "../Model/Problem.h"
-#include "../Presolve/ScopedArtificialBoundRelaxation.h"
+#include "../Model/ScopedArtificialBoundRelaxation.h"
 
 namespace SHOT
 {

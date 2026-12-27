@@ -252,6 +252,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Model/NonlinearExpressions.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Constraints.h"
     "${PROJECT_SOURCE_DIR}/src/Model/Problem.h"
+    "${PROJECT_SOURCE_DIR}/src/Model/ScopedArtificialBoundRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h"
     "${PROJECT_SOURCE_DIR}/src/Report.h"
     "${PROJECT_SOURCE_DIR}/src/Iteration.h"
@@ -299,7 +300,6 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h"
-    "${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFeasibilityBasedBoundTightening.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h"
@@ -996,6 +996,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Model/PresolveEdit.h
     ${PROJECT_SOURCE_DIR}/src/Model/Problem.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/ProblemEdits.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/ScopedArtificialBoundRelaxation.cpp
+    ${PROJECT_SOURCE_DIR}/src/Model/ScopedArtificialBoundRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.h
     ${PROJECT_SOURCE_DIR}/src/Model/Constraints.cpp
     ${PROJECT_SOURCE_DIR}/src/Model/ConvexityReason.h
@@ -1331,8 +1333,6 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.cpp
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h
-    ${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.cpp
-    ${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
