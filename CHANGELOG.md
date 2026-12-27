@@ -535,6 +535,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The bounds of a noninteger power whose base is exactly zero, e.g., when
+  presolve has fixed the variables in `(x + y)^2.5` to zero, are zero instead
+  of a small interval, which stopped debug builds with a failed assertion
+  ([#507]).
 - With Cbc, a problem where presolve fixes all variables is no longer sometimes
   reported as infeasible. The cutoff constraint then has no variables, and Cbc
   did not accept a rounding error in its right-hand side ([#506]).
@@ -1386,8 +1390,9 @@ Changes since SHOT 1.1.
 [#501]: https://github.com/coin-or/SHOT/pull/501
 [#502]: https://github.com/coin-or/SHOT/pull/502  
 [#503]: https://github.com/coin-or/SHOT/pull/503
-[#506]: https://github.com/coin-or/SHOT/pull/506
 [#505]: https://github.com/coin-or/SHOT/pull/505
+[#506]: https://github.com/coin-or/SHOT/pull/506
+[#507]: https://github.com/coin-or/SHOT/pull/507
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

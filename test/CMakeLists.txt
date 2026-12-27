@@ -355,6 +355,7 @@ set(Presolve_parts
     19
     20
     21
+    22
 )
 set(cpptests ${cpptests} Presolve)
 
