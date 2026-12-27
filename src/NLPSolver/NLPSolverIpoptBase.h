@@ -169,9 +169,12 @@ class NLPSolverIpoptBase : virtual public INLPSolver
 
 private:
     bool canReoptimize = false;
-    bool maxWallTimeWarningShown = false;
+    bool timeLimitWarningShown = false;
 
 protected:
+    // The limit (s) on the CPU time of each solve, which is part of the time limit before Ipopt 3.14
+    double CPUTimeLimit = SHOT_DBL_MAX;
+
     Ipopt::SmartPtr<IpoptProblem> ipoptProblem;
     ProblemPtr sourceProblem;
 

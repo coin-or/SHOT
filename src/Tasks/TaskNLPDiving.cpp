@@ -263,12 +263,29 @@ void TaskNLPDiving::run()
 
     resetBounds();
 
+    double timeLeft = getTimeLeft();
+
     // The last NLP solution of the dive
     auto point = solve(*MIPPoint);
     bool isIntegral = false;
 
-    if(!point)
+    if(point)
+    {
+        hasSolvedRelaxedNLP = true;
+    }
+    else
+    {
         endReason = "relaxed NLP problem not solved";
+
+        // Diving is turned off if the relaxed NLP problem reaches its own time limit, and not the time left of the
+        // call, before it has been solved in any call. Otherwise, a later call may still solve it, since its starting
+        // point differs between calls
+        if(!hasSolvedRelaxedNLP && NLPStatus == E_NLPSolutionStatus::TimeLimit && NLPTimeLimit < timeLeft)
+        {
+            isUsable = false;
+            endReason = "relaxed NLP problem at its time limit and not solved before, not called again";
+        }
+    }
 
     while(point)
     {
