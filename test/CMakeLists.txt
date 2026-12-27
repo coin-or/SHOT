@@ -189,6 +189,7 @@ if(HAS_CPLEX)
         30
         31
         32
+        33
     )
     set(cpptests ${cpptests} Cplex)
 endif()
