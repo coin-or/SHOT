@@ -535,6 +535,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With Cbc, a problem where presolve fixes all variables is no longer sometimes
+  reported as infeasible. The cutoff constraint then has no variables, and Cbc
+  did not accept a rounding error in its right-hand side.
 - With Gurobi in the multi-tree strategy, the solution of a dual problem that
   was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
   lost, so that it is used for cuts and primal solutions ([#503]).

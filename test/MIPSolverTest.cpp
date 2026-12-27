@@ -455,6 +455,53 @@ bool solveWithMIPSolutionCheck(const std::string& filename)
 
     return (numberOfSolutions > 0 && numberOfSolutionsWithViolations == 0);
 }
+
+// A problem with a constant objective function, as when presolve has fixed all variables. The objective value of the
+// solution that gives the cutoff can differ from the constant by rounding, which must not make the problem infeasible
+bool cutOffWithConstantObjective()
+{
+    bool passed = true;
+
+    for(bool isMinimize : { true, false })
+    {
+        for(double difference : { 0.0, 1e-15, -1e-15 })
+        {
+            auto solver = createTestSolver();
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+            auto problem = std::make_shared<Problem>(env);
+            auto x = std::make_shared<Variable>("x", E_VariableType::Real, 1.0, 1.0);
+            auto y = std::make_shared<Variable>("y", E_VariableType::Real, 2.0, 2.0);
+            problem->add(Variables { x, y });
+            problem->add(std::make_shared<LinearObjectiveFunction>(
+                isMinimize ? E_ObjectiveFunctionDirection::Minimize : E_ObjectiveFunctionDirection::Maximize, -5.5988));
+            problem->finalize();
+
+            if(!solver->setProblem(problem))
+            {
+                std::cout << "  The problem could not be set.\n";
+                return (false);
+            }
+
+            auto mipSolver = env->dualSolver->MIPSolver;
+            mipSolver->setTimeLimit(10.0);
+            mipSolver->setSolutionLimit(2100000000);
+            mipSolver->setCutOffAsConstraint(-5.5988 + difference);
+
+            auto status = mipSolver->solveProblem();
+
+            if(status != E_ProblemSolutionStatus::Optimal)
+            {
+                std::cout << "  " << (isMinimize ? "Minimization" : "Maximization") << " with the cutoff differing by "
+                          << difference << " gives the status " << static_cast<int>(status) << ".\n";
+                passed = false;
+            }
+        }
+    }
+
+    return (passed);
+}
 } // namespace
 
 int MIPSolverTest(int argc, char* argv[])
@@ -531,6 +578,10 @@ int MIPSolverTest(int argc, char* argv[])
         std::cout << "Starting test of the MIP solution check in debug mode." << std::endl;
         passed = solveWithMIPSolutionCheck("data/tls2.osil") && solveWithMIPSolutionCheck("data/meanvarxsc.osil")
             && solveWithMIPSolutionCheck("data/ex1252a.osil");
+        break;
+    case 15:
+        std::cout << "Starting test of a cutoff for a constant objective function." << std::endl;
+        passed = cutOffWithConstantObjective();
         break;
     default:
         passed = false;
