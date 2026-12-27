@@ -550,7 +550,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   without bounds for the auxiliary variables of partitioned sums, products with
   binary variables, absolute values and logarithms. They remained when SHOT
   removed the artificial bounds, so a wrong solution could be reported as
-  globally optimal.
+  globally optimal ([#517]).
 - A function that is only convex within the artificial bounds of an integer
   variable without bounds, e.g., `(x + 3e9)^3`, is no longer regarded as
   convex. The artificial bounds are removed if a solution is found at them, so
@@ -1451,6 +1451,7 @@ Changes since SHOT 1.1.
 [#514]: https://github.com/coin-or/SHOT/pull/514
 [#515]: https://github.com/coin-or/SHOT/pull/515
 [#516]: https://github.com/coin-or/SHOT/pull/516
+[#517]: https://github.com/coin-or/SHOT/pull/517
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
