@@ -537,6 +537,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The product of an integer variable and a continuous variable with a smaller
+  domain is reformulated correctly also when the integer variable is first. The
+  continuous variable was discretized instead, so that it could only have some
+  of its values, and SHOT could report a worse solution as globally optimal.
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the
