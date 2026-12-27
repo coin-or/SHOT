@@ -537,6 +537,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- A noninteger power of a product with a negative constant, e.g.,
+  `(-2*x)^1.5` with `x <= 0`, is no longer split into a power of the constant,
+  which is not a number, and a power of the variable. The same applies to a
+  product of variables that can be negative, e.g., `(x*y)^1.5`.
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the

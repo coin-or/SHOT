@@ -837,6 +837,10 @@ inline NonlinearExpressionPtr simplifyExpression(std::shared_ptr<ExpressionPower
             auto product = std::dynamic_pointer_cast<ExpressionProduct>(firstChild);
             double constant = std::dynamic_pointer_cast<ExpressionConstant>(product->children.at(0))->constant;
 
+            // The power of a negative constant is not defined
+            if(constant < 0.0 && secondChildConstant != std::round(secondChildConstant))
+                return (std::make_shared<ExpressionPower>(firstChild, secondChild));
+
             NonlinearExpressions children;
 
             for(auto it = product->children.begin() + 1; it != product->children.end(); it++)
@@ -1841,6 +1845,24 @@ inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(std::sha
     return childSignomial;
 }
 
+// Whether (c * x^p * y^q)^r = c^r * x^(p * r) * y^(q * r) in the domain of the left-hand side. If r is not an integer,
+// the factors must not be negative, e.g., (-2 * x)^1.5 is defined for x <= 0, but (-2)^1.5 is not.
+inline bool canDistributePower(const SignomialTermPtr& term, double power)
+{
+    if(power == std::round(power))
+        return (true);
+
+    if(term->coefficient < 0.0)
+        return (false);
+
+    // The product is negative exactly when the factor is
+    if(term->elements.size() == 1 && std::fmod(term->elements[0]->power, 2.0) != 0.0)
+        return (true);
+
+    return (std::all_of(
+        term->elements.begin(), term->elements.end(), [](const auto& E) { return (E->variable->lowerBound >= 0.0); }));
+}
+
 inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(
     std::shared_ptr<ExpressionSquareRoot> expression)
 {
@@ -1851,7 +1873,7 @@ inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(
 
     auto childSignomial = convertToSignomialTerm(expression->child);
 
-    if(!childSignomial)
+    if(!childSignomial || !canDistributePower(*childSignomial, 0.5))
         return resultingSignomialTerm;
 
     for(auto& E : childSignomial->get()->elements)
@@ -1946,6 +1968,9 @@ inline std::optional<SignomialTermPtr> convertExpressionToSignomialTerm(std::sha
         return resultingSignomialTerm;
 
     double power = std::dynamic_pointer_cast<ExpressionConstant>(expression->secondChild)->constant;
+
+    if(!canDistributePower(*childSignomial, power))
+        return resultingSignomialTerm;
 
     for(auto& E : childSignomial->get()->elements)
     {
