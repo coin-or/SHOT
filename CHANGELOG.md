@@ -412,6 +412,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   restarts are off by default.
 - `Primal.RINS.Use` turns on RINS, which improves the incumbent with a sub-MIP
   problem when the primal bound has stalled. It is off by default ([#508]).
+- `Primal.FixedInteger.FeasibilitySubproblem.Use` turns on the feasibility
+  subproblem for infeasible fixed-integer NLP problems whose point fulfills the
+  linear constraints and violates a convex nonlinear one. It minimizes the
+  violation of the nonlinear constraints, with the norm given by
+  `Primal.FixedInteger.FeasibilitySubproblem.Norm` and at most
+  `Primal.FixedInteger.FeasibilitySubproblem.TimeLimit` seconds, adds cutting
+  planes for the violated convex constraints in its solution, which exclude the
+  integer assignment, and solves the NLP problem again from the solution if it
+  is feasible. It needs Ipopt and is off by default ([#516]).
 
 ### Changed
 
@@ -541,6 +550,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   `(-2*x)^1.5` with `x <= 0`, is no longer split into a power of the constant,
   which is not a number, and a power of the variable. The same applies to a
   product of variables that can be negative, e.g., `(x*y)^1.5` ([#513]).
+- Optimality-based bound tightening of a problem with the error function no
+  longer cuts off feasible values. It used `erf(x)` in the relaxation, while
+  the function in SHOT is the normal distribution function (`errorf` in GAMS),
+  so that SHOT could report a wrong optimal value ([#512]).
+- The product of an integer variable and a continuous variable with a smaller
+  domain is reformulated correctly also when the integer variable is first. The
+  continuous variable was discretized instead, so that it could only have some
+  of its values, and SHOT could report a worse solution as globally optimal
+  ([#511]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1413,7 +1431,10 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#511]: https://github.com/coin-or/SHOT/pull/511
+[#512]: https://github.com/coin-or/SHOT/pull/512
 [#513]: https://github.com/coin-or/SHOT/pull/513
+[#516]: https://github.com/coin-or/SHOT/pull/516
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

@@ -250,8 +250,8 @@ double OptimalityBasedBoundTighteningRelaxation::getFunctionValue(Function funct
         return (std::sinh(x));
     case Function::Tanh:
         return (std::tanh(x));
-    case Function::Erf:
-        return (std::erf(x));
+    case Function::ErrorFunction:
+        return (0.5 * std::erfc(-x / std::sqrt(2.0)));
     }
 
     return (std::nan(""));
@@ -289,8 +289,8 @@ double OptimalityBasedBoundTighteningRelaxation::getFunctionDerivative(Function 
         return (std::cosh(x));
     case Function::Tanh:
         return (1.0 - std::tanh(x) * std::tanh(x));
-    case Function::Erf:
-        return (2.0 / std::sqrt(pi) * std::exp(-x * x));
+    case Function::ErrorFunction:
+        return (std::exp(-0.5 * x * x) / std::sqrt(2.0 * pi));
     }
 
     return (std::nan(""));
@@ -390,10 +390,10 @@ std::optional<std::vector<double>> OptimalityBasedBoundTighteningRelaxation::get
 
         break;
 
-    case Function::Erf:
-        // 2/sqrt(pi)*exp(-x^2) = s
-        if(slope > 0.0 && slope * std::sqrt(pi) / 2.0 <= 1.0)
-            addSymmetric(std::sqrt(-std::log(slope * std::sqrt(pi) / 2.0)));
+    case Function::ErrorFunction:
+        // exp(-x^2/2)/sqrt(2*pi) = s
+        if(slope > 0.0 && slope * std::sqrt(2.0 * pi) <= 1.0)
+            addSymmetric(std::sqrt(-2.0 * std::log(slope * std::sqrt(2.0 * pi))));
 
         break;
 
@@ -535,7 +535,7 @@ std::optional<std::pair<double, double>> OptimalityBasedBoundTighteningRelaxatio
     case Function::ArcTan:
     case Function::Sinh:
     case Function::Tanh:
-    case Function::Erf:
+    case Function::ErrorFunction:
         bounds = increasing(L, U);
         break;
     }
@@ -1421,7 +1421,8 @@ std::optional<OptimalityBasedBoundTighteningRelaxation::LinearForm>
         return (applyFunction(Function::Tanh, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
 
     case E_NonlinearExpressionTypes::ErrorFunction:
-        return (applyFunction(Function::Erf, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
+        return (
+            applyFunction(Function::ErrorFunction, std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.0));
 
     case E_NonlinearExpressionTypes::SignPower:
     {

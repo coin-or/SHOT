@@ -496,6 +496,17 @@ struct SolutionStatistics
     double RINSMeanFreeVariableShare = 0.0;
     double RINSSubMIPTime = 0.0;
 
+    // The feasibility subproblems of infeasible fixed-integer NLP problems: the subproblems, those solved, the cutting
+    // planes in their solutions, the fixed-integer NLP problems solved again from them, the infeasible problems
+    // skipped and the time (s) of the subproblems. The NLP problems solved again are also counted in
+    // numberOfProblemsFixedNLP
+    int numberOfFeasibilitySubproblems = 0;
+    int numberOfFeasibilitySubproblemSolutions = 0;
+    int numberOfFeasibilitySubproblemCuts = 0;
+    int numberOfFeasibilitySubproblemRetries = 0;
+    int numberOfSkippedFeasibilitySubproblems = 0;
+    double feasibilitySubproblemTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

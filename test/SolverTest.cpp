@@ -10079,6 +10079,71 @@ bool TestPartitionedNegativePowers()
     return (true);
 }
 
+// Products of integer variables and a continuous variable with a smaller domain, where only the integer variables can
+// be discretized. The order of the variables must not matter.
+bool TestDiscretizedIntegerFactors()
+{
+    for(bool isContinuousFirst : { false, true })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+        solver->updateSetting(
+            "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+        solver->updateSetting(
+            "Model.Reformulation.Bilinear.IntegerFormulation", static_cast<int>(ES_ReformulateBilinearInteger::Yes));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.3, 1.1);
+        auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 1.0, 8.0);
+        auto j = std::make_shared<Variable>("j", E_VariableType::Integer, 1.0, 8.0);
+
+        if(isContinuousFirst)
+            problem->add({ x, i, j });
+        else
+            problem->add({ i, j, x });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, i));
+        objective->add(std::make_shared<LinearTerm>(1.5, j));
+        objective->add(std::make_shared<LinearTerm>(0.5, x));
+        problem->add(objective);
+
+        // i * x >= 3.3 and i * x + j * x >= 5
+        auto first = std::make_shared<QuadraticConstraint>("first", 3.3, SHOT_DBL_MAX);
+        first->add(std::make_shared<QuadraticTerm>(1.0, i, x));
+        problem->add(first);
+
+        auto second = std::make_shared<QuadraticConstraint>("second", 5.0, SHOT_DBL_MAX);
+        second->add(std::make_shared<QuadraticTerm>(1.0, i, x));
+        second->add(std::make_shared<QuadraticTerm>(1.0, j, x));
+        problem->add(second);
+
+        problem->updateProperties();
+        problem->finalize();
+
+        if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "No solution has been found\n";
+            return (false);
+        }
+
+        // The solution is in i = 4, j = 1 and x = 1
+        double optimum = 6.0;
+
+        if(std::abs(solver->getPrimalBound() - optimum) > 1e-3
+            || std::abs(solver->getGlobalDualBound() - optimum) > 1e-3)
+        {
+            std::cout << "The bounds are " << solver->getPrimalBound() << " and " << solver->getGlobalDualBound()
+                      << " instead of " << optimum << '\n';
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // Powers of products with a negative constant are defined where the variable is negative, but the power of the constant
 // itself is not
 bool TestPowersOfNegativeProducts()
@@ -10620,6 +10685,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for partitioned odd powers of negative variables" << std::endl;
         passed = TestPartitionedNegativePowers();
         std::cout << "Finished test for partitioned odd powers of negative variables." << std::endl;
+        break;
+    case 94:
+        std::cout << "Starting test for discretized integer factors" << std::endl;
+        passed = TestDiscretizedIntegerFactors();
+        std::cout << "Finished test for discretized integer factors." << std::endl;
         break;
     case 95:
         std::cout << "Starting test for powers of products with a negative constant" << std::endl;

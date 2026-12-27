@@ -29,6 +29,7 @@ if(HAS_IPOPT)
         11
         12
         14
+        15
     )
 endif()
 
@@ -333,6 +334,7 @@ set(OptimalityBasedBoundTightening_parts
     18
     19
     20
+    21
 )
 set(cpptests ${cpptests} OptimalityBasedBoundTightening)
 
@@ -445,6 +447,7 @@ set(Solver_parts
     90
     91
     93
+    94
     95
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
@@ -855,6 +858,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     PrimalNLP_11
     PrimalNLP_12
     PrimalNLP_14
+    PrimalNLP_15
     Settings_9
     Settings_12
     Solver_1
@@ -930,6 +934,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_91
     Solver_92
     Solver_93
+    Solver_94
 )
 
 # Combinations that are not run: integer cuts are added for the fixed-integer NLP problems of ex1252a that the NLP
