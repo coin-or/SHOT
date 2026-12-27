@@ -540,7 +540,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A noninteger power of a product with a negative constant, e.g.,
   `(-2*x)^1.5` with `x <= 0`, is no longer split into a power of the constant,
   which is not a number, and a power of the variable. The same applies to a
-  product of variables that can be negative, e.g., `(x*y)^1.5`.
+  product of variables that can be negative, e.g., `(x*y)^1.5` ([#513]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1413,6 +1413,7 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#513]: https://github.com/coin-or/SHOT/pull/513
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
