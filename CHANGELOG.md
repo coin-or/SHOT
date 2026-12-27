@@ -535,6 +535,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With Gurobi in the multi-tree strategy, the solution of a dual problem that
+  was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
+  lost, so that it is used for cuts and primal solutions.
 - Extracting the monomial and signomial terms of a product in `finalize()` is
   no longer quadratic in its number of factors, so that a product of 100000
   variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
