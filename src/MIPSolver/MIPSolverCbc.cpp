@@ -1626,6 +1626,12 @@ void MIPSolverCbc::setCutOffAsConstraint([[maybe_unused]] double value)
     if(value == SHOT_DBL_MAX || value == SHOT_DBL_MIN)
         return;
 
+    // A constant objective function, e.g., when presolve has fixed all variables, gives a constraint without variables.
+    // Cbc regards it as infeasible for any negative right-hand side, without a tolerance, and the difference between
+    // the cutoff and the constant can be negative due to rounding.
+    if(!cutOffConstraintDefined && objectiveLinearExpression.getNumElements() == 0)
+        return;
+
     try
     {
         if(!cutOffConstraintDefined)
