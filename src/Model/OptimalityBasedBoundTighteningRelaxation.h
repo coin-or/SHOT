@@ -143,7 +143,7 @@ private:
         ArcTan,
         Sinh,
         Tanh,
-        Erf
+        ErrorFunction // The normal distribution function, as ExpressionErrorFunction
     };
 
     // The value and the derivative of a function. A function that is not defined at a point gives a value that is not

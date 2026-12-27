@@ -537,6 +537,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Optimality-based bound tightening of a problem with the error function no
+  longer cuts off feasible values. It used `erf(x)` in the relaxation, while
+  the function in SHOT is the normal distribution function (`errorf` in GAMS),
+  so that SHOT could report a wrong optimal value.
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the
