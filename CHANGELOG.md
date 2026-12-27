@@ -412,6 +412,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   restarts are off by default.
 - `Primal.RINS.Use` turns on RINS, which improves the incumbent with a sub-MIP
   problem when the primal bound has stalled. It is off by default ([#508]).
+- `Primal.FixedInteger.FeasibilitySubproblem.Use` turns on the feasibility
+  subproblem for infeasible fixed-integer NLP problems whose point fulfills the
+  linear constraints and violates a convex nonlinear one. It minimizes the
+  violation of the nonlinear constraints, with the norm given by
+  `Primal.FixedInteger.FeasibilitySubproblem.Norm` and at most
+  `Primal.FixedInteger.FeasibilitySubproblem.TimeLimit` seconds, adds cutting
+  planes for the violated convex constraints in its solution, which exclude the
+  integer assignment, and solves the NLP problem again from the solution if it
+  is feasible. It needs Ipopt and is off by default.
 
 ### Changed
 

@@ -27,6 +27,7 @@
 #include "../NLPSolver/INLPSolver.h"
 
 #include "../Primal/FeasibilityRestarts.h"
+#include "../Primal/FeasibilitySubproblem.h"
 #include "../Tasks/TaskSelectHyperplanesESH.h"
 #include "../Tasks/TaskSelectHyperplanesECP.h"
 
@@ -51,6 +52,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <numeric>
 #include <optional>
 
 namespace SHOT
@@ -505,7 +507,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         // known
         std::vector<NLPCall> calls;
 
-        auto solveAndRecord = [&](bool isWarmStarted, int retryOf)
+        auto solveAndRecord = [&](const std::string& start, int retryOf)
         {
             auto started = std::chrono::steady_clock::now();
             auto status = NLPSolver->solveProblem();
@@ -523,7 +525,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             call.numberOfCandidates = static_cast<int>(candidates.size());
             call.problem = sourceIsReformulatedProblem ? "reformulated" : "original";
             call.solver = env->results->usedPrimalNLPSolverDescription;
-            call.start = isWarmStarted ? "candidate" : "discrete";
+            call.start = start;
             call.numberOfFixedVariables = static_cast<int>(fixedVariableIndexes.size());
             call.fixedValuesHash = NLPCallLog::hashFixedValues(fixedVariableIndexes, fixedVariableValues);
             call.status = status;
@@ -550,7 +552,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             return (status);
         };
 
-        solvestatus = solveAndRecord(useContinuousWarmstart, 0);
+        solvestatus = solveAndRecord(useContinuousWarmstart ? "candidate" : "discrete", 0);
 
         // The continuous values of a MIP solution can be far from where the NLP solver is able to converge, e.g., at
         // the artificial bounds of unbounded variables, so a failure is retried with only the discrete variables in
@@ -568,7 +570,31 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             NLPSolver->clearStartingPoint();
             NLPSolver->setStartingPoint(fixedVariableIndexes, fixedVariableValues);
 
-            solvestatus = solveAndRecord(false, env->solutionStatistics.numberOfProblemsFixedNLP);
+            solvestatus = solveAndRecord("discrete", env->solutionStatistics.numberOfProblemsFixedNLP);
+        }
+
+        // An infeasible assignment of the fixed-integer strategy gets the feasibility subproblem, whose solution is a
+        // starting point if it fulfills the nonlinear constraints, since the NLP solver then stopped in a local
+        // infeasibility
+        if(solvestatus == E_NLPSolutionStatus::Infeasible && isFixedIntegerStrategyCandidate
+            && env->settings->getSetting<bool>("Primal.FixedInteger.FeasibilitySubproblem.Use")
+            && env->timing->getElapsedTime("Total") < env->settings->getSetting<double>("Termination.TimeLimit"))
+        {
+            if(auto start = solveFeasibilitySubproblem(CAND.point, timeLimit))
+            {
+                env->output->outputDebug(
+                    "         Retrying fixed NLP problem from the solution of the feasibility subproblem.");
+
+                VectorInteger startIndexes(start->size());
+                std::iota(startIndexes.begin(), startIndexes.end(), 0);
+
+                NLPSolver->clearStartingPoint();
+                NLPSolver->setStartingPoint(startIndexes, *start);
+
+                env->solutionStatistics.numberOfFeasibilitySubproblemRetries++;
+                solvestatus
+                    = solveAndRecord("feasibility subproblem", env->solutionStatistics.numberOfProblemsFixedNLP);
+            }
         }
 
         NLPSolver->unfixVariables();
@@ -1185,6 +1211,97 @@ void TaskSelectPrimalCandidatesFromNLP::createInfeasibilityCut(const VectorDoubl
     {
         std::dynamic_pointer_cast<TaskSelectHyperplanesECP>(taskSelectHPPts)->run(solutionPoints);
     }
+}
+
+std::optional<VectorDouble> TaskSelectPrimalCandidatesFromNLP::solveFeasibilitySubproblem(
+    const VectorDouble& point, double timeLimit)
+{
+    VectorDouble candidatePoint = point;
+
+    if(candidatePoint.size() < static_cast<size_t>(env->reformulatedProblem->properties.numberOfVariables))
+        env->reformulatedProblem->augmentAuxiliaryVariableValues(candidatePoint);
+
+    // Only an assignment with cutting planes to give is tried: if the point violates linear constraints, e.g., a
+    // rounded starting point, the subproblem is usually infeasible too, and without a violated convex constraint
+    // there is no valid cutting plane in its solution
+    double tolerance = env->settings->getSetting<double>("Primal.Tolerance.NonlinearConstraint");
+    auto candidateValues = env->reformulatedProblem->getAllDeviatingNonlinearConstraints(candidatePoint, tolerance);
+
+    bool isConvexConstraintViolated = std::any_of(candidateValues.begin(), candidateValues.end(),
+        [](const auto& NCV) { return (NCV.constraint->properties.convexity <= E_Convexity::Convex); });
+
+    if(!isConvexConstraintViolated
+        || !env->reformulatedProblem->areLinearConstraintsFulfilled(
+            candidatePoint, env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint")))
+    {
+        env->solutionStatistics.numberOfSkippedFeasibilitySubproblems++;
+        env->output->outputDebug("         Feasibility subproblem skipped: the point violates linear constraints or "
+                                 "no convex nonlinear constraint.");
+        return (std::nullopt);
+    }
+
+    if(!isFeasibilitySubproblemCreated)
+    {
+        isFeasibilitySubproblemCreated = true;
+        feasibilitySubproblem = std::make_shared<FeasibilitySubproblem>(env);
+
+        if(!feasibilitySubproblem->initialize())
+            feasibilitySubproblem = nullptr;
+    }
+
+    if(!feasibilitySubproblem)
+        return (std::nullopt);
+
+    auto solution = feasibilitySubproblem->solve(candidatePoint,
+        std::min(timeLimit, env->settings->getSetting<double>("Primal.FixedInteger.FeasibilitySubproblem.TimeLimit")));
+
+    if(!solution)
+        return (std::nullopt);
+
+    // For convex constraints, the cutting planes of those violated in the solution exclude the assignment, since it
+    // minimizes their violation. A cutting plane of a nonconvex constraint could cut away feasible solutions.
+    auto constraintValues = env->reformulatedProblem->getAllDeviatingNonlinearConstraints(*solution, tolerance);
+    auto pointHashes = env->dualSolver->calculateHashes(*solution);
+
+    int addedCuts = 0;
+
+    for(auto& NCV : constraintValues)
+    {
+        if(NCV.constraint->properties.convexity > E_Convexity::Convex)
+            continue;
+
+        if(std::isnan(NCV.error) || std::isnan(NCV.normalizedValue))
+            continue;
+
+        if(env->dualSolver->hasHyperplaneBeenAdded(pointHashes, NCV.constraint->getIndex()))
+            continue;
+
+        auto generationPoint = env->dualSolver->getHyperplaneGenerationPoint(*solution, NCV.constraint);
+
+        if(!generationPoint)
+            continue;
+
+        auto hyperplane = std::make_shared<ConstraintHyperplane>();
+        hyperplane->sourceConstraint = NCV.constraint;
+        hyperplane->generatedPoint = *generationPoint;
+        hyperplane->isGlobal = true;
+        hyperplane->source = E_HyperplaneSource::FeasibilitySubproblem;
+
+        env->dualSolver->addHyperplane(hyperplane);
+        addedCuts++;
+    }
+
+    env->solutionStatistics.numberOfFeasibilitySubproblemCuts += addedCuts;
+
+    env->output->outputDebug(fmt::format("         Feasibility subproblem: {} violated nonlinear constraints, {} cuts.",
+        constraintValues.size(), addedCuts));
+
+    if(!constraintValues.empty() || !env->reformulatedProblem->areQuadraticConstraintsFulfilled(*solution, tolerance))
+        return (std::nullopt);
+
+    // The variables of the original problem come first in the reformulated problem
+    solution->resize(sourceProblem->properties.numberOfVariables);
+    return (solution);
 }
 
 void TaskSelectPrimalCandidatesFromNLP::createSupportingHyperplanes(
