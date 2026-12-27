@@ -1126,6 +1126,16 @@ int DualSolver::removeCutsOfNonconvexConstraints()
 {
     auto sourceConstraintIndexes = MIPSolver->removeRepairableCuts();
 
+    // All cuts that are not global are repairable, so all have been removed
+    if(!sourceConstraintIndexes.empty())
+    {
+        for(auto& HP : generatedHyperplanes)
+        {
+            if(!HP->sourceHyperplane->isGlobal)
+                HP->isRemoved = true;
+        }
+    }
+
     // The cuts can then be generated again in the same points
     for(auto& I : sourceConstraintIndexes)
         generatedHyperplaneHashes.erase(I);

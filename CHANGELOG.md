@@ -410,6 +410,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
   toward the feasible set. `Primal.FixedInteger.Restarts.MaxTimeShare` limits
   their time to a share of the other fixed-integer NLP problems' time. The
   restarts are off by default.
+- `Primal.RINS.Use` turns on RINS, which improves the incumbent with a sub-MIP
+  problem when the primal bound has stalled. It is off by default ([#508]).
 
 ### Changed
 
@@ -1397,6 +1399,7 @@ Changes since SHOT 1.1.
 [#505]: https://github.com/coin-or/SHOT/pull/505
 [#506]: https://github.com/coin-or/SHOT/pull/506
 [#507]: https://github.com/coin-or/SHOT/pull/507
+[#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

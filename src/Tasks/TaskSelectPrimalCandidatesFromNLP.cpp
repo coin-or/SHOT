@@ -403,13 +403,14 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         // TaskEnumerateFixedIntegerCombinations::createCandidate()
         bool isEnumeration = (CAND.sourceType == E_PrimalNLPSource::Enumeration);
 
-        // The candidates of other primal strategies, i.e., the exhaustive search, the feasibility pump, NLP diving and
-        // the feasibility-directed restarts, add no cuts and change neither the call frequency nor the used candidates
-        // of the fixed-integer strategy. The restarts solve an assignment again from other starts: their solutions
-        // would add cuts of nonconvex constraints at more points, after which the dual bound is no longer global.
+        // The candidates of other primal strategies, i.e., the exhaustive search, the feasibility pump, NLP diving,
+        // RINS and the feasibility-directed restarts, add no cuts and change neither the call frequency nor the used
+        // candidates of the fixed-integer strategy. The restarts solve an assignment again from other starts: their
+        // solutions would add cuts of nonconvex constraints at more points, after which the dual bound is no longer
+        // global.
         bool isFixedIntegerStrategyCandidate = (CAND.sourceType != E_PrimalNLPSource::Enumeration
             && CAND.sourceType != E_PrimalNLPSource::FeasibilityPump && CAND.sourceType != E_PrimalNLPSource::NLPDiving
-            && CAND.sourceType != E_PrimalNLPSource::FeasibilityRestart);
+            && CAND.sourceType != E_PrimalNLPSource::FeasibilityRestart && CAND.sourceType != E_PrimalNLPSource::RINS);
 
         // This task can process several candidates in one SHOT iteration. Stop before starting another NLP once
         // the overall deadline has passed; the main iteration's time-limit check has not run yet.
@@ -636,6 +637,11 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             sourceDesc = "RSTRT-" + source;
             candidateSource = "feasibility-directed restart";
             break;
+        case E_PrimalNLPSource::RINS:
+            env->output->outputDebug("         Source from candidate point is RINS.");
+            sourceDesc = "RINS-" + source;
+            candidateSource = "integer assignment of the RINS sub-MIP problem";
+            break;
         default:
             break;
         }
@@ -698,6 +704,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
                 primalSource = E_PrimalSolutionSource::NLPDiving;
             else if(CAND.sourceType == E_PrimalNLPSource::FeasibilityRestart)
                 primalSource = E_PrimalSolutionSource::FeasibilityRestart;
+            else if(CAND.sourceType == E_PrimalNLPSource::RINS)
+                primalSource = E_PrimalSolutionSource::RINS;
 
             bool hadPrimalSolution = env->results->hasPrimalSolution();
             double previousPrimalBound = env->results->getPrimalBound();

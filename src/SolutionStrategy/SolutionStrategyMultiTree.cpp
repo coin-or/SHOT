@@ -63,6 +63,7 @@
 #include "../Tasks/TaskEnumerateFixedIntegerCombinations.h"
 #include "../Tasks/TaskFeasibilityPump.h"
 #include "../Tasks/TaskNLPDiving.h"
+#include "../Tasks/TaskPrimalSearchRINS.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromExternalSource.h"
@@ -306,6 +307,13 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
         {
             auto tNLPDiving = std::make_shared<TaskNLPDiving>(env);
             env->tasks->addTask(tNLPDiving, "NLPDiving");
+        }
+
+        // Improves the incumbent when the primal bound has stalled, so only during the search
+        if(env->settings->getSetting<bool>("Primal.RINS.Use"))
+        {
+            auto tPrimalSearchRINS = std::make_shared<TaskPrimalSearchRINS>(env);
+            env->tasks->addTask(tPrimalSearchRINS, "PrimalSearchRINS");
         }
 
         auto tClearPrimNLPCands = std::make_shared<TaskClearFixedPrimalCandidates>(env);

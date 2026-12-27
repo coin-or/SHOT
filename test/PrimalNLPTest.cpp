@@ -12,8 +12,10 @@
 #include "../src/Iteration.h"
 #include "../src/PrimalSolver.h"
 #include "../src/Results.h"
+#include "../src/Timing.h"
 #include "../src/Model/Problem.h"
 #include "../src/Primal/FeasibilityRestarts.h"
+#include "../src/Primal/RINSNeighborhood.h"
 #include "../src/Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../src/Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
 
@@ -443,6 +445,30 @@ bool feasibilityRestartStartsTest()
         && expect(isTriedStartSkipped, "a tried start was selected again");
 }
 
+// Two assignments that share fixed variables: positions 0 and 4 agree with the incumbent in both, 2 differs in both
+// and 1 and 3 in one each
+bool RINSNeighborhoodTest()
+{
+    VectorDouble incumbent { 1.0, 0.0, 2.0, 0.0, 1.0 };
+    std::vector<VectorDouble> assignments { { 1.0, 1.0, 3.0, 0.0, 1.0 }, { 1.0, 0.0, 0.0, 1.0, 1.0 } };
+
+    auto all = selectRINSFreeVariables(incumbent, assignments, 5);
+    auto limited = selectRINSFreeVariables(incumbent, assignments, 2);
+    auto none = selectRINSFreeVariables(incumbent, { incumbent }, 5);
+
+    return expect(all == VectorInteger({ 1, 2, 3 }), "the free variables are not those that differ")
+        && expect(limited == VectorInteger({ 1, 2 }),
+            "the limited free variables are not those that differ most often, then the first ones")
+        && expect(none.empty(), "an assignment equal to the incumbent gives free variables")
+        && expect(isInRINSNeighborhood(assignments[0], incumbent, all)
+                && isInRINSNeighborhood(assignments[1], incumbent, all),
+            "an assignment that gives the free variables is not in the neighborhood")
+        && expect(!isInRINSNeighborhood(assignments[1], incumbent, limited),
+            "an assignment that differs at a fixed variable is in the neighborhood")
+        && expect(isInRINSNeighborhood({ 1.0, 1.0, 5.0, 0.0, 1.0 }, incumbent, limited),
+            "an assignment that differs only at free variables is not in the neighborhood");
+}
+
 #ifdef HAS_IPOPT
 bool specialOrderedSetNLPTest()
 {
@@ -713,6 +739,33 @@ bool turnOffTest(const std::string& strategy, int isLimitReachedFrom, int expect
             strategy + " was called " + std::to_string(getNumberOfCalls()) + " times instead of "
                 + std::to_string(expectedCalls));
 }
+
+// A nonconvex problem whose primal bound stalls, so that RINS is called; the dual bound must stay valid
+bool RINSTest()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.RINS.Use", true);
+    solver->updateSetting("Primal.RINS.StallIterations", 1);
+    auto env = solver->getEnvironment();
+
+    if(!solver->setProblem("data/windfac.osil"))
+        return expect(false, "could not set the problem");
+
+    if(!solver->solveProblem())
+        return expect(false, "the problem was not solved");
+
+    auto& statistics = env->solutionStatistics;
+    double optimalValue = 0.254487;
+
+    return expect(statistics.numberOfRINSCalls >= 1, "RINS was not called")
+        && expect(statistics.numberOfRINSAssignments >= 1, "RINS gave no assignment")
+        && expect(statistics.numberOfRINSSubMIPs >= 1 && statistics.RINSSubMIPTime > 0.0
+                && env->timing->getElapsedTime("PrimalBoundStrategyRINS") >= statistics.RINSSubMIPTime,
+            "the times of RINS are not recorded")
+        && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-5, "wrong optimal value")
+        && expect(solver->getCurrentDualBound() <= optimalValue + 1e-5, "the dual bound is not valid");
+}
 #endif
 } // namespace
 
@@ -739,6 +792,9 @@ int PrimalNLPTest(int argc, char* argv[])
     case 9:
         passed = feasibilityRestartStartsTest();
         break;
+    case 13:
+        passed = RINSNeighborhoodTest();
+        break;
 #ifdef HAS_IPOPT
     case 3:
         passed = loggingTest();
@@ -763,6 +819,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 12:
         passed = turnOffTest("Primal.NLPDiving", 1, 1) && turnOffTest("Primal.NLPDiving", 2, 3);
+        break;
+    case 14:
+        passed = RINSTest();
         break;
 #endif
     }

@@ -1297,6 +1297,39 @@ void Solver::initializeSettings()
     env->settings->createSetting("Primal.NLPDiving.TimeLimit", 10.0,
         "Time limit (s) for each call of NLP diving, including its fixed-integer NLP problems", 0.0, SHOT_DBL_MAX);
 
+    // Primal settings: RINS
+
+    env->settings->createSettingGroup("Primal", "RINS", "RINS",
+        "Improves the incumbent when the primal bound has stalled: the discrete variables that agree with it in the "
+        "recent MIP solutions are fixed, and a sub-MIP problem gives assignments for the others. Only in the "
+        "multi-tree strategy.");
+
+    env->settings->createSetting("Primal.RINS.Use", false, "Use RINS");
+
+    env->settings->createSetting("Primal.RINS.Iterations", 5,
+        "Number of last iterations whose MIP solutions give the free variables", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.RINS.MaxAssignments", 5,
+        "Max number of sub-MIP assignments per call that fixed-integer NLP problems are solved for", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.RINS.MaxTimeShare", 0.2, "Max share of the total time used by RINS", 0.0, 1.0);
+
+    env->settings->createSetting("Primal.RINS.MinFixedShare", 0.25,
+        "Min share of the discrete variables that are fixed; the free share is halved after a sub-MIP time limit", 0.0,
+        1.0);
+
+    env->settings->createSetting(
+        "Primal.RINS.MIPTimeLimit", 5.0, "Time limit (s) for the sub-MIP problems of a call", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.RINS.StallIterations", 3,
+        "Iterations without primal improvement before a call; doubled after a call without improvement", 1,
+        SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.RINS.TimeLimit", 10.0, "Time limit (s) for a call", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting(
+        "Primal.RINS.UseNonconvexCuts", false, "Also add the cuts of nonconvex constraints to the sub-MIP problem");
+
     // Primal settings: rootsearch
 
     env->settings->createSettingGroup("Primal", "Rootsearch", "Primal root search",
