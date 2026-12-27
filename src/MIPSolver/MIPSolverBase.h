@@ -296,6 +296,9 @@ public:
         case E_HyperplaneSource::FixedIntegerNLPSolution:
             identifier = "H_NLP";
             break;
+        case E_HyperplaneSource::FeasibilitySubproblem:
+            identifier = "H_FSP";
+            break;
         default:
             break;
         }

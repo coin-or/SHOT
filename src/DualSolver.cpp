@@ -612,6 +612,9 @@ void DualSolver::addGeneratedHyperplane(const HyperplanePtr hyperplane)
     case E_HyperplaneSource::FixedIntegerNLPSolution:
         source = "fixed-integer NLP solution";
         break;
+    case E_HyperplaneSource::FeasibilitySubproblem:
+        source = "feasibility subproblem";
+        break;
     default:
         break;
     }
