@@ -537,6 +537,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The absolute values of two functions that only differ in the exponent of a
+  signed power, e.g., `|signpower(x,3) - 2|` and `|signpower(x,2) - 2|`, no
+  longer share an auxiliary variable in the reformulated problem, so that SHOT
+  finds better solutions of such problems.
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the
