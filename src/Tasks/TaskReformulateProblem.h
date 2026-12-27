@@ -76,6 +76,9 @@ private:
     // quadratic constraints
     bool extractQuadraticArguments = false;
 
+    // Whether a variable of the source or reformulated problem has an artificial bound in the source problem
+    bool hasArtificialBound(int variableIndex);
+
     // Whether an integer variable in a bilinear term can be discretized: it must have bounds, not the artificial ones
     // from Model.Variables.Integer, and their difference must be less than
     // Model.Reformulation.Bilinear.IntegerFormulation.MaxDomain

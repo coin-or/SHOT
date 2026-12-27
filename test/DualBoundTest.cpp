@@ -1791,9 +1791,9 @@ bool testConvexityDoesNotDependOnArtificialBounds(ES_MIPSolver mipSolver)
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", isArtificial ? 3.0 : 30.0);
 
-        // The auxiliary variables of partitioned sums still get bounds from the artificial ones
-        solver->updateSetting("Model.Reformulation.Constraint.PartitionNonlinearTerms",
-            static_cast<int>(ES_PartitionNonlinearSums::Never));
+        // The single-tree strategy with CPLEX does not close the gap of the convex problem
+        if(!isArtificial)
+            solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
 
         auto problem = std::make_shared<Problem>(env);
         auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -100.0, 100.0);
@@ -1885,6 +1885,171 @@ bool testConvexityDoesNotDependOnArtificialBounds(ES_MIPSolver mipSolver)
 
         check((constraint->properties.convexity == E_Convexity::Convex) == !isArtificial,
             "the convexity of signomial terms depends on an artificial bound");
+    }
+
+    return passed;
+}
+
+// The artificial bounds of integer variables can be removed during the solution, so a point beyond them that is
+// feasible in the problem must also be feasible in the reformulated problem, except for the bounds of the variables
+// themselves.
+bool testReformulationDoesNotDependOnArtificialBounds(ES_MIPSolver mipSolver)
+{
+    bool passed = true;
+
+    for(bool useAllReformulations : { false, true })
+    {
+        auto check = [&](bool condition, const std::string& description)
+        {
+            if(!condition)
+            {
+                std::cout << name(mipSolver) << (useAllReformulations ? " with all reformulations: " : ": ")
+                          << description << '\n';
+                passed = false;
+            }
+        };
+
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        if(useAllReformulations)
+        {
+            for(std::string function : { "Constraint", "ObjectiveFunction" })
+            {
+                for(std::string terms : { "PartitionNonlinearTerms", "PartitionQuadraticTerms" })
+                    solver->updateSetting("Model.Reformulation." + function + "." + terms,
+                        static_cast<int>(ES_PartitionNonlinearSums::Always));
+            }
+
+            solver->updateSetting(
+                "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+            solver->updateSetting("Model.Reformulation.Quadratics.ExtractStrategy",
+                static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
+            solver->updateSetting("Model.Reformulation.Bilinear.AddConvexEnvelope", true);
+        }
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -10.0, 10.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Integer, -10.0, 10.0);
+        auto p = std::make_shared<Variable>("p", E_VariableType::Integer, 1.0, 10.0);
+        auto q = std::make_shared<Variable>("q", E_VariableType::Integer, 1.0, 10.0);
+        auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, -1e7, 1e7);
+
+        for(auto& V : { x, y })
+        {
+            V->properties.hasArtificialLowerBound = true;
+            V->properties.hasArtificialUpperBound = true;
+        }
+
+        for(auto& V : { p, q })
+            V->properties.hasArtificialUpperBound = true;
+
+        for(auto& V : { x, y, p, q, b, z })
+            problem->add(V);
+
+        VectorDouble point { -50.0, 60.0, 70.0, 80.0, 1.0, 1e6 };
+
+        auto createSum = [&](double firstCoefficient, double secondCoefficient)
+        {
+            return (std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(firstCoefficient), std::make_shared<ExpressionVariable>(x)),
+                std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(secondCoefficient), std::make_shared<ExpressionVariable>(y))));
+        };
+
+        // exp(-0.1x + 0.01y) + exp(0.01x + 0.1y) <= z
+        auto exponentials = std::make_shared<NonlinearConstraint>("exponentials",
+            std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(createSum(-0.1, 0.01)),
+                std::make_shared<ExpressionExp>(createSum(0.01, 0.1))),
+            SHOT_DBL_MIN, 0.0);
+        exponentials->add(std::make_shared<LinearTerm>(-1.0, z));
+        problem->add(exponentials);
+
+        // |x + y| + |x - 2y| >= 100, where the absolute values also need upper bounds
+        problem->add(std::make_shared<NonlinearConstraint>("absolute",
+            std::make_shared<ExpressionSum>(std::make_shared<ExpressionAbs>(createSum(1.0, 1.0)),
+                std::make_shared<ExpressionAbs>(createSum(1.0, -2.0))),
+            100.0, SHOT_DBL_MAX));
+
+        // bx + by + xy + x^2 + y^2 <= z
+        auto quadratic = std::make_shared<QuadraticConstraint>("quadratic", SHOT_DBL_MIN, 0.0);
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, b, x));
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, b, y));
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, x, y));
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        quadratic->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+        quadratic->add(std::make_shared<LinearTerm>(-1.0, z));
+        problem->add(quadratic);
+
+        // p^1.5 + p^1.2 q^1.2 <= z and -p^0.5 q^0.3 <= -2
+        auto createSignomial = [&](double coefficient, double firstPower, double secondPower)
+        {
+            SignomialElements elements { std::make_shared<SignomialElement>(p, firstPower) };
+
+            if(secondPower != 0.0)
+                elements.push_back(std::make_shared<SignomialElement>(q, secondPower));
+
+            return (std::make_shared<SignomialTerm>(coefficient, elements));
+        };
+
+        auto signomials = std::make_shared<NonlinearConstraint>("signomials", SHOT_DBL_MIN, 0.0);
+        signomials->add(createSignomial(1.0, 1.5, 0.0));
+        signomials->add(createSignomial(1.0, 1.2, 1.2));
+        signomials->add(std::make_shared<LinearTerm>(-1.0, z));
+        problem->add(signomials);
+
+        auto product = std::make_shared<NonlinearConstraint>("product", SHOT_DBL_MIN, -2.0);
+        product->add(createSignomial(-1.0, 0.5, 0.3));
+        problem->add(product);
+
+        // Minimize z + exp(0.1x) + exp(-0.1x + 0.01y)
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, z));
+        objective->add(std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(createSum(0.1, 0.0)),
+            std::make_shared<ExpressionExp>(createSum(-0.1, 0.01))));
+        problem->add(objective);
+        problem->finalize();
+
+        for(auto& C : problem->numericConstraints)
+            check(C->isFulfilled(point), "the point is not feasible in the constraint " + C->name);
+
+        check(solver->setProblem(problem), "the problem could not be set");
+
+        auto reformulated = env->reformulatedProblem;
+
+        for(auto& V : { x, y, p, q })
+        {
+            for(auto& P : { env->problem, reformulated })
+            {
+                auto bound = P->getVariable(V->getIndex())->getBound();
+                check(bound.l() == V->lowerBound && bound.u() == 10.0,
+                    "the bounds of " + V->name + " were not given back after the reformulation");
+            }
+        }
+
+        reformulated->augmentAuxiliaryVariableValues(point);
+        check(point.size() > 6, "no auxiliary variables were created");
+
+        for(auto& V : reformulated->auxiliaryVariables)
+        {
+            double value = point[V->getIndex()];
+            double tolerance = 1e-6 * std::max(1.0, std::abs(value));
+            check(value >= V->lowerBound - tolerance && value <= V->upperBound + tolerance,
+                "the value " + std::to_string(value) + " of " + V->name + " is not within its bounds ["
+                    + std::to_string(V->lowerBound) + ", " + std::to_string(V->upperBound) + "]");
+        }
+
+        for(auto& C : reformulated->numericConstraints)
+        {
+            auto value = C->calculateNumericValue(point);
+            check(value.error <= 1e-6 * std::max(1.0, std::abs(value.functionValue)),
+                "the point is not feasible in the reformulated constraint " + C->name + " with the error "
+                    + std::to_string(value.error));
+        }
     }
 
     return passed;
@@ -2048,6 +2213,12 @@ int DualBoundTest(int argc, char* argv[])
         for(auto mipSolver : compiledSolvers())
             passed = testConvexityDoesNotDependOnArtificialBounds(mipSolver) && passed;
         std::cout << "Finished test that the convexity does not depend on artificial bounds.\n";
+        break;
+    case 25:
+        std::cout << "Starting test that the reformulation does not depend on artificial bounds:\n";
+        for(auto mipSolver : compiledSolvers())
+            passed = testReformulationDoesNotDependOnArtificialBounds(mipSolver) && passed;
+        std::cout << "Finished test that the reformulation does not depend on artificial bounds.\n";
         break;
     default:
         passed = false;

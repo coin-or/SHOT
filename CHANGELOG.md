@@ -546,6 +546,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The reformulation no longer uses the artificial bounds of integer variables
+  without bounds for the auxiliary variables of partitioned sums, products with
+  binary variables, absolute values and logarithms. They remained when SHOT
+  removed the artificial bounds, so a wrong solution could be reported as
+  globally optimal.
 - A function that is only convex within the artificial bounds of an integer
   variable without bounds, e.g., `(x + 3e9)^3`, is no longer regarded as
   convex. The artificial bounds are removed if a solution is found at them, so
