@@ -333,7 +333,8 @@ set(OptimalityBasedBoundTightening_parts
     18
     19
     20
-    21)
+    21
+)
 set(cpptests ${cpptests} OptimalityBasedBoundTightening)
 
 set(Presolve_parts
