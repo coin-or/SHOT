@@ -1973,8 +1973,16 @@ double MIPSolverCplex::getDualObjectiveValue()
         // CPLEX gives a missing bound as 1e75 or -1e75, which is a finite value to SHOT
         if(isBranchAndBound)
         {
-            if(double bound = cplexInstance.getBestObjValue(); std::abs(bound) < 1e75)
+            double bound = cplexInstance.getBestObjValue();
+
+            // The bound is on the other side of the objective value when no nodes remain, since they have all been
+            // pruned, e.g., with the objective value of a MIP start. The solution is then optimal.
+            bool areAllNodesPruned = isMinimizationProblem ? bound >= 1e75 : bound <= -1e75;
+
+            if(std::abs(bound) < 1e75)
                 objVal = bound;
+            else if(areAllNodesPruned && cplexInstance.getCplexStatus() == IloCplex::Optimal)
+                objVal = cplexInstance.getObjValue();
         }
         else if(getSolutionStatus() == E_ProblemSolutionStatus::Optimal)
         {

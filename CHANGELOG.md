@@ -535,6 +535,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX on problems with a nonconvex quadratic objective function, the
+  dual bound is no longer lost when CPLEX proves that the solution it was
+  given as a start is optimal. SHOT stopped with an open gap, although the
+  optimal solution had been found.
 - The bounds of a noninteger power whose base is exactly zero, e.g., when
   presolve has fixed the variables in `(x + y)^2.5` to zero, are zero instead
   of a small interval, which stopped debug builds with a failed assertion
