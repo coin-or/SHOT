@@ -24,7 +24,7 @@ class Problem;
 // bounds of continuous variables by less than Presolve.FeasibilityBased.MinImprovement.Relative of their width, the
 // maximal number of passes in Presolve.FeasibilityBased.MaxPasses is reached, or the time limit has passed. The
 // propagation through the terms and expressions is part of the model, and the passes, the settings, the time limit and
-// the result are here.
+// the result are here. Artificial bounds of integer variables are regarded as infinite.
 class DllExport FeasibilityBasedBoundTightening
 {
 public:

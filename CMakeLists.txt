@@ -298,6 +298,7 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveEditBuffer.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h"
     "${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h"
+    "${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskBoundTighteningCallback.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformFeasibilityBasedBoundTightening.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPresolveFinalize.h"
@@ -1327,6 +1328,8 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveRecord.h
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.cpp
     ${PROJECT_SOURCE_DIR}/src/Presolve/PresolveStrategy.h
+    ${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.cpp
+    ${PROJECT_SOURCE_DIR}/src/Presolve/ScopedArtificialBoundRelaxation.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformOptimalityBasedBoundTightening.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPerformConvexBounding.cpp
