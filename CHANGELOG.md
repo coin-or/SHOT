@@ -540,7 +540,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - Optimality-based bound tightening of a problem with the error function no
   longer cuts off feasible values. It used `erf(x)` in the relaxation, while
   the function in SHOT is the normal distribution function (`errorf` in GAMS),
-  so that SHOT could report a wrong optimal value.
+  so that SHOT could report a wrong optimal value ([#512]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1413,6 +1413,7 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#512]: https://github.com/coin-or/SHOT/pull/512
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
