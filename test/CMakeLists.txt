@@ -445,7 +445,8 @@ set(Solver_parts
     90
     91
     93
-    94)
+    94
+)
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
     list(
