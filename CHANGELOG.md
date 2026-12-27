@@ -546,6 +546,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- A noninteger power of a product with a negative constant, e.g.,
+  `(-2*x)^1.5` with `x <= 0`, is no longer split into a power of the constant,
+  which is not a number, and a power of the variable. The same applies to a
+  product of variables that can be negative, e.g., `(x*y)^1.5` ([#513]).
 - Optimality-based bound tightening of a problem with the error function no
   longer cuts off feasible values. It used `erf(x)` in the relaxation, while
   the function in SHOT is the normal distribution function (`errorf` in GAMS),
@@ -1429,6 +1433,7 @@ Changes since SHOT 1.1.
 [#510]: https://github.com/coin-or/SHOT/pull/510
 [#511]: https://github.com/coin-or/SHOT/pull/511
 [#512]: https://github.com/coin-or/SHOT/pull/512
+[#513]: https://github.com/coin-or/SHOT/pull/513
 [#516]: https://github.com/coin-or/SHOT/pull/516
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
