@@ -218,16 +218,17 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
     auto tPrintIterReport = std::make_shared<TaskPrintIterationReport>(env);
     env->tasks->addTask(tPrintIterReport, "PrintIterReport");
 
+    bool useReductionCuts = env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex
+        && env->settings->getSetting<bool>("Dual.ReductionCut.Use");
+
     if(env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex
         && env->settings->getSetting<bool>("Dual.MIP.InfeasibilityRepair.Use"))
     {
-        auto tRepairInfeasibility
-            = std::make_shared<TaskRepairInfeasibleDualProblem>(env, "CheckPrimalStag", "CheckIterError");
+        // The primal stagnation is only checked if reduction cuts can be added
+        auto tRepairInfeasibility = std::make_shared<TaskRepairInfeasibleDualProblem>(
+            env, useReductionCuts ? "CheckPrimalStag" : "CheckDualStag", "CheckIterError");
         env->tasks->addTask(tRepairInfeasibility, "RepairInfeasibility");
     }
-
-    bool useReductionCuts = env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex
-        && env->settings->getSetting<bool>("Dual.ReductionCut.Use");
 
     auto tCheckIterError
         = std::make_shared<TaskCheckIterationError>(env, "FinalizeSolution", useReductionCuts ? "AddObjectiveCut" : "");

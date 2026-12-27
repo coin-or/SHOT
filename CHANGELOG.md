@@ -538,6 +538,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With Gurobi in the multi-tree strategy, the solution of a dual problem that
   was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
   lost, so that it is used for cuts and primal solutions ([#503]).
+- With `Dual.ReductionCut.Use=false`, SHOT no longer stops with an error after
+  an infeasible dual problem of a nonconvex problem has been repaired in the
+  multi-tree strategy ([#502]).
 - Extracting the monomial and signomial terms of a product in `finalize()` is
   no longer quadratic in its number of factors, so that a product of 100000
   variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
@@ -1374,6 +1377,7 @@ Changes since SHOT 1.1.
 [#498]: https://github.com/coin-or/SHOT/pull/498
 [#499]: https://github.com/coin-or/SHOT/pull/499
 [#501]: https://github.com/coin-or/SHOT/pull/501
+[#502]: https://github.com/coin-or/SHOT/pull/502  
 [#503]: https://github.com/coin-or/SHOT/pull/503
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16

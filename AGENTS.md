@@ -95,6 +95,13 @@ the iteration columns, labels, bounds and gaps in the console output.
   Before opening a PR, rebase on master, renumber a new part after the
   last one there, and check `git merge-tree --write-tree origin/master HEAD`
   for conflicts.
+- Before pushing, build with `-DSHOT_WARNINGS_AS_ERRORS=ON`, as the CI does
+  (see the strict development build in
+  [docs/CompilationInstructions.md](docs/CompilationInstructions.md)). The
+  default build does not stop on warnings, so, e.g., a `break` lost when
+  resolving a rebase conflict passes all local tests and fails only in the
+  CI. Leave `SHOT_EXTRA_WARNINGS` off for this check; master does not build
+  without warnings with it.
 
 ## Benchmarking
 
