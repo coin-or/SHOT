@@ -9,6 +9,7 @@
 */
 
 #include "FeasibilityBasedBoundTightening.h"
+#include "ScopedArtificialBoundRelaxation.h"
 
 #include "../Output.h"
 #include "../Settings.h"
@@ -58,6 +59,8 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
         if(variable->properties.hasLowerBoundBeenTightened || variable->properties.hasUpperBoundBeenTightened)
             previouslyTightened.emplace_back(variable.get(), Interval(variable->lowerBound, variable->upperBound));
     }
+
+    ScopedArtificialBoundRelaxation artificialBoundRelaxation(problem);
 
     int numberOfContradictionsBefore = problem->numberOfBoundContradictions;
     int numberOfPasses = 0;
@@ -276,6 +279,8 @@ BoundTighteningResult FeasibilityBasedBoundTightening::run(ProblemPtr problem, c
             break;
         }
     }
+
+    artificialBoundRelaxation.restore();
 
     // The bounds of the original variables tightened in the reformulated problem are also bounds in the original
     // problem
