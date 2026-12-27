@@ -5492,6 +5492,7 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
     bool foundFirstVariable = false;
     bool foundSecondVariable = false;
     bool firstVariableIsDiscrete = false;
+    bool secondVariableIsDiscrete = false;
 
     if(firstVariable->properties.type == E_VariableType::Binary
         || firstVariable->properties.type == E_VariableType::Integer
@@ -5508,6 +5509,7 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
     {
         foundSecondVariable
             = (integerAuxiliaryBinaryVariables.find(secondVariable) != integerAuxiliaryBinaryVariables.end());
+        secondVariableIsDiscrete = true;
     }
 
     bool firstVariableSmallerDomain = (firstVariable->upperBound - firstVariable->lowerBound
@@ -5536,7 +5538,8 @@ void TaskReformulateProblem::reformulateIntegerBilinearTerm(
     }
     else // Need to create binary variables and SOS1 constraint
     {
-        if(firstVariableIsDiscrete && firstVariableSmallerDomain)
+        // Only a discrete variable can be discretized, also when the other variable has a smaller domain
+        if(firstVariableIsDiscrete && (firstVariableSmallerDomain || !secondVariableIsDiscrete))
         {
             discretizationVariable = firstVariable;
             nonDiscretizationVariable = secondVariable;
