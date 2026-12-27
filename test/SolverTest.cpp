@@ -9991,6 +9991,37 @@ bool TestReferenceSolutionOfTestInstances()
     return (passed);
 }
 
+// The dual problem of a nonconvex problem can become infeasible and be repaired also when no reduction cuts are used
+bool TestRepairWithoutReductionCuts(const std::string& filename, double optimum)
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Dual.ReductionCut.Use", false);
+    solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+
+    if(!solver->setProblem(filename) || !solver->solveProblem())
+        return (false);
+
+    auto& statistics = env->solutionStatistics;
+
+    if(statistics.numberOfSuccessfulDualRepairsPerformed + statistics.numberOfUnsuccessfulDualRepairsPerformed == 0)
+    {
+        std::cout << "The dual problem has not been repaired\n";
+        return (false);
+    }
+
+    if(!solver->hasPrimalSolution() || std::abs(solver->getPrimalBound() - optimum) > 1e-2)
+    {
+        std::cout << "The primal bound is " << solver->getPrimalBound() << " instead of " << optimum << '\n';
+        return (false);
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10455,6 +10486,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for SOS1 sets as binaries" << std::endl;
         passed = TestSpecialOrderedSet1Binaries();
         std::cout << "Finished test for SOS1 sets as binaries." << std::endl;
+        break;
+    case 92:
+        std::cout << "Starting test for repairs without reduction cuts" << std::endl;
+        passed = TestRepairWithoutReductionCuts("data/instances/MINLP-nonconvex/ex1226.osil", -17.0);
+        std::cout << "Finished test for repairs without reduction cuts." << std::endl;
         break;
     default:
         passed = false;
