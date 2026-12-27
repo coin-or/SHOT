@@ -535,6 +535,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With `Dual.ReductionCut.Use=false`, SHOT no longer stops with an error after
+  an infeasible dual problem of a nonconvex problem has been repaired in the
+  multi-tree strategy.
 - Extracting the monomial and signomial terms of a product in `finalize()` is
   no longer quadratic in its number of factors, so that a product of 100000
   variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
