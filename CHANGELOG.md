@@ -541,7 +541,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   variable without bounds, e.g., `(x + 3e9)^3`, is no longer regarded as
   convex. The artificial bounds are removed if a solution is found at them, so
   the cuts could be invalid, and a wrong solution be reported as globally
-  optimal.
+  optimal ([#515]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1414,6 +1414,7 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#515]: https://github.com/coin-or/SHOT/pull/515
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
