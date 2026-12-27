@@ -84,6 +84,8 @@ std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
         return ("NLPDiving");
     case E_PrimalSolutionSource::FeasibilityRestart:
         return ("FeasibilityRestart");
+    case E_PrimalSolutionSource::RINS:
+        return ("RINS");
     }
 
     return ("Unknown");

@@ -1689,6 +1689,9 @@ void Report::outputSolutionReport()
             case E_PrimalSolutionSource::FeasibilityRestart:
                 sourceDesc = "feasibility-directed restart";
                 break;
+            case E_PrimalSolutionSource::RINS:
+                sourceDesc = "RINS";
+                break;
             default:
                 sourceDesc = "other";
                 break;

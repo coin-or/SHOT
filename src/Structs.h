@@ -487,6 +487,15 @@ struct SolutionStatistics
     double feasibilityRestartTime = 0.0;
     double feasibilityRestartTotalTime = 0.0;
 
+    // RINS; its fixed-integer NLP problems are also in numberOfProblemsFixedNLP and its time in the timer
+    int numberOfRINSCalls = 0;
+    int numberOfRINSSuccessfulCalls = 0;
+    int numberOfRINSSubMIPs = 0;
+    int numberOfRINSSubMIPTimeLimits = 0;
+    int numberOfRINSAssignments = 0;
+    double RINSMeanFreeVariableShare = 0.0;
+    double RINSSubMIPTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

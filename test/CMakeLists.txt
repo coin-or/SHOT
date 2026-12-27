@@ -14,7 +14,7 @@ set(MIPCapabilities_parts
     6
     7
 )
-set(PrimalNLP_parts 1 2 4 9)
+set(PrimalNLP_parts 1 2 4 9 13)
 
 if(HAS_IPOPT)
     list(
@@ -28,6 +28,7 @@ if(HAS_IPOPT)
         10
         11
         12
+        14
     )
 endif()
 
@@ -846,6 +847,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     PrimalNLP_10
     PrimalNLP_11
     PrimalNLP_12
+    PrimalNLP_14
     Settings_9
     Settings_12
     Solver_1

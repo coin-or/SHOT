@@ -294,6 +294,7 @@ problem**; the `O` here has a different meaning from a dual row's optimal suffix
 | `NLPPUMP` | Integer assignment of the feasibility pump. |
 | `NLPDIVE` | Integer assignment at the end of a dive with NLP problems. |
 | `NLPRSTRT` | Feasibility-directed restart of an assignment that did not improve the primal bound. |
+| `NLPRINS` | Integer assignment of the RINS sub-MIP problem. |
 | `NLPFINAL` | Final polishing after the search, from a dual solution or the incumbent. It is skipped when the problem has no continuous variables. |
 
 The number at the start of an NLP row is the cumulative number of fixed-integer

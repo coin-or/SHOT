@@ -340,8 +340,11 @@ file(
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskClearFixedPrimalCandidates.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskEnumerateFixedIntegerCombinations.h"
     "${PROJECT_SOURCE_DIR}/src/Primal/IntegerAssignmentSolver.h"
+    "${PROJECT_SOURCE_DIR}/src/Primal/RINSNeighborhood.h"
+    "${PROJECT_SOURCE_DIR}/src/Primal/RINSSubMIP.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskNLPDiving.h"
+    "${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrimalSearchRINS.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskSelectHyperplanesESH.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskCheckUserTermination.h"
     "${PROJECT_SOURCE_DIR}/src/Tasks/TaskCheckPrimalStagnation.h"
@@ -1255,10 +1258,16 @@ add_library(
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskEnumerateFixedIntegerCombinations.h
     ${PROJECT_SOURCE_DIR}/src/Primal/IntegerAssignmentSolver.cpp
     ${PROJECT_SOURCE_DIR}/src/Primal/IntegerAssignmentSolver.h
+    ${PROJECT_SOURCE_DIR}/src/Primal/RINSNeighborhood.cpp
+    ${PROJECT_SOURCE_DIR}/src/Primal/RINSNeighborhood.h
+    ${PROJECT_SOURCE_DIR}/src/Primal/RINSSubMIP.cpp
+    ${PROJECT_SOURCE_DIR}/src/Primal/RINSSubMIP.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskFeasibilityPump.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskNLPDiving.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskNLPDiving.h
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrimalSearchRINS.cpp
+    ${PROJECT_SOURCE_DIR}/src/Tasks/TaskPrimalSearchRINS.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskCreateMIPProblem.cpp
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskCreateMIPProblem.h
     ${PROJECT_SOURCE_DIR}/src/Tasks/TaskException.h
