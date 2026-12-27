@@ -30,6 +30,7 @@
 #include "../src/Model/Variables.h"
 
 #include "../src/MIPSolver/IMIPSolver.h"
+#include "../src/Presolve/FeasibilityBasedBoundTightening.h"
 #include "../src/Tasks/TaskCreateMIPProblem.h"
 #include "../src/Tasks/TaskInitializeRootsearch.h"
 #include "../src/Tasks/TaskAddPrimalReductionCut.h"
@@ -1580,6 +1581,182 @@ bool testInfeasibilityWithArtificialBounds(ES_MIPSolver mipSolver)
     return true;
 }
 
+// The artificial bounds of integer variables are removed when a dual solution is at one of them. Bounds derived from
+// them in bound tightening would remain, and cut off an optimum beyond them.
+bool testNoBoundsAreDerivedFromArtificialBounds(ES_MIPSolver mipSolver)
+{
+    bool passed = true;
+
+    auto check = [&](bool condition, const std::string& description)
+    {
+        if(!condition)
+        {
+            std::cout << name(mipSolver) << ": " << description << '\n';
+            passed = false;
+        }
+    };
+
+    for(bool hasNonlinearConstraint : { false, true })
+    {
+        // Minimize x + 2z with y1 = x + 10, y2 = x + y1, x >= -600 from 2x - v >= -1200 with 0 <= v, and
+        // z >= exp(-y2/100 - 5), where all integer variables have the artificial bounds [-100, 100]
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Termination.ObjectiveGap.Relative", 1e-6);
+        solver->updateSetting("Termination.TimeLimit", 20.0);
+
+        auto problem = std::make_shared<Problem>(env);
+
+        auto addArtificiallyBounded = [&](const std::string& variableName)
+        {
+            auto variable = std::make_shared<Variable>(variableName, E_VariableType::Integer, -100.0, 100.0);
+            variable->properties.hasArtificialLowerBound = true;
+            variable->properties.hasArtificialUpperBound = true;
+            problem->add(variable);
+            return (variable);
+        };
+
+        auto x = addArtificiallyBounded("x");
+        auto y1 = addArtificiallyBounded("y1");
+        auto y2 = addArtificiallyBounded("y2");
+        auto v = std::make_shared<Variable>("v", E_VariableType::Real, 0.0, 1.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 1000.0);
+        problem->add(v);
+        problem->add(z);
+
+        auto addLinearConstraint = [&](const std::string& constraintName, double lhs, double rhs,
+                                       const std::vector<std::pair<double, VariablePtr>>& terms)
+        {
+            auto constraint = std::make_shared<LinearConstraint>(constraintName, lhs, rhs);
+
+            for(auto& [coefficient, variable] : terms)
+                constraint->add(std::make_shared<LinearTerm>(coefficient, variable));
+
+            problem->add(constraint);
+        };
+
+        addLinearConstraint("sum1", 10.0, 10.0, { { 1.0, y1 }, { -1.0, x } });
+        addLinearConstraint("sum2", 0.0, 0.0, { { 1.0, y2 }, { -1.0, x }, { -1.0, y1 } });
+        addLinearConstraint("lower", -1200.0, SHOT_DBL_MAX, { { 2.0, x }, { -1.0, v } });
+
+        if(hasNonlinearConstraint)
+        {
+            auto argument = std::make_shared<ExpressionSum>(
+                std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionConstant>(-0.01), std::make_shared<ExpressionVariable>(y2)),
+                std::make_shared<ExpressionConstant>(-5.0));
+            auto constraint = std::make_shared<NonlinearConstraint>(
+                "exponential", std::make_shared<ExpressionExp>(argument), SHOT_DBL_MIN, 0.0);
+            constraint->add(std::make_shared<LinearTerm>(-1.0, z));
+            problem->add(constraint);
+        }
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        objective->add(std::make_shared<LinearTerm>(2.0, z));
+        problem->add(objective);
+        problem->finalize();
+
+        // The optimum by enumeration
+        double optimum = SHOT_DBL_MAX;
+
+        for(int value = -600; value <= 100; value++)
+        {
+            double zValue = hasNonlinearConstraint ? std::exp(-0.01 * (2.0 * value + 10.0) - 5.0) : 0.0;
+
+            if(zValue <= 1000.0)
+                optimum = std::min(optimum, value + 2.0 * zValue);
+        }
+
+        check(solver->setProblem(problem), "the problem could not be set");
+
+        for(auto& P : { env->problem, env->reformulatedProblem })
+        {
+            auto y1Bound = P->getVariable(y1->getIndex())->getBound();
+            auto y2Bound = P->getVariable(y2->getIndex())->getBound();
+            check(y1Bound.l() <= -100.0 && y1Bound.u() >= 100.0 && y2Bound.l() <= -100.0 && y2Bound.u() >= 100.0,
+                "a bound of an integer variable was derived from the artificial bound of another");
+        }
+
+        check(solver->solveProblem() && solver->hasPrimalSolution(), "no solution was found");
+        check(std::abs(solver->getPrimalBound() - optimum) < 1e-2,
+            "the primal bound is " + std::to_string(solver->getPrimalBound()) + " and not " + std::to_string(optimum));
+        check(solver->getGlobalDualBound() <= optimum + 1e-2, "the dual bound is past the optimum");
+    }
+
+    // A bound that does not depend on an artificial one still replaces it: x <= 40 gives y <= 50
+    {
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -100.0, 40.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Integer, -100.0, 100.0);
+        x->properties.hasArtificialLowerBound = true;
+        y->properties.hasArtificialLowerBound = true;
+        y->properties.hasArtificialUpperBound = true;
+        problem->add(x);
+        problem->add(y);
+
+        auto constraint = std::make_shared<LinearConstraint>("sum", 10.0, 10.0);
+        constraint->add(std::make_shared<LinearTerm>(1.0, y));
+        constraint->add(std::make_shared<LinearTerm>(-1.0, x));
+        problem->add(constraint);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<LinearTerm>(1.0, y));
+        problem->add(objective);
+        problem->finalize();
+
+        FeasibilityBasedBoundTightening::run(problem);
+
+        check(
+            y->upperBound == 50.0 && !y->properties.hasArtificialUpperBound && y->properties.hasUpperBoundBeenTightened,
+            "a valid bound did not replace the artificial one");
+        check(y->lowerBound == -100.0 && y->properties.hasArtificialLowerBound
+                && !y->properties.hasLowerBoundBeenTightened && x->lowerBound == -100.0
+                && x->properties.hasArtificialLowerBound,
+            "the artificial lower bounds were not given back");
+        check(problem->getVariableLowerBounds()[y->getIndex()] == -100.0
+                && problem->getVariableUpperBounds()[y->getIndex()] == 50.0,
+            "the bound vectors of the problem were not updated");
+    }
+
+    // A bound beyond the artificial ones is not applied, so that the variable keeps a domain until they are removed
+    {
+        auto solver = std::shared_ptr<Solver>(createTestSolver());
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -100.0, 100.0);
+        x->properties.hasArtificialLowerBound = true;
+        x->properties.hasArtificialUpperBound = true;
+        problem->add(x);
+
+        auto constraint = std::make_shared<LinearConstraint>("beyond", SHOT_DBL_MIN, -600.0);
+        constraint->add(std::make_shared<LinearTerm>(2.0, x));
+        problem->add(constraint);
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<LinearTerm>(1.0, x));
+        problem->add(objective);
+        problem->finalize();
+
+        FeasibilityBasedBoundTightening::run(problem);
+
+        check(x->lowerBound == -100.0 && x->upperBound == 100.0 && x->properties.hasArtificialLowerBound
+                && x->properties.hasArtificialUpperBound,
+            "a bound beyond the artificial ones was applied");
+    }
+
+    return passed;
+}
+
 int DualBoundTest(int argc, char* argv[])
 {
     int choice = 1;
@@ -1726,6 +1903,12 @@ int DualBoundTest(int argc, char* argv[])
         for(auto mipSolver : compiledSolvers())
             passed = testGeneralIntegerCutsExcludeTheirCombination(mipSolver) && passed;
         std::cout << "Finished test that general integer cuts exclude their combination.\n";
+        break;
+    case 23:
+        std::cout << "Starting test that no bounds are derived from artificial bounds:\n";
+        for(auto mipSolver : compiledSolvers())
+            passed = testNoBoundsAreDerivedFromArtificialBounds(mipSolver) && passed;
+        std::cout << "Finished test that no bounds are derived from artificial bounds.\n";
         break;
     default:
         passed = false;

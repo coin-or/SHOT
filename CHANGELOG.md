@@ -537,6 +537,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Bound tightening no longer uses the artificial bounds that an integer
+  variable without bounds gets when the problem is read
+  (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
+  tighten the bounds of other variables. SHOT removes the artificial bounds if
+  a solution is found at them, but the bounds derived from them remained, and
+  a solution cut off by them was missed, so that a worse one could be reported
+  as globally optimal.
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the
