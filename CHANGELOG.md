@@ -542,6 +542,15 @@ for how to add entries. Changes in versions before 2.0 are described in the
   convex. The artificial bounds are removed if a solution is found at them, so
   the cuts could be invalid, and a wrong solution be reported as globally
   optimal ([#515]).
+- Optimality-based bound tightening of a problem with the error function no
+  longer cuts off feasible values. It used `erf(x)` in the relaxation, while
+  the function in SHOT is the normal distribution function (`errorf` in GAMS),
+  so that SHOT could report a wrong optimal value ([#512]).
+- The product of an integer variable and a continuous variable with a smaller
+  domain is reformulated correctly also when the integer variable is first. The
+  continuous variable was discretized instead, so that it could only have some
+  of its values, and SHOT could report a worse solution as globally optimal
+  ([#511]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1414,6 +1423,8 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#511]: https://github.com/coin-or/SHOT/pull/511
+[#512]: https://github.com/coin-or/SHOT/pull/512
 [#515]: https://github.com/coin-or/SHOT/pull/515
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
