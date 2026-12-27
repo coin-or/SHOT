@@ -537,7 +537,8 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - The bounds of a noninteger power whose base is exactly zero, e.g., when
   presolve has fixed the variables in `(x + y)^2.5` to zero, are zero instead
-  of a small interval, which stopped debug builds with a failed assertion.
+  of a small interval, which stopped debug builds with a failed assertion
+  ([#507]).
 - With Gurobi in the multi-tree strategy, the solution of a dual problem that
   was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
   lost, so that it is used for cuts and primal solutions ([#503]).
@@ -1382,6 +1383,7 @@ Changes since SHOT 1.1.
 [#501]: https://github.com/coin-or/SHOT/pull/501
 [#502]: https://github.com/coin-or/SHOT/pull/502  
 [#503]: https://github.com/coin-or/SHOT/pull/503
+[#507]: https://github.com/coin-or/SHOT/pull/507
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
