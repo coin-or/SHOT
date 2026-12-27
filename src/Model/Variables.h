@@ -73,6 +73,10 @@ inline Interval calculateIntervalPower(Interval base, double power)
     if(power == 1.0)
         return (base);
 
+    // Moving the base off zero below would give a constant expression bounds that are not a single value
+    if(power > 0.0 && base.l() == 0.0 && base.u() == 0.0)
+        return (Interval(0.0));
+
     double intpart;
     bool isInteger = (std::modf(power, &intpart) == 0.0);
     int integerValue = (int)round(intpart);

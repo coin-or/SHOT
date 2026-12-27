@@ -535,6 +535,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The bounds of a noninteger power whose base is exactly zero, e.g., when
+  presolve has fixed the variables in `(x + y)^2.5` to zero, are zero instead
+  of a small interval, which stopped debug builds with a failed assertion.
 - With Gurobi in the multi-tree strategy, the solution of a dual problem that
   was given a partial MIP start (`Dual.MIP.UseDualSolutionStart`) is no longer
   lost, so that it is used for cuts and primal solutions ([#503]).
