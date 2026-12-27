@@ -423,6 +423,9 @@ in this codebase — add to this list as you find more.
   until a fix in `Problem::copyTightenedBoundsTo` the flag was kept in the
   original problem, so the bounds were removed at a valid bound. This gave
   `Solver_43` with Cbc a wrong primal bound.
+  Do not derive bounds of other variables from an artificial bound, since they
+  remain when it is removed: `ScopedArtificialBoundRelaxation` makes the
+  artificial bounds infinite during feasibility-based bound tightening.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether
   the cuts or something else make the dual problem infeasible, take the
   infeasible `dualiter*_problem.lp` and solve it without the rows whose names

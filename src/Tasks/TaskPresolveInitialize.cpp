@@ -16,6 +16,7 @@
 #include "../Settings.h"
 
 #include "../Model/Problem.h"
+#include "../Presolve/ScopedArtificialBoundRelaxation.h"
 
 namespace SHOT
 {
@@ -117,6 +118,7 @@ void TaskPresolveInitialize::run()
 
     // Updating implicit variable bounds from signomials and nonlinear expressions
     auto infiniteInterval = Interval(-SHOT_DBL_MAX, SHOT_DBL_MAX);
+    ScopedArtificialBoundRelaxation artificialBoundRelaxation(problem);
 
     if(problem->objectiveFunction->properties.hasSignomialTerms)
     {
