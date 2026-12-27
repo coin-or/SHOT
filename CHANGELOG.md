@@ -538,7 +538,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With CPLEX on problems with a nonconvex quadratic objective function, the
   dual bound is no longer lost when CPLEX proves that the solution it was
   given as a start is optimal. SHOT stopped with an open gap, although the
-  optimal solution had been found.
+  optimal solution had been found ([#509]).
 - The bounds of a noninteger power whose base is exactly zero, e.g., when
   presolve has fixed the variables in `(x + y)^2.5` to zero, are zero instead
   of a small interval, which stopped debug builds with a failed assertion
@@ -1397,6 +1397,7 @@ Changes since SHOT 1.1.
 [#505]: https://github.com/coin-or/SHOT/pull/505
 [#506]: https://github.com/coin-or/SHOT/pull/506
 [#507]: https://github.com/coin-or/SHOT/pull/507
+[#509]: https://github.com/coin-or/SHOT/pull/509
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
