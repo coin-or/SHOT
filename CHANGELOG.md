@@ -541,6 +541,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - With `Dual.ReductionCut.Use=false`, SHOT no longer stops with an error after
   an infeasible dual problem of a nonconvex problem has been repaired in the
   multi-tree strategy ([#502]).
+- A problem with several odd powers of variables that are negative, e.g.,
+  `-x^3 - y^3 <= 20`, is no longer reported as infeasible. The auxiliary
+  variables of partitioned signomial terms got bounds that are only valid for
+  nonnegative variables ([#505]).
 - Extracting the monomial and signomial terms of a product in `finalize()` is
   no longer quadratic in its number of factors, so that a product of 100000
   variables takes 0.2 s instead of 1.5 s, and 6 s without monomial
@@ -1379,6 +1383,7 @@ Changes since SHOT 1.1.
 [#501]: https://github.com/coin-or/SHOT/pull/501
 [#502]: https://github.com/coin-or/SHOT/pull/502  
 [#503]: https://github.com/coin-or/SHOT/pull/503
+[#505]: https://github.com/coin-or/SHOT/pull/505
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
