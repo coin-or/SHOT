@@ -540,7 +540,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - The absolute values of two functions that only differ in the exponent of a
   signed power, e.g., `|signpower(x,3) - 2|` and `|signpower(x,2) - 2|`, no
   longer share an auxiliary variable in the reformulated problem, so that SHOT
-  finds better solutions of such problems.
+  finds better solutions of such problems ([#514]).
 - Bound tightening no longer uses the artificial bounds that an integer
   variable without bounds gets when the problem is read
   (`Model.Variables.Integer.MinimumLowerBound` and `MaximumUpperBound`) to
@@ -1413,6 +1413,7 @@ Changes since SHOT 1.1.
 [#508]: https://github.com/coin-or/SHOT/pull/508
 [#509]: https://github.com/coin-or/SHOT/pull/509
 [#510]: https://github.com/coin-or/SHOT/pull/510
+[#514]: https://github.com/coin-or/SHOT/pull/514
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
