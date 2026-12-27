@@ -1067,6 +1067,23 @@ void Solver::initializeSettings()
         "nonlinear "
         "objective function and the nonlinear constraints active in it.");
 
+    env->settings->createSetting("Primal.FixedInteger.FeasibilitySubproblem.Use", false,
+        "For an infeasible fixed-integer NLP problem whose point fulfills the linear constraints and violates a convex "
+        "nonlinear one, minimize the violation of the nonlinear constraints, add cutting planes for the violated "
+        "convex ones in the solution, and solve the NLP problem again from it if it is feasible. Needs Ipopt");
+
+    VectorString enumFeasibilitySubproblemNorm;
+    enumFeasibilitySubproblemNorm.push_back("L1");
+    enumFeasibilitySubproblemNorm.push_back("L2");
+    enumFeasibilitySubproblemNorm.push_back("L-infinity");
+    env->settings->createSetting("Primal.FixedInteger.FeasibilitySubproblem.Norm",
+        static_cast<int>(ES_FeasibilitySubproblemNorm::LInfinity), "Norm of the constraint violation to minimize",
+        enumFeasibilitySubproblemNorm, 0);
+    enumFeasibilitySubproblemNorm.clear();
+
+    env->settings->createSetting("Primal.FixedInteger.FeasibilitySubproblem.TimeLimit", 1.0,
+        "Time limit (s) per feasibility subproblem", 0, SHOT_DBL_MAX);
+
     env->settings->createSetting("Primal.FixedInteger.SupportingHyperplanes.ActiveTolerance", 1e-5,
         "A constraint with a value within this tolerance of its bound is active in the fixed-integer NLP solution", 0.0,
         SHOT_DBL_MAX);
