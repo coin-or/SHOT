@@ -10022,6 +10022,63 @@ bool TestRepairWithoutReductionCuts(const std::string& filename, double optimum)
     return (true);
 }
 
+// The auxiliary variables of partitioned odd powers of negative variables must have the bounds of the powers, also when
+// the problem is convex and the global strategy is not used
+bool TestPartitionedNegativePowers()
+{
+    for(bool isMaximized : { false, true })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, -3.2, -1.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, -3.0, -0.5);
+        problem->add({ x, y });
+
+        double sign = isMaximized ? -1.0 : 1.0;
+        auto objective = std::make_shared<LinearObjectiveFunction>(
+            isMaximized ? E_ObjectiveFunctionDirection::Maximize : E_ObjectiveFunctionDirection::Minimize);
+
+        for(auto& V : { x, y })
+            objective->add(std::make_shared<LinearTerm>(sign, V));
+
+        problem->add(objective);
+
+        // -x^3 - y^3 <= 16, given with its signs reversed the second time
+        auto constraint = isMaximized ? std::make_shared<NonlinearConstraint>("cubes", -16.0, SHOT_DBL_MAX)
+                                      : std::make_shared<NonlinearConstraint>("cubes", SHOT_DBL_MIN, 16.0);
+
+        for(auto& V : { x, y })
+        {
+            SignomialElements elements { std::make_shared<SignomialElement>(V, 3.0) };
+            constraint->add(std::make_shared<SignomialTerm>(-sign, elements));
+        }
+
+        problem->add(constraint);
+        problem->updateProperties();
+        problem->finalize();
+
+        // The solution is in x = y = -2
+        if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "No solution has been found\n";
+            return (false);
+        }
+
+        if(std::abs(solver->getPrimalBound() + 4.0 * sign) > 1e-2
+            || std::abs(solver->getGlobalDualBound() + 4.0 * sign) > 1e-2)
+        {
+            std::cout << "The bounds are " << solver->getPrimalBound() << " and " << solver->getGlobalDualBound()
+                      << " instead of " << -4.0 * sign << '\n';
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10491,6 +10548,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for repairs without reduction cuts" << std::endl;
         passed = TestRepairWithoutReductionCuts("data/instances/MINLP-nonconvex/ex1226.osil", -17.0);
         std::cout << "Finished test for repairs without reduction cuts." << std::endl;
+        break;
+    case 93:
+        std::cout << "Starting test for partitioned odd powers of negative variables" << std::endl;
+        passed = TestPartitionedNegativePowers();
+        std::cout << "Finished test for partitioned odd powers of negative variables." << std::endl;
         break;
     default:
         passed = false;
