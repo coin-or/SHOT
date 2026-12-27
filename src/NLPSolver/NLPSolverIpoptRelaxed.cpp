@@ -67,8 +67,8 @@ void NLPSolverIpoptRelaxed::setSolverSpecificInitialSettings()
     if(int iterationLimit = env->settings->getSetting<int>("Primal.FixedInteger.IterationLimit"); iterationLimit > 0)
         ipoptApplication->Options()->SetIntegerValue("max_iter", iterationLimit);
 
-    ipoptApplication->Options()->SetNumericValue(
-        "max_cpu_time", env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit"));
+    CPUTimeLimit = env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit");
+    ipoptApplication->Options()->SetNumericValue("max_cpu_time", CPUTimeLimit);
 }
 
 VectorDouble NLPSolverIpoptRelaxed::getSolution() { return (NLPSolverIpoptBase::getSolution()); }
