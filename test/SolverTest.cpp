@@ -10363,6 +10363,72 @@ bool TestReportedWarnings()
     return (true);
 }
 
+// The dual problem of a problem with a nonlinear objective function and no variable bounds is unbounded until there are
+// cuts for the objective function, which does not mean that the problem is
+bool TestUnboundedRelaxation()
+{
+    for(auto direction : { E_ObjectiveFunctionDirection::Minimize, E_ObjectiveFunctionDirection::Maximize })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver->updateSetting("Termination.TimeLimit", 2.0);
+        solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, SHOT_DBL_MIN, SHOT_DBL_MAX);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, SHOT_DBL_MIN, SHOT_DBL_MAX);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Real, SHOT_DBL_MIN, SHOT_DBL_MAX);
+        problem->add({ x, y, z });
+
+        // Minimize x^4 + y^4 + z^4 + 2 * x * y * z, or maximize the negative of it. The optimal value is -1/16, e.g.,
+        // in
+        // (-0.5, 0.5, 0.5), but the bounds of the terms do not show that the function is bounded.
+        double sign = (direction == E_ObjectiveFunctionDirection::Minimize) ? 1.0 : -1.0;
+
+        auto objective = std::make_shared<NonlinearObjectiveFunction>(direction);
+
+        for(auto& V : { x, y, z })
+            objective->add(std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(sign),
+                std::make_shared<ExpressionPower>(
+                    std::make_shared<ExpressionVariable>(V), std::make_shared<ExpressionConstant>(4.0))));
+
+        objective->add(std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(2.0 * sign),
+            std::make_shared<ExpressionProduct>(std::make_shared<ExpressionVariable>(x),
+                std::make_shared<ExpressionProduct>(
+                    std::make_shared<ExpressionVariable>(y), std::make_shared<ExpressionVariable>(z)))));
+
+        problem->add(objective);
+        problem->updateProperties();
+        problem->finalize();
+
+        if(!solver->setProblem(problem) || !solver->solveProblem())
+            return (false);
+
+        auto status = solver->getModelReturnStatus();
+
+        if(env->results->terminationReason == E_TerminationReason::UnboundedProblem
+            || status == E_ModelReturnStatus::Unbounded || status == E_ModelReturnStatus::UnboundedNoSolution
+            || !solver->hasPrimalSolution() || sign * solver->getPrimalBound() < -0.0625 - 1e-6)
+        {
+            std::cout << "The primal bound is " << solver->getPrimalBound() << ": "
+                      << env->results->terminationReasonDescription << '\n';
+            return (false);
+        }
+
+        // A point to add cuts in must be found although the dual problem is unbounded
+        auto& iterations = env->results->iterations;
+
+        if(iterations.empty() || iterations.front()->solutionPoints.empty())
+        {
+            std::cout << "The first dual problem gives no point\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10857,6 +10923,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for the warnings of the solution report" << std::endl;
         passed = TestReportedWarnings();
         std::cout << "Finished test for the warnings of the solution report." << std::endl;
+        break;
+    case 98:
+        std::cout << "Starting test for an unbounded relaxation" << std::endl;
+        passed = TestUnboundedRelaxation();
+        std::cout << "Finished test for an unbounded relaxation." << std::endl;
         break;
     default:
         passed = false;

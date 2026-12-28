@@ -468,6 +468,7 @@ if(HAS_IPOPT)
         53
         77
         92
+        98
     )
 endif()
 if(HAS_GUROBI)
@@ -946,6 +947,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_92
     Solver_93
     Solver_97
+    Solver_98
     Solver_94
 )
 
