@@ -427,7 +427,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   problem is solved for it. With `Primal.CenterCut.UseObjectiveTarget`, a
   second center with an objective target between that of the first one and
   the dual bound is tried first. It is called in both the multi-tree and the
-  single-tree strategy, and is off by default.
+  single-tree strategy, and is off by default ([#519]).
 
 ### Changed
 
@@ -1459,6 +1459,7 @@ Changes since SHOT 1.1.
 [#515]: https://github.com/coin-or/SHOT/pull/515
 [#516]: https://github.com/coin-or/SHOT/pull/516
 [#517]: https://github.com/coin-or/SHOT/pull/517
+[#519]: https://github.com/coin-or/SHOT/pull/519
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
