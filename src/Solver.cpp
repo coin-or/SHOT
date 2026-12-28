@@ -402,6 +402,7 @@ void Solver::clearEarlierProblem()
     env->results = std::make_shared<Results>(env);
     env->solutionStatistics = SolutionStatistics();
     env->reformulatedProblem.reset();
+    env->output->resetReportedWarnings();
 
     // A caller that read the first problem of the solver itself, as the GAMS entry point does, has timed that as the
     // problem initialization, which is part of the solution time of this problem. The initialization of an earlier
@@ -938,6 +939,16 @@ void Solver::setMIPSolverCompatibilitySettings()
         capabilities = getMIPSolverCapabilities(solver);
     }
 
+    // The solver may have been replaced before the problem was set, which clears the warnings
+    if(env->settings->getSettingPriority("Dual.MIP.Solver") == E_SettingPriority::SolverCompatibility)
+    {
+        for(auto& [value, name] : env->settings->getEnumDescription("MIP.Solver", "Dual"))
+        {
+            if(value == static_cast<int>(solver))
+                env->output->addReportedWarning(E_WarningType::MIPSolverReplaced, { name });
+        }
+    }
+
     if(!capabilities->singleTree)
         env->settings->updateSetting(
             "Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree), E_SettingPriority::SolverCompatibility);
@@ -1230,6 +1241,7 @@ bool Solver::solveProblem()
         }
 
         env->results->useAccuratePrimalSolution();
+        checkMaximumVariableBounds();
     }
 
     // A failed callback overrides the reason SHOT terminated for, and its exception is passed on to the caller
@@ -1286,6 +1298,39 @@ bool Solver::removeCallback(int handle)
         throw std::logic_error("Callbacks cannot be removed while the problem is solved.");
 
     return (env->callbacks->remove(handle));
+}
+
+void Solver::checkMaximumVariableBounds()
+{
+    if(!env->results->hasPrimalSolution())
+        return;
+
+    double minLBCont = env->settings->getSetting<double>("Model.Variables.Continuous.MinimumLowerBound");
+    double maxUBCont = env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound");
+    double minLBInt = env->settings->getSetting<double>("Model.Variables.Integer.MinimumLowerBound");
+    double maxUBInt = env->settings->getSetting<double>("Model.Variables.Integer.MaximumUpperBound");
+
+    if(minLBInt == 0)
+        minLBInt = -maxUBInt; // In case a min lower bound of zero is used, we do not want to give false warnings
+
+    VectorString names;
+
+    auto addVariablesAtBounds = [&](const Variables& variables, double lowerBound, double upperBound)
+    {
+        for(auto& V : variables)
+        {
+            double value = env->results->primalSolution.at(V->getIndex());
+
+            if(value == lowerBound || value == upperBound)
+                names.push_back(V->name);
+        }
+    };
+
+    addVariablesAtBounds(env->problem->realVariables, minLBCont, maxUBCont);
+    addVariablesAtBounds(env->problem->integerVariables, minLBInt, maxUBInt);
+
+    if(!names.empty())
+        env->output->addReportedWarning(E_WarningType::VariablesAtMaximumBounds, names);
 }
 
 void Solver::writeBoundHistory()
@@ -1570,7 +1615,12 @@ void Solver::verifySettings()
 
             for(auto& [group, backend] : unavailableSettingGroups)
             {
-                if(name.rfind(group + ".", 0) == 0 && warnedUnavailableSettingGroups.insert(group).second)
+                if(name.rfind(group + ".", 0) != 0)
+                    continue;
+
+                env->output->addReportedWarning(E_WarningType::SettingsIgnored, { name });
+
+                if(warnedUnavailableSettingGroups.insert(group).second)
                 {
                     env->output->outputWarning(fmt::format(
                         " The settings in {} are ignored, since SHOT has not been compiled with {}.", group, backend));
@@ -1847,8 +1897,11 @@ void Solver::setConvexityBasedSettings()
     {
         if(env->settings->getSetting<int>("Dual.TreeStrategy") == static_cast<int>(ES_TreeStrategy::SingleTree)
             && env->settings->getSettingPriority("Dual.TreeStrategy") > E_SettingPriority::Default)
+        {
             env->output->outputWarning(
                 " The problem is nonconvex, so the multi-tree strategy is used instead of the single-tree strategy.");
+            env->output->addReportedWarning(E_WarningType::TreeStrategyReplaced);
+        }
 
         env->settings->updateSetting(
             "Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree), E_SettingPriority::SolverCompatibility);

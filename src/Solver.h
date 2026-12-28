@@ -42,6 +42,9 @@ private:
     void initializeSettings();
     void verifySettings();
 
+    // Warns if the primal solution is at the bounds SHOT sets for otherwise unbounded variables
+    void checkMaximumVariableBounds();
+
     // Writes the bound history to bounds.csv in the debug directory and to Output.BoundHistory.Path
     void writeBoundHistory();
     // Writes the bound history as a GAMS solve trace file to Output.SolveTrace.Path
@@ -312,6 +315,9 @@ public:
     std::vector<PrimalSolution> getPrimalSolutions();
 
     SolutionStatistics getSolutionStatistics() { return env->solutionStatistics; };
+
+    // The warnings shown at the end of the solution report, for the problem set last
+    std::vector<ReportedWarning> getWarnings() { return env->output->getReportedWarnings(); };
 
     // What presolve did to the original and the reformulated problem; a problem has isPerformed false if presolve was
     // not run on it, e.g., since a reformulated problem was given

@@ -314,7 +314,8 @@ and `debug` are then `null`.
     `SHOT` or `compatibility`). When several sources set it, `sources` lists
     the value from each, e.g., a recommended value overridden on the command
     line;
-  - `messages`: the numbers of warnings and errors, with the first five of each;
+  - `messages`: the numbers of warnings and errors, with the first five of each,
+    and the warnings of the solution report (`reported_warnings`);
   - `presolve`: for the original and the reformulated problem, whether
     presolve was performed, its outcome, rounds, totals of the reductions,
     objective bounds and time, the first bound contradiction

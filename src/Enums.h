@@ -65,6 +65,18 @@ enum class E_PresolveStepType
     Probing
 };
 
+// The warnings that are repeated in the solution report, since they can affect the result or the user can act on them
+enum class E_WarningType
+{
+    InvalidDualBound,
+    VariablesAtMaximumBounds,
+    LargeCutCoefficients,
+    MIPSolverReplaced,
+    TreeStrategyReplaced,
+    SettingsIgnored,
+    OptionsUnrecognized
+};
+
 enum class E_Convexity
 {
     Linear,

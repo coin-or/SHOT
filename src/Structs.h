@@ -279,6 +279,15 @@ struct PresolveProblemSummary
     double time = 0.0;
 };
 
+// A warning in the solution report. There is one for each type, with what all warnings of the type are about, e.g., the
+// names of variables or settings.
+struct ReportedWarning
+{
+    E_WarningType type;
+    std::string description;
+    VectorString details;
+};
+
 // What presolve did, first to the original problem and then to the reformulated problem
 struct PresolveSummary
 {

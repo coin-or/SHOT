@@ -10,6 +10,7 @@
 
 #include "Environment.h"
 #include "Output.h"
+#include "Report.h"
 #include "Settings.h"
 #include "Solver.h"
 #include "Utilities.h"
@@ -838,12 +839,16 @@ int main(int argc, char* argv[])
         }
 
         env->output->outputWarning("");
+        env->output->addReportedWarning(E_WarningType::OptionsUnrecognized, rejectedOptions);
     }
 
     try
     {
         if(!solver.solveProblem()) // Solve the problem
+        {
+            env->report->outputWarningReport();
             return static_cast<int>(E_ExitCode::SolverError);
+        }
     }
     catch(const std::exception& e) // E.g. the exception of a failed callback
     {

@@ -1840,6 +1840,7 @@ void Results::setPrimalBound(double value, bool resetStagnationCounters, std::op
                 fmt::format("        The primal bound {} has passed the dual bound {} by more than the objective gap "
                             "tolerances, so the dual bound is not valid.",
                     value, this->currentDualBound));
+            env->output->addReportedWarning(E_WarningType::InvalidDualBound);
         }
 
         this->currentDualBound = value;

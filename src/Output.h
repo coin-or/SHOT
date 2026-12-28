@@ -75,6 +75,12 @@ public:
 
     void setPrefix(std::string prefix);
 
+    // Adds a warning to those shown in the solution report, merged with an earlier one of the same type. It is not
+    // written to the log here.
+    void addReportedWarning(E_WarningType type, const VectorString& details = { });
+    void resetReportedWarnings() { reportedWarnings.clear(); }
+    const std::vector<ReportedWarning>& getReportedWarnings() const { return reportedWarnings; }
+
     void resetMessageSummary() { messageSummary = MessageSummary(); }
     const MessageSummary& getMessageSummary() const { return messageSummary; }
 
@@ -89,6 +95,7 @@ private:
     std::string logFile;
 
     MessageSummary messageSummary;
+    std::vector<ReportedWarning> reportedWarnings;
     void addToMessageSummary(bool isError, const std::string& message);
 };
 
