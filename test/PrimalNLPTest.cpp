@@ -623,6 +623,72 @@ bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide,
         && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-4, "wrong optimal value");
 }
 
+// Minimize z - 10 * b with x + y + b = 1 and x^0.8 + y^0.8 <= z, where the powers are not defined for negative values.
+// With b = 1, x and y are zero, and Ipopt moves slightly below their lower bounds if these are relaxed. The fixed NLP
+// problem must be solved in the first attempt.
+bool undefinedOutsideBoundsTest()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting("Primal.FixedInteger.SourceProblem", 0);
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+
+    // Only one NLP problem, with the same MIP solution for all solvers
+    solver->updateSetting("Termination.IterationLimit", 1);
+    solver->updateSetting("Dual.MIP.SolutionPool.Capacity", 1);
+    solver->updateSetting("Dual.CutStrategy", static_cast<int>(ES_HyperplaneCutStrategy::ECP));
+    solver->updateSetting("Dual.Relaxation.Use", false);
+
+    // Otherwise x and y are removed or bounded away from zero before the NLP problem is solved
+    for(auto& step : { "FeasibilityBased", "OptimalityBased", "FoldFixedVariables", "Monotonicity", "Probing",
+            "ProportionalVariables", "RedundantConstraints", "Substitution" })
+        solver->updateSetting(std::string("Presolve.") + step + ".Use", false);
+
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 4.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 4.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, 0.0, 50.0);
+    auto b = std::make_shared<Variable>("b", E_VariableType::Binary, 0.0, 1.0);
+    problem->add({ x, y, z, b });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(1.0, z));
+    objective->add(std::make_shared<LinearTerm>(-10.0, b));
+    problem->add(objective);
+
+    auto sum = std::make_shared<LinearConstraint>("sum", 1.0, 1.0);
+    sum->add(std::make_shared<LinearTerm>(1.0, x));
+    sum->add(std::make_shared<LinearTerm>(1.0, y));
+    sum->add(std::make_shared<LinearTerm>(1.0, b));
+    problem->add(sum);
+
+    auto createPower = [](const VariablePtr& variable)
+    {
+        return (std::make_shared<ExpressionPower>(
+            std::make_shared<ExpressionVariable>(variable), std::make_shared<ExpressionConstant>(0.8)));
+    };
+
+    auto constraint = std::make_shared<NonlinearConstraint>("constraint", SHOT_DBL_MIN, 0.0);
+    constraint->add(std::make_shared<ExpressionSum>(createPower(x), createPower(y)));
+    constraint->add(std::make_shared<LinearTerm>(-1.0, z));
+    problem->add(constraint);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    solver->solveProblem();
+
+    // A failed solve is followed by another one without a starting point for the continuous variables
+    return expect(env->solutionStatistics.numberOfProblemsFixedNLP == 1, "the NLP problem was not solved once")
+        && expect(std::abs(solver->getPrimalBound() + 10.0) < 1e-4, "wrong primal bound");
+}
+
 // A nonconvex problem with binary variables whose fixed-integer NLP problems often give no new incumbent, so that the
 // feasibility-directed restarts solve them again from other starting points without changing the optimal value
 bool feasibilityRestartsTest()
@@ -1039,6 +1105,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 16:
         passed = centerCutTest();
+        break;
+    case 17:
+        passed = undefinedOutsideBoundsTest();
         break;
 #endif
     }
