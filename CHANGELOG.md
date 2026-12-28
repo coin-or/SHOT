@@ -558,6 +558,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Problems with a nonlinear objective function are no longer reported as
+  unbounded only because the dual problem, which is a relaxation, is unbounded.
+  This happened mainly with Gurobi, where SHOT stopped in the first iteration
+  instead of adding cuts ([#524]).
 - Variables in signomial terms of constraints, e.g., `x^0.5*y^0.5`, get the
   bounds that the terms require, e.g., `x >= 0`, also when their given bounds
   allow negative values. Convex problems with such terms could be regarded as
@@ -1487,6 +1491,7 @@ Changes since SHOT 1.1.
 [#520]: https://github.com/coin-or/SHOT/pull/520
 [#521]: https://github.com/coin-or/SHOT/pull/521
 [#523]: https://github.com/coin-or/SHOT/pull/523
+[#524]: https://github.com/coin-or/SHOT/pull/524
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
