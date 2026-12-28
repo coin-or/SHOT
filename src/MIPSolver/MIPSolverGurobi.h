@@ -223,6 +223,9 @@ public:
     // settings and, if still infeasible, without presolve, within the remaining time of the solve.
     E_ProblemSolutionStatus resolveWithNumericFocus(E_ProblemSolutionStatus status);
 
+    // Whether an infeasible result can be wrong, so that the problem is solved again to confirm it
+    bool mustInfeasibilityBeConfirmed();
+
 protected:
     // Restores the bounds of the variables bounded to find a point of an unbounded dual problem, also before a
     // single-tree solve.

@@ -992,8 +992,7 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
     // A sub-optimal result has a point but no dual bound, e.g., when the barrier stalls on a convex quadratic
     // problem, so it is also solved again
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Numeric
-        || (MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible
-            && gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE)
+        || (MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && mustInfeasibilityBeConfirmed())
         || (MIPSolutionStatus == E_ProblemSolutionStatus::Feasible
             && gurobiModel->get(GRB_IntAttr_Status) == GRB_SUBOPTIMAL))
         MIPSolutionStatus = resolveWithNumericFocus(MIPSolutionStatus);
@@ -1135,6 +1134,15 @@ E_ProblemSolutionStatus MIPSolverGurobi::resolveInfeasibleOrUnbounded(E_ProblemS
     }
 
     return (status);
+}
+
+bool MIPSolverGurobi::mustInfeasibilityBeConfirmed()
+{
+    int status = gurobiModel->get(GRB_IntAttr_Status);
+
+    // That no solution is better than the cutoff is the normal result when the gap has been closed, so it is only
+    // confirmed when it is more likely to be wrong
+    return (status == GRB_INFEASIBLE || (status == GRB_CUTOFF && env->dualSolver->hasRemovedArtificialBounds));
 }
 
 E_ProblemSolutionStatus MIPSolverGurobi::resolveWithNumericFocus(E_ProblemSolutionStatus status)
