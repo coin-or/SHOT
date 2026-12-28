@@ -1028,13 +1028,19 @@ std::string RunRecord::createRun(const EnvironmentPtr& env)
     auto debugOnly = [isDebug](nlohmann::ordered_json section) -> nlohmann::ordered_json
     { return (isDebug ? std::move(section) : nlohmann::ordered_json(nullptr)); };
 
+    auto reportedWarnings = nlohmann::ordered_json::array();
+
+    for(auto& W : env->output->getReportedWarnings())
+        reportedWarnings.push_back({ { "description", W.description }, { "details", W.details } });
+
     nlohmann::ordered_json run { { "number", runNumber }, { "state", state }, { "phase", phase },
         { "started", started }, { "ended", nullIfEmpty(ended) }, { "exception", nullIfEmpty(exception) },
         { "termination", nullIfEmpty(termination) }, { "bounds", getRunBounds(env) }, { "result", getRunResult(env) },
         { "problem", problem }, { "solvers", solvers }, { "settings", getSettings(*env->settings, interfaceName) },
         { "messages",
             { { "warnings", messages.numberOfWarnings }, { "errors", messages.numberOfErrors },
-                { "first_warnings", messages.firstWarnings }, { "first_errors", messages.firstErrors } } },
+                { "first_warnings", messages.firstWarnings }, { "first_errors", messages.firstErrors },
+                { "reported_warnings", reportedWarnings } } },
         { "presolve",
             { { "copy_time", env->presolveSummary.copyTime },
                 { "original", getPresolveSummary(env->presolveSummary.originalProblem) },

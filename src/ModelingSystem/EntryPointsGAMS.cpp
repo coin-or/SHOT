@@ -238,6 +238,7 @@ extern "C"
             if(!solver.solveProblem()) // solve problem
             {
                 env->output->outputError(" Error when solving problem.");
+                env->report->outputWarningReport();
 
                 gmoSolveStatSet(gs->gmo, gmoSolveStat_Solver);
                 gmoModelStatSet(gs->gmo, gmoModelStat_ErrorNoSolution);

@@ -10264,6 +10264,105 @@ bool TestAbsoluteValuesOfSignedPowers()
         problem, env->reformulatedProblem, { { 1.3, 0.0 }, { -0.5, 2.0 }, { 3.0, -1.0 } }));
 }
 
+// The warnings of the solution report are merged by type, kept when the problem is solved again and removed when a new
+// problem is set
+bool TestReportedWarnings()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Model.Variables.Integer.MaximumUpperBound", 10.0);
+
+    // Maximize i + j, where the solution is at the maximum bound of SHOT for both variables if the upper bound is 10
+    auto createProblem = [&env](double upperBound)
+    {
+        auto problem = std::make_shared<Problem>(env);
+        auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 0.0, upperBound);
+        auto j = std::make_shared<Variable>("j", E_VariableType::Integer, 0.0, upperBound);
+        problem->add({ i, j });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Maximize);
+        objective->add(std::make_shared<LinearTerm>(1.0, i));
+        objective->add(std::make_shared<LinearTerm>(1.0, j));
+        problem->add(objective);
+
+        auto constraint = std::make_shared<NonlinearConstraint>("c", SHOT_DBL_MIN, 1000.0);
+        constraint->add(std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionConstant>(0.1), std::make_shared<ExpressionVariable>(i))),
+            std::make_shared<ExpressionExp>(std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionConstant>(0.1), std::make_shared<ExpressionVariable>(j)))));
+        problem->add(constraint);
+
+        problem->updateProperties();
+        problem->finalize();
+        return (problem);
+    };
+
+    if(!solver->setProblem(createProblem(10.0)))
+    {
+        std::cout << "Could not set the first problem\n";
+        return (false);
+    }
+
+    for(int solve = 1; solve <= 2; solve++)
+    {
+        solver->solveProblem();
+        auto warnings = solver->getWarnings();
+
+        if(warnings.size() != 1 || warnings[0].type != E_WarningType::VariablesAtMaximumBounds
+            || warnings[0].details != VectorString { "i", "j" })
+        {
+            std::cout << "The warnings after solve " << solve << " are not one for the variables i and j\n";
+            return (false);
+        }
+    }
+
+    env->output->addReportedWarning(E_WarningType::VariablesAtMaximumBounds, { "j", "k" });
+    env->output->addReportedWarning(E_WarningType::InvalidDualBound);
+    env->output->addReportedWarning(E_WarningType::InvalidDualBound);
+    auto warnings = solver->getWarnings();
+
+    if(warnings.size() != 2 || warnings[0].details != VectorString { "i", "j", "k" } || !warnings[1].details.empty())
+    {
+        std::cout << "The warnings of the same type are not merged\n";
+        return (false);
+    }
+
+    if(!solver->setProblem(createProblem(9.0)))
+    {
+        std::cout << "Could not set the second problem\n";
+        return (false);
+    }
+
+    solver->solveProblem();
+
+    if(!solver->getWarnings().empty())
+    {
+        std::cout << "There are warnings for a problem without any\n";
+        return (false);
+    }
+
+    // The priority of a MIP solver that SHOT has selected instead of one that is not available
+    solver->updateSetting(
+        "Dual.MIP.Solver", solver->getSetting<int>("Dual.MIP.Solver"), E_SettingPriority::SolverCompatibility);
+
+    if(!solver->setProblem(createProblem(9.0)))
+    {
+        std::cout << "Could not set the third problem\n";
+        return (false);
+    }
+
+    warnings = solver->getWarnings();
+
+    if(warnings.size() != 1 || warnings[0].type != E_WarningType::MIPSolverReplaced || warnings[0].details.size() != 1)
+    {
+        std::cout << "There is no warning with the name of the MIP solver used instead\n";
+        return (false);
+    }
+
+    return (true);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10753,6 +10852,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for absolute values of signed powers" << std::endl;
         passed = TestAbsoluteValuesOfSignedPowers();
         std::cout << "Finished test for absolute values of signed powers." << std::endl;
+        break;
+    case 97:
+        std::cout << "Starting test for the warnings of the solution report" << std::endl;
+        passed = TestReportedWarnings();
+        std::cout << "Finished test for the warnings of the solution report." << std::endl;
         break;
     default:
         passed = false;

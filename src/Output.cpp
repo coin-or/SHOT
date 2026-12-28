@@ -18,6 +18,9 @@
 #include "spdlog/sinks/basic_file_sink.h"
 #include "spdlog/sinks/dist_sink.h"
 
+#include <algorithm>
+#include <unordered_set>
+
 #include <iostream>
 
 #if defined(_WIN32)
@@ -117,6 +120,53 @@ void Output::addToMessageSummary(bool isError, const std::string& message)
     {
         auto start = message.find_first_not_of(' ');
         messages.push_back(start == std::string::npos ? "" : message.substr(start));
+    }
+}
+
+namespace
+{
+    std::string getWarningDescription(E_WarningType type)
+    {
+        switch(type)
+        {
+        case E_WarningType::InvalidDualBound:
+            return (
+                "A dual bound passed the primal bound, so it was not valid. The final dual bound and gap may also be "
+                "wrong.");
+        case E_WarningType::VariablesAtMaximumBounds:
+            return ("The solution is at the maximum variable bounds of SHOT, so the problem may be unbounded or need "
+                    "other bounds");
+        case E_WarningType::LargeCutCoefficients:
+            return ("Cuts had very large coefficients. Tighter bounds on the nonlinear variables may help.");
+        case E_WarningType::MIPSolverReplaced:
+            return ("The selected MIP solver is not available, so another one was used");
+        case E_WarningType::TreeStrategyReplaced:
+            return ("The multi-tree strategy was used instead of the single-tree strategy, since the problem is "
+                    "nonconvex.");
+        case E_WarningType::SettingsIgnored:
+            return ("Settings were ignored, since SHOT has not been compiled with the solvers they are for");
+        case E_WarningType::OptionsUnrecognized:
+            return ("Unrecognized options were ignored");
+        }
+
+        return ("");
+    }
+} // namespace
+
+void Output::addReportedWarning(E_WarningType type, const VectorString& details)
+{
+    auto warning = std::find_if(reportedWarnings.begin(), reportedWarnings.end(),
+        [type](const ReportedWarning& W) { return (W.type == type); });
+
+    if(warning == reportedWarnings.end())
+        warning = reportedWarnings.insert(warning, { type, getWarningDescription(type), { } });
+
+    std::unordered_set<std::string> knownDetails(warning->details.begin(), warning->details.end());
+
+    for(auto& detail : details)
+    {
+        if(knownDetails.insert(detail).second)
+            warning->details.push_back(detail);
     }
 }
 

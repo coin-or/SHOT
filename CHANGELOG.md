@@ -26,6 +26,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Added
 
+- The solution report ends with a list of the warnings that can affect the
+  result or that the user can act on, e.g., ignored settings, a replaced MIP
+  solver, an invalid dual bound or variables at the maximum bounds of SHOT.
+  `getWarnings()` of `Solver`, in C++ and SHOTpy, gives them, and they are in
+  `summary.json` of the debug directory.
 - In debug mode, `presolvedproblem.txt` gives the problem after presolve in the
   format of `originalproblem.txt`, with the convexity of each function, so
   that the two can be compared ([#494]).

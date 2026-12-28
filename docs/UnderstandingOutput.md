@@ -513,6 +513,18 @@ accepted primal solutions. These need not equal the number of printed rows.
 Timing categories include subcategories and can overlap, so do not sum every
 printed timing to reconstruct the total.
 
+The report ends with a list of warnings, if there are any that can affect the
+result or that you can act on, e.g.:
+
+```text
+ Warnings:
+  - Settings were ignored, since SHOT has not been compiled with the solvers they are for: Subsolver.Uno.TimeLimit
+```
+
+Warnings of the same type are merged, with the first five variables, settings or
+options they are about. `Solver::getWarnings()`, and `getWarnings()` in SHOTpy,
+give all of them. Other warnings are only written to the log where they occur.
+
 The warning about a solution at maximum variable bounds means SHOT's artificial
 bound limits may affect the answer. Check actual model bounds before treating
 that point as an optimum of the intended model.

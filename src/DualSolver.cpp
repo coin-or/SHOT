@@ -370,6 +370,7 @@ void DualSolver::warnAboutInvalidDualBound(double dualBound, double primalBound,
     }
 
     env->output->outputWarning(message);
+    env->output->addReportedWarning(E_WarningType::InvalidDualBound);
     invalidDualBoundWarningShown = true;
 }
 

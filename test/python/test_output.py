@@ -54,3 +54,32 @@ class TestOutput:
 
         assert solver.solveProblem()
         assert "Iteration" in capsys.readouterr().out
+
+    def test_solution_report_ends_with_warnings(self, capsys):
+        """The solution report lists each warning once, with the first of the variables it is about, and has no list
+        without warnings."""
+        for upperBound, hasWarning in [(10, True), (9, False)]:
+            solver = SHOTpy.Solver()
+            solver.updateSetting("Model.Variables.Integer.MaximumUpperBound", 10.0)
+            problem = SHOTpy.Problem(solver)
+            variables = [problem.addVariable(f"i{k}", SHOTpy.VariableType.Integer, 0, upperBound) for k in range(7)]
+            problem.setObjective(-SHOTpy.sum(variables))
+            problem.addConstraint(SHOTpy.exp(0.1 * variables[0]) + SHOTpy.exp(0.1 * variables[1]) <= 100, "c")
+            problem.finalize()
+
+            assert solver.setProblem(problem)
+            assert solver.solveProblem()
+            capsys.readouterr()
+            solver.outputSolutionReport()
+            report = capsys.readouterr().out
+
+            if hasWarning:
+                (warning,) = solver.getWarnings()
+                assert warning.type == SHOTpy.WarningType.VariablesAtMaximumBounds
+                assert warning.details == [f"i{k}" for k in range(7)]
+                assert report.count(" Warnings:") == 1
+                assert f"{warning.description}: i0, i1, i2, i3, i4 and 2 more" in report
+
+            else:
+                assert solver.getWarnings() == []
+                assert " Warnings:" not in report

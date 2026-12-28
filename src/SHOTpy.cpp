@@ -948,6 +948,9 @@ PYBIND11_MODULE(SHOTpy, m)
         "-inf, with the sign of a bound that excludes nothing");
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
     py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
+    py::enum_<E_WarningType> warningTypeEnum(m, "WarningType");
+    py::class_<ReportedWarning> reportedWarningClass(
+        m, "ReportedWarning", "A warning in the solution report; all warnings of the same type are merged into one");
     py::enum_<E_PresolveStepType> presolveStepTypeEnum(m, "PresolveStepType");
 
     py::enum_<E_PresolveReductionClass>(
@@ -3421,6 +3424,9 @@ PYBIND11_MODULE(SHOTpy, m)
 
         .def("getSolutionStatistics", &Solver::getSolutionStatistics,
             "Statistics of the solution process, e.g., the number of iterations and of solved subproblems")
+        .def("getWarnings", &Solver::getWarnings,
+            "The warnings shown at the end of the solution report, as a list of ReportedWarning. They are for the\n"
+            "problem set last")
         .def("getPresolveSummary", &Solver::getPresolveSummary,
             "What presolve did to the original and the reformulated problem, as a PresolveSummary. A problem has\n"
             "isPerformed False if presolve was not run on it, e.g., since a reformulated problem was given")
@@ -3851,6 +3857,19 @@ PYBIND11_MODULE(SHOTpy, m)
         .value("Reduced", E_BoundTighteningOutcome::Reduced)
         .value("Interrupted", E_BoundTighteningOutcome::Interrupted)
         .value("Infeasible", E_BoundTighteningOutcome::Infeasible);
+
+    warningTypeEnum.value("InvalidDualBound", E_WarningType::InvalidDualBound)
+        .value("VariablesAtMaximumBounds", E_WarningType::VariablesAtMaximumBounds)
+        .value("LargeCutCoefficients", E_WarningType::LargeCutCoefficients)
+        .value("MIPSolverReplaced", E_WarningType::MIPSolverReplaced)
+        .value("TreeStrategyReplaced", E_WarningType::TreeStrategyReplaced)
+        .value("SettingsIgnored", E_WarningType::SettingsIgnored)
+        .value("OptionsUnrecognized", E_WarningType::OptionsUnrecognized);
+
+    reportedWarningClass.def_readonly("type", &ReportedWarning::type, "The kind of warning")
+        .def_readonly("description", &ReportedWarning::description, "The text of the warning")
+        .def_readonly("details", &ReportedWarning::details,
+            "What the warning is about, e.g., the names of variables or settings, which can be empty");
 
     presolveStepTypeEnum.value("FeasibilityBased", E_PresolveStepType::FeasibilityBased)
         .value("OptimalityBased", E_PresolveStepType::OptimalityBased)

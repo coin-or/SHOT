@@ -1347,8 +1347,6 @@ void Report::outputSolutionReport()
 
     env->output->outputInfo("");
 
-    bool primalSolutionFound = env->results->hasPrimalSolution();
-
     if(env->results->terminationReasonDescription != "")
         env->output->outputInfo(fmt::format(" {}", env->results->terminationReasonDescription));
 
@@ -1398,49 +1396,6 @@ void Report::outputSolutionReport()
         env->output->outputInfo(fmt::format(" {}.", convexityDescription));
 
     env->output->outputInfo("");
-
-    // Warn the user if variables are at maximum bound limits
-    if(primalSolutionFound)
-    {
-        bool variablesAreBounded = true;
-        double minLBCont = env->settings->getSetting<double>("Model.Variables.Continuous.MinimumLowerBound");
-        double maxUBCont = env->settings->getSetting<double>("Model.Variables.Continuous.MaximumUpperBound");
-        double minLBInt = env->settings->getSetting<double>("Model.Variables.Integer.MinimumLowerBound");
-        double maxUBInt = env->settings->getSetting<double>("Model.Variables.Integer.MaximumUpperBound");
-
-        if(minLBInt == 0)
-            minLBInt = -maxUBInt; // In case a min lower bound of zero is used, we do not want to give false warnings
-
-        for(auto& V : env->problem->realVariables)
-        {
-            if(env->results->primalSolution.at(V->getIndex()) == minLBCont
-                || env->results->primalSolution.at(V->getIndex()) == maxUBCont)
-            {
-                variablesAreBounded = false;
-                break;
-            }
-        }
-
-        if(variablesAreBounded)
-        {
-            for(auto& V : env->problem->integerVariables)
-            {
-                if(env->results->primalSolution.at(V->getIndex()) == minLBInt
-                    || env->results->primalSolution.at(V->getIndex()) == maxUBInt)
-                {
-                    variablesAreBounded = false;
-                    break;
-                }
-            }
-        }
-
-        if(!variablesAreBounded)
-        {
-            env->output->outputInfo(
-                " Warning! Solution point is at maximum variable bounds. Problem might be artificially bounded.");
-            env->output->outputInfo("");
-        }
-    }
 
     if(env->problem->objectiveFunction->properties.isMinimize)
     {
@@ -1713,6 +1668,34 @@ void Report::outputSolutionReport()
 
         if(elapsed > 0)
             env->output->outputInfo(fmt::format(" {:<48}{:g}", T.description + ':', elapsed));
+    }
+
+    outputWarningReport();
+}
+
+void Report::outputWarningReport()
+{
+    auto& warnings = env->output->getReportedWarnings();
+
+    if(warnings.empty())
+        return;
+
+    const size_t maximumNumberOfDetails = 5;
+
+    env->output->outputInfo("");
+    env->output->outputInfo(" Warnings:");
+
+    for(auto& W : warnings)
+    {
+        auto line = "  - " + W.description;
+
+        for(size_t i = 0; i < std::min(W.details.size(), maximumNumberOfDetails); i++)
+            line += (i == 0 ? ": " : ", ") + W.details[i];
+
+        if(W.details.size() > maximumNumberOfDetails)
+            line += fmt::format(" and {} more", W.details.size() - maximumNumberOfDetails);
+
+        env->output->outputInfo(line);
     }
 }
 

@@ -455,6 +455,7 @@ set(Solver_parts
     94
     95
     96
+    97
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
@@ -942,6 +943,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_91
     Solver_92
     Solver_93
+    Solver_97
     Solver_94
 )
 

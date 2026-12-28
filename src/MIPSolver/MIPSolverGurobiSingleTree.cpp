@@ -587,6 +587,7 @@ bool GurobiCallbackSingleTree::createHyperplane(HyperplanePtr hyperplane)
             env->output->outputWarning(
                 "        Large values found in RHS or coefficients of cut, you might want to consider reducing the "
                 "bounds of the nonlinear variables.");
+            env->output->addReportedWarning(E_WarningType::LargeCutCoefficients);
             warningMessageShownLargeRHS = true;
         }
 

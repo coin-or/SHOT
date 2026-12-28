@@ -57,6 +57,9 @@ public:
 
     void outputSolutionReport();
 
+    // The warnings that are repeated for the user, at the end of the solution report
+    void outputWarningReport();
+
     bool firstIterationHeaderPrinted = false;
 
 private:
