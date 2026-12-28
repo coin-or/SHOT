@@ -553,6 +553,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Variables in signomial terms of constraints, e.g., `x^0.5*y^0.5`, get the
+  bounds that the terms require, e.g., `x >= 0`, also when their given bounds
+  allow negative values. Convex problems with such terms could be regarded as
+  nonconvex ([#521]).
 - NLP problems with functions that are not defined outside the variable bounds,
   e.g., `x^0.8` with `x >= 0`, are solved more reliably with Ipopt. The bounds
   are relaxed slightly in Ipopt, so it could fail since such a function has no
@@ -1476,6 +1480,7 @@ Changes since SHOT 1.1.
 [#518]: https://github.com/coin-or/SHOT/pull/518
 [#519]: https://github.com/coin-or/SHOT/pull/519
 [#520]: https://github.com/coin-or/SHOT/pull/520
+[#521]: https://github.com/coin-or/SHOT/pull/521
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
