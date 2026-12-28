@@ -960,7 +960,16 @@ class TestArgumentExtraction:
         values = []
 
         for extraction in (0, level):
-            solver = self.make_solver(extraction, mipSolver, {"Model.Reformulation.Quadratics.Strategy": 3})
+            # The objective values are compared with a smaller tolerance than the default objective gap
+            solver = self.make_solver(
+                extraction,
+                mipSolver,
+                {
+                    "Model.Reformulation.Quadratics.Strategy": 3,
+                    "Termination.ObjectiveGap.Absolute": 1e-6,
+                    "Termination.ObjectiveGap.Relative": 0.0,
+                },
+            )
             assert solver.setProblem(self.make_norm_problem(solver))
 
             reformulated = solver.getReformulatedProblem()

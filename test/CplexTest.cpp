@@ -116,7 +116,8 @@ bool CplexTerminationCallbackSingleTreeTest(std::string filename)
     solver->registerCallback<TerminationCheckContext>(
         [](TerminationCheckContext& context)
         {
-            if(context.getIterationNumber() > 10)
+            // Early enough that the problem is not solved before, since the number of iterations depends on CPLEX
+            if(context.getIterationNumber() > 2)
             {
                 std::cout << "Terminating after iteration " << context.getIterationNumber() << "\n";
                 context.terminate();
