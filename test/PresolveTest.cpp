@@ -4094,6 +4094,74 @@ bool presolvePowersOfZeroTest()
     return (true);
 }
 
+// The domains of the powers in the signomial terms of a constraint give the lower bounds of the variables, also when
+// the bounds of the other variables in the terms contain zero. The terms are only convex with these bounds.
+bool presolveSignomialDomainTest()
+{
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5.0, 10.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, -3.0, 10.0);
+    auto z = std::make_shared<Variable>("z", E_VariableType::Real, -7.0, 10.0);
+    problem->add({ x, y, z });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+
+    for(auto& V : { x, y, z })
+        objective->add(std::make_shared<LinearTerm>(1.0, V));
+
+    problem->add(objective);
+
+    // -x^0.5 * y^0.5 - y^0.5 * z^0.5 <= -2
+    auto constraint = std::make_shared<NonlinearConstraint>("powers", SHOT_DBL_MIN, -2.0);
+
+    for(auto& V : { x, z })
+    {
+        SignomialElements elements { std::make_shared<SignomialElement>(V, 0.5),
+            std::make_shared<SignomialElement>(y, 0.5) };
+        constraint->add(std::make_shared<SignomialTerm>(-1.0, elements));
+    }
+
+    problem->add(constraint);
+    problem->updateProperties();
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return (false);
+
+    for(auto& V : problem->allVariables)
+    {
+        if(V->lowerBound < 0.0)
+        {
+            std::cout << "  The lower bound of " << V->name << " is " << V->lowerBound << ".\n";
+            return (false);
+        }
+    }
+
+    if(env->reformulatedProblem->properties.convexity != E_ProblemConvexity::Convex)
+    {
+        std::cout << "  The reformulated problem is not convex.\n";
+        return (false);
+    }
+
+    if(!solver->solveProblem() || !solver->hasPrimalSolution())
+        return (false);
+
+    // In the solution, y is twice as large as x and z
+    double optimum = 2.0 * std::sqrt(2.0);
+
+    if(std::abs(solver->getPrimalBound() - optimum) > 1e-2 || std::abs(solver->getGlobalDualBound() - optimum) > 1e-2)
+    {
+        std::cout << "  The bounds are " << solver->getGlobalDualBound() << " and " << solver->getPrimalBound()
+                  << " instead of " << optimum << ".\n";
+        return (false);
+    }
+
+    return (true);
+}
+
 int PresolveTest(int argc, char* argv[])
 {
     int choice = 0;
@@ -4192,6 +4260,10 @@ int PresolveTest(int argc, char* argv[])
     case 22:
         std::cout << "Starting test of powers of expressions that presolve fixes to zero:\n";
         passed = presolvePowersOfZeroTest();
+        break;
+    case 23:
+        std::cout << "Starting test of bounds from the domains of the powers in signomial terms:\n";
+        passed = presolveSignomialDomainTest();
         break;
     default:
         std::cout << "Test #" << choice << " does not exist!\n";
