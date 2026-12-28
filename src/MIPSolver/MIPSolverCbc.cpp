@@ -1056,46 +1056,67 @@ E_ProblemSolutionStatus MIPSolverCbc::solveProblem()
         }
     };
 
-    auto solveStarted = std::chrono::steady_clock::now();
-    solveModel();
+    auto setArgument = [&](const std::string& name, const std::string& value)
+    {
+        for(int i = 0; i < numArguments - 1; ++i)
+        {
+            if(std::string(argv[i]) == name)
+            {
+                free(argv[i + 1]);
+                argv[i + 1] = strdup(value.c_str());
+            }
+        }
+    };
 
-    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible)
+    auto solveStarted = std::chrono::steady_clock::now();
+
+    // Solves the model again in the time left
+    auto solveModelAgain = [&]()
     {
         double remainingTime
             = timeLimit - std::chrono::duration<double>(std::chrono::steady_clock::now() - solveStarted).count();
 
         if(remainingTime <= 0.0)
-            MIPSolutionStatus = E_ProblemSolutionStatus::TimeLimit;
-        else
         {
-            env->output->outputDebug("        Cbc reports infeasibility, so the problem is solved again without "
-                                     "presolve, preprocessing or scaling.");
-
-            // Put the recovery options before -solve, retaining every other option of this solve.
-            argv[numArguments + 2] = argv[numArguments - 2];
-            argv[numArguments + 3] = argv[numArguments - 1];
-            argv[numArguments - 2] = strdup("-presolve");
-            argv[numArguments - 1] = strdup("off");
-            argv[numArguments] = strdup("-preprocess");
-            argv[numArguments + 1] = strdup("off");
-            numArguments += 4;
-
-            for(int i = 0; i < numArguments - 1; ++i)
-            {
-                if(std::string(argv[i]) == "-sec")
-                {
-                    free(argv[i + 1]);
-                    argv[i + 1] = strdup(fmt::format("{}", remainingTime).c_str());
-                }
-                else if(std::string(argv[i]) == "-scaling" || std::string(argv[i]) == "-autoscale")
-                {
-                    free(argv[i + 1]);
-                    argv[i + 1] = strdup("off");
-                }
-            }
-
-            solveModel();
+            MIPSolutionStatus = E_ProblemSolutionStatus::TimeLimit;
+            return;
         }
+
+        setArgument("-sec", fmt::format("{}", remainingTime));
+        solveModel();
+    };
+
+    solveModel();
+
+    // Clp stops when its dual objective value passes the cutoff. This value is wrong if a variable without bounds has
+    // an objective coefficient smaller than the dual tolerance, so the cutoff is then only given as a constraint.
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && cutOffConstraintDefined
+        && std::abs(this->cutOff) < 1e100 && env->dualSolver->hasRemovedArtificialBounds)
+    {
+        env->output->outputDebug("        Cbc reports infeasibility after artificial bounds have been removed, so the "
+                                 "problem is solved again with the cutoff only as a constraint.");
+
+        setArgument("-cutoff", "1e50");
+        solveModelAgain();
+    }
+
+    if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible)
+    {
+        env->output->outputDebug("        Cbc reports infeasibility, so the problem is solved again without "
+                                 "presolve, preprocessing or scaling.");
+
+        // Put the recovery options before -solve, retaining every other option of this solve.
+        argv[numArguments + 2] = argv[numArguments - 2];
+        argv[numArguments + 3] = argv[numArguments - 1];
+        argv[numArguments - 2] = strdup("-presolve");
+        argv[numArguments - 1] = strdup("off");
+        argv[numArguments] = strdup("-preprocess");
+        argv[numArguments + 1] = strdup("off");
+        numArguments += 4;
+
+        setArgument("-scaling", "off");
+        setArgument("-autoscale", "off");
+        solveModelAgain();
     }
 
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && isMainDualMIPSolver())

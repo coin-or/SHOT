@@ -54,6 +54,9 @@ namespace SHOT
 
 namespace
 {
+    // The value of SCIP's parameter numerics/epsilon when artificial bounds have been removed
+    constexpr double smallestCoefficientWithoutBounds = 1e-12;
+
     // Throws when a SCIP function fails, so that the calls do not each need their own error handling
     void scipCall(SCIP_RETCODE returnCode, const char* function)
     {
@@ -747,6 +750,10 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
     SCIP_CHECK(SCIPsetRealParam(
         scip, "limits/absgap", getToleranceForSolver("Termination.ObjectiveGap.Absolute", 0.0, 1e20, "limits/absgap")));
 
+    // SCIP regards coefficients smaller than this as zero, which is not valid for a variable without bounds
+    if(env->dualSolver->hasRemovedArtificialBounds)
+        SCIP_CHECK(SCIPsetRealParam(scip, "numerics/epsilon", smallestCoefficientWithoutBounds));
+
     // SCIP's integrality tolerance is its feasibility tolerance
     SCIP_CHECK(SCIPsetRealParam(scip, "numerics/feastol",
         std::min(getToleranceForSolver("Primal.Tolerance.LinearConstraint", 1e-17, 1e-3, "numerics/feastol"),
@@ -1117,6 +1124,11 @@ void MIPSolverSCIP::setSolveLimitsAndStarts(SCIPInstance& scipInstance)
 
 void MIPSolverSCIP::prepareInstance(bool allowDualReductions)
 {
+    // The instance does not contain the coefficients that were regarded as zero when they were added
+    if(instance && env->dualSolver->hasRemovedArtificialBounds
+        && SCIPepsilon(instance->scip.get()) > smallestCoefficientWithoutBounds)
+        rebuildInstance = true;
+
     if(!instance || rebuildInstance)
     {
         // The previous instance is freed before the new one is created

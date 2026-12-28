@@ -156,8 +156,7 @@ E_ProblemSolutionStatus MIPSolverGurobiSingleTree::solveProblem()
     // A sub-optimal result has a point but no dual bound, e.g., when the barrier stalls on a convex quadratic
     // problem, so it is also solved again
     if(MIPSolutionStatus == E_ProblemSolutionStatus::Numeric
-        || (MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible
-            && gurobiModel->get(GRB_IntAttr_Status) == GRB_INFEASIBLE)
+        || (MIPSolutionStatus == E_ProblemSolutionStatus::Infeasible && mustInfeasibilityBeConfirmed())
         || (MIPSolutionStatus == E_ProblemSolutionStatus::Feasible
             && gurobiModel->get(GRB_IntAttr_Status) == GRB_SUBOPTIMAL))
         MIPSolutionStatus = resolveWithNumericFocus(MIPSolutionStatus);

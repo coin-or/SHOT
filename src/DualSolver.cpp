@@ -825,38 +825,55 @@ std::optional<VectorDouble> DualSolver::findHyperplaneGenerationPoint(const Vect
         return (point);
 
     double smallestFraction = env->settings->getSetting<double>("Dual.HyperplaneCuts.NonfinitePointRetreatFactor");
+    VectorDouble fractionsFromPoint;
 
-    for(auto& target : getFinitePointCandidates())
+    for(double fraction = smallestFraction; (int)fractionsFromPoint.size() < maximumNumberOfTrials && fraction <= 0.5;
+        fraction *= fractionMultiplier)
+        fractionsFromPoint.push_back(fraction);
+
+    // A variable without bounds can have a value of up to 1e20 in the point, and, e.g., an exponential function is then
+    // not finite until close to the target. These are the remaining fractions of the distance to it.
+    VectorDouble fractionsFromTarget;
+
+    for(double fraction = 0.1; fraction > 1e-20; fraction /= fractionMultiplier)
+        fractionsFromTarget.push_back(fraction);
+
+    auto targets = getFinitePointCandidates();
+
+    for(bool isSearchFromTarget : { false, true })
     {
-        if(target.size() != point.size())
-            continue;
-
-        std::optional<VectorDouble> firstFinitePoint;
-        double fraction = smallestFraction;
-
-        for(int i = 0; i < maximumNumberOfTrials && fraction <= 0.5; i++, fraction *= fractionMultiplier)
+        for(auto& target : targets)
         {
-            auto trialPoint = Utilities::getPointOnSegment(point, target, fraction);
-            auto terms = evaluateHyperplaneTerms(createHyperplane(trialPoint), point);
-
-            // The function is still outside its domain in the point, or a hyperplane has already been generated
-            // there, which would only repeat a cut that did not help
-            if(!terms || !std::isfinite(terms->first)
-                || (constraintIndex && hasHyperplaneBeenAdded(trialPoint, *constraintIndex)))
+            if(target.size() != point.size())
                 continue;
 
-            if(!firstFinitePoint)
-                firstFinitePoint = trialPoint;
+            std::optional<VectorDouble> firstFinitePoint;
 
-            // The hyperplanes get flatter the further away the point is, so the first one that is both usable by
-            // the MIP solver and cuts the point off is the tightest one of those. Whether an objective cut cuts the
-            // point off depends on the value of the objective variable, which is not in the point.
-            if(terms->first <= maximumMagnitude && (!constraintIndex || terms->second > 0.0))
-                return (trialPoint);
+            for(double fraction : isSearchFromTarget ? fractionsFromTarget : fractionsFromPoint)
+            {
+                auto trialPoint = isSearchFromTarget ? Utilities::getPointOnSegment(target, point, fraction)
+                                                     : Utilities::getPointOnSegment(point, target, fraction);
+                auto terms = evaluateHyperplaneTerms(createHyperplane(trialPoint), point);
+
+                // The function is still outside its domain in the point, or a hyperplane has already been generated
+                // there, which would only repeat a cut that did not help
+                if(!terms || !std::isfinite(terms->first)
+                    || (constraintIndex && hasHyperplaneBeenAdded(trialPoint, *constraintIndex)))
+                    continue;
+
+                if(!firstFinitePoint)
+                    firstFinitePoint = trialPoint;
+
+                // The hyperplanes get flatter the further away the point is, so the first one that is both usable by
+                // the MIP solver and cuts the point off is the tightest one of those. Whether an objective cut cuts
+                // the point off depends on the value of the objective variable, which is not in the point.
+                if(terms->first <= maximumMagnitude && (!constraintIndex || terms->second > 0.0))
+                    return (trialPoint);
+            }
+
+            if(firstFinitePoint)
+                return (firstFinitePoint);
         }
-
-        if(firstFinitePoint)
-            return (firstFinitePoint);
     }
 
     return (std::nullopt);
@@ -1037,6 +1054,7 @@ void DualSolver::removeArtificialBounds(const std::vector<VariablePtr>& variable
 
         V->properties.hasArtificialLowerBound = false;
         V->properties.hasArtificialUpperBound = false;
+        hasRemovedArtificialBounds = true;
     }
 
     // The dual bounds may only be valid with the artificial bounds
@@ -1044,9 +1062,9 @@ void DualSolver::removeArtificialBounds(const std::vector<VariablePtr>& variable
 
     if(MIPSolver->hasDualAuxiliaryObjectiveVariable())
     {
-        auto bounds = MIPSolver->getCurrentVariableBounds(MIPSolver->getDualAuxiliaryObjectiveVariableIndex());
+        // Both bounds may have been calculated with the artificial bounds
         MIPSolver->updateVariableBound(
-            MIPSolver->getDualAuxiliaryObjectiveVariableIndex(), -unboundedValue, bounds.second);
+            MIPSolver->getDualAuxiliaryObjectiveVariableIndex(), -unboundedValue, unboundedValue);
     }
 }
 
