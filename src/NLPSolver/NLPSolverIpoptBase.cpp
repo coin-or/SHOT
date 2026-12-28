@@ -308,12 +308,26 @@ static inline long getElementKey(int row, int column, int numberOfVariables)
     return ((long)row * numberOfVariables + column);
 }
 
+bool IpoptProblem::isOutsideBounds(const VectorDouble& point) const
+{
+    for(size_t j = 0; j < point.size(); j++)
+    {
+        if(point[j] < lowerBounds[j] || point[j] > upperBounds[j])
+            return (true);
+    }
+
+    return (false);
+}
+
 // Returns the value of the objective function
 bool IpoptProblem::eval_f(Index n, const Number* x, [[maybe_unused]] bool new_x, Number& obj_value)
 {
     VectorDouble vectorPoint(x, x + n);
 
     obj_value = sourceProblem->objectiveFunction->calculateValue(vectorPoint);
+
+    if(!std::isfinite(obj_value) && isOutsideBounds(vectorPoint))
+        hasInvalidValueOutsideBounds = true;
 
     return (true);
 }
@@ -336,8 +350,16 @@ bool IpoptProblem::eval_g(Index n, const Number* x, [[maybe_unused]] bool new_x,
 {
     VectorDouble vectorPoint(x, x + n);
 
+    bool isFinite = true;
+
     for(int i = 0; i < m; i++)
+    {
         g[i] = sourceProblem->numericConstraints[i]->calculateFunctionValue(vectorPoint);
+        isFinite = isFinite && std::isfinite(g[i]);
+    }
+
+    if(!isFinite && isOutsideBounds(vectorPoint))
+        hasInvalidValueOutsideBounds = true;
 
     return (true);
 }
@@ -906,6 +928,7 @@ E_NLPSolutionStatus NLPSolverIpoptBase::solveProblemInstance()
     E_NLPSolutionStatus status;
     ipoptProblem->variableSolution.clear();
     ipoptProblem->invalidIterationDetected = false;
+    ipoptProblem->hasInvalidValueOutsideBounds = false;
 
     // Ipopt is given the time left of the time limit of SHOT, since it otherwise solves without any limit of its
     // own: a single NLP problem could then take longer than the whole solution time allowed, e.g. when its linear
@@ -1012,6 +1035,22 @@ E_NLPSolutionStatus NLPSolverIpoptBase::solveProblemInstance()
     canReoptimize = status != E_NLPSolutionStatus::Error;
 
     env->output->outputDebug("        Finished solution of Ipopt problem.");
+
+    // A function such as a power with a fractional exponent is not defined below the lower bound zero of its variable
+    if(areBoundsRelaxed && ipoptProblem->hasInvalidValueOutsideBounds
+        && (status == E_NLPSolutionStatus::Error || status == E_NLPSolutionStatus::Infeasible
+            || status == E_NLPSolutionStatus::IterationLimit))
+    {
+        env->output->outputDebug("        Solving the problem again without relaxed variable bounds, since a function "
+                                 "has no finite value outside of them.");
+
+        areBoundsRelaxed = false;
+        canReoptimize = false;
+        setInitialSettings();
+        setSolverSpecificInitialSettings();
+
+        return (solveProblemInstance());
+    }
 
     return (status);
 }
@@ -1268,7 +1307,7 @@ void NLPSolverIpoptBase::setInitialSettings()
     // ipoptApplication->Options()->SetStringValue("derivative_test_print_all", "no");
 
     // These are default settings for Ipopt in Bonmin, so should work here as well
-    ipoptApplication->Options()->SetNumericValue("bound_relax_factor", 1e-8, true, true);
+    ipoptApplication->Options()->SetNumericValue("bound_relax_factor", areBoundsRelaxed ? 1e-8 : 0.0, true, true);
     ipoptApplication->Options()->SetStringValue("mu_strategy", "adaptive", true, true);
     // ipoptApplication->Options()->SetStringValue("ma86_order", "auto", true, true);
     ipoptApplication->Options()->SetStringValue("mu_oracle", "probing", true, true);

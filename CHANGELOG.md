@@ -553,6 +553,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- NLP problems with functions that are not defined outside the variable bounds,
+  e.g., `x^0.8` with `x >= 0`, are solved more reliably with Ipopt. The bounds
+  are relaxed slightly in Ipopt, so it could fail since such a function has no
+  value just below the bound. The problem is now solved again without relaxed
+  bounds.
 - Problems whose optimal solution is beyond the artificial bounds of an integer
   variable without bounds are solved more reliably. When the artificial bounds
   had been removed, a function, e.g., an exponential one, could be infinite in

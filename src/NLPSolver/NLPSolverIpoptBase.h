@@ -67,6 +67,12 @@ public:
 
     bool hasSolution = false;
     bool invalidIterationDetected = false;
+
+    // Whether a function had no finite value in a point outside the bounds of the variables, in the last solve
+    bool hasInvalidValueOutsideBounds = false;
+
+    bool isOutsideBounds(const VectorDouble& point) const;
+
     VectorDouble variableSolution;
     double objectiveValue;
 
@@ -169,6 +175,9 @@ class NLPSolverIpoptBase : virtual public INLPSolver
 
 private:
     bool canReoptimize = false;
+
+    // Ipopt relaxes the bounds of the variables slightly, unless a function is not defined outside of them
+    bool areBoundsRelaxed = true;
     bool timeLimitWarningShown = false;
 
 protected:
