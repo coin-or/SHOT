@@ -86,6 +86,8 @@ std::string BoundHistory::getPrimalSourceName(E_PrimalSolutionSource source)
         return ("FeasibilityRestart");
     case E_PrimalSolutionSource::RINS:
         return ("RINS");
+    case E_PrimalSolutionSource::CenterCut:
+        return ("CenterCut");
     }
 
     return ("Unknown");

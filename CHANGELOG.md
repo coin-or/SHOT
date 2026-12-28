@@ -421,6 +421,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   planes for the violated convex constraints in its solution, which exclude the
   integer assignment, and solves the NLP problem again from the solution if it
   is feasible. It needs Ipopt and is off by default ([#516]).
+- `Primal.CenterCut.Use` turns on the center-cut heuristic, which looks for a
+  first primal solution: a MIP problem gives the integer assignment of the
+  point farthest from the cuts of the dual problem, and the fixed-integer NLP
+  problem is solved for it. With `Primal.CenterCut.UseObjectiveTarget`, a
+  second center with an objective target between that of the first one and
+  the dual bound is tried first. It is called in both the multi-tree and the
+  single-tree strategy, and is off by default.
 
 ### Changed
 

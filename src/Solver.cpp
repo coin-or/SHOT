@@ -226,6 +226,7 @@ void Solver::createTimers()
     env->timing->createTimer("PrimalBoundStrategyFeasibilityPump", "  - feasibility pump");
     env->timing->createTimer("PrimalBoundStrategyNLPDiving", "  - NLP diving");
     env->timing->createTimer("PrimalBoundStrategyRINS", "  - RINS");
+    env->timing->createTimer("PrimalBoundStrategyCenterCut", "  - center-cut");
 
     env->timing->createTimer("CallbackExternalHyperplaneGeneration", "  - callback: external hyperplane generation");
 }

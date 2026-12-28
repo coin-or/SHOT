@@ -179,7 +179,8 @@ enum class E_PrimalNLPSource
     FeasibilityPump, // An integer assignment from the auxiliary MIP problem of the feasibility pump
     NLPDiving, // The integer assignment at the end of a dive with NLP problems
     FeasibilityRestart, // A new starting point for an assignment that did not improve the primal bound
-    RINS // An integer assignment of the RINS sub-MIP problem
+    RINS, // An integer assignment of the RINS sub-MIP problem
+    CenterCut // The integer assignment of the MIP problem of the center-cut heuristic
 };
 
 enum class E_PrimalSolutionSource
@@ -205,7 +206,9 @@ enum class E_PrimalSolutionSource
     // A fixed-integer NLP problem solved again from a starting point of the feasibility-directed restarts
     FeasibilityRestart,
     // A fixed-integer NLP problem solved for an integer assignment of RINS
-    RINS
+    RINS,
+    // A fixed-integer NLP problem solved for the integer assignment of the center-cut heuristic
+    CenterCut
 };
 
 // What the primal solver did with a solution candidate: the first ones reject it, the others accept it

@@ -507,6 +507,18 @@ struct SolutionStatistics
     int numberOfSkippedFeasibilitySubproblems = 0;
     double feasibilitySubproblemTime = 0.0;
 
+    // The center-cut heuristic: its calls, those that gave a primal solution, the new assignments, the cuts in its MIP
+    // problem at the last call, the calls with a center with the objective target and those where it gave the primal
+    // solution, and the time (s) of the MIP problems; its fixed-integer NLP problems are also in
+    // numberOfProblemsFixedNLP and its time in the timer
+    int numberOfCenterCutCalls = 0;
+    int numberOfCenterCutSuccessfulCalls = 0;
+    int numberOfCenterCutAssignments = 0;
+    int numberOfCenterCutCuts = 0;
+    int numberOfCenterCutTargetCenters = 0;
+    int numberOfCenterCutTargetSuccessfulCalls = 0;
+    double centerCutMIPTime = 0.0;
+
     int numberOfHyperplanesWithConvexSource = 0;
     int numberOfHyperplanesWithNonconvexSource = 0;
     int numberOfIntegerCuts = 0;

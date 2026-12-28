@@ -472,6 +472,13 @@ void GurobiCallbackSingleTree::callback()
                 env->primalSolver->checkPrimalSolutionCandidates();
             }
 
+            // After the fixed-integer NLP problems, whose number determines when it is called
+            if(taskPrimalSearchCenterCut)
+            {
+                taskPrimalSearchCenterCut->run(candidatePoints);
+                env->primalSolver->checkPrimalSolutionCandidates();
+            }
+
             if(env->callbacks->isActive(E_CallbackLocation::PrimalCandidateSearch))
             {
                 taskSelectPrimalSolutionFromExternal->run();
@@ -673,6 +680,9 @@ GurobiCallbackSingleTree::GurobiCallbackSingleTree(GRBVar* xvars, EnvironmentPtr
     {
         taskSelectPrimalSolutionFromExternal = std::make_shared<TaskSelectPrimalCandidatesFromExternalSource>(env);
     }
+
+    if(env->settings->getSetting<bool>("Primal.CenterCut.Use") && env->reformulatedProblem->properties.isDiscrete)
+        taskPrimalSearchCenterCut = std::make_shared<TaskPrimalSearchCenterCut>(env);
 
     lastUpdatedPrimal = env->results->getPrimalBound();
 }

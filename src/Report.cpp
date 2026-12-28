@@ -1692,6 +1692,9 @@ void Report::outputSolutionReport()
             case E_PrimalSolutionSource::RINS:
                 sourceDesc = "RINS";
                 break;
+            case E_PrimalSolutionSource::CenterCut:
+                sourceDesc = "center-cut";
+                break;
             default:
                 sourceDesc = "other";
                 break;

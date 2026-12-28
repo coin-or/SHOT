@@ -151,6 +151,8 @@ std::string PrimalCandidateLog::getSourceName(E_PrimalSolutionSource source)
         return ("feasibility restart");
     case E_PrimalSolutionSource::RINS:
         return ("RINS");
+    case E_PrimalSolutionSource::CenterCut:
+        return ("center-cut");
     }
 
     return ("unknown");

@@ -818,6 +818,138 @@ bool turnOffTest(const std::string& strategy, int isLimitReachedFrom, int expect
 }
 
 // A nonconvex problem whose primal bound stalls, so that RINS is called; the dual bound must stay valid
+// A convex problem, min -x - sum b_i s.t. exp(x) + 2 sum b_i <= 4 with five binary variables, whose first MIP solutions
+// have too many binary variables at one. The point farthest from the cuts has them all at zero, which is a feasible
+// assignment, and the optimum has one of them at one.
+// A problem with binary variables, min -x - sum b_i (or max x + sum b_i) s.t. exp(x) + 2 sum b_i <= 4 and
+// exp(0.5 - x) <= 1, solved with the center-cut heuristic as the only source of fixed-integer NLP problems
+bool centerCutTest()
+{
+    struct Result
+    {
+        SolutionStatistics statistics;
+        double primalBound;
+        bool isCenterCutSolution;
+        bool areTimesRecorded;
+    };
+
+    auto solve = [](bool isMaximization, ES_TreeStrategy treeStrategy, double objectiveTarget,
+                     double minRadius) -> std::optional<Result>
+    {
+        auto solver = createTestSolver();
+        solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+        solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+        // Without the fixed-integer NLP strategy, the heuristic is called for the first MIP solution, whichever it is
+        solver->updateSetting("Primal.FixedInteger.Use", false);
+        solver->updateSetting("Primal.CenterCut.Use", true);
+        solver->updateSetting("Primal.CenterCut.FixedNLPAttempts", 0);
+        solver->updateSetting("Primal.CenterCut.UseObjectiveTarget", true);
+        solver->updateSetting("Primal.CenterCut.ObjectiveTarget", objectiveTarget);
+        solver->updateSetting("Primal.CenterCut.MinRadius", minRadius);
+        // The MIP solvers without the single-tree strategy use the multi-tree strategy. The interior point and the
+        // line searches of ESH give primal solutions before the heuristic is called
+        solver->updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
+        solver->updateSetting("Dual.CutStrategy", static_cast<int>(ES_HyperplaneCutStrategy::ECP));
+        solver->updateSetting("Primal.Rootsearch.Use", false);
+        solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+        solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+        solver->updateSetting("Dual.Relaxation.Use", false);
+        solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+        solver->updateSetting("Presolve.Probing.Use", false);
+        solver->updateSetting("Presolve.InitialPOA.Use", false);
+        auto env = solver->getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 2.0);
+        problem->add(x);
+
+        double sign = isMaximization ? 1.0 : -1.0;
+        auto objective = std::make_shared<LinearObjectiveFunction>(
+            isMaximization ? E_ObjectiveFunctionDirection::Maximize : E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(sign, x));
+
+        auto constraint = std::make_shared<NonlinearConstraint>("constraint", SHOT_DBL_MIN, 4.0);
+        constraint->add(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)));
+
+        // x >= 0.5, so that the MIP solutions with x at a bound, e.g., the first one of a MIP solver, are infeasible
+        auto lowerConstraint = std::make_shared<NonlinearConstraint>("lower", SHOT_DBL_MIN, 1.0);
+        lowerConstraint->add(
+            std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(std::make_shared<ExpressionConstant>(0.5),
+                std::make_shared<ExpressionNegate>(std::make_shared<ExpressionVariable>(x)))));
+
+        for(int i = 1; i <= 5; i++)
+        {
+            auto b = std::make_shared<Variable>("b" + std::to_string(i), E_VariableType::Binary, 0.0, 1.0);
+            problem->add(b);
+            objective->add(std::make_shared<LinearTerm>(sign, b));
+            constraint->add(std::make_shared<LinearTerm>(2.0, b));
+        }
+
+        problem->add(objective);
+        problem->add(constraint);
+        problem->add(lowerConstraint);
+        problem->finalize();
+
+        if(!solver->setProblem(problem) || !solver->solveProblem())
+            return (std::nullopt);
+
+        return (Result { env->solutionStatistics, solver->getPrimalBound(),
+            env->results->primalSolutionSourceStatistics.count(E_PrimalSolutionSource::CenterCut) > 0,
+            env->solutionStatistics.centerCutMIPTime > 0.0
+                && env->timing->getElapsedTime("PrimalBoundStrategyCenterCut")
+                    >= env->solutionStatistics.centerCutMIPTime });
+    };
+
+    double optimalValue = 1.0 + std::log(2.0);
+
+    // The center with the objective target is used if its objective value is better, so only with the right sign of the
+    // target. The single-tree strategy has no finite dual bound at the first MIP solution, so no target.
+    for(bool isMaximization : { false, true })
+    {
+        for(auto treeStrategy : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
+        {
+            std::string description = fmt::format("{}, {}", isMaximization ? "maximization" : "minimization",
+                treeStrategy == ES_TreeStrategy::MultiTree ? "multi-tree" : "single-tree");
+
+            auto result = solve(isMaximization, treeStrategy, 0.01, 1e-8);
+
+            if(!result)
+                return expect(false, "the problem was not solved: " + description);
+
+            auto& statistics = result->statistics;
+
+            if(!(expect(
+                     statistics.numberOfCenterCutCalls >= 1, "the center-cut heuristic was not called: " + description)
+                   && expect(statistics.numberOfCenterCutCuts >= 1,
+                       "the MIP problem of the center-cut heuristic has no cuts: " + description)
+                   && expect(statistics.numberOfCenterCutSuccessfulCalls >= 1 && result->isCenterCutSolution,
+                       "the center-cut heuristic gave no primal solution: " + description)
+                   && expect(
+                       treeStrategy == ES_TreeStrategy::SingleTree || statistics.numberOfCenterCutTargetCenters >= 1,
+                       "no center with the objective target: " + description)
+                   && expect(result->areTimesRecorded, "the times of the center-cut heuristic are not recorded")
+                   && expect(std::abs(result->primalBound - (isMaximization ? optimalValue : -optimalValue)) < 1e-4,
+                       "wrong optimal value: " + description)))
+                return (false);
+        }
+    }
+
+    // With a smallest radius above the largest one, the heuristic is stopped after the first call without the target
+    // or a fixed-integer NLP problem
+    auto stopped = solve(false, ES_TreeStrategy::MultiTree, 0.5, 1e6);
+
+    if(!stopped)
+        return expect(false, "the problem was not solved with the large smallest radius");
+
+    return expect(stopped->statistics.numberOfCenterCutCalls == 1, "the heuristic was not stopped after one call")
+        && expect(
+            stopped->statistics.numberOfCenterCutTargetCenters == 0, "a center with the objective target was used")
+        && expect(stopped->statistics.numberOfCenterCutAssignments == 0 && !stopped->isCenterCutSolution,
+            "the heuristic tried an assignment without a center")
+        && expect(
+            std::abs(stopped->primalBound + optimalValue) < 1e-4, "wrong optimal value with the stopped heuristic");
+}
+
 bool RINSTest()
 {
     auto solver = createTestSolver();
@@ -904,6 +1036,9 @@ int PrimalNLPTest(int argc, char* argv[])
         passed = feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::LInfinity)
             && feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::L1)
             && feasibilitySubproblemTest(ES_FeasibilitySubproblemNorm::L2);
+        break;
+    case 16:
+        passed = centerCutTest();
         break;
 #endif
     }

@@ -12,6 +12,7 @@
 
 #include "../Environment.h"
 
+#include "../Tasks/TaskPrimalSearchCenterCut.h"
 #include "../Tasks/TaskSelectHyperplanesObjectiveFunction.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromRootsearch.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromNLP.h"
@@ -61,6 +62,7 @@ protected:
     std::shared_ptr<TaskSelectPrimalCandidatesFromNLP> taskSelectPrimNLPReformulated;
     std::shared_ptr<TaskSelectPrimalCandidatesFromRootsearch> taskSelectPrimalSolutionFromRootsearch;
     std::shared_ptr<TaskSelectPrimalCandidatesFromExternalSource> taskSelectPrimalSolutionFromExternal;
+    std::shared_ptr<TaskPrimalSearchCenterCut> taskPrimalSearchCenterCut;
 
     bool checkFixedNLPStrategy(SolutionPoint point);
 

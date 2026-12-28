@@ -651,6 +651,19 @@ namespace
                 { "time", statistics.feasibilitySubproblemTime } };
         }
 
+        nlohmann::ordered_json centerCut = nullptr;
+
+        if(statistics.numberOfCenterCutCalls > 0)
+        {
+            centerCut = { { "calls", statistics.numberOfCenterCutCalls },
+                { "successful_calls", statistics.numberOfCenterCutSuccessfulCalls },
+                { "assignments", statistics.numberOfCenterCutAssignments },
+                { "cuts", statistics.numberOfCenterCutCuts },
+                { "target_centers", statistics.numberOfCenterCutTargetCenters },
+                { "target_successful_calls", statistics.numberOfCenterCutTargetSuccessfulCalls },
+                { "mip_time", statistics.centerCutMIPTime } };
+        }
+
         double timeLimit = settings->getSetting<double>("Termination.TimeLimit");
 
         return { { "termination_reason", getTerminationReasonName(results->terminationReason) },
@@ -705,7 +718,7 @@ namespace
                     { "dual_stagnation_iterations", statistics.numberOfIterationsWithDualStagnation } } },
             { "fixed_integer_enumeration", enumeration }, { "feasibility_pump", feasibilityPump },
             { "nlp_diving", NLPDiving }, { "feasibility_restarts", feasibilityRestarts }, { "rins", RINS },
-            { "feasibility_subproblems", feasibilitySubproblems } };
+            { "feasibility_subproblems", feasibilitySubproblems }, { "center_cut", centerCut } };
     }
 
     // The time of every timer, in the order they were created

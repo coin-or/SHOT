@@ -92,6 +92,9 @@ CplexCallback::CplexCallback(EnvironmentPtr envPtr, const IloNumVarArray& vars, 
         taskSelectPrimalSolutionFromExternal = std::make_shared<TaskSelectPrimalCandidatesFromExternalSource>(env);
     }
 
+    if(env->settings->getSetting<bool>("Primal.CenterCut.Use") && env->reformulatedProblem->properties.isDiscrete)
+        taskPrimalSearchCenterCut = std::make_shared<TaskPrimalSearchCenterCut>(env);
+
     isMinimization = env->reformulatedProblem->objectiveFunction->properties.isMinimize;
 }
 
@@ -513,6 +516,13 @@ bool CplexCallback::handleCandidate(const IloCplex::Callback::Context& context)
 
         env->primalSolver->fixedPrimalNLPCandidates.clear();
 
+        env->primalSolver->checkPrimalSolutionCandidates();
+    }
+
+    // After the fixed-integer NLP problems, whose number determines when it is called
+    if(taskPrimalSearchCenterCut && !isRepeatedPoint)
+    {
+        taskPrimalSearchCenterCut->run(candidatePoints);
         env->primalSolver->checkPrimalSolutionCandidates();
     }
 
