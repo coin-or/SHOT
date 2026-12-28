@@ -311,6 +311,7 @@ set(DualBound_parts
     22
     23
     24
+    25
 )
 set(cpptests ${cpptests} DualBound)
 

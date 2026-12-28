@@ -21,6 +21,7 @@
 #include "../Timing.h"
 
 #include "../Model/QuadraticTermsMatrixData.h"
+#include "../Model/ScopedArtificialBoundRelaxation.h"
 #include "../Model/Simplifications.h"
 
 #include "../Presolve/PresolveStrategy.h"
@@ -411,6 +412,16 @@ static SignomialTermPtr copySignomialTerm(const SignomialTermPtr& term, bool rev
     return (copiedTerm);
 }
 
+// The bounds of an auxiliary variable from those of the function that defines it. Interval arithmetic with infinite
+// values can give, e.g., inf - inf, which is not a number and gives no information about either bound.
+static Interval getAuxiliaryVariableBounds(const Interval& functionBounds)
+{
+    if(std::isnan(functionBounds.l()) || std::isnan(functionBounds.u()))
+        return (Interval(SHOT_DBL_MIN, SHOT_DBL_MAX));
+
+    return (Interval(std::max(functionBounds.l(), SHOT_DBL_MIN), std::min(functionBounds.u(), SHOT_DBL_MAX)));
+}
+
 TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDouble startingPoint)
     : TaskBase(envPtr), sourceProblem(env->presolvedProblem)
 {
@@ -494,6 +505,7 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
 
     reformulatedProblem = std::make_shared<Problem>(env);
     reformulatedProblem->name = sourceProblem->name + " (reformulated)";
+    reformulatedProblem->properties.isReformulated = true;
 
     reformulatedProblem->variableLowerBounds = sourceProblem->variableLowerBounds;
     reformulatedProblem->variableUpperBounds = sourceProblem->variableUpperBounds;
@@ -509,6 +521,12 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
 
         reformulatedProblem->add(std::move(variable));
     }
+
+    // The bounds of the auxiliary variables, the big-M values and the convexity of the terms must also hold when the
+    // artificial bounds have been removed. The bounds of the reformulated problem are compared with those of the source
+    // problem to find the artificial ones, so they are relaxed first.
+    ScopedArtificialBoundRelaxation reformulatedBoundRelaxation(reformulatedProblem);
+    ScopedArtificialBoundRelaxation sourceBoundRelaxation(sourceProblem);
 
     // With few products of binaries, the formulation Simple gives the MIP solvers better dual bounds, and factoring
     // pays off only for many products
@@ -601,7 +619,6 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
             numberOfNonReformulatedComplementarityConstraints, maximumComplementarityBigM));
     }
 
-    reformulatedProblem->properties.isReformulated = true;
     reformulatedProblem->properties.numberOfAddedLinearizations = sourceProblem->properties.numberOfAddedLinearizations;
 
     // The lower sides of the auxiliary equality constraints are the last constraints of the problem
@@ -612,6 +629,9 @@ TaskReformulateProblem::TaskReformulateProblem(EnvironmentPtr envPtr, VectorDoub
 
     // All constraints and the objective are known now, so it can be decided which absolute values need an upper bound
     addUpperBoundsOfAbsoluteValues();
+
+    sourceBoundRelaxation.restore();
+    reformulatedBoundRelaxation.restore();
 
     reformulatedProblem->finalize();
 
@@ -1076,6 +1096,8 @@ void TaskReformulateProblem::createEpigraphConstraint()
     {
         objectiveBound = Interval(-objVarBound, objVarBound);
     }
+
+    objectiveBound = getAuxiliaryVariableBounds(objectiveBound);
 
     bool isSignReversed = sourceProblem->objectiveFunction->properties.isMaximize;
 
@@ -2394,7 +2416,7 @@ LinearTerms TaskReformulateProblem::partitionNonlinearSum(const std::shared_ptr<
 
             try
             {
-                bounds = sign * expression->getBounds();
+                bounds = getAuxiliaryVariableBounds(sign * expression->getBounds());
             }
             catch(IntervalError&)
             {
@@ -2537,6 +2559,8 @@ LinearTerms TaskReformulateProblem::partitionMonomialTerms(const MonomialTerms& 
 
             if(reversedSigns)
                 bounds = -1.0 * bounds;
+
+            bounds = getAuxiliaryVariableBounds(bounds);
         }
         catch(IntervalError&)
         {
@@ -2623,6 +2647,8 @@ LinearTerms TaskReformulateProblem::partitionSignomialTerms(const SignomialTerms
 
             if(reversedSigns)
                 bounds = -1.0 * bounds;
+
+            bounds = getAuxiliaryVariableBounds(bounds);
         }
         catch(IntervalError&)
         {
@@ -2785,15 +2811,20 @@ std::tuple<LinearTerms, QuadraticTerms, double> TaskReformulateProblem::reformul
 
     bool performPartitioning = true;
 
+    // The integer variables with artificial bounds, which are infinite here, should not prevent the partitioning
+    auto hasLargeBounds = [&](const VariablePtr& variable)
+    {
+        return (
+            (variable->upperBound > 1e15 || variable->lowerBound < -1e15) && !hasArtificialBound(variable->getIndex()));
+    };
+
     if(partitionStrategy != ES_PartitionNonlinearSums::Always)
     {
         for(auto& T : quadraticTerms)
         {
             noteNonDiscretizedIntegerBilinearTerm(T->firstVariable, T->secondVariable);
 
-            if(!T->isSquare
-                && (T->firstVariable->upperBound > 1e15 || T->secondVariable->upperBound > 1e15
-                    || T->firstVariable->lowerBound < -1e15 || T->secondVariable->lowerBound < -1e15))
+            if(!T->isSquare && (hasLargeBounds(T->firstVariable) || hasLargeBounds(T->secondVariable)))
             {
                 performPartitioning = false;
                 break;
@@ -4303,16 +4334,6 @@ NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
     // A variable with an artificial bound is unbounded in the problem. The bounds of w, also from bound tightening,
     // would come from its artificial bound, so that w would keep the variable there after its artificial bound is
     // removed when a solution is found at it.
-    auto hasArtificialBound = [&](int index)
-    {
-        // An auxiliary variable of the reformulated problem, e.g., of the epigraph, has no artificial bounds
-        if(index >= static_cast<int>(sourceProblem->allVariables.size()))
-            return (false);
-
-        auto& properties = sourceProblem->getVariable(index)->properties;
-        return (properties.hasArtificialLowerBound || properties.hasArtificialUpperBound);
-    };
-
     for(auto& [index, coefficient] : parts->linear)
     {
         if(hasArtificialBound(index))
@@ -4335,7 +4356,7 @@ NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
 
     try
     {
-        bounds = argument->getBounds();
+        bounds = getAuxiliaryVariableBounds(argument->getBounds());
     }
     catch(IntervalError&)
     {
@@ -4346,8 +4367,8 @@ NonlinearExpressionPtr TaskReformulateProblem::extractArgument(
     auto auxVariableType
         = isQuadratic ? E_AuxiliaryVariableType::QuadraticArgument : E_AuxiliaryVariableType::LinearArgument;
 
-    auto auxVariable = std::make_shared<AuxiliaryVariable>("s_arg_" + std::to_string(auxVariableCounter + 1),
-        E_VariableType::Real, std::max(bounds.l(), SHOT_DBL_MIN), std::min(bounds.u(), SHOT_DBL_MAX));
+    auto auxVariable = std::make_shared<AuxiliaryVariable>(
+        "s_arg_" + std::to_string(auxVariableCounter + 1), E_VariableType::Real, bounds.l(), bounds.u());
     auxVariable->properties.auxiliaryType = auxVariableType;
     auxVariableCounter++;
     env->results->increaseAuxiliaryVariableCounter(auxVariableType);
@@ -4417,7 +4438,7 @@ NonlinearExpressionPtr TaskReformulateProblem::reformulateNonlinearExpression(st
         return (std::make_shared<ExpressionVariable>(auxVariable));
 
     // The bounds are calculated before the terms are extracted, since this removes them from the argument
-    auto argumentBounds = source->child->getBounds();
+    auto argumentBounds = getAuxiliaryVariableBounds(source->child->getBounds());
 
     auto [tmpLinearTerms, tmpQuadraticTerms, tmpMonomialTerms, tmpSignomialTerms, tmpNonlinearExpression, tmpConstant]
         = extractTermsAndConstant(source->child, true, true, true, true);
@@ -5171,7 +5192,7 @@ std::pair<AuxiliaryVariablePtr, bool> TaskReformulateProblem::getAbsoluteValueAu
     // Create a new variable
 
     // Get the max bound
-    auto bounds = source->getBounds();
+    auto bounds = getAuxiliaryVariableBounds(source->getBounds());
 
     auto auxVariable = std::make_shared<AuxiliaryVariable>(
         "s_abs_" + std::to_string(auxVariableCounter + 1), E_VariableType::Real, bounds.l(), bounds.u());
@@ -5267,6 +5288,17 @@ bool TaskReformulateProblem::requiresIntegerBilinearReformulation(const Quadrati
         });
 }
 
+bool TaskReformulateProblem::hasArtificialBound(int variableIndex)
+{
+    // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the source
+    // problem have the same indexes. An auxiliary variable, e.g., of the epigraph, has no artificial bounds.
+    if(variableIndex >= static_cast<int>(sourceProblem->allVariables.size()))
+        return (false);
+
+    auto& properties = sourceProblem->getVariable(variableIndex)->properties;
+    return (properties.hasArtificialLowerBound || properties.hasArtificialUpperBound);
+}
+
 bool TaskReformulateProblem::isDiscretizableInBilinearTerm(const VariablePtr& variable)
 {
     if(variable->properties.type != E_VariableType::Integer && variable->properties.type != E_VariableType::Semiinteger)
@@ -5278,17 +5310,7 @@ bool TaskReformulateProblem::isDiscretizableInBilinearTerm(const VariablePtr& va
     if(variable->upperBound - variable->lowerBound >= maxBilinearIntegerReformulationDomain)
         return (false);
 
-    // The variables of the reformulated problem do not have the flags for artificial bounds, but those of the original
-    // problem have the same indexes
-    if(variable->getIndex() < sourceProblem->properties.numberOfVariables)
-    {
-        auto originalVariable = sourceProblem->getVariable(variable->getIndex());
-
-        if(originalVariable->properties.hasArtificialLowerBound || originalVariable->properties.hasArtificialUpperBound)
-            return (false);
-    }
-
-    return (true);
+    return (!hasArtificialBound(variable->getIndex()));
 }
 
 bool TaskReformulateProblem::hasSafeBilinearLinearizationBounds(
@@ -5719,38 +5741,28 @@ void TaskReformulateProblem::addBilinearMcCormickEnvelope(
     secondVariable = reformulatedProblem->getVariable(secondVariable->getIndex());
     auto usedAuxVariable = reformulatedProblem->getVariable(auxVariable->getIndex());
 
-    auto auxConstraintU1 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, firstVariable->lowerBound * secondVariable->lowerBound);
-    auxConstraintU1->add(std::make_shared<LinearTerm>(-1.0, usedAuxVariable));
-    auxConstraintU1->add(std::make_shared<LinearTerm>(firstVariable->lowerBound, secondVariable));
-    auxConstraintU1->add(std::make_shared<LinearTerm>(secondVariable->lowerBound, firstVariable));
-    auxConstraintCounter++;
+    // The inequality sign * w >= sign * (b1 * y + b2 * x - b1 * b2) for w = x * y, where b1 is a bound of x and b2 of y
+    auto addInequality = [&](double sign, double firstBound, double secondBound)
+    {
+        // There is no inequality for an infinite bound
+        if(firstBound == SHOT_DBL_MIN || firstBound == SHOT_DBL_MAX || secondBound == SHOT_DBL_MIN
+            || secondBound == SHOT_DBL_MAX)
+            return;
 
-    auto auxConstraintU2 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, firstVariable->upperBound * secondVariable->upperBound);
-    auxConstraintU2->add(std::make_shared<LinearTerm>(-1.0, usedAuxVariable));
-    auxConstraintU2->add(std::make_shared<LinearTerm>(firstVariable->upperBound, secondVariable));
-    auxConstraintU2->add(std::make_shared<LinearTerm>(secondVariable->upperBound, firstVariable));
-    auxConstraintCounter++;
+        auto auxConstraint = std::make_shared<LinearConstraint>(
+            "s_blmc_" + std::to_string(auxConstraintCounter), SHOT_DBL_MIN, sign * firstBound * secondBound);
+        auxConstraint->add(std::make_shared<LinearTerm>(-sign, usedAuxVariable));
+        auxConstraint->add(std::make_shared<LinearTerm>(sign * firstBound, secondVariable));
+        auxConstraint->add(std::make_shared<LinearTerm>(sign * secondBound, firstVariable));
+        auxConstraintCounter++;
 
-    auto auxConstraintU3 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, -firstVariable->upperBound * secondVariable->lowerBound);
-    auxConstraintU3->add(std::make_shared<LinearTerm>(1.0, usedAuxVariable));
-    auxConstraintU3->add(std::make_shared<LinearTerm>(-firstVariable->upperBound, secondVariable));
-    auxConstraintU3->add(std::make_shared<LinearTerm>(-secondVariable->lowerBound, firstVariable));
-    auxConstraintCounter++;
+        reformulatedProblem->add(std::move(auxConstraint));
+    };
 
-    auto auxConstraintU4 = std::make_shared<LinearConstraint>("s_blmc_" + std::to_string(auxConstraintCounter),
-        SHOT_DBL_MIN, -firstVariable->lowerBound * secondVariable->upperBound);
-    auxConstraintU4->add(std::make_shared<LinearTerm>(1.0, usedAuxVariable));
-    auxConstraintU4->add(std::make_shared<LinearTerm>(-firstVariable->lowerBound, secondVariable));
-    auxConstraintU4->add(std::make_shared<LinearTerm>(-secondVariable->upperBound, firstVariable));
-    auxConstraintCounter++;
-
-    reformulatedProblem->add(std::move(auxConstraintU1));
-    reformulatedProblem->add(std::move(auxConstraintU2));
-    reformulatedProblem->add(std::move(auxConstraintU3));
-    reformulatedProblem->add(std::move(auxConstraintU4));
+    addInequality(1.0, firstVariable->lowerBound, secondVariable->lowerBound);
+    addInequality(1.0, firstVariable->upperBound, secondVariable->upperBound);
+    addInequality(-1.0, firstVariable->upperBound, secondVariable->lowerBound);
+    addInequality(-1.0, firstVariable->lowerBound, secondVariable->upperBound);
 }
 
 std::optional<QuadraticTermPtr> TaskReformulateProblem::reformulateProductToQuadraticTerm(
