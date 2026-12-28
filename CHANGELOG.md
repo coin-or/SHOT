@@ -30,7 +30,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   result or that the user can act on, e.g., ignored settings, a replaced MIP
   solver, an invalid dual bound or variables at the maximum bounds of SHOT.
   `getWarnings()` of `Solver`, in C++ and SHOTpy, gives them, and they are in
-  `summary.json` of the debug directory.
+  `summary.json` of the debug directory ([#523]).
 - In debug mode, `presolvedproblem.txt` gives the problem after presolve in the
   format of `originalproblem.txt`, with the convexity of each function, so
   that the two can be compared ([#494]).
@@ -1481,6 +1481,7 @@ Changes since SHOT 1.1.
 [#518]: https://github.com/coin-or/SHOT/pull/518
 [#519]: https://github.com/coin-or/SHOT/pull/519
 [#520]: https://github.com/coin-or/SHOT/pull/520
+[#523]: https://github.com/coin-or/SHOT/pull/523
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
