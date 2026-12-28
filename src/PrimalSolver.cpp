@@ -233,6 +233,9 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCand
     case E_PrimalSolutionSource::RINS:
         sourceDesc = "RINS";
         break;
+    case E_PrimalSolutionSource::CenterCut:
+        sourceDesc = "center-cut";
+        break;
     default:
         sourceDesc = "other";
         break;
@@ -599,6 +602,7 @@ bool PrimalSolver::checkPrimalSolutionPoint(PrimalSolution primalSol, PrimalCand
         || primalSol.sourceType == E_PrimalSolutionSource::NLPDiving
         || primalSol.sourceType == E_PrimalSolutionSource::FeasibilityRestart
         || primalSol.sourceType == E_PrimalSolutionSource::RINS
+        || primalSol.sourceType == E_PrimalSolutionSource::CenterCut
         || primalSol.sourceType == E_PrimalSolutionSource::LPFixedIntegers);
 
     if(!primalSol.integerRoundingPerformed && !primalSol.boundProjectionPerformed && acceptableType

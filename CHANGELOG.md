@@ -421,6 +421,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
   planes for the violated convex constraints in its solution, which exclude the
   integer assignment, and solves the NLP problem again from the solution if it
   is feasible. It needs Ipopt and is off by default ([#516]).
+- `Primal.CenterCut.Use` turns on the center-cut heuristic, which looks for a
+  first primal solution: a MIP problem gives the integer assignment of the
+  point farthest from the cuts of the dual problem, and the fixed-integer NLP
+  problem is solved for it. With `Primal.CenterCut.UseObjectiveTarget`, a
+  second center with an objective target between that of the first one and
+  the dual bound is tried first. It is called in both the multi-tree and the
+  single-tree strategy, and is off by default ([#519]).
 
 ### Changed
 
@@ -1462,6 +1469,7 @@ Changes since SHOT 1.1.
 [#516]: https://github.com/coin-or/SHOT/pull/516
 [#517]: https://github.com/coin-or/SHOT/pull/517
 [#518]: https://github.com/coin-or/SHOT/pull/518
+[#519]: https://github.com/coin-or/SHOT/pull/519
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

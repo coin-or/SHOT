@@ -1314,6 +1314,46 @@ void Solver::initializeSettings()
     env->settings->createSetting("Primal.NLPDiving.TimeLimit", 10.0,
         "Time limit (s) for each call of NLP diving, including its fixed-integer NLP problems", 0.0, SHOT_DBL_MAX);
 
+    // Primal settings: center-cut
+
+    env->settings->createSettingGroup("Primal", "CenterCut", "Center-cut heuristic",
+        "Looks for a first primal solution: a MIP problem with the linear constraints and the cuts of the dual problem "
+        "gives the integer assignment of the point farthest from the cuts, and the fixed-integer NLP problem is solved "
+        "for it. In the single-tree strategy, it is called in the lazy-constraint callback.");
+
+    env->settings->createSetting("Primal.CenterCut.Use", false,
+        "Use the center-cut heuristic when there is no primal solution after Primal.CenterCut.FixedNLPAttempts "
+        "fixed-integer NLP problems");
+
+    env->settings->createSetting("Primal.CenterCut.FixedNLPAttempts", 3,
+        "Number of fixed-integer NLP problems solved without a primal solution before each call; with 0, it is called "
+        "for each MIP solution",
+        0, SHOT_INT_MAX);
+
+    env->settings->createSetting(
+        "Primal.CenterCut.MaxCalls", 3, "Max number of calls of the center-cut heuristic", 1, SHOT_INT_MAX);
+
+    env->settings->createSetting("Primal.CenterCut.MaxRadius", 1000.0,
+        "Upper bound of the radius, the smallest distance of the point to the cuts", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.CenterCut.MinRadius", 1e-8,
+        "Smallest radius of a center: for a smaller one, the fixed-integer NLP problem is not solved, and the "
+        "heuristic is stopped if the radius is optimal",
+        0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.CenterCut.ObjectiveTarget", 0.5,
+        "Objective target, as the share of the way from the objective value of the center to the dual bound", 0.0, 1.0);
+
+    env->settings->createSetting(
+        "Primal.CenterCut.MIPTimeLimit", 5.0, "Time limit (s) for the MIP problems of a call", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.CenterCut.TimeLimit", 10.0,
+        "Time limit (s) for a call, including its fixed-integer NLP problems", 0.0, SHOT_DBL_MAX);
+
+    env->settings->createSetting("Primal.CenterCut.UseObjectiveTarget", false,
+        "Solve the MIP problem again with the objective function limited by Primal.CenterCut.ObjectiveTarget, if it is "
+        "linear or convex quadratic, and use its center if it has a better objective value");
+
     // Primal settings: RINS
 
     env->settings->createSettingGroup("Primal", "RINS", "RINS",

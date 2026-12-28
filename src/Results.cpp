@@ -888,6 +888,12 @@ std::string Results::getResultsOSrL()
             otherNode->SetAttribute(
                 "description", "The number of primal solutions found by solving integer-fixed NLP problems from RINS");
             break;
+        case E_PrimalSolutionSource::CenterCut:
+            otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundCenterCut");
+            otherNode->SetAttribute("description",
+                "The number of primal solutions found by solving integer-fixed NLP problems from the center-cut "
+                "heuristic");
+            break;
         default:
             otherNode->SetAttribute("name", "NumberOfPrimalSolutionsFoundOther");
             otherNode->SetAttribute("description", "The number of primal solutions found with unknown method");

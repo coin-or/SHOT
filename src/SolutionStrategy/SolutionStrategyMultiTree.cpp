@@ -63,6 +63,7 @@
 #include "../Tasks/TaskEnumerateFixedIntegerCombinations.h"
 #include "../Tasks/TaskFeasibilityPump.h"
 #include "../Tasks/TaskNLPDiving.h"
+#include "../Tasks/TaskPrimalSearchCenterCut.h"
 #include "../Tasks/TaskPrimalSearchRINS.h"
 #include "../Tasks/TaskSelectPrimalCandidatesFromNLP.h"
 #include "../Tasks/TaskSelectPrimalFixedNLPPointsFromSolutionPool.h"
@@ -322,6 +323,14 @@ SolutionStrategyMultiTree::SolutionStrategyMultiTree(EnvironmentPtr envPtr)
 
         env->tasks->addTask(tCheckAbsGap, "CheckAbsGap");
         env->tasks->addTask(tCheckRelGap, "CheckRelGap");
+    }
+
+    // As the feasibility pump, it looks for a first primal solution. It solves its own fixed-integer NLP problems, so
+    // it is also used without the fixed-integer NLP strategy
+    if(env->settings->getSetting<bool>("Primal.CenterCut.Use") && env->reformulatedProblem->properties.isDiscrete)
+    {
+        auto tPrimalSearchCenterCut = std::make_shared<TaskPrimalSearchCenterCut>(env);
+        env->tasks->addTask(tPrimalSearchCenterCut, "PrimalSearchCenterCut");
     }
 
     // If the objective gap could not be closed, e.g., due to numerical issues in the dual strategy, NLP problems are
