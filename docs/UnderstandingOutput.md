@@ -518,7 +518,7 @@ result or that you can act on, e.g.:
 
 ```text
  Warnings:
-  - Settings were ignored, since SHOT has not been compiled with the solvers they are for: Subsolver.Uno.TimeLimit
+  - Settings were ignored, since SHOT has not been compiled with the solvers they are for: Subsolver.Uno.Preset
 ```
 
 Warnings of the same type are merged, with the first five variables, settings or
