@@ -551,10 +551,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   had been removed, a function, e.g., an exponential one, could be infinite in
   the solutions of the dual problem, so that no cuts were added, and Gurobi,
   Cbc and SCIP could wrongly report the dual problem as infeasible with the
-  cutoff, which gave a wrong solution as globally optimal.
+  cutoff, which gave a wrong solution as globally optimal ([#518]).
 - The largest value of the objective function within the artificial bounds of
   integer variables is no longer used as a cutoff. It stopped SHOT too early
-  when all feasible points were beyond these bounds.
+  when all feasible points were beyond these bounds ([#518]).
 - The reformulation no longer uses the artificial bounds of integer variables
   without bounds for the auxiliary variables of partitioned sums, products with
   binary variables, absolute values and logarithms. They remained when SHOT
@@ -1461,6 +1461,7 @@ Changes since SHOT 1.1.
 [#515]: https://github.com/coin-or/SHOT/pull/515
 [#516]: https://github.com/coin-or/SHOT/pull/516
 [#517]: https://github.com/coin-or/SHOT/pull/517
+[#518]: https://github.com/coin-or/SHOT/pull/518
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
