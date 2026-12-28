@@ -366,6 +366,7 @@ set(Presolve_parts
     20
     21
     22
+    23
 )
 set(cpptests ${cpptests} Presolve)
 
@@ -857,6 +858,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Presolve_18
     Presolve_19
     Presolve_20
+    Presolve_23
     PrimalNLP_1
     PrimalNLP_6
     PrimalNLP_7

@@ -135,6 +135,17 @@ void TaskPresolveInitialize::run()
         std::dynamic_pointer_cast<NonlinearObjectiveFunction>(problem->objectiveFunction)
             ->nonlinearExpression->tightenBounds(infiniteInterval);
     }
+
+    // Feasibility-based bound tightening does not use an element of a signomial term in a constraint if the bounds of
+    // the other elements contain zero, so the domains of the powers, e.g., x >= 0 for x^0.5, are used here
+    for(auto& C : problem->nonlinearConstraints)
+    {
+        for(auto& ST : C->signomialTerms)
+        {
+            for(auto& SE : ST->elements)
+                SE->tightenBounds(infiniteInterval);
+        }
+    }
 }
 
 std::string TaskPresolveInitialize::getType()
