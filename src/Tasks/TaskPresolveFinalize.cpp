@@ -16,6 +16,7 @@
 
 #include "../MIPSolver/MIPSolverBase.h"
 #include "../Model/Problem.h"
+#include "../Model/ScopedArtificialBoundRelaxation.h"
 
 #include <utility>
 
@@ -78,19 +79,43 @@ void TaskPresolveFinalize::updateObjectiveBounds()
 
     // A huge interval upper bound is also an unsafe cutoff row, even when the objective variable itself is unbounded
     // in the MIP model. Keep the interval in the problem, but only pass its numerically useful sides to the solver.
-    auto boundsForSolver = MIPSolverBase::getAuxiliaryVariableBoundsForSolver(
-        objectiveBoundsAfter.l(), objectiveBoundsAfter.u(), SHOT_DBL_MAX);
-    Interval originalSenseBounds = sourceIsSignReversed ? Interval(-boundsForSolver.second, -boundsForSolver.first)
-                                                        : Interval(boundsForSolver.first, boundsForSolver.second);
+    auto getOriginalSenseBounds = [&](const Interval& bounds)
+    {
+        auto boundsForSolver = MIPSolverBase::getAuxiliaryVariableBoundsForSolver(bounds.l(), bounds.u(), SHOT_DBL_MAX);
+
+        return (sourceIsSignReversed ? Interval(-boundsForSolver.second, -boundsForSolver.first)
+                                     : Interval(boundsForSolver.first, boundsForSolver.second));
+    };
+
+    auto originalSenseBounds = getOriginalSenseBounds(objectiveBoundsAfter);
+    auto cutOffBounds = originalSenseBounds;
+
+    // The dual bound is reset if the artificial bounds are removed, but the cutoff is not. There may also be no
+    // feasible point within the artificial bounds, and the largest objective value there is then not a cutoff.
+    ScopedArtificialBoundRelaxation relaxation(record->problem);
+
+    if(relaxation.isActive())
+    {
+        try
+        {
+            cutOffBounds = getOriginalSenseBounds(record->problem->objectiveFunction->getBounds());
+        }
+        catch(IntervalError&)
+        {
+            cutOffBounds = Interval(SHOT_DBL_MIN, SHOT_DBL_MAX);
+        }
+    }
+
+    relaxation.restore();
 
     if(env->problem->objectiveFunction->properties.isMinimize)
     {
         DualSolution sol = { { }, E_DualSolutionSource::MIPSolverBound, originalSenseBounds.l(), 0, false };
         env->dualSolver->addDualSolutionCandidate(sol);
 
-        if(originalSenseBounds.u() < env->dualSolver->cutOffToUse) // Update MIP cutoff
+        if(cutOffBounds.u() < env->dualSolver->cutOffToUse) // Update MIP cutoff
         {
-            env->dualSolver->cutOffToUse = originalSenseBounds.u();
+            env->dualSolver->cutOffToUse = cutOffBounds.u();
             env->dualSolver->useCutOff = true;
         }
     }
@@ -99,9 +124,9 @@ void TaskPresolveFinalize::updateObjectiveBounds()
         DualSolution sol = { { }, E_DualSolutionSource::MIPSolverBound, originalSenseBounds.u(), 0, false };
         env->dualSolver->addDualSolutionCandidate(sol);
 
-        if(originalSenseBounds.l() > env->dualSolver->cutOffToUse) // Update MIP cutoff
+        if(cutOffBounds.l() > env->dualSolver->cutOffToUse) // Update MIP cutoff
         {
-            env->dualSolver->cutOffToUse = originalSenseBounds.l();
+            env->dualSolver->cutOffToUse = cutOffBounds.l();
             env->dualSolver->useCutOff = true;
         }
     }

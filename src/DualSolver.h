@@ -151,6 +151,10 @@ public:
     // then interrupted, and the bounds are removed before solving again.
     std::vector<std::shared_ptr<Variable>> variablesAtArtificialBounds;
 
+    // Whether artificial bounds have been removed. The dual problem can then have solutions with huge values, for which
+    // the MIP solvers can wrongly report that it is infeasible with the cutoff.
+    bool hasRemovedArtificialBounds = false;
+
     // The perspective switches of the convex nonlinear constraints of the reformulated problem by constraint index,
     // and of the objective function by the index -1
     std::map<int, PerspectiveSwitch> perspectiveSwitches;

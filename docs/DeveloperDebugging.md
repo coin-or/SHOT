@@ -427,7 +427,23 @@ in this codebase — add to this list as you find more.
   remain when it is removed: `ScopedArtificialBoundRelaxation` makes the
   artificial bounds infinite during feasibility-based bound tightening, when
   the convexity of the functions is determined in `Problem::updateProperties`,
-  and while `TaskReformulateProblem` creates the reformulated problem.
+  while `TaskReformulateProblem` creates the reformulated problem, and when the
+  cutoff is calculated from the bounds of the objective function.
+  After the removal, the solutions of the dual problem can have values of up to
+  `1e20`. If a function is infinite there, the cut is generated closer to a
+  finite point (`DualSolver::findHyperplaneGenerationPoint`), since the same
+  solution is otherwise repeated (`No point found where a hyperplane can be
+  generated`). The MIP solvers can also report such a problem as infeasible
+  although it is not. To check this, solve the last `dualiter*_problem.lp` with
+  another solver or with `NumericFocus=3`. After a
+  removal, the solvers are therefore used differently: Gurobi's status `CUTOFF`
+  is confirmed (`mustInfeasibilityBeConfirmed`), an infeasibility from Cbc is
+  confirmed without the argument `-cutoff`, since Clp's dual objective value is
+  wrong if an objective coefficient is smaller than the dual tolerance, and
+  SCIP's `numerics/epsilon` is smaller, since SCIP removes the coefficients
+  below it. HiGHS removes coefficients below `small_matrix_value` (`1e-9`), but
+  a smaller value does not help, since its MIP solver can report a feasible
+  problem with integer values of about `1e10` as infeasible.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether
   the cuts or something else make the dual problem infeasible, take the
   infeasible `dualiter*_problem.lp` and solve it without the rows whose names
