@@ -557,7 +557,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   e.g., `x^0.8` with `x >= 0`, are solved more reliably with Ipopt. The bounds
   are relaxed slightly in Ipopt, so it could fail since such a function has no
   value just below the bound. The problem is now solved again without relaxed
-  bounds.
+  bounds ([#520]).
 - Problems whose optimal solution is beyond the artificial bounds of an integer
   variable without bounds are solved more reliably. When the artificial bounds
   had been removed, a function, e.g., an exponential one, could be infinite in
@@ -1475,6 +1475,7 @@ Changes since SHOT 1.1.
 [#517]: https://github.com/coin-or/SHOT/pull/517
 [#518]: https://github.com/coin-or/SHOT/pull/518
 [#519]: https://github.com/coin-or/SHOT/pull/519
+[#520]: https://github.com/coin-or/SHOT/pull/520
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
