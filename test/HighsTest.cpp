@@ -116,6 +116,55 @@ bool HighsLargeIntegerDomainWithoutPresolveTest()
     return true;
 }
 
+// Cuts where a small coefficient is multiplied with a variable that has large bounds must not be changed by HiGHS,
+// since the problem is then infeasible
+bool HighsSmallCoefficientsTest()
+{
+    for(int presolve : { 0, 1 })
+    {
+        Solver solver;
+        applyTestMIPSolver(solver);
+        solver.updateSetting("Subsolver.Highs.Presolve", presolve);
+        auto env = solver.getEnvironment();
+        env->reformulatedProblem = std::make_shared<Problem>(env);
+        env->results->createIteration();
+
+        MIPSolverHighs mip(env);
+        mip.initializeProblem();
+        mip.addVariable("x", E_VariableType::Real, 5.85, 5.95, 0.0);
+        mip.addVariable("y", E_VariableType::Real, 1.0e10, 2.2e10, 0.0);
+        mip.addVariable("z", E_VariableType::Real, 1.0e10, 2.2e10, 0.0);
+        mip.addVariable("b", E_VariableType::Binary, 0.0, 1.0, 0.0);
+        mip.initializeObjective();
+        mip.addLinearTermToObjective(1.0, 0);
+        mip.addLinearTermToObjective(-1.0, 3);
+        mip.finalizeObjective(true);
+        mip.finalizeProblem();
+        mip.initializeSolverSettings();
+        mip.setSolutionLimit(2100000000);
+        mip.setTimeLimit(10.0);
+        // The coefficients are only removed when the problem is solved as a MIP problem
+        mip.activateDiscreteVariables(true);
+
+        // Without the terms of y and z, the upper bound of x is about 5.71
+        std::map<int, double> firstTerms = { { 0, 1.75e8 }, { 1, -0.002 } };
+        std::map<int, double> secondTerms = { { 0, 1.75e8 }, { 1, -0.001 }, { 2, -0.001 } };
+        mip.addLinearConstraint(firstTerms, -1.0e9, "first", false, true);
+        mip.addLinearConstraint(secondTerms, -1.0e9, "second", false, true);
+
+        auto status = mip.solveProblem();
+
+        if(status != E_ProblemSolutionStatus::Optimal || std::abs(mip.getObjectiveValue() - 4.85) > 1e-5)
+        {
+            std::cout << "The problem with small coefficients has the status " << static_cast<int>(status)
+                      << " instead of being solved to optimality.\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // The infeasibility repair must work for maximization problems, and when the objective is unbounded with the
 // repairable cuts relaxed, with and without presolve
 bool HighsRepairInfeasibilityTest()
@@ -427,6 +476,10 @@ int HighsTest(int argc, char* argv[])
         std::cout << "Testing a failed HiGHS infeasibility repair when the cuts it may not relax contradict each other."
                   << std::endl;
         passed = HighsRepairInfeasibilityNotRepairableTest();
+        break;
+    case 18:
+        std::cout << "Testing that HiGHS keeps small coefficients of variables with large bounds." << std::endl;
+        passed = HighsSmallCoefficientsTest();
         break;
     default:
         passed = false;

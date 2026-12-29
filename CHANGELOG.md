@@ -564,6 +564,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   be `1e-4` since `b` was `1e-8` in the solution. If a linear constraint is
   violated with the integer values, the problem is now solved again without
   relaxed bounds ([#526]).
+- With HiGHS, a small coefficient of a variable with large bounds is now kept
+  in the dual problem also when another coefficient in the constraint or cut is
+  up to about 1e12 times larger, instead of 1e9 times. A feasible problem could
+  be reported as infeasible when the coefficient was removed ([#525]).
 - Problems with a nonlinear objective function are no longer reported as
   unbounded only because the dual problem, which is a relaxation, is unbounded.
   This happened mainly with Gurobi, where SHOT stopped in the first iteration
@@ -1498,6 +1502,7 @@ Changes since SHOT 1.1.
 [#521]: https://github.com/coin-or/SHOT/pull/521
 [#523]: https://github.com/coin-or/SHOT/pull/523
 [#524]: https://github.com/coin-or/SHOT/pull/524
+[#525]: https://github.com/coin-or/SHOT/pull/525
 [#526]: https://github.com/coin-or/SHOT/pull/526
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
