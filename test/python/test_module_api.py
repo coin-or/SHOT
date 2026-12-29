@@ -379,6 +379,7 @@ class TestEnums:
         assert hasattr(SHOTpy, 'PrimalNLPProblemSource')
         assert hasattr(SHOTpy.PrimalNLPProblemSource, 'OriginalProblem')
         assert hasattr(SHOTpy.PrimalNLPProblemSource, 'ReformulatedProblem')
+        assert hasattr(SHOTpy.PrimalNLPProblemSource, 'PresolvedProblem')
         assert hasattr(SHOTpy.PrimalNLPProblemSource, 'Both')
 
     def test_primal_nlp_solver_enum(self):

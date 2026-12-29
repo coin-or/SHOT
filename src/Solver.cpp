@@ -1716,10 +1716,10 @@ void Solver::verifySettings()
         && (static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"))
             != ES_PrimalNLPProblemSource::OriginalProblem))
     {
-        // The reformulated problem is the default, so the warning is only given if it has been selected
+        // The reformulated problem is the default, so the warning is only given if another problem has been selected
         if(env->settings->getSettingPriority("Primal.FixedInteger.SourceProblem") > E_SettingPriority::Default)
             env->output->outputWarning(" Cannot use GAMS NLP solvers when solving fixed NLP problems based on the "
-                                       "reformulated model. Use Ipopt instead!");
+                                       "reformulated or presolved model. Use Ipopt instead!");
 
         env->settings->updateSetting("Primal.FixedInteger.SourceProblem",
             static_cast<int>(ES_PrimalNLPProblemSource::OriginalProblem), E_SettingPriority::SolverCompatibility);

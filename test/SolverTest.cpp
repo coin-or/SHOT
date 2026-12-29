@@ -5165,7 +5165,7 @@ bool TestIntegerCutsAfterFixedNLPCandidateCheck()
                     });
 
                 env->results->createIteration();
-                TaskSelectPrimalCandidatesFromNLP task(env, false);
+                TaskSelectPrimalCandidatesFromNLP task(env, ES_PrimalNLPProblemSource::OriginalProblem);
                 auto candidate = env->primalSolver->createFixedNLPCandidate(
                     { 1.0, 0.0 }, E_PrimalNLPSource::FirstSolution, convex ? 1.0 : -1.0, 1, PairIndexValue(-1, 0.0));
                 auto status = task.solveFixedNLPCandidates({ candidate });

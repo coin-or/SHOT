@@ -277,7 +277,7 @@ bool loggingTest()
         { 0.7, 0.7 }, E_PrimalNLPSource::FirstSolution, 0.98, 7, { 0, 0.0 }));
     candidates.push_back(env->primalSolver->createFixedNLPCandidate(
         { 1.0, 1.0 }, E_PrimalNLPSource::InfeasibleSolution, 2.0, 7, { 0, 0.5 }));
-    TaskSelectPrimalCandidatesFromNLP solve(env, false);
+    TaskSelectPrimalCandidatesFromNLP solve(env, ES_PrimalNLPProblemSource::OriginalProblem);
     auto status = solve.solveFixedNLPCandidates(candidates);
     env->output->flush();
     auto output = log.str();
@@ -491,7 +491,7 @@ bool specialOrderedSetNLPTest()
     std::vector<PrimalFixedNLPCandidate> candidates;
     candidates.push_back(env->primalSolver->createFixedNLPCandidate(
         { 0.8, 0.1, 0.0, 0.9, 0.0 }, E_PrimalNLPSource::FirstSolution, 0.0, 1, { 0, 0.0 }));
-    TaskSelectPrimalCandidatesFromNLP solve(env, false);
+    TaskSelectPrimalCandidatesFromNLP solve(env, ES_PrimalNLPProblemSource::OriginalProblem);
     auto status = solve.solveFixedNLPCandidates(candidates);
     env->output->flush();
     auto output = log.str();
@@ -1124,6 +1124,123 @@ bool RINSTest()
         && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-5, "wrong optimal value")
         && expect(solver->getCurrentDualBound() <= optimalValue + 1e-5, "the dual bound is not valid");
 }
+
+// The fixed-integer NLP problems of the presolved problem, where a variable in two terms is eliminated: it is missing
+// in the functions of the NLP problem, and gets its value in the primal solution from presolve
+bool presolvedSourceTest()
+{
+    auto solve = [](ES_PrimalNLPProblemSource source, ES_TreeStrategy treeStrategy, bool useSubstitution,
+                     const std::string& label) -> std::optional<double>
+    {
+        std::ostringstream log;
+        Solver solver(std::make_shared<spdlog::sinks::ostream_sink_mt>(log));
+        applyTestMIPSolver(solver);
+        solver.updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+        solver.updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+        solver.updateSetting("Primal.FixedInteger.SourceProblem", static_cast<int>(source));
+        solver.updateSetting("Primal.FixedInteger.CallStrategy", 0);
+        solver.updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+        solver.updateSetting("Presolve.ProportionalVariables.Use", useSubstitution);
+        solver.updateSetting("Presolve.Substitution.Use", useSubstitution);
+        solver.updateSetting("Dual.TreeStrategy", static_cast<int>(treeStrategy));
+        auto env = solver.getEnvironment();
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.1, 4.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.1, 4.0);
+        auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.2, 8.0);
+        auto r = std::make_shared<Variable>("r", E_VariableType::Binary, 0.0, 1.0);
+        auto k = std::make_shared<Variable>("k", E_VariableType::Binary, 0.0, 1.0);
+        auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 0.0, 3.0);
+        problem->add({ x, y, w, r, k, i });
+
+        // minimize (x - 3)^2 + w + 1.5 r + 0.7 k + 0.6 i
+        auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+        objective->add(std::make_shared<LinearTerm>(-6.0, x));
+        objective->add(std::make_shared<LinearTerm>(1.0, w));
+        objective->add(std::make_shared<LinearTerm>(1.5, r));
+        objective->add(std::make_shared<LinearTerm>(0.7, k));
+        objective->add(std::make_shared<LinearTerm>(0.6, i));
+        objective->constant = 9.0;
+        problem->add(objective);
+
+        // w = 2 y
+        auto proportional = std::make_shared<LinearConstraint>("proportional", 0.0, 0.0);
+        proportional->add(std::make_shared<LinearTerm>(1.0, w));
+        proportional->add(std::make_shared<LinearTerm>(-2.0, y));
+        problem->add(proportional);
+
+        // k = 1 - r
+        auto complement = std::make_shared<LinearConstraint>("complement", 1.0, 1.0);
+        complement->add(std::make_shared<LinearTerm>(1.0, r));
+        complement->add(std::make_shared<LinearTerm>(1.0, k));
+        problem->add(complement);
+
+        // exp(x) + exp(y) <= 6 + 2 i
+        LinearTerms exponentialTerms;
+        exponentialTerms.add(std::make_shared<LinearTerm>(-2.0, i));
+        problem->add(std::make_shared<NonlinearConstraint>("exponentials", exponentialTerms,
+            std::make_shared<ExpressionSum>(std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(x)),
+                std::make_shared<ExpressionExp>(std::make_shared<ExpressionVariable>(y))),
+            SHOT_DBL_MIN, 6.0));
+
+        // log(x) + log(w) + 2 r >= 1.5
+        LinearTerms logarithmTerms;
+        logarithmTerms.add(std::make_shared<LinearTerm>(2.0, r));
+        problem->add(std::make_shared<NonlinearConstraint>("logarithms", logarithmTerms,
+            std::make_shared<ExpressionSum>(std::make_shared<ExpressionLog>(std::make_shared<ExpressionVariable>(x)),
+                std::make_shared<ExpressionLog>(std::make_shared<ExpressionVariable>(w))),
+            1.5, SHOT_DBL_MAX));
+
+        problem->finalize();
+
+        if(!solver.setProblem(problem) || !solver.solveProblem() || !solver.hasPrimalSolution())
+        {
+            expect(false, "the problem was not solved");
+            return (std::nullopt);
+        }
+
+        env->output->flush();
+
+        bool isVariableEliminated
+            = env->presolvedProblem->isEliminated(w->getIndex()) || env->presolvedProblem->isEliminated(y->getIndex());
+
+        auto point = solver.getPrimalSolution().point;
+
+        if(!(expect(isVariableEliminated == useSubstitution, "wrong variables eliminated by presolve")
+               && expect(log.str().find("NLPSOLPT-" + label) != std::string::npos
+                       || log.str().find("NLPNEWDB-" + label) != std::string::npos
+                       || log.str().find("NLPFEASP-" + label) != std::string::npos,
+                   "no fixed-integer NLP problem of the selected problem")
+               && expect(point.size() == 6 && std::abs(point[2] - 2.0 * point[1]) < 1e-6
+                       && std::abs(point[3] + point[4] - 1.0) < 1e-6,
+                   "wrong value of the eliminated variable")
+               && expect(env->problem->areNumericConstraintsFulfilled(point, 1e-5),
+                   "the primal solution does not fulfill the original problem")))
+            return (std::nullopt);
+
+        return (solver.getPrimalBound());
+    };
+
+    auto reference = solve(ES_PrimalNLPProblemSource::OriginalProblem, ES_TreeStrategy::MultiTree, true, "O");
+
+    if(!reference)
+        return (false);
+
+    for(auto treeStrategy : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })
+    {
+        for(bool useSubstitution : { true, false })
+        {
+            auto value = solve(ES_PrimalNLPProblemSource::PresolvedProblem, treeStrategy, useSubstitution, "P");
+
+            if(!value || !expect(std::abs(*value - *reference) < 1e-3, "wrong optimal value"))
+                return (false);
+        }
+    }
+
+    return (true);
+}
 #endif
 } // namespace
 
@@ -1194,6 +1311,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 18:
         passed = exactBoundsTest(false) && exactBoundsTest(true);
+        break;
+    case 19:
+        passed = presolvedSourceTest();
         break;
 #endif
     }

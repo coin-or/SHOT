@@ -33,6 +33,7 @@ if(HAS_IPOPT)
         16
         17
         18
+        19
     )
 endif()
 
@@ -881,6 +882,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     PrimalNLP_16
     PrimalNLP_17
     PrimalNLP_18
+    PrimalNLP_19
     Settings_9
     Settings_12
     Solver_1

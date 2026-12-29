@@ -61,24 +61,11 @@ CplexCallback::CplexCallback(EnvironmentPtr envPtr, const IloNumVarArray& vars, 
 
     taskCalculateSolutionChangeNorm = std::make_shared<TaskCalculateSolutionChangeNorm>(env);
 
-    auto NLPProblemSource
-        = static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
     // The tasks create the NLP problem, which is not needed when the fixed-integer NLP strategy is not used
-    bool useFixedNLP = env->settings->getSetting<bool>("Primal.FixedInteger.Use");
-
-    if(useFixedNLP
-        && (NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem))
+    if(env->settings->getSetting<bool>("Primal.FixedInteger.Use"))
     {
-        taskSelectPrimNLPOriginal = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false);
-    }
-
-    if(useFixedNLP
-        && (NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem))
-    {
-        taskSelectPrimNLPReformulated = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true);
+        for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
+            tasksSelectPrimNLP.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source));
     }
 
     if(env->settings->getSetting<bool>("Primal.Rootsearch.Use")
@@ -507,12 +494,9 @@ bool CplexCallback::handleCandidate(const IloCplex::Callback::Context& context)
         env->primalSolver->addFixedNLPCandidate(candidatePoints.at(0).point, E_PrimalNLPSource::FirstSolution,
             candidateObjective, currIter->iterationNumber, candidatePoints.at(0).maxDeviation);
 
-        // Solved on both problems before it is cleared, since a tested candidate is not added again
-        if(taskSelectPrimNLPOriginal)
-            taskSelectPrimNLPOriginal->run();
-
-        if(taskSelectPrimNLPReformulated)
-            taskSelectPrimNLPReformulated->run();
+        // Solved on all selected problems before it is cleared, since a tested candidate is not added again
+        for(auto& T : tasksSelectPrimNLP)
+            T->run();
 
         env->primalSolver->fixedPrimalNLPCandidates.clear();
 

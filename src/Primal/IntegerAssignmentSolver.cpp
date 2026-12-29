@@ -40,16 +40,11 @@ IntegerAssignmentSolver::~IntegerAssignmentSolver() = default;
 
 bool IntegerAssignmentSolver::initialize()
 {
-    auto NLPProblemSource
-        = static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
+    for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
+        fixedNLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source));
 
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        fixedNLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true));
-
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
-        fixedNLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false));
+    // The reformulated problem is solved first with both problems
+    std::reverse(fixedNLPTasks.begin(), fixedNLPTasks.end());
 
     fixedNLPTasks.erase(
         std::remove_if(fixedNLPTasks.begin(), fixedNLPTasks.end(), [](auto& T) { return (!T->hasNLPSolver()); }),

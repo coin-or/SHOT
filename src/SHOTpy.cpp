@@ -1276,6 +1276,7 @@ PYBIND11_MODULE(SHOTpy, m)
     py::enum_<ES_PrimalNLPProblemSource>(m, "PrimalNLPProblemSource")
         .value("OriginalProblem", ES_PrimalNLPProblemSource::OriginalProblem)
         .value("ReformulatedProblem", ES_PrimalNLPProblemSource::ReformulatedProblem)
+        .value("PresolvedProblem", ES_PrimalNLPProblemSource::PresolvedProblem)
         .value("Both", ES_PrimalNLPProblemSource::Both);
 
     // NLP solver selection

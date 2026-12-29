@@ -58,23 +58,52 @@
 namespace SHOT
 {
 
+std::vector<ES_PrimalNLPProblemSource> TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(
+    const EnvironmentPtr& env)
+{
+    auto source
+        = static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
+
+    if(source == ES_PrimalNLPProblemSource::Both)
+        return { ES_PrimalNLPProblemSource::OriginalProblem, ES_PrimalNLPProblemSource::ReformulatedProblem };
+
+    return { source };
+}
+
+std::string TaskSelectPrimalCandidatesFromNLP::getProblemSourceName(ES_PrimalNLPProblemSource source)
+{
+    switch(source)
+    {
+    case ES_PrimalNLPProblemSource::OriginalProblem:
+        return ("Original");
+    case ES_PrimalNLPProblemSource::ReformulatedProblem:
+        return ("Reformulated");
+    case ES_PrimalNLPProblemSource::PresolvedProblem:
+        return ("Presolved");
+    case ES_PrimalNLPProblemSource::Both:
+        break;
+    }
+
+    return ("Both");
+}
+
 TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
-    EnvironmentPtr envPtr, bool useReformulatedProblem, bool isFinalPolish)
-    : TaskBase(envPtr), isFinalPolish(isFinalPolish)
+    EnvironmentPtr envPtr, ES_PrimalNLPProblemSource source, bool isFinalPolish)
+    : TaskBase(envPtr), isFinalPolish(isFinalPolish), problemSource(source)
 {
     ScopedTimer primalTimer(env->timing, "PrimalStrategy");
     ScopedTimer nlpTimer(env->timing, "PrimalBoundStrategyNLP");
 
-    if(useReformulatedProblem)
-    {
+    // Without presolve, the presolved problem is the original problem
+    if(problemSource == ES_PrimalNLPProblemSource::PresolvedProblem && !env->isPresolved)
+        problemSource = ES_PrimalNLPProblemSource::OriginalProblem;
+
+    if(problemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
         sourceProblem = env->reformulatedProblem;
-        sourceIsReformulatedProblem = true;
-    }
+    else if(problemSource == ES_PrimalNLPProblemSource::PresolvedProblem)
+        sourceProblem = env->presolvedProblem;
     else
-    {
         sourceProblem = env->problem;
-        sourceIsReformulatedProblem = false;
-    }
 
     // The task is created when the problem is set, and creating the NLP solver, e.g., the Ipopt problem, takes time on
     // a large problem. No NLP problem is solved when the time limit has been reached, so the solver is not created
@@ -90,17 +119,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 #ifdef HAS_IPOPT
     case(ES_PrimalNLPSolver::Ipopt):
     {
-        if(useReformulatedProblem)
-        {
-            sourceProblem = env->reformulatedProblem;
-            sourceIsReformulatedProblem = true;
-        }
-        else
-        {
-            sourceProblem = env->problem;
-            sourceIsReformulatedProblem = false;
-        }
-
         env->results->usedPrimalNLPSolver = ES_PrimalNLPSolver::Ipopt;
         NLPSolver = std::make_shared<NLPSolverIpoptRelaxed>(env, sourceProblem);
         break;
@@ -112,7 +130,7 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
     {
         // GAMS only has the original problem model
         sourceProblem = env->problem;
-        sourceIsReformulatedProblem = false;
+        problemSource = ES_PrimalNLPProblemSource::OriginalProblem;
 
         env->results->usedPrimalNLPSolver = ES_PrimalNLPSolver::GAMS;
         auto GAMSSolver = std::make_shared<NLPSolverGAMS>(env,
@@ -146,17 +164,6 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 #ifdef HAS_UNO
     case(ES_PrimalNLPSolver::Uno):
     {
-        if(useReformulatedProblem)
-        {
-            sourceProblem = env->reformulatedProblem;
-            sourceIsReformulatedProblem = true;
-        }
-        else
-        {
-            sourceProblem = env->problem;
-            sourceIsReformulatedProblem = false;
-        }
-
         env->results->usedPrimalNLPSolver = ES_PrimalNLPSolver::Uno;
 
         try
@@ -185,7 +192,7 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
 
             // The hyperplanes of the nested solver are mapped to the main reformulated problem, whose auxiliary
             // variables are not in a nested solver reformulating the original problem itself
-            if(!sourceIsReformulatedProblem)
+            if(!usesReformulatedProblem())
                 SHOTSolver->reuseHyperplanes = false;
 
             NLPSolver = SHOTSolver;
@@ -255,7 +262,7 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         {
             env->output->outputDebug(fmt::format(" No feasibility-directed restarts for the {} problem, since its "
                                                  "fixed-integer NLP problems are convex.",
-                sourceIsReformulatedProblem ? "reformulated" : "original"));
+                getProblemDescription()));
             feasibilityRestarts = nullptr;
         }
     }
@@ -353,6 +360,19 @@ void TaskSelectPrimalCandidatesFromNLP::updateFrequencies(bool isSuccessful)
 
     env->output->outputDebug(
         fmt::format("         Iteration frequency updated to {} and time frequency updated to {}", iterations, time));
+}
+
+std::string TaskSelectPrimalCandidatesFromNLP::getProblemDescription() const
+{
+    switch(problemSource)
+    {
+    case ES_PrimalNLPProblemSource::ReformulatedProblem:
+        return ("reformulated");
+    case ES_PrimalNLPProblemSource::PresolvedProblem:
+        return ("presolved");
+    default:
+        return ("original");
+    }
 }
 
 std::string TaskSelectPrimalCandidatesFromNLP::getType()
@@ -524,7 +544,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             call.iteration = currIter->iterationNumber;
             call.candidate = counter + 1;
             call.numberOfCandidates = static_cast<int>(candidates.size());
-            call.problem = sourceIsReformulatedProblem ? "reformulated" : "original";
+            call.problem = getProblemDescription();
             call.solver = env->results->usedPrimalNLPSolverDescription;
             call.start = start;
             call.numberOfFixedVariables = static_cast<int>(fixedVariableIndexes.size());
@@ -637,7 +657,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         bool isAccepted = false;
         bool isPrimalImprovement = false;
 
-        std::string source = (sourceIsReformulatedProblem) ? "R" : "O";
+        // O, R or P, for the original, reformulated or presolved problem
+        std::string source = getProblemSourceName(problemSource).substr(0, 1);
 
         std::string sourceDesc;
         std::string candidateSource;
@@ -718,7 +739,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
         env->output->outputDebug(fmt::format("        NLP solve #{} (SHOT iteration {}), start {}/{}: {} ({} problem).",
             env->solutionStatistics.numberOfProblemsFixedNLP, currIter->iterationNumber, counter + 1, candidates.size(),
-            candidateSource, sourceIsReformulatedProblem ? "reformulated" : "original"));
+            candidateSource, getProblemDescription()));
 
         switch(solvestatus)
         {
@@ -1236,8 +1257,8 @@ void TaskSelectPrimalCandidatesFromNLP::createInfeasibilityCut(const VectorDoubl
         mostDevConstr)
         tmpSolPt.maxDeviation = PairIndexValue(mostDevConstr->constraint->getIndex(), mostDevConstr->normalizedValue);
 
-    if(!sourceIsReformulatedProblem) // Need to calculate values for the auxiliary variables in this
-                                     // case
+    if(!usesReformulatedProblem()) // Need to calculate values for the auxiliary variables in this
+                                   // case
     {
         if((int)tmpSolPt.point.size() < env->reformulatedProblem->properties.numberOfVariables)
             env->reformulatedProblem->augmentAuxiliaryVariableValues(tmpSolPt.point);
@@ -1377,7 +1398,7 @@ void TaskSelectPrimalCandidatesFromNLP::createSupportingHyperplanes(
 
     // The auxiliary variables get the values of the terms they replace, so that the constraints defining them, e.g.,
     // the epigraph constraint of a nonlinear objective, are active in the point
-    if(!sourceIsReformulatedProblem)
+    if(!usesReformulatedProblem())
     {
         if((int)point.size() < env->reformulatedProblem->properties.numberOfVariables)
             env->reformulatedProblem->augmentAuxiliaryVariableValues(point);

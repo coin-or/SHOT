@@ -58,8 +58,9 @@ protected:
     // the hyperplanes are generated in is calculated there as well
     std::shared_ptr<TaskCalculateSolutionChangeNorm> taskCalculateSolutionChangeNorm;
 
-    std::shared_ptr<TaskSelectPrimalCandidatesFromNLP> taskSelectPrimNLPOriginal;
-    std::shared_ptr<TaskSelectPrimalCandidatesFromNLP> taskSelectPrimNLPReformulated;
+    // One for each problem in Primal.FixedInteger.SourceProblem
+    std::vector<std::shared_ptr<TaskSelectPrimalCandidatesFromNLP>> tasksSelectPrimNLP;
+
     std::shared_ptr<TaskSelectPrimalCandidatesFromRootsearch> taskSelectPrimalSolutionFromRootsearch;
     std::shared_ptr<TaskSelectPrimalCandidatesFromExternalSource> taskSelectPrimalSolutionFromExternal;
     std::shared_ptr<TaskPrimalSearchCenterCut> taskPrimalSearchCenterCut;

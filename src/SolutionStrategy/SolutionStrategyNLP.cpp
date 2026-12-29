@@ -123,22 +123,12 @@ SolutionStrategyNLP::SolutionStrategyNLP(EnvironmentPtr envPtr)
     if(env->settings->getSetting<bool>("Primal.FixedInteger.Use")
         && env->settings->getSetting<bool>("Primal.FixedInteger.UseStartingPoint"))
     {
-        auto NLPProblemSource = static_cast<ES_PrimalNLPProblemSource>(
-            env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
         // With both problems, the points are solved on each, since they are only cleared after the last task
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
+        for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
         {
-            auto tSolveStartingPointNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false);
-            env->tasks->addTask(tSolveStartingPointNLP, "SolveStartingPointNLPOriginal");
-        }
-
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        {
-            auto tSolveStartingPointNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true);
-            env->tasks->addTask(tSolveStartingPointNLP, "SolveStartingPointNLPReformulated");
+            auto tSolveStartingPointNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source);
+            env->tasks->addTask(tSolveStartingPointNLP,
+                "SolveStartingPointNLP" + TaskSelectPrimalCandidatesFromNLP::getProblemSourceName(source));
         }
 
         auto tClearStartingPointNLP = std::make_shared<TaskClearFixedPrimalCandidates>(env);
@@ -174,21 +164,11 @@ SolutionStrategyNLP::SolutionStrategyNLP(EnvironmentPtr envPtr)
         auto tSelectPrimFixedNLPSolPool = std::make_shared<TaskSelectPrimalFixedNLPPointsFromSolutionPool>(env);
         env->tasks->addTask(tSelectPrimFixedNLPSolPool, "SelectPrimFixedNLPSolPool");
 
-        auto NLPProblemSource = static_cast<ES_PrimalNLPProblemSource>(
-            env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
+        for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
         {
-            auto tSelectPrimNLPCheck = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false);
-            env->tasks->addTask(tSelectPrimNLPCheck, "SelectPrimNLPCheckOriginal");
-        }
-
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        {
-            auto tSelectPrimNLPCheck = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true);
-            env->tasks->addTask(tSelectPrimNLPCheck, "SelectPrimNLPCheckReformulated");
+            auto tSelectPrimNLPCheck = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source);
+            env->tasks->addTask(tSelectPrimNLPCheck,
+                "SelectPrimNLPCheck" + TaskSelectPrimalCandidatesFromNLP::getProblemSourceName(source));
         }
 
         auto tClearPrimNLPCands = std::make_shared<TaskClearFixedPrimalCandidates>(env);
@@ -217,21 +197,10 @@ SolutionStrategyNLP::SolutionStrategyNLP(EnvironmentPtr envPtr)
         auto tPolishPoint = std::make_shared<TaskSelectPrimalFixedNLPPointsFromSolutionPool>(env, true);
         std::dynamic_pointer_cast<TaskSequential>(tFinalizeSolution)->addTask(tPolishPoint);
 
-        auto NLPProblemSource = static_cast<ES_PrimalNLPProblemSource>(
-            env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
         // With both problems, the points are solved on each, since they are only cleared after the last task
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
+        for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
         {
-            auto tPolishNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false, true);
-            std::dynamic_pointer_cast<TaskSequential>(tFinalizeSolution)->addTask(tPolishNLP);
-        }
-
-        if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-            || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        {
-            auto tPolishNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true, true);
+            auto tPolishNLP = std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source, true);
             std::dynamic_pointer_cast<TaskSequential>(tFinalizeSolution)->addTask(tPolishNLP);
         }
 

@@ -144,14 +144,14 @@ int ConoptTest(int argc, char* argv[])
             candidate.point = { 0.0, 1.5 };
             candidate.sourceType = E_PrimalNLPSource::FirstSolution;
             env->primalSolver->fixedPrimalNLPCandidates.push_back(candidate);
-            TaskSelectPrimalCandidatesFromNLP original(env, false, true);
+            TaskSelectPrimalCandidatesFromNLP original(env, ES_PrimalNLPProblemSource::OriginalProblem, true);
             original.run();
             require(env->solutionStatistics.numberOfProblemsFixedNLP == 1, "Original NLP was not invoked");
             require(env->results->hasPrimalSolution(), "Original candidate not accepted");
             env->primalSolver->fixedPrimalNLPCandidates.clear();
             env->primalSolver->fixedPrimalNLPCandidates.push_back(candidate);
             require(env->results->usedPrimalNLPSolver == ES_PrimalNLPSolver::Conopt, "Wrong original solver");
-            TaskSelectPrimalCandidatesFromNLP reformulated(env, true, true);
+            TaskSelectPrimalCandidatesFromNLP reformulated(env, ES_PrimalNLPProblemSource::ReformulatedProblem, true);
             reformulated.run();
             require(env->solutionStatistics.numberOfProblemsFixedNLP == 2, "Reformulated NLP was not invoked");
             require(env->results->usedPrimalNLPSolver == ES_PrimalNLPSolver::Conopt, "Wrong reformulated solver");
@@ -212,7 +212,7 @@ int ConoptTest(int argc, char* argv[])
             candidate.point = { 1.5 };
             candidate.sourceType = E_PrimalNLPSource::FirstSolution;
             env->primalSolver->fixedPrimalNLPCandidates.push_back(candidate);
-            TaskSelectPrimalCandidatesFromNLP task(env, false, true);
+            TaskSelectPrimalCandidatesFromNLP task(env, ES_PrimalNLPProblemSource::OriginalProblem, true);
             task.run();
             require(!env->tasks->isTerminated(), "Demo failure terminated the overall solve");
             require(!env->results->hasPrimalSolution(), "Demo failure submitted a candidate");
