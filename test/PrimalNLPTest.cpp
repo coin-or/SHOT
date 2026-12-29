@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 
@@ -627,9 +628,15 @@ bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide,
 // and b6 are 1. In the NLP problem with the binary variables fixed, there are more equalities than free variables, and
 // Ipopt then relaxes the bounds of the fixed variables. With b1 = 1e-8 in its solution, x is 1e-4 instead of 0, and the
 // objective value is better than the optimal one, so that the NLP problem must be solved again with the exact bounds.
-bool exactBoundsTest()
+// This must also be done if Ipopt moves its solution to the original bounds, so that b1 is 0 but x is still 1e-4.
+bool exactBoundsTest(bool useOriginalBounds)
 {
     auto solver = createTestSolver();
+
+    // The test is run with several MIP solvers at the same time
+    auto optionsFile = "exactbounds_" + std::to_string(solver->getSetting<int>("Dual.MIP.Solver")) + ".opt";
+    std::ofstream(optionsFile) << "honor_original_bounds " << (useOriginalBounds ? "yes" : "no") << "\n";
+    solver->updateSetting("Subsolver.Ipopt.OptionsFile", optionsFile);
     solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
     solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
     solver->updateSetting("Primal.FixedInteger.SourceProblem", 0);
@@ -692,6 +699,7 @@ bool exactBoundsTest()
         return expect(false, "could not set the problem");
 
     solver->solveProblem();
+    std::remove(optionsFile.c_str());
 
     return expect(env->solutionStatistics.numberOfProblemsFixedNLP == 2, "the NLP problem was not solved again")
         && expect(env->results->hasPrimalSolution(), "the solution of the NLP problem was rejected")
@@ -1185,7 +1193,7 @@ int PrimalNLPTest(int argc, char* argv[])
         passed = undefinedOutsideBoundsTest();
         break;
     case 18:
-        passed = exactBoundsTest();
+        passed = exactBoundsTest(false) && exactBoundsTest(true);
         break;
 #endif
     }
