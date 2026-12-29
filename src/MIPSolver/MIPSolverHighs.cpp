@@ -474,6 +474,13 @@ void MIPSolverHighs::initializeSolverSettings()
 {
     highsInstance.setOptionValue("mip_rel_gap", env->settings->getSetting<double>("Termination.ObjectiveGap.Relative"));
     highsInstance.setOptionValue("mip_abs_gap", env->settings->getSetting<double>("Termination.ObjectiveGap.Absolute"));
+
+    // HiGHS scales the rows of a MIP problem and removes the coefficients that are then below this value, 1e-9 by
+    // default, also if the variable has large bounds. This changes a cut with coefficients of very different
+    // magnitudes, so that a feasible problem can be reported as infeasible. The value here is the smallest that HiGHS
+    // accepts.
+    highsInstance.setOptionValue("small_matrix_value", 1e-12);
+
     // HiGHS does not only use mip_feasibility_tolerance for integrality, but as the feasibility tolerance of the rows
     // and cuts in the whole MIP solver, e.g. in the domain propagation. A larger value than its default can therefore
     // make HiGHS report a solution as optimal that is not (e.g. with RPOPwCaTC5_100, whose rows have coefficients up to
