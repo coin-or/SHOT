@@ -1048,9 +1048,15 @@ E_ProblemSolutionStatus MIPSolverGurobi::solveProblem()
                 >= E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear
             && hasDualAuxiliaryObjectiveVariable())
         {
-            // The auxiliary variable in the dual problem is unbounded
-            updateVariableBound(getDualAuxiliaryObjectiveVariableIndex(), -getUnboundedVariableBoundValue() / 1.1,
-                getUnboundedVariableBoundValue() / 1.1);
+            // The auxiliary variable in the dual problem is unbounded. It is temporarily given bounds that are small
+            // enough for the relaxation to be solved, since Gurobi still reports it as unbounded with bounds close to
+            // its infinity
+            int objectiveVariableIndex = getDualAuxiliaryObjectiveVariableIndex();
+            auto originalBounds = getCurrentVariableBounds(objectiveVariableIndex);
+            auto variable = gurobiModel->getVar(objectiveVariableIndex);
+            variable.set(GRB_DoubleAttr_LB, std::max(originalBounds.first, -1e9));
+            variable.set(GRB_DoubleAttr_UB, std::min(originalBounds.second, 1e9));
+            variableBoundsToRestore.emplace_back(objectiveVariableIndex, originalBounds);
             problemUpdated = true;
         }
 

@@ -114,9 +114,21 @@ void TaskCheckIterationError::run()
     else if(currIter->solutionStatus == E_ProblemSolutionStatus::Unbounded
         && (currIter->solutionPoints.size() == 0 || env->dualSolver->isDualProblemExact()))
     {
-        env->results->terminationReason = E_TerminationReason::UnboundedProblem;
         env->tasks->setNextTask(taskIDIfTrue);
-        env->results->terminationReasonDescription = "Terminated since the dual problem is unbounded.";
+
+        if(env->dualSolver->isDualProblemExact())
+        {
+            env->results->terminationReason = E_TerminationReason::UnboundedProblem;
+            env->results->terminationReasonDescription = "Terminated since the dual problem is unbounded.";
+        }
+        // The problem itself can still be bounded
+        else
+        {
+            env->results->terminationReason = E_TerminationReason::NoDualCutsAdded;
+            env->results->terminationReasonDescription
+                = "Terminated since the dual problem, which is a relaxation, is unbounded and gives no point to add "
+                  "cuts in.";
+        }
     }
     // The relaxation of a problem with discrete variables only gives cuts and bounds, so numerical trouble in it ends
     // the relaxation in the next iteration (RelaxationStrategyStandard) instead of the solution
