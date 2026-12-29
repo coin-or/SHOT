@@ -40,6 +40,10 @@ public:
 
     virtual void unfixVariables() = 0;
 
+    // Solves the following problems with the exact bounds of the variables. Returns false if the solver already uses
+    // these, or cannot change it
+    virtual bool disableBoundRelaxation() { return (false); }
+
     virtual void saveProblemToFile(std::string fileName) = 0;
     virtual void saveOptionsToFile(std::string fileName) = 0;
 

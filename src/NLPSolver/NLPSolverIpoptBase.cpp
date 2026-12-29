@@ -1037,22 +1037,30 @@ E_NLPSolutionStatus NLPSolverIpoptBase::solveProblemInstance()
     env->output->outputDebug("        Finished solution of Ipopt problem.");
 
     // A function such as a power with a fractional exponent is not defined below the lower bound zero of its variable
-    if(areBoundsRelaxed && ipoptProblem->hasInvalidValueOutsideBounds
+    if(ipoptProblem->hasInvalidValueOutsideBounds
         && (status == E_NLPSolutionStatus::Error || status == E_NLPSolutionStatus::Infeasible
-            || status == E_NLPSolutionStatus::IterationLimit))
+            || status == E_NLPSolutionStatus::IterationLimit)
+        && disableBoundRelaxation())
     {
         env->output->outputDebug("        Solving the problem again without relaxed variable bounds, since a function "
                                  "has no finite value outside of them.");
-
-        areBoundsRelaxed = false;
-        canReoptimize = false;
-        setInitialSettings();
-        setSolverSpecificInitialSettings();
 
         return (solveProblemInstance());
     }
 
     return (status);
+}
+
+bool NLPSolverIpoptBase::disableBoundRelaxation()
+{
+    if(!areBoundsRelaxed)
+        return (false);
+
+    areBoundsRelaxed = false;
+    canReoptimize = false;
+    setInitialSettings();
+
+    return (true);
 }
 
 double NLPSolverIpoptBase::getSolution(int i) { return (ipoptProblem->variableSolution[i]); }

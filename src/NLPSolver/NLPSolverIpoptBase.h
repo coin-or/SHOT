@@ -176,7 +176,8 @@ class NLPSolverIpoptBase : virtual public INLPSolver
 private:
     bool canReoptimize = false;
 
-    // Ipopt relaxes the bounds of the variables slightly, unless a function is not defined outside of them
+    // Ipopt relaxes the bounds of the variables slightly, unless a function is not defined outside of them, or the
+    // solution is not feasible with the exact bounds, see disableBoundRelaxation()
     bool areBoundsRelaxed = true;
     bool timeLimitWarningShown = false;
 
@@ -193,6 +194,8 @@ protected:
 
     void fixVariables(VectorInteger variableIndexes, VectorDouble variableValues) override;
     void unfixVariables() override;
+
+    bool disableBoundRelaxation() override;
 
     virtual void setInitialSettings();
 

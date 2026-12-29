@@ -598,6 +598,40 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             }
         }
 
+        // The solution with relaxed bounds and its objective value, if there is none with the exact bounds
+        std::optional<std::pair<VectorDouble, double>> relaxedSolution;
+
+        // The NLP solver can also relax the bounds of the fixed variables, and the solution can use this. E.g., x can
+        // be positive in x <= 10000 b, where the binary variable b is fixed to zero but is 1e-8 in the solution. The
+        // solution is then rejected as a primal solution, or has an objective value that is too good. The exact bounds
+        // are also used in the following NLP problems, since they often have the same constraints.
+        if((solvestatus == E_NLPSolutionStatus::Optimal || solvestatus == E_NLPSolutionStatus::Feasible)
+            && env->timing->getElapsedTime("Total") < env->settings->getSetting<double>("Termination.TimeLimit"))
+        {
+            auto solution = NLPSolver->getSolution();
+            double objectiveValue = NLPSolver->getObjectiveValue();
+
+            if(violatesLinearConstraints(solution) && NLPSolver->disableBoundRelaxation())
+            {
+                env->output->outputDebug(
+                    "         Solving the fixed NLP problem again without relaxed variable bounds, "
+                    "since its solution violates a linear constraint with the integer values.");
+
+                VectorInteger startIndexes(solution.size());
+                std::iota(startIndexes.begin(), startIndexes.end(), 0);
+                NLPSolver->setStartingPoint(startIndexes, solution);
+
+                auto exactStatus = solveAndRecord("solution", env->solutionStatistics.numberOfProblemsFixedNLP);
+
+                // The problem is harder to solve with the exact bounds. The first solution is then still a candidate,
+                // and the integer values are not infeasible.
+                if(exactStatus == E_NLPSolutionStatus::Optimal || exactStatus == E_NLPSolutionStatus::Feasible)
+                    solvestatus = exactStatus;
+                else
+                    relaxedSolution = { std::move(solution), objectiveValue };
+            }
+        }
+
         NLPSolver->unfixVariables();
 
         bool isAccepted = false;
@@ -725,8 +759,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
         if(solvestatus == E_NLPSolutionStatus::Feasible || solvestatus == E_NLPSolutionStatus::Optimal)
         {
-            double tmpObj = NLPSolver->getObjectiveValue();
-            auto variableSolution = NLPSolver->getSolution();
+            double tmpObj = relaxedSolution ? relaxedSolution->second : NLPSolver->getObjectiveValue();
+            auto variableSolution = relaxedSolution ? relaxedSolution->first : NLPSolver->getSolution();
 
             auto primalSource = E_PrimalSolutionSource::NLPFixedIntegers;
 
@@ -752,8 +786,10 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
             if(!calls.empty())
             {
-                calls.back().isAccepted = isAccepted;
-                calls.back().primalCandidate = env->primalSolver->getLastCandidateNumber();
+                // The solution with relaxed bounds is from the call before the last one
+                auto& call = relaxedSolution ? calls.at(calls.size() - 2) : calls.back();
+                call.isAccepted = isAccepted;
+                call.primalCandidate = env->primalSolver->getLastCandidateNumber();
             }
 
             if(sourceProblem->properties.numberOfNonlinearConstraints > 0
@@ -874,7 +910,8 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
         }
 
         if(feasibilityRestarts)
-            candidateOutcomes.push_back({ solvestatus, isPrimalImprovement, NLPSolver->getSolution() });
+            candidateOutcomes.push_back({ solvestatus, isPrimalImprovement,
+                relaxedSolution ? relaxedSolution->first : NLPSolver->getSolution() });
 
         // The other primal strategies are not calls of the fixed-integer strategy, so they do not change when this is
         // called the next time, and they decide themselves which candidates have been used
@@ -916,6 +953,18 @@ void TaskSelectPrimalCandidatesFromNLP::getFixedVariables(
         indexes.insert(indexes.end(), zeroVariables.begin(), zeroVariables.end());
         values.resize(indexes.size(), 0.0);
     }
+}
+
+bool TaskSelectPrimalCandidatesFromNLP::violatesLinearConstraints(VectorDouble solution)
+{
+    if(sourceProblem->properties.numberOfLinearConstraints == 0)
+        return (false);
+
+    for(auto I : discreteVariableIndexes)
+        solution.at(I) = std::round(solution.at(I));
+
+    return (sourceProblem->getMaxNumericConstraintValue(solution, sourceProblem->linearConstraints).error
+        > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"));
 }
 
 void TaskSelectPrimalCandidatesFromNLP::solveFeasibilityRestarts(const std::vector<PrimalFixedNLPCandidate>& candidates)
