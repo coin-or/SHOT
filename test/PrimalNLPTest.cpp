@@ -623,6 +623,81 @@ bool NLPDivingTest(E_VariableType type, double upperBound, double rightHandSide,
         && expect(std::abs(solver->getPrimalBound() - optimalValue) < 1e-4, "wrong optimal value");
 }
 
+// Minimize 50 * b1 - x - y with x <= 10000 * b1 and x^2 + y^2 <= 100, where the sums of b1 and b2, b3 and b4, and b5
+// and b6 are 1. In the NLP problem with the binary variables fixed, there are more equalities than free variables, and
+// Ipopt then relaxes the bounds of the fixed variables. With b1 = 1e-8 in its solution, x is 1e-4 instead of 0, and the
+// objective value is better than the optimal one, so that the NLP problem must be solved again with the exact bounds.
+bool exactBoundsTest()
+{
+    auto solver = createTestSolver();
+    solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+    solver->updateSetting("Primal.FixedInteger.Solver", static_cast<int>(ES_PrimalNLPSolver::Ipopt));
+    solver->updateSetting("Primal.FixedInteger.SourceProblem", 0);
+    solver->updateSetting("Primal.Rootsearch.Use", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseInitially", false);
+    solver->updateSetting("Primal.FixedInteger.Enumeration.UseAsFallback", false);
+
+    // Only one candidate for the NLP problem, with the same integer values for all solvers
+    solver->updateSetting("Termination.IterationLimit", 1);
+    solver->updateSetting("Dual.MIP.SolutionPool.Capacity", 1);
+    solver->updateSetting("Dual.CutStrategy", static_cast<int>(ES_HyperplaneCutStrategy::ECP));
+    solver->updateSetting("Dual.Relaxation.Use", false);
+
+    // Otherwise the binary variables are removed before the NLP problem is solved
+    for(auto& step : { "FeasibilityBased", "OptimalityBased", "FoldFixedVariables", "Monotonicity", "Probing",
+            "ProportionalVariables", "RedundantConstraints", "Substitution" })
+        solver->updateSetting(std::string("Presolve.") + step + ".Use", false);
+
+    auto env = solver->getEnvironment();
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 20.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.0, 20.0);
+    problem->add({ x, y });
+
+    std::vector<VariablePtr> binaries;
+
+    for(int i = 1; i <= 6; i++)
+    {
+        binaries.push_back(std::make_shared<Variable>("b" + std::to_string(i), E_VariableType::Binary, 0.0, 1.0));
+        problem->add(binaries.back());
+    }
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(50.0, binaries[0]));
+    objective->add(std::make_shared<LinearTerm>(-1.0, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y));
+    problem->add(objective);
+
+    auto switched = std::make_shared<LinearConstraint>("switched", SHOT_DBL_MIN, 0.0);
+    switched->add(std::make_shared<LinearTerm>(1.0, x));
+    switched->add(std::make_shared<LinearTerm>(-10000.0, binaries[0]));
+    problem->add(switched);
+
+    for(size_t i = 0; i < binaries.size(); i += 2)
+    {
+        auto sum = std::make_shared<LinearConstraint>("sum" + std::to_string(i / 2 + 1), 1.0, 1.0);
+        sum->add(std::make_shared<LinearTerm>(1.0, binaries[i]));
+        sum->add(std::make_shared<LinearTerm>(1.0, binaries[i + 1]));
+        problem->add(sum);
+    }
+
+    auto circle = std::make_shared<QuadraticConstraint>("circle", SHOT_DBL_MIN, 100.0);
+    circle->add(std::make_shared<QuadraticTerm>(1.0, x, x));
+    circle->add(std::make_shared<QuadraticTerm>(1.0, y, y));
+    problem->add(circle);
+    problem->finalize();
+
+    if(!solver->setProblem(problem))
+        return expect(false, "could not set the problem");
+
+    solver->solveProblem();
+
+    return expect(env->solutionStatistics.numberOfProblemsFixedNLP == 2, "the NLP problem was not solved again")
+        && expect(env->results->hasPrimalSolution(), "the solution of the NLP problem was rejected")
+        && expect(std::abs(solver->getPrimalBound() + 10.0) < 1e-5, "wrong primal bound");
+}
+
 // Minimize z - 10 * b with x + y + b = 1 and x^0.8 + y^0.8 <= z, where the powers are not defined for negative values.
 // With b = 1, x and y are zero, and Ipopt moves slightly below their lower bounds if these are relaxed. The fixed NLP
 // problem must be solved in the first attempt.
@@ -1108,6 +1183,9 @@ int PrimalNLPTest(int argc, char* argv[])
         break;
     case 17:
         passed = undefinedOutsideBoundsTest();
+        break;
+    case 18:
+        passed = exactBoundsTest();
         break;
 #endif
     }

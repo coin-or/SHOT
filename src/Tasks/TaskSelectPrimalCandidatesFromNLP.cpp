@@ -598,6 +598,29 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             }
         }
 
+        // The NLP solver can also relax the bounds of the fixed variables, and the solution can use this. E.g., x can
+        // be positive in x <= 10000 b, where the binary variable b is fixed to zero but is 1e-8 in the solution. The
+        // solution is then rejected as a primal solution, or has an objective value that is too good. The exact bounds
+        // are also used in the following NLP problems, since they often have the same constraints.
+        if((solvestatus == E_NLPSolutionStatus::Optimal || solvestatus == E_NLPSolutionStatus::Feasible)
+            && env->timing->getElapsedTime("Total") < env->settings->getSetting<double>("Termination.TimeLimit"))
+        {
+            auto solution = NLPSolver->getSolution();
+
+            if(isInfeasibleWithRoundedValues(solution) && NLPSolver->disableBoundRelaxation())
+            {
+                env->output->outputDebug(
+                    "         Solving the fixed NLP problem again without relaxed variable bounds, "
+                    "since its solution violates a linear constraint with the integer values.");
+
+                VectorInteger startIndexes(solution.size());
+                std::iota(startIndexes.begin(), startIndexes.end(), 0);
+                NLPSolver->setStartingPoint(startIndexes, solution);
+
+                solvestatus = solveAndRecord("solution", env->solutionStatistics.numberOfProblemsFixedNLP);
+            }
+        }
+
         NLPSolver->unfixVariables();
 
         bool isAccepted = false;
@@ -916,6 +939,26 @@ void TaskSelectPrimalCandidatesFromNLP::getFixedVariables(
         indexes.insert(indexes.end(), zeroVariables.begin(), zeroVariables.end());
         values.resize(indexes.size(), 0.0);
     }
+}
+
+bool TaskSelectPrimalCandidatesFromNLP::isInfeasibleWithRoundedValues(VectorDouble solution)
+{
+    if(sourceProblem->properties.numberOfLinearConstraints == 0)
+        return (false);
+
+    bool isRounded = false;
+
+    for(auto I : discreteVariableIndexes)
+    {
+        double value = std::round(solution.at(I));
+
+        isRounded = isRounded || value != solution.at(I);
+        solution.at(I) = value;
+    }
+
+    return (isRounded
+        && sourceProblem->getMaxNumericConstraintValue(solution, sourceProblem->linearConstraints).error
+            > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"));
 }
 
 void TaskSelectPrimalCandidatesFromNLP::solveFeasibilityRestarts(const std::vector<PrimalFixedNLPCandidate>& candidates)

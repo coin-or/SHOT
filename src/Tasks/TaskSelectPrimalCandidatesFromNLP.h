@@ -67,6 +67,10 @@ private:
     // values in the fixed-integer NLP problem
     void getFixedVariables(const VectorDouble& point, VectorInteger& indexes, VectorDouble& values);
 
+    // Whether a linear constraint is violated when the discrete variables, whose values in the NLP solution can differ
+    // slightly from those they are fixed to, are rounded
+    bool isInfeasibleWithRoundedValues(VectorDouble solution);
+
     // The feasibility-directed restarts (Primal.FixedInteger.Restarts): after the candidates of a call, solves the
     // NLP problems of the assignments that did not improve the primal bound again from new starting points
     void solveFeasibilityRestarts(const std::vector<PrimalFixedNLPCandidate>& candidates);
