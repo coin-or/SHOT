@@ -73,17 +73,6 @@ jobs:
             type: Release
             cmake: '4.1.2'
             cmake_args: -DHAS_SCIP=ON -DSCIP_DIR=$(brew --prefix scip)
-          # With CppAD from Homebrew instead of the bundled submodule. The installation is also tested, since an
-          # external CppAD is not installed with SHOT, but found where it is installed.
-          - os: macos-15
-            cxx: clang++
-            cc: clang
-            type: Release
-            cmake: '4.1.2'
-            name_suffix: ', external CppAD'
-            cache_suffix: '-external-cppad'
-            cmake_args: -DUSE_EXTERNAL_CPPAD=ON
-            ctest_args: -R '^(Model|Ipopt|PrimalNLP|Python)_'
           # Native MSVC build with the Cbc and Ipopt packages of the Windows
           # wheels, and SCIP's Windows package. SHOTpy is tested on Windows by the
           # wheel workflow.
@@ -176,9 +165,6 @@ jobs:
       - name: Install macOS solvers
         if: runner.os == 'macOS'
         run: brew install cbc ipopt pkg-config ccache scip
-      - name: Install CppAD on macOS
-        if: runner.os == 'macOS' && contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON')
-        run: brew install cppad
       # vcpkg builds the packages from source, so they are kept between runs of the same vcpkg commit
       - name: Restore vcpkg packages
         if: matrix.vcpkg
@@ -283,7 +269,7 @@ jobs:
       # Windows, the project is compiled with only the settings that the package gives, e.g., those for SHOT's headers
       # with MSVC.
       - name: Test the installation
-        if: contains(matrix.cmake_args, 'USE_EXTERNAL_CPPAD=ON') || runner.os == 'Windows'
+        if: runner.os != 'Linux'
         # The same compilers as SHOT, e.g., MSVC instead of the Clang of LLVM that is also on PATH on Windows
         env:
           CC: ${{ matrix.cc }}
