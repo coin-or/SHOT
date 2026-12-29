@@ -441,9 +441,17 @@ in this codebase — add to this list as you find more.
   confirmed without the argument `-cutoff`, since Clp's dual objective value is
   wrong if an objective coefficient is smaller than the dual tolerance, and
   SCIP's `numerics/epsilon` is smaller, since SCIP removes the coefficients
-  below it. HiGHS removes coefficients below `small_matrix_value` (`1e-9`), but
-  a smaller value does not help, since its MIP solver can report a feasible
-  problem with integer values of about `1e10` as infeasible.
+  below it. HiGHS removes coefficients below `small_matrix_value`, which SHOT
+  sets to `1e-12`, the smallest value allowed. HiGHS compares it with the
+  coefficients after the row has been scaled so that the largest one is about
+  1, also without presolve, and does not consider the bounds of the variable.
+  With the default value `1e-9`, the term `0.002 y` was removed from a cut with
+  the coefficient `1.75e8` although `y` was about `1e10`, and HiGHS reported a
+  feasible problem as infeasible. The LP relaxation is not affected, so an
+  infeasible MIP problem with a feasible relaxation and coefficients of very
+  different magnitudes is a sign of this. HiGHS can also report a feasible
+  problem with integer values of about `1e10` as infeasible, and this value
+  does not help then.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether
   the cuts or something else make the dual problem infeasible, take the
   infeasible `dualiter*_problem.lp` and solve it without the rows whose names
