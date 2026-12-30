@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -428,6 +429,16 @@ struct IntegerCut
     PairDouble pointHashes;
 };
 
+// The fixed-integer NLP problems of one source problem, i.e., the original, reformulated or presolved problem
+struct FixedNLPStatistics
+{
+    int numberOfProblems = 0; // Including an NLP problem solved again, e.g., from another starting point
+    int numberOfProblemsWithSolution = 0; // Those where the NLP solver returned a feasible or optimal solution
+    int numberOfPrimalSolutions = 0; // The new primal solutions; one that was already known is not counted
+    int numberOfPrimalImprovements = 0; // Those of the primal solutions that improved the primal bound
+    double time = 0.0; // The time (s) in the NLP solver
+};
+
 struct SolutionStatistics
 {
     int numberOfIterations = 0;
@@ -447,6 +458,10 @@ struct SolutionStatistics
     int numberOfProblemsMinimaxLP = 0;
 
     int numberOfProblemsFixedNLP = 0;
+
+    // The fixed-integer NLP problems in numberOfProblemsFixedNLP for each source problem with at least one, including
+    // those of the other primal strategies, e.g., the feasibility pump. Never contains Both
+    std::map<ES_PrimalNLPProblemSource, FixedNLPStatistics> fixedNLPStatistics;
 
     // The time of presolve, of the original and the reformulated problem, before the solution process
     double presolveTime = 0.0;

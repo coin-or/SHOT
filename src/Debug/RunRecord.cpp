@@ -664,6 +664,18 @@ namespace
                 { "mip_time", statistics.centerCutMIPTime } };
         }
 
+        auto fixedNLPSources = nlohmann::ordered_json::object();
+
+        for(auto& [source, sourceStatistics] : statistics.fixedNLPStatistics)
+        {
+            fixedNLPSources[Utilities::getProblemSourceDescription(source)]
+                = { { "nlp_problems", sourceStatistics.numberOfProblems },
+                      { "with_solution", sourceStatistics.numberOfProblemsWithSolution },
+                      { "primal_solutions", sourceStatistics.numberOfPrimalSolutions },
+                      { "primal_improvements", sourceStatistics.numberOfPrimalImprovements },
+                      { "time", sourceStatistics.time } };
+        }
+
         double timeLimit = settings->getSetting<double>("Termination.TimeLimit");
 
         return { { "termination_reason", getTerminationReasonName(results->terminationReason) },
@@ -693,7 +705,7 @@ namespace
                     { "miqcqp_feasible", statistics.numberOfProblemsFeasibleMIQCQP },
                     { "miqcqp_optimal", statistics.numberOfProblemsOptimalMIQCQP },
                     { "minimax_lp", statistics.numberOfProblemsMinimaxLP } } },
-            { "fixed_nlp_problems", statistics.numberOfProblemsFixedNLP },
+            { "fixed_nlp_problems", statistics.numberOfProblemsFixedNLP }, { "fixed_nlp_sources", fixedNLPSources },
             { "nodes", { { "explored", statistics.numberOfExploredNodes }, { "open", statistics.numberOfOpenNodes } } },
             { "hyperplanes",
                 { { "convex_source", statistics.numberOfHyperplanesWithConvexSource },

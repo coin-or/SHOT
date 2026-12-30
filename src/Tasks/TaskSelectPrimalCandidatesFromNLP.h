@@ -136,8 +136,5 @@ private:
 
     ProblemPtr sourceProblem;
     ES_PrimalNLPProblemSource problemSource;
-
-    // The problem in the output, e.g., original
-    std::string getProblemDescription() const;
 };
 } // namespace SHOT

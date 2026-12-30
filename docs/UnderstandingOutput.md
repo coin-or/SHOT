@@ -512,6 +512,23 @@ In GAMS, set the two settings in the options file `shot.opt`.
 
 Counts distinguish dual solves, interior-point LPs, fixed-integer NLPs, and
 accepted primal solutions. These need not equal the number of printed rows.
+The line `Fixed primal NLP problems solved` is followed by the number for each
+problem they were created from (see `Primal.FixedInteger.SourceProblem`), e.g.:
+
+```text
+ Fixed primal NLP problems solved:               12
+ - original problem:                             7 (new primal solutions: 4, improvements: 2, time: 0.05 s)
+ - reformulated problem:                         5 (new primal solutions: 1, improvements: 0, time: 0.04 s)
+```
+
+A solution that was already known is not a new primal solution, and the
+improvements are those of the new solutions that improved the primal bound, also
+if only by a small amount. When two problems are used, the original problem is
+usually solved first for the same integer assignment, so its solution is counted
+first if both give the same one. The numbers include the NLP problems of the
+other primal strategies, e.g., the feasibility pump, whose solutions have their
+own lines in the list of primal solutions. The time is that of the NLP solver.
+
 Timing categories include subcategories and can overlap, so do not sum every
 printed timing to reconstruct the total.
 
