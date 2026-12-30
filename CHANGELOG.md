@@ -574,10 +574,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   be `1e-4` since `b` was `1e-8` in the solution. If a linear constraint is
   violated with the integer values, the problem is now solved again without
   relaxed bounds ([#526]).
-- With HiGHS, a small coefficient of a variable with large bounds is now kept
-  in the dual problem also when another coefficient in the constraint or cut is
-  up to about 1e12 times larger, instead of 1e9 times. A feasible problem could
-  be reported as infeasible when the coefficient was removed ([#525]).
+- With HiGHS, small coefficients in a constraint or cut of the dual problem make
+  a feasible problem infeasible less often. HiGHS removes a coefficient that is
+  about 1e9 times smaller than the largest one, also if the variable has large
+  bounds. SHOT now replaces such coefficients, if possible, so that the
+  constraint is only relaxed ([#525]).
 - Problems with a nonlinear objective function are no longer reported as
   unbounded only because the dual problem, which is a relaxation, is unbounded.
   This happened mainly with Gurobi, where SHOT stopped in the first iteration
