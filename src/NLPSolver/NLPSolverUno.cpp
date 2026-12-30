@@ -24,6 +24,10 @@
 
 #include "Uno_C_API.h"
 
+#if !defined(UNO_VERSION_MAJOR) || UNO_VERSION_MAJOR < 3
+#error "SHOT requires Uno 3.0 or newer"
+#endif
+
 namespace SHOT
 {
 
@@ -39,54 +43,82 @@ namespace
     /* Uno passes back the user data registered with uno_set_user_data, which is the NLPSolverUno instance that owns
     the model. */
 
-    uno_int objectiveCallback(uno_int numberOfVariables, const double* x, double* value, void* userData)
+    /* The functions of Uno's C API are noexcept, so an exception must not leave a callback. It stops the solve, which
+       Uno then reports as terminated by the user. */
+    template <typename Evaluation> uno_int evaluate(void* userData, Evaluation evaluation)
     {
         auto* solver = static_cast<NLPSolverUno*>(userData);
-        return (solver->evaluateObjective(numberOfVariables, x, value) ? 0 : 1);
+
+        try
+        {
+            return (evaluation(*solver) ? 0 : 1);
+        }
+        catch(const std::exception& e)
+        {
+            solver->reportEvaluationError(e.what());
+        }
+        catch(...)
+        {
+            solver->reportEvaluationError("unspecified error");
+        }
+
+        return (-1);
     }
 
-    uno_int objectiveGradientCallback(uno_int numberOfVariables, const double* x, double* gradient, void* userData)
+    uno_int objectiveCallback(uno_int numberOfVariables, const double* x, double* value,
+        [[maybe_unused]] uno_evaluation_context* context, void* userData)
     {
-        auto* solver = static_cast<NLPSolverUno*>(userData);
-        return (solver->evaluateObjectiveGradient(numberOfVariables, x, gradient) ? 0 : 1);
+        return (evaluate(
+            userData, [&](NLPSolverUno& solver) { return (solver.evaluateObjective(numberOfVariables, x, value)); }));
     }
 
-    uno_int constraintsCallback(
-        uno_int numberOfVariables, uno_int numberOfConstraints, const double* x, double* values, void* userData)
+    uno_int objectiveGradientCallback(uno_int numberOfVariables, const double* x, double* gradient,
+        [[maybe_unused]] uno_evaluation_context* context, void* userData)
     {
-        auto* solver = static_cast<NLPSolverUno*>(userData);
-        return (solver->evaluateConstraints(numberOfVariables, numberOfConstraints, x, values) ? 0 : 1);
+        return (evaluate(userData,
+            [&](NLPSolverUno& solver) { return (solver.evaluateObjectiveGradient(numberOfVariables, x, gradient)); }));
     }
 
-    uno_int jacobianCallback(
-        uno_int numberOfVariables, uno_int numberOfNonzeros, const double* x, double* values, void* userData)
+    uno_int constraintsCallback(uno_int numberOfVariables, uno_int numberOfConstraints, const double* x, double* values,
+        [[maybe_unused]] uno_evaluation_context* context, void* userData)
     {
-        auto* solver = static_cast<NLPSolverUno*>(userData);
-        return (solver->evaluateJacobian(numberOfVariables, numberOfNonzeros, x, values) ? 0 : 1);
+        return (evaluate(userData, [&](NLPSolverUno& solver)
+            { return (solver.evaluateConstraints(numberOfVariables, numberOfConstraints, x, values)); }));
+    }
+
+    uno_int jacobianCallback(uno_int numberOfVariables, [[maybe_unused]] uno_int numberOfConstraints,
+        uno_int numberOfNonzeros, const double* x, double* values, [[maybe_unused]] uno_evaluation_context* context,
+        void* userData)
+    {
+        return (evaluate(userData, [&](NLPSolverUno& solver)
+            { return (solver.evaluateJacobian(numberOfVariables, numberOfNonzeros, x, values)); }));
     }
 
     uno_int lagrangianHessianCallback(uno_int numberOfVariables, uno_int numberOfConstraints, uno_int numberOfNonzeros,
-        const double* x, double objectiveMultiplier, const double* multipliers, double* values, void* userData)
+        const double* x, double objectiveMultiplier, const double* multipliers, double* values,
+        [[maybe_unused]] uno_evaluation_context* context, void* userData)
     {
-        auto* solver = static_cast<NLPSolverUno*>(userData);
-        return (solver->evaluateLagrangianHessian(numberOfVariables, numberOfConstraints, numberOfNonzeros, x,
-                    objectiveMultiplier, multipliers, values)
-                ? 0
-                : 1);
+        return (evaluate(userData,
+            [&](NLPSolverUno& solver)
+            {
+                return (solver.evaluateLagrangianHessian(numberOfVariables, numberOfConstraints, numberOfNonzeros, x,
+                    objectiveMultiplier, multipliers, values));
+            }));
     }
 
     uno_int loggerCallback(const char* buffer, uno_int length, void* userData)
     {
         auto* solver = static_cast<NLPSolverUno*>(userData);
         solver->writeLoggerOutput(buffer, length);
-        return (0);
+        return (length);
     }
 
-    /* Uno's logger stream is registered per process rather than per solver, while SHOT can have more than one
-       NLPSolverUno alive at a time (the solution strategies create a fixed-integer NLP task both for the search and for
-       the final polish). The most recent registration is the one in effect, so it is tracked here to keep a solver that
-       is destroyed from tearing down another solver's logging. */
-    NLPSolverUno* activeLoggerOwner = nullptr;
+    // Uno reports errors as status codes. A model or a solver that could not be set up as intended cannot be used.
+    void checkStatus(uno_int status, const std::string& action)
+    {
+        if(status != UNO_STATUS_SUCCESS)
+            throw std::runtime_error(fmt::format("Uno could not {}: {}.", action, uno_status_message(status)));
+    }
 
 } // namespace
 
@@ -110,18 +142,22 @@ NLPSolverUno::NLPSolverUno(EnvironmentPtr envPtr, ProblemPtr source) : INLPSolve
 
     variableSolution.resize(sourceProblem->properties.numberOfVariables);
 
-    unoSolver = uno_create_solver();
+    // The destructor is not run if the constructor throws, so that the handles are released here in that case
+    try
+    {
+        checkStatus(uno_create_solver(&unoSolver), "create a solver");
 
-    if(unoSolver == nullptr)
-        throw std::runtime_error("Could not create Uno solver.");
+        // Each solver has its own logger stream, which plays the same role as IpoptJournal does for Ipopt
+        checkStatus(uno_set_solver_logger_stream_callback(unoSolver, loggerCallback, this), "set the logger stream");
 
-    /* The logger stream is registered globally in Uno rather than per solver, so it is set here and released again
-       in the destructor. It plays the same role as IpoptJournal does for Ipopt. */
-    uno_set_logger_stream_callback(loggerCallback, this);
-    activeLoggerOwner = this;
-
-    createModel();
-    setInitialSettings();
+        createModel();
+        setInitialSettings();
+    }
+    catch(...)
+    {
+        releaseHandles();
+        throw;
+    }
 
     std::string preset;
 
@@ -156,22 +192,15 @@ std::string SolverVersions::getUnoVersion()
     return (fmt::format("{}.{}.{}", major, minor, patch));
 }
 
-NLPSolverUno::~NLPSolverUno()
+NLPSolverUno::~NLPSolverUno() { releaseHandles(); }
+
+void NLPSolverUno::releaseHandles()
 {
-    /* Released unconditionally. Uno's logger stream is registered per process, so leaving it in place once any
-       solver goes away risks the callback being invoked with a solver, or an environment, that no longer exists,
-       which crashes during teardown. Releasing it early only means that a second, still-live solver stops writing
-       to the log, which is preferable. */
-    uno_reset_logger_stream();
+    uno_destroy_model(unoModel);
+    unoModel = nullptr;
 
-    if(activeLoggerOwner == this)
-        activeLoggerOwner = nullptr;
-
-    if(unoModel != nullptr)
-        uno_destroy_model(unoModel);
-
-    if(unoSolver != nullptr)
-        uno_destroy_solver(unoSolver);
+    uno_destroy_solver(unoSolver);
+    unoSolver = nullptr;
 }
 
 void NLPSolverUno::createModel()
@@ -188,22 +217,25 @@ void NLPSolverUno::createModel()
         variableUpperBounds[i] = toUnoBound(upperBounds[i]);
     }
 
-    unoModel = uno_create_model(UNO_PROBLEM_NONLINEAR, numberOfVariables, variableLowerBounds.data(),
-        variableUpperBounds.data(), UNO_ZERO_BASED_INDEXING);
+    checkStatus(uno_create_model(UNO_PROBLEM_NONLINEAR, numberOfVariables, variableLowerBounds.data(),
+                    variableUpperBounds.data(), UNO_ZERO_BASED_INDEXING, &unoModel),
+        "create a model");
 
-    if(unoModel == nullptr)
-        throw std::runtime_error("Could not create Uno model.");
-
+    // The name is only used in Uno's log, so that a name it does not accept does not matter
     uno_set_model_name(unoModel, sourceProblem->name.c_str());
-    uno_set_user_data(unoModel, this);
 
-    uno_set_objective(unoModel, sourceProblem->objectiveFunction->properties.isMinimize ? UNO_MINIMIZE : UNO_MAXIMIZE,
-        objectiveCallback, objectiveGradientCallback);
+    checkStatus(uno_set_user_data(unoModel, this), "set the user data");
+
+    checkStatus(uno_set_objective(unoModel,
+                    sourceProblem->objectiveFunction->properties.isMinimize ? UNO_MINIMIZE : UNO_MAXIMIZE,
+                    objectiveCallback, objectiveGradientCallback),
+        "set the objective function");
 
     /* SHOT accumulates the Lagrangian Hessian as obj_factor*d2f + sum(lambda_i*d2c_i), i.e. with positive
        multipliers, which is the opposite of Uno's default convention. Declaring the convention makes Uno flip the
        multipliers before handing them to the Hessian callback; without this the Hessian is silently wrong. */
-    uno_set_lagrangian_sign_convention(unoModel, UNO_MULTIPLIER_POSITIVE);
+    checkStatus(uno_set_lagrangian_sign_convention(unoModel, UNO_MULTIPLIER_POSITIVE),
+        "set the sign convention of the multipliers");
 
     /* Unlike Ipopt, Uno takes the sparsity patterns once when the model is defined rather than through a structure
        pass of the evaluation callbacks, so both patterns and the maps from an entry to its position in the value
@@ -270,9 +302,10 @@ void NLPSolverUno::createModel()
 
     numberOfJacobianNonzeros = static_cast<int>(jacobianRows.size());
 
-    uno_set_constraints(unoModel, numberOfConstraints, constraintsCallback, constraintLowerBounds.data(),
-        constraintUpperBounds.data(), numberOfJacobianNonzeros, jacobianRows.data(), jacobianColumns.data(),
-        jacobianCallback);
+    checkStatus(uno_set_constraints(unoModel, numberOfConstraints, constraintsCallback, constraintLowerBounds.data(),
+                    constraintUpperBounds.data(), numberOfJacobianNonzeros, jacobianRows.data(), jacobianColumns.data(),
+                    jacobianCallback),
+        "set the constraints");
 
     std::vector<uno_int> hessianRows;
     std::vector<uno_int> hessianColumns;
@@ -345,68 +378,84 @@ void NLPSolverUno::createModel()
 
     /* SHOT's Lagrangian Hessian sparsity pattern is stored with the row index not exceeding the column index, so
        it is the upper triangle that is provided. Uno transposes it into its own storage. */
-    uno_set_lagrangian_hessian(unoModel, numberOfHessianNonzeros, UNO_UPPER_TRIANGLE, hessianRows.data(),
-        hessianColumns.data(), lagrangianHessianCallback);
+    checkStatus(uno_set_lagrangian_hessian(unoModel, numberOfHessianNonzeros, UNO_UPPER_TRIANGLE, hessianRows.data(),
+                    hessianColumns.data(), lagrangianHessianCallback),
+        "set the Hessian of the Lagrangian");
 
     // Uno copies the bounds and the sparsity patterns, so the local arrays do not need to be kept alive.
 }
 
 void NLPSolverUno::setInitialSettings()
 {
-    /* A preset must always be selected explicitly, and it is applied first since it assigns whole groups of
-       options that the settings below then override individually.
-
-       Uno resolves its own "auto" preset only inside uno_optimize, and by then it has already been overridden:
-       uno_create_solver() preloads every default option, and uno_optimize() lets those defaults overwrite the
-       preset it just picked. The defaults combine an SQP method with inertia correction, which needs a symmetric
-       indefinite linear solver, so on a build without one every solve fails with an algorithmic error. Calling
-       uno_set_solver_preset() is what puts the preset values among the options that win, but it rejects "auto"
-       because that choice depends on the model. The size rule Uno uses for "auto" is therefore applied here. */
-    auto preset = static_cast<ES_UnoPreset>(env->settings->getSetting<int>("Subsolver.Uno.Preset"));
-
-    if(preset == ES_UnoPreset::UnoAuto)
+    auto checkOption = [this](uno_int status, const std::string& name)
     {
-        int size = sourceProblem->properties.numberOfVariables + sourceProblem->properties.numberOfNumericConstraints;
-        int nonzeros = numberOfJacobianNonzeros + numberOfHessianNonzeros;
+        if(status != UNO_STATUS_SUCCESS)
+            env->output->outputWarning(
+                fmt::format("        Could not set the Uno option {}: {}.", name, uno_status_message(status)));
+    };
 
-        preset = (size >= 2000 || nonzeros >= 50000) ? ES_UnoPreset::ipopt : ES_UnoPreset::filtersqp;
+    /* The preset assigns whole groups of options, which the options set below override individually. With "auto", Uno
+       selects the preset in each solve from the size of the model and the subproblem solvers it is built with. */
+    std::string preset;
+
+    switch(static_cast<ES_UnoPreset>(env->settings->getSetting<int>("Subsolver.Uno.Preset")))
+    {
+    case(ES_UnoPreset::ipopt):
+        preset = "ipopt";
+        break;
+
+    case(ES_UnoPreset::filtersqp):
+        preset = "filtersqp";
+        break;
+
+    default:
+        preset = "auto";
+        break;
     }
 
-    uno_set_solver_preset(unoSolver, preset == ES_UnoPreset::ipopt ? "ipopt" : "filtersqp");
+    checkOption(uno_set_solver_preset(unoSolver, preset.c_str()), "preset");
 
-    uno_set_solver_double_option(
-        unoSolver, "primal_tolerance", env->settings->getSetting<double>("Subsolver.Uno.ConstraintViolationTolerance"));
+    checkOption(uno_set_solver_double_option(unoSolver, "primal_tolerance",
+                    env->settings->getSetting<double>("Subsolver.Uno.ConstraintViolationTolerance")),
+        "primal_tolerance");
 
-    uno_set_solver_double_option(
-        unoSolver, "dual_tolerance", env->settings->getSetting<double>("Subsolver.Uno.RelativeConvergenceTolerance"));
+    checkOption(uno_set_solver_double_option(unoSolver, "dual_tolerance",
+                    env->settings->getSetting<double>("Subsolver.Uno.RelativeConvergenceTolerance")),
+        "dual_tolerance");
 
     // Without an iteration limit, Uno's own default is used
     if(int iterationLimit = env->settings->getSetting<int>("Primal.FixedInteger.IterationLimit"); iterationLimit > 0)
-        uno_set_solver_integer_option(unoSolver, "max_iterations", iterationLimit);
+        checkOption(uno_set_solver_integer_option(unoSolver, "max_iterations", iterationLimit), "max_iterations");
 
-    uno_set_solver_double_option(
-        unoSolver, "time_limit", env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit"));
+    checkOption(uno_set_solver_double_option(
+                    unoSolver, "time_limit", env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit")),
+        "time_limit");
+
+    std::string hessianModel;
 
     switch(static_cast<ES_UnoHessianModel>(env->settings->getSetting<int>("Subsolver.Uno.HessianModel")))
     {
     case(ES_UnoHessianModel::LBFGS):
-        uno_set_solver_string_option(unoSolver, "hessian_model", "LBFGS");
+        hessianModel = "LBFGS";
         break;
 
     case(ES_UnoHessianModel::LSR1):
-        uno_set_solver_string_option(unoSolver, "hessian_model", "LSR1");
+        hessianModel = "LSR1";
         break;
 
     case(ES_UnoHessianModel::exact):
     default:
-        uno_set_solver_string_option(unoSolver, "hessian_model", "exact");
+        hessianModel = "exact";
         break;
     }
 
+    checkOption(uno_set_solver_string_option(unoSolver, "hessian_model", hessianModel.c_str()), "hessian_model");
+
     /* Uno warns once per fixed variable each time a model is solved, and SHOT fixes every discrete variable on
        every call, so the log has to be quietened rather than only redirected. */
-    uno_set_solver_string_option(
-        unoSolver, "logger", env->settings->getSetting<bool>("Output.Console.PrimalSolver.Show") ? "INFO" : "SILENT");
+    checkOption(uno_set_solver_string_option(unoSolver, "logger",
+                    env->settings->getSetting<bool>("Output.Console.PrimalSolver.Show") ? "INFO" : "SILENT"),
+        "logger");
 
     /* Read last so that an option set explicitly by the user takes precedence over the ones derived from the SHOT
        settings above. */
@@ -414,8 +463,11 @@ void NLPSolverUno::setInitialSettings()
 
     if(optionsFile != "")
     {
-        if(!uno_load_solver_option_file(unoSolver, optionsFile.c_str()))
-            env->output->outputWarning("        Could not read the Uno option file " + optionsFile + ".");
+        uno_int status = uno_load_solver_option_file(unoSolver, optionsFile.c_str());
+
+        if(status != UNO_STATUS_SUCCESS)
+            env->output->outputWarning(fmt::format(
+                "        Could not read the Uno option file {}: {}.", optionsFile, uno_status_message(status)));
     }
 }
 
@@ -432,8 +484,8 @@ void NLPSolverUno::pushBoundsToModel()
         variableUpperBounds[i] = toUnoBound(upperBounds[i]);
     }
 
-    uno_set_variables_lower_bounds(unoModel, variableLowerBounds.data());
-    uno_set_variables_upper_bounds(unoModel, variableUpperBounds.data());
+    checkStatus(uno_set_variables_lower_bounds(unoModel, variableLowerBounds.data()), "set the lower bounds");
+    checkStatus(uno_set_variables_upper_bounds(unoModel, variableUpperBounds.data()), "set the upper bounds");
 }
 
 void NLPSolverUno::pushStartingPointToModel()
@@ -513,7 +565,7 @@ void NLPSolverUno::pushStartingPointToModel()
             startingPoint[k] = variableUB;
     }
 
-    uno_set_initial_primal_iterate(unoModel, startingPoint.data());
+    checkStatus(uno_set_initial_primal_iterate(unoModel, startingPoint.data()), "set the starting point");
 }
 
 bool NLPSolverUno::evaluateObjective(int numberOfVariables, const double* x, double* value)
@@ -720,9 +772,9 @@ bool NLPSolverUno::evaluateLagrangianHessian(int numberOfVariables, [[maybe_unus
 
 void NLPSolverUno::writeLoggerOutput(const char* buffer, int length)
 {
-    /* Releasing Uno's logger stream deletes the stream object, which flushes whatever it still holds and therefore
-       calls back in here. That happens from the destructor, by which point the environment this solver was created
-       with may already be gone, so there is nothing left to write to. */
+    /* Destroying the Uno solver deletes its logger stream, which flushes whatever it still holds and therefore calls
+       back in here. That happens from the destructor, by which point the output of the environment may already be
+       gone, so there is nothing left to write to. */
     if(!env || !env->output)
     {
         loggerBuffer.clear();
@@ -744,6 +796,11 @@ void NLPSolverUno::writeLoggerOutput(const char* buffer, int length)
         if(line != "")
             env->output->outputInfo("      | " + line);
     }
+}
+
+void NLPSolverUno::reportEvaluationError(const std::string& message)
+{
+    env->output->outputError("        Error when evaluating functions for Uno!", message);
 }
 
 void NLPSolverUno::flushLoggerOutput()
@@ -779,65 +836,75 @@ E_NLPSolutionStatus NLPSolverUno::solveProblemInstance()
                 std::min({ env->settings->getSetting<double>("Primal.FixedInteger.TimeLimit"), timeLeft, timeLimit }),
                 1e-5));
 
-        uno_optimize(unoSolver, unoModel);
-        numberOfIterations = static_cast<int>(uno_get_number_iterations(unoSolver));
+        uno_int solveStatus = uno_optimize(unoSolver, unoModel);
 
         // Uno's last message may not end in a newline, so make sure it is not left sitting in the buffer
         flushLoggerOutput();
 
-        uno_int optimizationStatus = uno_get_optimization_status(unoSolver);
+        checkStatus(solveStatus, "solve the problem");
 
-        if(optimizationStatus == UNO_ITERATION_LIMIT)
+        uno_int iterations = 0;
+        uno_int optimizationStatus = UNO_OPTIMIZATION_ALGORITHMIC_ERROR;
+        uno_int solutionStatus = UNO_SOLUTION_NOT_OPTIMAL;
+
+        checkStatus(uno_get_number_iterations(unoSolver, &iterations), "get the number of iterations");
+        checkStatus(uno_get_optimization_status(unoSolver, &optimizationStatus), "get the optimization status");
+        checkStatus(uno_get_solution_status(unoSolver, &solutionStatus), "get the solution status");
+
+        numberOfIterations = static_cast<int>(iterations);
+
+        if(optimizationStatus == UNO_OPTIMIZATION_ITERATION_LIMIT)
         {
             status = E_NLPSolutionStatus::IterationLimit;
             env->output->outputDebug("        No solution found to problem with Uno: Iteration limit exceeded.");
         }
-        else if(optimizationStatus == UNO_TIME_LIMIT)
+        else if(optimizationStatus == UNO_OPTIMIZATION_TIME_LIMIT)
         {
             status = E_NLPSolutionStatus::TimeLimit;
             env->output->outputDebug("        No solution found to problem with Uno: Time limit exceeded.");
         }
-        else if(optimizationStatus != UNO_SUCCESS)
+        else if(optimizationStatus != UNO_OPTIMIZATION_SUCCESS && optimizationStatus != UNO_OPTIMIZATION_STAGNATION)
         {
             status = E_NLPSolutionStatus::Error;
 
             std::string reason;
 
-            if(optimizationStatus == UNO_EVALUATION_ERROR)
+            if(optimizationStatus == UNO_OPTIMIZATION_EVALUATION_ERROR)
                 reason = "a function evaluation failed";
-            else if(optimizationStatus == UNO_ALGORITHMIC_ERROR)
+            else if(optimizationStatus == UNO_OPTIMIZATION_ALGORITHMIC_ERROR)
                 reason = "of an algorithmic error";
-            else if(optimizationStatus == UNO_USER_TERMINATION)
+            else if(optimizationStatus == UNO_OPTIMIZATION_USER_TERMINATION)
                 reason = "the solve was terminated";
             else
                 reason = fmt::format("of an unknown optimization status {}", optimizationStatus);
 
-            env->output->outputDebug(
-                fmt::format("        Error when solving NLP problem with Uno: {} (solution status {}).", reason,
-                    uno_get_solution_status(unoSolver)));
+            env->output->outputDebug(fmt::format(
+                "        Error when solving NLP problem with Uno: {} (solution status {}).", reason, solutionStatus));
         }
         else
         {
             /* Uno reports the reason it stopped separately from the quality of the point it stopped at, so the
-               solution status decides what the point can be used for. */
-            uno_int solutionStatus = uno_get_solution_status(unoSolver);
-
-            if(solutionStatus == UNO_FEASIBLE_KKT_POINT)
+               solution status decides what the point can be used for. This is also the case when Uno could not make
+               further progress, since the final point can then still be feasible. */
+            if(solutionStatus == UNO_SOLUTION_FEASIBLE_KKT_POINT)
             {
                 status = E_NLPSolutionStatus::Optimal;
                 env->output->outputDebug("        Local solution found with Uno.");
             }
-            else if(solutionStatus == UNO_FEASIBLE_FJ_POINT || solutionStatus == UNO_FEASIBLE_SMALL_STEP)
+            else if(solutionStatus == UNO_SOLUTION_FEASIBLE_FJ_POINT
+                || solutionStatus == UNO_SOLUTION_FEASIBLE_SMALL_STEP)
             {
                 status = E_NLPSolutionStatus::Feasible;
                 env->output->outputDebug("        Feasible solution found with Uno.");
             }
-            else if(solutionStatus == UNO_INFEASIBLE_STATIONARY_POINT || solutionStatus == UNO_INFEASIBLE_SMALL_STEP)
+            else if(solutionStatus == UNO_SOLUTION_INFEASIBLE_STATIONARY_POINT
+                || solutionStatus == UNO_SOLUTION_INFEASIBLE_SMALL_STEP)
             {
                 status = E_NLPSolutionStatus::Infeasible;
                 env->output->outputDebug("        No solution found to problem with Uno: Locally infeasible.");
             }
-            else if(solutionStatus == UNO_DIVERGING_ITERATE || solutionStatus == UNO_UNBOUNDED_OBJECTIVE)
+            else if(solutionStatus == UNO_SOLUTION_DIVERGING_ITERATE
+                || solutionStatus == UNO_SOLUTION_UNBOUNDED_OBJECTIVE)
             {
                 status = E_NLPSolutionStatus::Unbounded;
                 env->output->outputDebug("        No solution found to problem with Uno: Diverging iterates.");
@@ -853,14 +920,15 @@ E_NLPSolutionStatus NLPSolverUno::solveProblemInstance()
            solved. Uno converts the objective back into the sense of the model, so no sign correction is needed. */
         if(status != E_NLPSolutionStatus::Error)
         {
-            uno_get_primal_solution(unoSolver, variableSolution.data());
-            objectiveValue = uno_get_solution_objective(unoSolver);
+            checkStatus(uno_get_primal_solution(
+                            unoSolver, static_cast<uno_int>(variableSolution.size()), variableSolution.data()),
+                "get the solution");
+            checkStatus(uno_get_solution_objective(unoSolver, &objectiveValue), "get the objective value");
         }
     }
     catch(std::exception& e)
     {
-        /* Uno throws when a requested subproblem solver was not compiled into it, and uno_optimize does not catch
-           it, so the exception surfaces here. */
+        // Thrown by checkStatus, e.g., if the options cannot be used with the subproblem solvers Uno is built with
         env->output->outputError("        Error when solving problem with Uno!", e.what());
         status = E_NLPSolutionStatus::Error;
     }

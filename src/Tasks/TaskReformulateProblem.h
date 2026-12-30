@@ -211,6 +211,9 @@ private:
     // dual problem infeasible.
     static constexpr double decompositionCoefficientTolerance = 1e-12;
 
+    // A copy of the terms with their signs reversed, with the matrix used by the decompositions
+    QuadraticTerms createNegatedQuadraticTerms(const QuadraticTerms& quadraticTerms);
+
     // The terms replacing the quadratic terms, or none if the decomposition could not be calculated. With
     // squareTerms, the components y^2 are added to it as square terms, and only the components of binary variables
     // are returned as linear terms; otherwise, the components are replaced by auxiliary variables w >= y^2.
