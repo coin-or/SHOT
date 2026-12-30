@@ -584,7 +584,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   a feasible problem infeasible less often. HiGHS removes a coefficient that is
   about 1e9 times smaller than the largest one, also if the variable has large
   bounds. SHOT now replaces such coefficients, if possible, so that the
-  constraint is only relaxed ([#525]).
+  constraint is only relaxed ([#525], [#530]).
 - Problems with a nonlinear objective function are no longer reported as
   unbounded only because the dual problem, which is a relaxation, is unbounded.
   This happened mainly with Gurobi, where SHOT stopped in the first iteration
@@ -1523,6 +1523,7 @@ Changes since SHOT 1.1.
 [#526]: https://github.com/coin-or/SHOT/pull/526
 [#528]: https://github.com/coin-or/SHOT/pull/528
 [#529]: https://github.com/coin-or/SHOT/pull/529
+[#530]: https://github.com/coin-or/SHOT/pull/530
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
