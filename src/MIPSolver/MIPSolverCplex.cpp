@@ -1000,10 +1000,10 @@ E_ProblemSolutionStatus MIPSolverCplex::resolveWithTemporaryVariableBounds(E_Pro
     auto objectiveClass = objective->properties.classification;
     bool isAuxiliaryVariableBounded = false;
 
-    auto setTemporaryBounds = [&](int index, const PairDouble& originalBounds, const PairDouble& bounds)
+    auto setTemporaryBounds = [&](int index, const PairDouble& bounds)
     {
+        variableBoundsToRestore.emplace(index, getCurrentVariableBounds(index));
         cplexVars[index].setBounds(bounds.first, bounds.second);
-        variableBoundsToRestore.emplace(index, originalBounds);
     };
 
     if(objectiveClass == E_ObjectiveFunctionClassification::Linear
@@ -1025,34 +1025,14 @@ E_ProblemSolutionStatus MIPSolverCplex::resolveWithTemporaryVariableBounds(E_Pro
                     : 0.0;
 
                 auto originalBounds = getCurrentVariableBounds(V->getIndex());
-                setTemporaryBounds(V->getIndex(), originalBounds,
+                setTemporaryBounds(V->getIndex(),
                     getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center));
             }
         }
     }
     else if(hasDualAuxiliaryObjectiveVariable())
     {
-        // The primal bound is in the sense of the original problem, and the auxiliary variable in that of the
-        // reformulated problem
-        double center = 0.0;
-
-        if(env->results->hasPrimalSolution())
-            center = (objective->direction == env->problem->objectiveFunction->direction)
-                ? env->results->getPrimalBound()
-                : -env->results->getPrimalBound();
-
-        // Only bounded in the direction of improvement, since the variable can always have a worse value than the
-        // objective function. The problem is thus not made infeasible.
-        int index = getDualAuxiliaryObjectiveVariableIndex();
-        auto originalBounds = getCurrentVariableBounds(index);
-        auto bounds = getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center);
-
-        if(isMinimizationProblem)
-            bounds.second = originalBounds.second;
-        else
-            bounds.first = originalBounds.first;
-
-        setTemporaryBounds(index, originalBounds, bounds);
+        setTemporaryBounds(getDualAuxiliaryObjectiveVariableIndex(), getTemporaryBoundsForAuxiliaryObjectiveVariable());
         isAuxiliaryVariableBounded = true;
     }
 
