@@ -451,12 +451,14 @@ bool fallbackTest()
 
     return true;
 }
-// An auxiliary instance, e.g., for bound tightening, solves an LP problem with several objective functions, which are
-// replaced without rebuilding the problem, before SHOT has a problem, a reformulated problem or a main dual MIP solver.
-// The solve must not change the state of the main solution process.
-bool auxiliaryObjectiveReplacementTest()
+
+using MIPSolverInterfaces
+    = std::vector<std::pair<std::string, std::function<std::shared_ptr<MIPSolverBase>(EnvironmentPtr)>>>;
+
+// All MIP solver interfaces, and the LP solvers of those that have one
+MIPSolverInterfaces getInterfaces()
 {
-    std::vector<std::pair<std::string, std::function<std::shared_ptr<MIPSolverBase>(EnvironmentPtr)>>> backends;
+    MIPSolverInterfaces backends;
 
 #ifdef HAS_CBC
     backends.emplace_back("Cbc", [](EnvironmentPtr env) { return (std::make_shared<MIPSolverCbc>(env)); });
@@ -487,6 +489,16 @@ bool auxiliaryObjectiveReplacementTest()
             return (solver);
         });
 #endif
+
+    return (backends);
+}
+
+// An auxiliary instance, e.g., for bound tightening, solves an LP problem with several objective functions, which are
+// replaced without rebuilding the problem, before SHOT has a problem, a reformulated problem or a main dual MIP solver.
+// The solve must not change the state of the main solution process.
+bool auxiliaryObjectiveReplacementTest()
+{
+    auto backends = getInterfaces();
 
     struct Objective
     {
@@ -662,6 +674,146 @@ bool auxiliaryObjectiveReplacementTest()
 
     return passed;
 }
+
+// A linear constraint with two finite sides has one dual value also in a solver where it is added as two constraints
+bool twoSidedConstraintDualsTest()
+{
+    bool passed = true;
+
+    for(auto& [name, create] : getInterfaces())
+    {
+        // Has no dual values without its LP solver
+        if(name == "SCIP")
+            continue;
+
+        Solver solver;
+        applyTestMIPSolver(solver);
+        solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto mip = create(solver.getEnvironment());
+        auto interface = std::dynamic_pointer_cast<IMIPSolver>(mip);
+
+        auto addRow = [&](double coefficient, double lowerBound, double upperBound, const std::string& rowName)
+        {
+            return (interface->initializeConstraint() && interface->addLinearTermToConstraint(1.0, 0)
+                && interface->addLinearTermToConstraint(coefficient, 1)
+                && interface->finalizeConstraint(rowName, lowerBound, upperBound));
+        };
+
+        // 1 <= x + y <= 5, -2 <= x - y <= 3 and x + 2y <= 100 with x, y in [-10, 10]
+        bool isBuilt = interface->initializeProblem()
+            && interface->addVariable("x", E_VariableType::Real, -10.0, 10.0, 0.0)
+            && interface->addVariable("y", E_VariableType::Real, -10.0, 10.0, 0.0) && interface->initializeObjective()
+            && interface->addLinearTermToObjective(1.0, 0) && interface->finalizeObjective(true)
+            && addRow(1.0, 1.0, 5.0, "r1") && addRow(-1.0, -2.0, 3.0, "r2") && addRow(2.0, SHOT_DBL_MIN, 100.0, "r3")
+            && interface->finalizeProblem();
+
+        if(!isBuilt)
+        {
+            std::cout << name << ": the problem could not be built.\n";
+            passed = false;
+            continue;
+        }
+
+        interface->initializeSolverSettings();
+        interface->setSolutionLimit(2100000000);
+        interface->setTimeLimit(10.0);
+
+        // 3x + y = 2(x + y) + (x - y), so its largest value is 13 at the upper sides, and its smallest one 0 at the
+        // lower sides
+        for(bool isMinimize : { false, true })
+        {
+            interface->replaceLinearObjective({ { 0, 3.0 }, { 1, 1.0 } }, isMinimize, 0.0);
+
+            auto status = interface->solveProblem();
+            double value = interface->getObjectiveValue();
+            auto duals = interface->getConstraintDualSolution();
+
+            if(status != E_ProblemSolutionStatus::Optimal || std::abs(value - (isMinimize ? 0.0 : 13.0)) > 1e-6
+                || duals.size() != 3 || std::abs(std::abs(duals[0]) - 2.0) > 1e-6
+                || std::abs(std::abs(duals[1]) - 1.0) > 1e-6 || std::abs(duals[2]) > 1e-6)
+            {
+                std::cout << name << ", " << (isMinimize ? "min" : "max") << ": the objective value is " << value
+                          << " with " << duals.size() << " dual values.\n  FAILED: expected the dual values 2, 1 and 0 "
+                          << "in absolute value.\n";
+                passed = false;
+            }
+        }
+    }
+
+    return passed;
+}
+
+// No time limit replaces an earlier short one
+bool removedTimeLimitTest()
+{
+    bool passed = true;
+
+    for(auto& [name, create] : getInterfaces())
+    {
+        Solver solver;
+        applyTestMIPSolver(solver);
+        solver.updateSetting("Dual.MIP.NumberOfThreads", 1);
+        solver.updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+
+        auto mip = create(solver.getEnvironment());
+        auto interface = std::dynamic_pointer_cast<IMIPSolver>(mip);
+
+        // Equality constraints with many different coefficients, which need branching
+        constexpr int numberOfVariables = 24;
+        bool isBuilt = interface->initializeProblem();
+
+        for(int i = 0; i < numberOfVariables; i++)
+            isBuilt = isBuilt && interface->addVariable("b" + std::to_string(i), E_VariableType::Binary, 0.0, 1.0, 0.0);
+
+        isBuilt = isBuilt && interface->initializeObjective();
+
+        for(int i = 0; i < numberOfVariables; i++)
+            isBuilt = isBuilt && interface->addLinearTermToObjective(1.0 + (i * 7) % 5, i);
+
+        isBuilt = isBuilt && interface->finalizeObjective(true);
+
+        for(int j = 0; j < 2; j++)
+        {
+            isBuilt = isBuilt && interface->initializeConstraint();
+            double sum = 0.0;
+
+            // The sum of the coefficients of every other variable, so that there is a solution
+            for(int i = 0; i < numberOfVariables; i++)
+            {
+                double coefficient = 1.0 + ((i + 3) * (i + 11) * (37 + 24 * j)) % 97;
+                sum += (i % 2 == 0) ? coefficient : 0.0;
+                isBuilt = isBuilt && interface->addLinearTermToConstraint(coefficient, i);
+            }
+
+            isBuilt = isBuilt && interface->finalizeConstraint("r" + std::to_string(j), sum, sum);
+        }
+
+        if(!isBuilt || !interface->finalizeProblem())
+        {
+            std::cout << name << ": the problem could not be built.\n";
+            passed = false;
+            continue;
+        }
+
+        interface->initializeSolverSettings();
+        interface->setSolutionLimit(2100000000);
+        interface->setTimeLimit(-1.0);
+        interface->setTimeLimit(SHOT_DBL_MAX);
+
+        auto status = interface->solveProblem();
+
+        if(status != E_ProblemSolutionStatus::Optimal)
+        {
+            std::cout << name << ": the status is " << static_cast<int>(status)
+                      << ".\n  FAILED: expected an optimal solution without a time limit.\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
 } // namespace
 
 int MIPCapabilitiesTest(int argc, char* argv[])
@@ -695,6 +847,12 @@ int MIPCapabilitiesTest(int argc, char* argv[])
         break;
     case 7:
         passed = auxiliaryObjectiveReplacementTest();
+        break;
+    case 8:
+        passed = twoSidedConstraintDualsTest();
+        break;
+    case 9:
+        passed = removedTimeLimitTest();
         break;
     }
 
