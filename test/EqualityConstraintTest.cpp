@@ -1212,6 +1212,10 @@ bool EqualityConstraintTestBilinear(ES_MIPSolver mipSolver, ES_QuadraticProblemS
         static_cast<int>(ES_QuadraticTermsExtractStrategy::ExtractToEqualityConstraintIfNonconvex));
 
     solver->updateSetting("Presolve.FeasibilityBased.Use", false);
+
+    // Otherwise the bilinear terms can be left as they are, since a constraint is found to be redundant
+    solver->updateSetting("Presolve.OptimalityBased.Use", false);
+
     solver->updateSetting("Presolve.InitialPOA.Use", false);
 
     auto problem = std::make_shared<Problem>(env);

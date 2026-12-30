@@ -1483,6 +1483,8 @@ void MIPSolverCplex::setTimeLimit(double seconds)
     {
         if(seconds > 1e+75)
         {
+            // The largest value CPLEX accepts, since an earlier limit can be shorter
+            cplexInstance.setParam(IloCplex::Param::TimeLimit, 1e+75);
         }
         else if(seconds > 0)
         {

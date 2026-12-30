@@ -11,6 +11,7 @@
 #include "MIPSolverHighs.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -384,9 +385,6 @@ bool MIPSolverHighs::initializeConstraint()
 
 bool MIPSolverHighs::addLinearTermToConstraint(double coefficient, int variableIndex)
 {
-    if(modelCopy)
-        modelCopy->addRowLinearTerm(variableIndex, coefficient);
-
     if(currentConstraintTerms.find(variableIndex) == currentConstraintTerms.end())
     {
         currentConstraintTerms.insert(std::make_pair(variableIndex, coefficient));
@@ -406,18 +404,150 @@ bool MIPSolverHighs::addQuadraticTermToConstraint([[maybe_unused]] double coeffi
     throw OperationNotImplementedException("Quadratic constraints not yet implemented in HiGHS interface.");
 }
 
+PairDouble MIPSolverHighs::getPermanentVariableBounds(int variableIndex)
+{
+    PairDouble bounds = { variableLowerBounds[variableIndex], variableUpperBounds[variableIndex] };
+
+    if(isVariablesFixed)
+    {
+        auto fixedVariable = std::find(fixedVariableIndexes.begin(), fixedVariableIndexes.end(), variableIndex);
+
+        if(fixedVariable != fixedVariableIndexes.end())
+            bounds = fixedVariableOriginalBounds[fixedVariable - fixedVariableIndexes.begin()];
+    }
+
+    // The lower bound of a semicontinuous or semiinteger variable is that of its nonzero values
+    if(variableTypes[variableIndex] == E_VariableType::Semicontinuous
+        || variableTypes[variableIndex] == E_VariableType::Semiinteger)
+        bounds.first = std::min(bounds.first, 0.0);
+
+    // The artificial bounds may be removed later
+    if(env->problem && variableIndex < static_cast<int>(env->problem->allVariables.size()))
+    {
+        const auto& properties = env->problem->allVariables[variableIndex]->properties;
+
+        if(properties.hasArtificialLowerBound)
+            bounds.first = -SHOT_DBL_MAX;
+
+        if(properties.hasArtificialUpperBound)
+            bounds.second = SHOT_DBL_MAX;
+    }
+
+    // HiGHS regards these bounds as infinite
+    if(bounds.first <= -capabilities.unboundedVariableBound)
+        bounds.first = -SHOT_DBL_MAX;
+
+    if(bounds.second >= capabilities.unboundedVariableBound)
+        bounds.second = SHOT_DBL_MAX;
+
+    return (bounds);
+}
+
+// HiGHS scales a row in a MIP problem with a power of two, so that the largest coefficient of a continuous variable is
+// between 1/sqrt(2) and sqrt(2), and then removes the coefficients up to 1e-9. Coefficients up to 1e-9 are also removed
+// before the scaling. All coefficients of at least the size given here are kept.
+static double getSmallestKeptCoefficient(double largestContinuousCoefficient)
+{
+    return (2e-9 * std::max(1.0, largestContinuousCoefficient));
+}
+
+void MIPSolverHighs::replaceSmallCoefficients(std::map<int, double>& terms, double& lower, double& upper)
+{
+    // The largest change of a row that is accepted, relative to its largest coefficient. This is the feasibility
+    // tolerance of HiGHS.
+    constexpr double largestRelativeChange = 1e-6;
+
+    double largestCoefficient = 0.0;
+    double largestContinuousCoefficient = 0.0;
+
+    for(const auto& [variableIndex, coefficient] : terms)
+    {
+        largestCoefficient = std::max(largestCoefficient, std::abs(coefficient));
+
+        if(variableTypes[variableIndex] != E_VariableType::Integer
+            && variableTypes[variableIndex] != E_VariableType::Binary)
+            largestContinuousCoefficient = std::max(largestContinuousCoefficient, std::abs(coefficient));
+    }
+
+    const double smallestCoefficient = getSmallestKeptCoefficient(largestContinuousCoefficient);
+
+    const bool hasLower = lower > -capabilities.unboundedVariableBound;
+    const bool hasUpper = upper < capabilities.unboundedVariableBound;
+
+    for(auto term = terms.begin(); term != terms.end();)
+    {
+        const double coefficient = term->second;
+
+        if(coefficient == 0.0 || std::abs(coefficient) >= smallestCoefficient)
+        {
+            ++term;
+            continue;
+        }
+
+        const auto [variableLower, variableUpper] = getPermanentVariableBounds(term->first);
+        const bool isBounded = variableLower > -SHOT_DBL_MAX && variableUpper < SHOT_DBL_MAX;
+
+        // The term is removed if its value hardly varies
+        if(isBounded
+            && std::abs(coefficient) * (variableUpper - variableLower) <= largestRelativeChange * largestCoefficient)
+        {
+            const double valueAtLower = coefficient * variableLower;
+            const double valueAtUpper = coefficient * variableUpper;
+
+            if(hasLower)
+                lower -= std::max(valueAtLower, valueAtUpper);
+
+            if(hasUpper)
+                upper -= std::min(valueAtLower, valueAtUpper);
+
+            term = terms.erase(term);
+            continue;
+        }
+
+        // In a row with one side, the coefficient of a variable with only one bound is changed around this bound, so
+        // that the row is only relaxed. E.g., for x >= l and -c <= a <= 0, a*x = a*l + a*(x - l) >= a*l - c*(x - l). It
+        // gets the smallest size that is kept if the variable can fulfill the row by becoming large, and is otherwise
+        // removed.
+        const bool hasLowerBound = variableLower > -SHOT_DBL_MAX;
+        const bool hasUpperBound = variableUpper < SHOT_DBL_MAX;
+
+        if(hasLower != hasUpper && hasLowerBound != hasUpperBound)
+        {
+            const bool isFulfilledByIncreasing = hasUpper == (coefficient < 0.0);
+            const double newCoefficient
+                = isFulfilledByIncreasing == hasLowerBound ? std::copysign(smallestCoefficient, coefficient) : 0.0;
+            const double change = (newCoefficient - coefficient) * (hasLowerBound ? variableLower : variableUpper);
+
+            if(hasLower)
+                lower += change;
+            else
+                upper += change;
+
+            if(newCoefficient == 0.0)
+            {
+                term = terms.erase(term);
+                continue;
+            }
+
+            term->second = newCoefficient;
+            ++term;
+            continue;
+        }
+
+        // The coefficient cannot be replaced without weakening the row, and may be removed by HiGHS
+        ++term;
+    }
+}
+
 bool MIPSolverHighs::finalizeConstraint(std::string name, double valueLHS, double valueRHS, double constant)
 {
-    if(valueLHS <= valueRHS)
-    {
-        constraintLBs.push_back(valueLHS - constant);
-        constraintUBs.push_back(valueRHS - constant);
-    }
-    else
-    {
-        constraintLBs.push_back(valueRHS - constant);
-        constraintUBs.push_back(valueLHS - constant);
-    }
+    double lowerBound = std::min(valueLHS, valueRHS) - constant;
+    double upperBound = std::max(valueLHS, valueRHS) - constant;
+
+    replaceSmallCoefficients(currentConstraintTerms, lowerBound, upperBound);
+
+    constraintLBs.push_back(lowerBound);
+    constraintUBs.push_back(upperBound);
 
     constraintNames.push_back(name);
 
@@ -427,10 +557,13 @@ bool MIPSolverHighs::finalizeConstraint(std::string name, double valueLHS, doubl
     {
         aMatrixIndex.push_back(variableIndex);
         aMatrixValue.push_back(coefficient);
+
+        if(modelCopy)
+            modelCopy->addRowLinearTerm(variableIndex, coefficient);
     }
 
     if(modelCopy)
-        modelCopy->endRow(name, valueLHS, valueRHS, constant);
+        modelCopy->endRow(name, lowerBound, upperBound, 0.0);
 
     allowRepairOfConstraint.push_back(false);
     numberOfConstraints++;
@@ -474,12 +607,6 @@ void MIPSolverHighs::initializeSolverSettings()
 {
     highsInstance.setOptionValue("mip_rel_gap", env->settings->getSetting<double>("Termination.ObjectiveGap.Relative"));
     highsInstance.setOptionValue("mip_abs_gap", env->settings->getSetting<double>("Termination.ObjectiveGap.Absolute"));
-
-    // HiGHS scales the rows of a MIP problem and removes the coefficients that are then below this value, 1e-9 by
-    // default, also if the variable has large bounds. This changes a cut with coefficients of very different
-    // magnitudes, so that a feasible problem can be reported as infeasible. The value here is the smallest that HiGHS
-    // accepts.
-    highsInstance.setOptionValue("small_matrix_value", 1e-12);
 
     // HiGHS does not only use mip_feasibility_tolerance for integrality, but as the feasibility tolerance of the rows
     // and cuts in the whole MIP solver, e.g. in the domain propagation. A larger value than its default can therefore
@@ -640,18 +767,22 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
     lowerBounds.reserve(elements.size());
     upperBounds.reserve(elements.size());
 
-    for(size_t i = 0; i < elements.size(); i++)
+    auto rows = elements;
+
+    for(size_t i = 0; i < rows.size(); i++)
     {
+        lowerBounds.push_back(isGreaterThan ? -constants[i] : -highsInstance.getInfinity());
+        upperBounds.push_back(isGreaterThan ? highsInstance.getInfinity() : -constants[i]);
+
+        replaceSmallCoefficients(rows[i], lowerBounds.back(), upperBounds.back());
+
         rowStarts.push_back(static_cast<int>(variableIndexes.size()));
 
-        for(auto& E : elements[i])
+        for(auto& E : rows[i])
         {
             variableIndexes.push_back(E.first);
             coefficients.push_back(E.second);
         }
-
-        lowerBounds.push_back(isGreaterThan ? -constants[i] : -highsInstance.getInfinity());
-        upperBounds.push_back(isGreaterThan ? highsInstance.getInfinity() : -constants[i]);
     }
 
     int numConstraintsBefore = highsInstance.getNumRow();
@@ -676,8 +807,8 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
 
         if(modelCopy)
         {
-            modelCopy->setRow(constraintIndex, names[i], elements[i], isGreaterThan ? -constants[i] : -SHOT_DBL_MAX,
-                isGreaterThan ? SHOT_DBL_MAX : -constants[i]);
+            modelCopy->setRow(constraintIndex, names[i], rows[i], isGreaterThan ? lowerBounds[i] : -SHOT_DBL_MAX,
+                isGreaterThan ? SHOT_DBL_MAX : upperBounds[i]);
         }
     }
 
@@ -687,28 +818,26 @@ VectorInteger MIPSolverHighs::addLinearConstraints(const std::vector<std::map<in
 int MIPSolverHighs::addLinearConstraint(
     const std::map<int, double>& elements, double constant, std::string name, bool isGreaterThan, bool allowRepair)
 {
+    auto terms = elements;
+    double lowerBound = isGreaterThan ? -constant : -highsInstance.getInfinity();
+    double upperBound = isGreaterThan ? highsInstance.getInfinity() : -constant;
+
+    replaceSmallCoefficients(terms, lowerBound, upperBound);
+
     VectorInteger variableIndexes;
     VectorDouble coefficients;
 
     int numConstraintsBefore = highsInstance.getNumRow();
 
-    for(auto E : elements)
+    for(auto E : terms)
     {
         variableIndexes.push_back(E.first);
         coefficients.push_back(E.second);
     }
 
     // Adds the cutting plane
-    if(isGreaterThan)
-    {
-        highsInstance.addRow(-constant, highsInstance.getInfinity(), static_cast<HighsInt>(variableIndexes.size()),
-            variableIndexes.data(), coefficients.data());
-    }
-    else
-    {
-        highsInstance.addRow(-highsInstance.getInfinity(), -constant, static_cast<HighsInt>(variableIndexes.size()),
-            variableIndexes.data(), coefficients.data());
-    }
+    highsInstance.addRow(lowerBound, upperBound, static_cast<HighsInt>(variableIndexes.size()), variableIndexes.data(),
+        coefficients.data());
 
     if(highsInstance.getNumRow() > numConstraintsBefore)
     {
@@ -717,8 +846,8 @@ int MIPSolverHighs::addLinearConstraint(
 
         if(modelCopy)
         {
-            modelCopy->setRow(highsInstance.getNumRow() - 1, name, elements, isGreaterThan ? -constant : -SHOT_DBL_MAX,
-                isGreaterThan ? SHOT_DBL_MAX : -constant);
+            modelCopy->setRow(highsInstance.getNumRow() - 1, name, terms, isGreaterThan ? lowerBound : -SHOT_DBL_MAX,
+                isGreaterThan ? SHOT_DBL_MAX : upperBound);
         }
     }
     else
