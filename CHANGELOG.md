@@ -577,6 +577,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The ESH method no longer adds the same cut repeatedly without improving the
+  dual bound when the interior point is on the boundary of a constraint. With
+  Cplex and the single-tree strategy, a small convex problem could then run
+  until the time limit ([#531]).
 - A concave quadratic function in a maximized objective is now decomposed into
   squares in the same way as the corresponding convex function in a minimized
   one. The problem could otherwise get a weaker reformulation when it was
@@ -1537,6 +1541,7 @@ Changes since SHOT 1.1.
 [#528]: https://github.com/coin-or/SHOT/pull/528
 [#529]: https://github.com/coin-or/SHOT/pull/529
 [#530]: https://github.com/coin-or/SHOT/pull/530
+[#531]: https://github.com/coin-or/SHOT/pull/531
 [#532]: https://github.com/coin-or/SHOT/pull/532
 [#533]: https://github.com/coin-or/SHOT/pull/533
 [#534]: https://github.com/coin-or/SHOT/pull/534

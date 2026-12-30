@@ -23,6 +23,9 @@
 #include "TaskSelectHyperplanesECP.h"
 #include "../RootsearchMethod/IRootsearchMethod.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace SHOT
 {
 
@@ -69,14 +72,43 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
     double valueInSolutionPoint
         = (signFactor < 0.0) ? constraintValue.normalizedLHSValue : constraintValue.normalizedRHSValue;
 
+    double largestCoefficient = 1.0;
+
     for(auto& G : nonlinearConstraint->calculateGradient(externalPoint, true))
     {
         valueInSolutionPoint
             += signFactor * G.second * (solutionPoint.at(G.first->getIndex()) - externalPoint.at(G.first->getIndex()));
+        largestCoefficient = std::max(largestCoefficient, std::abs(G.second));
     }
 
-    if(valueInSolutionPoint > 0.0)
+    // The MIP solver allows the hyperplane to be violated by its feasibility tolerance. A hyperplane violated by less,
+    // e.g., one that was already active in the solution point and is only violated by a rounding error, makes no
+    // progress either.
+    double scaledViolation = valueInSolutionPoint / largestCoefficient;
+
+    if(scaledViolation > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"))
         return (externalPoint);
+
+    // The hyperplane is still better than the one in the solution point if the latter is violated by even less in
+    // relation to its coefficients, or cannot be generated, e.g., since the derivative of a square root is infinite in
+    // zero
+    if(scaledViolation > 0.0)
+    {
+        auto solutionPointValue = nonlinearConstraint->calculateNumericValue(solutionPoint);
+        double solutionPointViolation
+            = (signFactor < 0.0) ? solutionPointValue.normalizedLHSValue : solutionPointValue.normalizedRHSValue;
+        double solutionPointLargestCoefficient = 1.0;
+        bool isGradientFinite = true;
+
+        for(auto& G : nonlinearConstraint->calculateGradient(solutionPoint, true))
+        {
+            isGradientFinite = isGradientFinite && std::isfinite(G.second);
+            solutionPointLargestCoefficient = std::max(solutionPointLargestCoefficient, std::abs(G.second));
+        }
+
+        if(!isGradientFinite || solutionPointViolation / solutionPointLargestCoefficient <= scaledViolation)
+            return (externalPoint);
+    }
 
     env->output->outputDebug("         Hyperplane in the point from the root search does not cut off the solution "
                              "point, using the solution point instead.");
