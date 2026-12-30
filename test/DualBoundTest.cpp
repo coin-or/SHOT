@@ -59,8 +59,13 @@
 #include "../src/MIPSolver/MIPSolverSCIP.h"
 #endif
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
+#include <random>
+#include <set>
+#include <string>
 
 using namespace SHOT;
 
@@ -224,6 +229,139 @@ bool testUnsuccessfulSolveGivesNoBound(ES_MIPSolver mipSolver, ModelKind kind)
     }
 
     return passed;
+}
+
+// The dual bound of a problem that is stopped by the time limit must not be better than the optimal value, neither for
+// an LP problem nor for the relaxation in the root node of a MIP problem. The problem has many more constraints than
+// variables, as a dual problem with many cuts, so that presolve in the MIP solver can replace the LP problem by its
+// dual.
+bool testInterruptedSolveGivesValidBound(ES_MIPSolver mipSolver)
+{
+    bool passed = true;
+
+    const int numberOfVariables = 200;
+    const int numberOfConstraints = 8000;
+
+    for(bool isDiscrete : { false, true })
+    {
+        for(bool minimize : { true, false })
+        {
+            auto solver = std::shared_ptr<Solver>(createTestSolver());
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            env->results->usedMIPSolver = mipSolver;
+
+            double sign = minimize ? 1.0 : -1.0;
+
+            // The same problem is created for each time limit, so that no solver continues from an earlier solution
+            auto createBackend = [&]() -> MIPSolverPtr
+            {
+                std::mt19937 generator(1);
+                auto random = [&] { return (static_cast<double>(generator() % 1000) / 1000.0); };
+
+                auto backend = makeBackend(env, mipSolver);
+
+                if(!backend->initializeProblem())
+                    return (nullptr);
+
+                for(int i = 0; i < numberOfVariables; i++)
+                    backend->addVariable("x" + std::to_string(i),
+                        isDiscrete ? E_VariableType::Integer : E_VariableType::Real, 0.0, 1000.0, 0.0);
+
+                backend->initializeObjective();
+
+                for(int i = 0; i < numberOfVariables; i++)
+                    backend->addLinearTermToObjective(-sign * (1.0 + random()), i);
+
+                backend->finalizeObjective(minimize);
+
+                for(int j = 0; j < numberOfConstraints; j++)
+                {
+                    backend->initializeConstraint();
+
+                    std::set<int> indexes = { j % numberOfVariables };
+
+                    while(indexes.size() < 3)
+                        indexes.insert(static_cast<int>(generator() % numberOfVariables));
+
+                    for(int i : indexes)
+                        backend->addLinearTermToConstraint(0.1 + random(), i);
+
+                    backend->finalizeConstraint("c" + std::to_string(j), SHOT_DBL_MIN, 100.0 + 10.0 * random());
+                }
+
+                if(!backend->finalizeProblem())
+                    return (nullptr);
+
+                backend->initializeSolverSettings();
+                backend->activateDiscreteVariables(isDiscrete);
+                backend->setSolutionLimit(2100000000);
+
+                return (backend);
+            };
+
+            // The optimal value of the LP problem is known from a solution without a limit. For the MIP problem, which
+            // is not solved to optimality, a bound can at least not be better than the value of a feasible solution.
+            auto backend = createBackend();
+
+            if(!backend)
+            {
+                std::cout << "Could not create the problem for " << name(mipSolver) << '\n';
+                return (false);
+            }
+
+            backend->setTimeLimit(isDiscrete ? 0.3 : 60.0);
+
+            auto startTime = std::chrono::steady_clock::now();
+            auto status = backend->solveProblem();
+            double solutionTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
+
+            if(!isDiscrete && status != E_ProblemSolutionStatus::Optimal)
+            {
+                std::cout << name(mipSolver) << ": the LP problem was not solved, the status is "
+                          << static_cast<int>(status) << '\n';
+                return (false);
+            }
+
+            // The point where all variables are zero is feasible
+            double referenceValue = (backend->getNumberOfSolutions() > 0) ? backend->getObjectiveValue(0) : 0.0;
+
+            int numberOfInterruptions = 0;
+            int numberOfBounds = 0;
+
+            for(double fraction : { 0.1, 0.25, 0.4, 0.55, 0.7, 0.85 })
+            {
+                backend = createBackend();
+                backend->setTimeLimit(fraction * solutionTime);
+                status = backend->solveProblem();
+
+                if(status == E_ProblemSolutionStatus::Optimal)
+                    continue;
+
+                numberOfInterruptions++;
+                double bound = backend->getDualObjectiveValue();
+
+                if(bound != (minimize ? SHOT_DBL_MIN : SHOT_DBL_MAX))
+                    numberOfBounds++;
+
+                if(sign * (bound - referenceValue) > 1e-4 * std::max(1.0, std::abs(referenceValue)))
+                {
+                    std::cout << name(mipSolver) << (isDiscrete ? " (MIP, " : " (LP, ") << (minimize ? "min)" : "max)")
+                              << ": reported dual bound " << bound << " with status " << static_cast<int>(status)
+                              << " although there is a solution with the value " << referenceValue << '\n';
+                    passed = false;
+                }
+            }
+
+            std::cout << name(mipSolver) << (isDiscrete ? " (MIP, " : " (LP, ") << (minimize ? "min)" : "max)") << ": "
+                      << numberOfInterruptions << " interrupted, " << numberOfBounds << " with a dual bound, "
+                      << solutionTime << " s without a limit\n";
+        }
+    }
+
+    return (passed);
 }
 
 // Convex bounding must not publish a global dual bound from a bounding problem
@@ -2356,6 +2494,12 @@ int DualBoundTest(int argc, char* argv[])
         for(auto mipSolver : compiledSolvers())
             passed = testOptimumBeyondArtificialBounds(mipSolver) && passed;
         std::cout << "Finished test with the optimum beyond the artificial bounds.\n";
+        break;
+    case 27:
+        std::cout << "Starting test that the dual bounds of interrupted problems are valid:\n";
+        for(auto mipSolver : compiledSolvers())
+            passed = testInterruptedSolveGivesValidBound(mipSolver) && passed;
+        std::cout << "Finished test that the dual bounds of interrupted problems are valid.\n";
         break;
     default:
         passed = false;

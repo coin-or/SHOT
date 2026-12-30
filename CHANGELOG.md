@@ -577,6 +577,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The dual bound is no longer invalid when Gurobi is stopped by, e.g., the time
+  limit while it solves an LP problem. The value Gurobi reports can be on the
+  wrong side of the optimal value if its presolve has replaced the problem by
+  its dual, which it can do when there are many more constraints than variables
+  ([#535]).
 - The ESH method no longer adds the same cut repeatedly without improving the
   dual bound when the interior point is on the boundary of a constraint. With
   Cplex and the single-tree strategy, a small convex problem could then run
@@ -1545,6 +1550,7 @@ Changes since SHOT 1.1.
 [#532]: https://github.com/coin-or/SHOT/pull/532
 [#533]: https://github.com/coin-or/SHOT/pull/533
 [#534]: https://github.com/coin-or/SHOT/pull/534
+[#535]: https://github.com/coin-or/SHOT/pull/535
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
