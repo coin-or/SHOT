@@ -580,7 +580,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - HiGHS no longer reports some feasible dual problems as infeasible because bound
   tightening has given a continuous variable a very narrow interval, e.g.,
   `[0, 4e-11]`. This could keep SHOT from finding better solutions. Such
-  intervals are now slightly wider in the MIP solver.
+  intervals are now slightly wider in the MIP solver ([#539]).
 - With SCIP, problems with a nonlinear objective function whose dual problem is
   unbounded, e.g., convex problems with integer variables without bounds, no
   longer stop with an LP error and without a dual bound ([#537]).
@@ -1565,6 +1565,7 @@ Changes since SHOT 1.1.
 [#535]: https://github.com/coin-or/SHOT/pull/535
 [#536]: https://github.com/coin-or/SHOT/pull/536
 [#537]: https://github.com/coin-or/SHOT/pull/537
+[#539]: https://github.com/coin-or/SHOT/pull/539
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
