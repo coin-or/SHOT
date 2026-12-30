@@ -13,6 +13,8 @@
 #include "MIPSolverCapabilities.h"
 #include "MIPSolverCallbackBase.h"
 
+#include <map>
+
 #ifdef __GNUC__
 #pragma GCC diagnostic ignored "-Wignored-attributes"
 #endif
@@ -226,8 +228,17 @@ protected:
     bool objectiveFunctionReplacedWithZero = false;
 
     // The original bounds of the variables that were temporarily bounded to find a point of an unbounded dual problem,
-    // restored before the next solve
-    std::vector<std::pair<int, PairDouble>> variableBoundsToRestore;
+    // restored before the next solve, or replaced if the bounds are updated before it
+    std::map<int, PairDouble> variableBoundsToRestore;
+
+    void restoreTemporaryVariableBounds();
+
+    // Solves an unbounded dual problem again with temporary bounds on the unbounded variables in a linear or quadratic
+    // objective, or on the auxiliary variable of a nonlinear one, so that the point found is in the direction of
+    // improvement. A point found without an objective lies on the cutoff row in the direction of the ray: if it is
+    // feasible, it improves the primal bound only by the reduction of the cutoff, so that every reduction cut is
+    // followed by another one.
+    E_ProblemSolutionStatus resolveWithTemporaryVariableBounds(E_ProblemSolutionStatus status);
 
     // Extracts the model again after it has been updated, keeping the MIP starts that the extraction removes
     void extractModel();

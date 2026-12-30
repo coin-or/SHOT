@@ -873,12 +873,7 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
             modelUpdated = true;
         }
 
-        // The bounds given to unbounded variables to find a point of an unbounded dual problem in the previous
-        // iteration
-        for(auto& [index, bounds] : variableBoundsToRestore)
-            cplexVars[index].setBounds(bounds.first, bounds.second);
-
-        variableBoundsToRestore.clear();
+        restoreTemporaryVariableBounds();
 
         if(modelUpdated)
         {
@@ -922,53 +917,10 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
         if(isUnboundedExactDualProblem)
             MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
 
-        // To find a point of an unbounded dual problem, the unbounded variables in a linear or quadratic objective are
-        // temporarily bounded, keeping the objective. A point without an objective lies on the cutoff row in the
-        // direction of the ray: if that point is feasible, it improves the primal bound only by the reduction of the
-        // cutoff, so that every reduction cut is followed by another one.
+        // To find a point of an unbounded dual problem, its objective is temporarily bounded
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
             && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
-        {
-            auto objectiveClass = env->reformulatedProblem->objectiveFunction->properties.classification;
-
-            if((objectiveClass == E_ObjectiveFunctionClassification::Linear
-                   || objectiveClass == E_ObjectiveFunctionClassification::Quadratic)
-                && (env->reformulatedProblem->objectiveFunction->isUnbounded()
-                    || hasUnboundedObjectiveVariableInSolver()))
-            {
-                for(auto& V : env->reformulatedProblem->allVariables)
-                {
-                    if(!V->properties.inObjectiveFunction)
-                        continue;
-
-                    if(V->isUnbounded() || isVariableUnboundedInSolver(V->getIndex()))
-                    {
-                        // The primal solution only contains the variables of the original problem
-                        double center = (V->getIndex() < (int)env->results->primalSolution.size())
-                            ? env->results->primalSolution[V->getIndex()]
-                            : 0.0;
-
-                        auto originalBounds = getCurrentVariableBounds(V->getIndex());
-                        auto bounds = getTemporaryBoundsForUnboundedVariable(
-                            originalBounds.first, originalBounds.second, center);
-                        cplexVars[V->getIndex()].setBounds(bounds.first, bounds.second);
-                        variableBoundsToRestore.emplace_back(V->getIndex(), originalBounds);
-                    }
-                }
-            }
-
-            if(!variableBoundsToRestore.empty())
-            {
-                cplexInstance.solve();
-                MIPSolutionStatus = getSolutionStatus();
-
-                // The point is only feasible since the problem has been changed
-                if(MIPSolutionStatus == E_ProblemSolutionStatus::Optimal)
-                    MIPSolutionStatus = E_ProblemSolutionStatus::Feasible;
-
-                env->results->getCurrentIteration()->hasInfeasibilityRepairBeenPerformed = true;
-            }
-        }
+            MIPSolutionStatus = resolveWithTemporaryVariableBounds(MIPSolutionStatus);
 
         // Try to solve a feasibility problem to get a valid solution point if unbounded and not when solving the
         // minimax-problem
@@ -1032,6 +984,94 @@ E_ProblemSolutionStatus MIPSolverCplex::solveProblem()
     }
 
     return (MIPSolutionStatus);
+}
+
+void MIPSolverCplex::restoreTemporaryVariableBounds()
+{
+    for(auto& [index, bounds] : variableBoundsToRestore)
+        cplexVars[index].setBounds(bounds.first, bounds.second);
+
+    variableBoundsToRestore.clear();
+}
+
+E_ProblemSolutionStatus MIPSolverCplex::resolveWithTemporaryVariableBounds(E_ProblemSolutionStatus status)
+{
+    auto objective = env->reformulatedProblem->objectiveFunction;
+    auto objectiveClass = objective->properties.classification;
+    bool isAuxiliaryVariableBounded = false;
+
+    auto setTemporaryBounds = [&](int index, const PairDouble& originalBounds, const PairDouble& bounds)
+    {
+        cplexVars[index].setBounds(bounds.first, bounds.second);
+        variableBoundsToRestore.emplace(index, originalBounds);
+    };
+
+    if(objectiveClass == E_ObjectiveFunctionClassification::Linear
+        || objectiveClass == E_ObjectiveFunctionClassification::Quadratic)
+    {
+        if(!objective->isUnbounded() && !hasUnboundedObjectiveVariableInSolver())
+            return (status);
+
+        for(auto& V : env->reformulatedProblem->allVariables)
+        {
+            if(!V->properties.inObjectiveFunction)
+                continue;
+
+            if(V->isUnbounded() || isVariableUnboundedInSolver(V->getIndex()))
+            {
+                // The primal solution only contains the variables of the original problem
+                double center = (V->getIndex() < (int)env->results->primalSolution.size())
+                    ? env->results->primalSolution[V->getIndex()]
+                    : 0.0;
+
+                auto originalBounds = getCurrentVariableBounds(V->getIndex());
+                setTemporaryBounds(V->getIndex(), originalBounds,
+                    getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center));
+            }
+        }
+    }
+    else if(hasDualAuxiliaryObjectiveVariable())
+    {
+        // The primal bound is in the sense of the original problem, and the auxiliary variable in that of the
+        // reformulated problem
+        double center = 0.0;
+
+        if(env->results->hasPrimalSolution())
+            center = (objective->direction == env->problem->objectiveFunction->direction)
+                ? env->results->getPrimalBound()
+                : -env->results->getPrimalBound();
+
+        // Only bounded in the direction of improvement, since the variable can always have a worse value than the
+        // objective function. The problem is thus not made infeasible.
+        int index = getDualAuxiliaryObjectiveVariableIndex();
+        auto originalBounds = getCurrentVariableBounds(index);
+        auto bounds = getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center);
+
+        if(isMinimizationProblem)
+            bounds.second = originalBounds.second;
+        else
+            bounds.first = originalBounds.first;
+
+        setTemporaryBounds(index, originalBounds, bounds);
+        isAuxiliaryVariableBounded = true;
+    }
+
+    if(variableBoundsToRestore.empty())
+        return (status);
+
+    cplexInstance.solve();
+    status = MIPSolverCplex::getSolutionStatus();
+
+    // The point is only feasible since the problem has been changed
+    if(status == E_ProblemSolutionStatus::Optimal)
+        status = E_ProblemSolutionStatus::Feasible;
+
+    // CPLEX can also report an infeasible problem as infeasible or unbounded. The bound of the auxiliary variable does
+    // not make a problem infeasible, so the result is then valid for the dual problem without it.
+    if(status != E_ProblemSolutionStatus::Infeasible || !isAuxiliaryVariableBounded)
+        env->results->getCurrentIteration()->hasInfeasibilityRepairBeenPerformed = true;
+
+    return (status);
 }
 
 E_ProblemSolutionStatus MIPSolverCplex::resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status)
@@ -1841,6 +1881,7 @@ void MIPSolverCplex::updateVariableBound(int varIndex, double lowerBound, double
 
     try
     {
+        variableBoundsToRestore.erase(varIndex);
         cplexVars[varIndex].setBounds(lowerBound, upperBound);
         modelUpdated = true;
     }
@@ -1864,7 +1905,8 @@ void MIPSolverCplex::updateVariableLowerBound(int varIndex, double lowerBound)
 
     try
     {
-        cplexVars[varIndex].setLB(lowerBound);
+        variableBoundsToRestore.erase(varIndex);
+        cplexVars[varIndex].setBounds(lowerBound, currentVariableBounds.second);
         modelUpdated = true;
     }
     catch(IloException& e)
@@ -1887,7 +1929,8 @@ void MIPSolverCplex::updateVariableUpperBound(int varIndex, double upperBound)
 
     try
     {
-        cplexVars[varIndex].setUB(upperBound);
+        variableBoundsToRestore.erase(varIndex);
+        cplexVars[varIndex].setBounds(currentVariableBounds.first, upperBound);
         modelUpdated = true;
     }
     catch(IloException& e)
@@ -1900,6 +1943,10 @@ void MIPSolverCplex::updateVariableUpperBound(int varIndex, double upperBound)
 
 PairDouble MIPSolverCplex::getCurrentVariableBounds(int varIndex)
 {
+    // The temporary bounds are only for finding a point
+    if(auto bounds = variableBoundsToRestore.find(varIndex); bounds != variableBoundsToRestore.end())
+        return (bounds->second);
+
     PairDouble tmpBounds;
 
     try

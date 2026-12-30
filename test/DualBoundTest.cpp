@@ -2195,80 +2195,84 @@ bool testOptimumBeyondArtificialBounds(ES_MIPSolver mipSolver)
 {
     bool passed = true;
 
-    for(bool isFeasibleWithinBounds : { true, false })
+    // The strategy is only used by the solvers that support both
+    for(auto strategy : { ES_TreeStrategy::SingleTree, ES_TreeStrategy::MultiTree })
     {
-        for(auto direction : { E_ObjectiveFunctionDirection::Minimize, E_ObjectiveFunctionDirection::Maximize })
+        for(bool isFeasibleWithinBounds : { true, false })
         {
-            auto solver = std::shared_ptr<Solver>(createTestSolver());
-            auto env = solver->getEnvironment();
-            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
-            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
-            solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms",
-                static_cast<int>(ES_PartitionNonlinearSums::Never));
-            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
-            solver->updateSetting("Termination.TimeLimit", 5.0);
-
-            auto problem = std::make_shared<Problem>(env);
-            auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -1000.0, 1000.0);
-            auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
-            x->properties.hasArtificialLowerBound = true;
-            x->properties.hasArtificialUpperBound = true;
-            problem->add({ x, w });
-
-            // x + w >= -6000 or x + w <= -7000
-            auto constraint = std::make_shared<LinearConstraint>("sum", isFeasibleWithinBounds ? -6000.0 : SHOT_DBL_MIN,
-                isFeasibleWithinBounds ? SHOT_DBL_MAX : -7000.0);
-            constraint->add(std::make_shared<LinearTerm>(1.0, x));
-            constraint->add(std::make_shared<LinearTerm>(1.0, w));
-            problem->add(constraint);
-
-            // Minimize exp(-0.001x - 3) + exp(0.0005x) + 0.001x + w, or maximize the negative of it
-            double sign = (direction == E_ObjectiveFunctionDirection::Minimize) ? 1.0 : -1.0;
-
-            auto createExponential = [&](double coefficient, double constant) -> NonlinearExpressionPtr
+            for(auto direction : { E_ObjectiveFunctionDirection::Minimize, E_ObjectiveFunctionDirection::Maximize })
             {
-                return (std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(sign),
-                    std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
-                        std::make_shared<ExpressionProduct>(
-                            std::make_shared<ExpressionConstant>(coefficient), std::make_shared<ExpressionVariable>(x)),
-                        std::make_shared<ExpressionConstant>(constant)))));
-            };
+                auto solver = std::shared_ptr<Solver>(createTestSolver());
+                auto env = solver->getEnvironment();
+                solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+                solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+                solver->updateSetting("Dual.TreeStrategy", static_cast<int>(strategy));
+                solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms",
+                    static_cast<int>(ES_PartitionNonlinearSums::Never));
+                solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+                solver->updateSetting("Termination.TimeLimit", 5.0);
 
-            auto objective = std::make_shared<NonlinearObjectiveFunction>(direction);
-            objective->add(std::make_shared<LinearTerm>(sign * 0.001, x));
-            objective->add(std::make_shared<LinearTerm>(sign, w));
-            objective->add(
-                std::make_shared<ExpressionSum>(createExponential(-0.001, -3.0), createExponential(0.0005, 0.0)));
-            problem->add(objective);
-            problem->updateProperties();
-            problem->finalize();
+                auto problem = std::make_shared<Problem>(env);
+                auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -1000.0, 1000.0);
+                auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
+                x->properties.hasArtificialLowerBound = true;
+                x->properties.hasArtificialUpperBound = true;
+                problem->add({ x, w });
 
-            // The function is convex, so the best value is found by going through the feasible integer values with w =
-            // 0
-            double optimum = SHOT_DBL_MAX;
+                // x + w >= -6000 or x + w <= -7000
+                auto constraint = std::make_shared<LinearConstraint>("sum",
+                    isFeasibleWithinBounds ? -6000.0 : SHOT_DBL_MIN, isFeasibleWithinBounds ? SHOT_DBL_MAX : -7000.0);
+                constraint->add(std::make_shared<LinearTerm>(1.0, x));
+                constraint->add(std::make_shared<LinearTerm>(1.0, w));
+                problem->add(constraint);
 
-            for(int value = isFeasibleWithinBounds ? -6000 : -9000; value <= (isFeasibleWithinBounds ? 6000 : -7000);
-                value++)
-                optimum = std::min(optimum, std::exp(-0.001 * value - 3.0) + std::exp(0.0005 * value) + 0.001 * value);
+                // Minimize exp(-0.001x - 3) + exp(0.0005x) + 0.001x + w, or maximize the negative of it
+                double sign = (direction == E_ObjectiveFunctionDirection::Minimize) ? 1.0 : -1.0;
 
-            optimum *= sign;
+                auto createExponential = [&](double coefficient, double constant) -> NonlinearExpressionPtr
+                {
+                    return (std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(sign),
+                        std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
+                            std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient),
+                                std::make_shared<ExpressionVariable>(x)),
+                            std::make_shared<ExpressionConstant>(constant)))));
+                };
 
-            bool isSolved = solver->setProblem(problem) && solver->solveProblem() && solver->hasPrimalSolution();
+                auto objective = std::make_shared<NonlinearObjectiveFunction>(direction);
+                objective->add(std::make_shared<LinearTerm>(sign * 0.001, x));
+                objective->add(std::make_shared<LinearTerm>(sign, w));
+                objective->add(
+                    std::make_shared<ExpressionSum>(createExponential(-0.001, -3.0), createExponential(0.0005, 0.0)));
+                problem->add(objective);
+                problem->updateProperties();
+                problem->finalize();
 
-            // CPLEX gives points far from the optimum while the dual problem is unbounded, so that the gap may remain
-            bool canGapRemain = mipSolver == ES_MIPSolver::Cplex && isFeasibleWithinBounds;
-            bool isDualBoundValid = isSolved && sign * (solver->getGlobalDualBound() - optimum) < 0.01;
-            bool isOptimal = isSolved && std::abs(solver->getPrimalBound() - optimum) < 0.01
-                && std::abs(solver->getGlobalDualBound() - optimum) < 0.01
-                && solver->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal;
+                // The function is convex, so the best value is found by going through the feasible integer values
+                // with w = 0
+                double optimum = SHOT_DBL_MAX;
 
-            if(!isDualBoundValid || (!isOptimal && !canGapRemain))
-            {
-                std::cout << name(mipSolver) << (sign > 0.0 ? ", minimization" : ", maximization")
-                          << (isFeasibleWithinBounds ? "" : " without feasible points within the bounds")
-                          << ": the bounds are " << solver->getGlobalDualBound() << " and " << solver->getPrimalBound()
-                          << " instead of " << optimum << '\n';
-                passed = false;
+                for(int value = isFeasibleWithinBounds ? -6000 : -9000;
+                    value <= (isFeasibleWithinBounds ? 6000 : -7000); value++)
+                    optimum
+                        = std::min(optimum, std::exp(-0.001 * value - 3.0) + std::exp(0.0005 * value) + 0.001 * value);
+
+                optimum *= sign;
+
+                bool isSolved = solver->setProblem(problem) && solver->solveProblem() && solver->hasPrimalSolution();
+
+                bool isOptimal = isSolved && std::abs(solver->getPrimalBound() - optimum) < 0.01
+                    && std::abs(solver->getGlobalDualBound() - optimum) < 0.01
+                    && solver->getModelReturnStatus() == E_ModelReturnStatus::OptimalGlobal;
+
+                if(!isOptimal)
+                {
+                    std::cout << name(mipSolver) << (sign > 0.0 ? ", minimization" : ", maximization")
+                              << (strategy == ES_TreeStrategy::SingleTree ? ", single-tree" : ", multi-tree")
+                              << (isFeasibleWithinBounds ? "" : " without feasible points within the bounds")
+                              << ": the bounds are " << solver->getGlobalDualBound() << " and "
+                              << solver->getPrimalBound() << " instead of " << optimum << '\n';
+                    passed = false;
+                }
             }
         }
     }

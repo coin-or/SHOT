@@ -577,6 +577,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX, convex problems with a nonlinear objective function whose dual
+  problem is unbounded, e.g., with integer variables without bounds, no longer
+  progress in tiny steps without getting a dual bound. In the single-tree
+  strategy, this also applies to linear and quadratic objective functions
+  ([#536]).
 - The dual bound is no longer invalid when Gurobi is stopped by, e.g., the time
   limit while it solves an LP problem. The value Gurobi reports can be on the
   wrong side of the optimal value if its presolve has replaced the problem by
@@ -1551,6 +1556,7 @@ Changes since SHOT 1.1.
 [#533]: https://github.com/coin-or/SHOT/pull/533
 [#534]: https://github.com/coin-or/SHOT/pull/534
 [#535]: https://github.com/coin-or/SHOT/pull/535
+[#536]: https://github.com/coin-or/SHOT/pull/536
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

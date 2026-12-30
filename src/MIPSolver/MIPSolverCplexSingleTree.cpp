@@ -953,6 +953,8 @@ E_ProblemSolutionStatus MIPSolverCplexSingleTree::solveProblem()
             modelUpdated = true;
         }
 
+        restoreTemporaryVariableBounds();
+
         if(modelUpdated)
         {
             // Extract the model if we have updated the constraints
@@ -1003,6 +1005,11 @@ E_ProblemSolutionStatus MIPSolverCplexSingleTree::solveProblem()
 
         if(isUnboundedExactDualProblem)
             MIPSolutionStatus = resolveInfeasibleOrUnbounded(MIPSolutionStatus);
+
+        // To find a point of an unbounded dual problem, its objective is temporarily bounded
+        if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded
+            && isMainDualMIPSolver() && env->results->getNumberOfIterations() > 0)
+            MIPSolutionStatus = resolveWithTemporaryVariableBounds(MIPSolutionStatus);
 
         // Try to solve a feasibility problem to get a valid solution point if unbounded
         if(!isUnboundedExactDualProblem && MIPSolutionStatus == E_ProblemSolutionStatus::Unbounded)
