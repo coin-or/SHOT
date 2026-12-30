@@ -13,6 +13,8 @@ set(MIPCapabilities_parts
     5
     6
     7
+    8
+    9
 )
 set(PrimalNLP_parts 1 2 4 9 13)
 

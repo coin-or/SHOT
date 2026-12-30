@@ -27,6 +27,8 @@
 #include "../ModelingSystem/ModelingSystemGAMS.h"
 #endif
 
+#include <set>
+
 namespace SHOT
 {
 
@@ -51,6 +53,7 @@ bool MIPSolverGurobi::initializeProblem()
 {
     discreteVariablesActivated = true;
     repairableCuts.clear();
+    secondSideConstraints.clear();
 
     if(!alreadyInitialized)
     {
@@ -358,7 +361,12 @@ bool MIPSolverGurobi::finalizeConstraint(std::string name, double valueLHS, doub
                     gurobiModel->addConstr(linearExpression, GRB_GREATER_EQUAL, valueLHS, name + "_a");
 
                 if(valueRHS < SHOT_DBL_MAX)
-                    gurobiModel->addConstr(linearExpression, GRB_LESS_EQUAL, valueRHS, name + "_b");
+                {
+                    auto constraint = gurobiModel->addConstr(linearExpression, GRB_LESS_EQUAL, valueRHS, name + "_b");
+
+                    if(valueLHS > SHOT_DBL_MIN)
+                        secondSideConstraints.push_back(constraint);
+                }
             }
             else
             {
@@ -366,7 +374,13 @@ bool MIPSolverGurobi::finalizeConstraint(std::string name, double valueLHS, doub
                     gurobiModel->addConstr(linearExpression, GRB_LESS_EQUAL, valueLHS, name + "_a");
 
                 if(valueRHS > SHOT_DBL_MIN)
-                    gurobiModel->addConstr(linearExpression, GRB_GREATER_EQUAL, valueRHS, name + "_b");
+                {
+                    auto constraint
+                        = gurobiModel->addConstr(linearExpression, GRB_GREATER_EQUAL, valueRHS, name + "_b");
+
+                    if(valueLHS < SHOT_DBL_MAX)
+                        secondSideConstraints.push_back(constraint);
+                }
             }
         }
         else
@@ -1798,7 +1812,20 @@ VectorDouble MIPSolverGurobi::getConstraintDualSolution()
         int numberOfConstraints = gurobiModel->get(GRB_IntAttr_NumConstrs);
         std::unique_ptr<GRBConstr[]> constraints(gurobiModel->getConstrs());
         std::unique_ptr<double[]> values(gurobiModel->get(GRB_DoubleAttr_Pi, constraints.get(), numberOfConstraints));
-        duals.assign(values.get(), values.get() + numberOfConstraints);
+        std::set<int> secondSides;
+
+        for(auto& C : secondSideConstraints)
+            secondSides.insert(C.index());
+
+        // One value for each constraint given to the solver. At most one side of a constraint with two is active, and
+        // the dual value of the other one is zero.
+        for(int i = 0; i < numberOfConstraints; i++)
+        {
+            if(i > 0 && secondSides.count(i) > 0)
+                duals.back() += values[i];
+            else
+                duals.push_back(values[i]);
+        }
     }
     catch(GRBException& e)
     {
