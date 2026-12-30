@@ -577,7 +577,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A concave quadratic function in a maximized objective is now decomposed into
   squares in the same way as the corresponding convex function in a minimized
   one. The problem could otherwise get a weaker reformulation when it was
-  written as a maximization.
+  written as a maximization ([#533]).
 - Solutions of NLP problems are no longer rejected, or accepted with a slightly
   too good objective value, since Ipopt has relaxed the bounds of the fixed
   discrete variables. E.g., with `x <= 10000*b` and `b` fixed to zero, `x` could
@@ -1526,6 +1526,7 @@ Changes since SHOT 1.1.
 [#526]: https://github.com/coin-or/SHOT/pull/526
 [#528]: https://github.com/coin-or/SHOT/pull/528
 [#529]: https://github.com/coin-or/SHOT/pull/529
+[#533]: https://github.com/coin-or/SHOT/pull/533
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
