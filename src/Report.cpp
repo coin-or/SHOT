@@ -1600,6 +1600,15 @@ void Report::outputSolutionReport()
     {
         env->output->outputInfo(fmt::format(
             " Fixed primal NLP problems solved:               {}", env->solutionStatistics.numberOfProblemsFixedNLP));
+
+        for(auto& [source, statistics] : env->solutionStatistics.fixedNLPStatistics)
+        {
+            env->output->outputInfo(
+                fmt::format(" - {:<46}{} (new primal solutions: {}, improvements: {}, time: {:.2f} s)",
+                    Utilities::getProblemSourceDescription(source) + " problem:", statistics.numberOfProblems,
+                    statistics.numberOfPrimalSolutions, statistics.numberOfPrimalImprovements, statistics.time));
+        }
+
         env->output->outputInfo("");
     }
 

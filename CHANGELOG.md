@@ -443,6 +443,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   then have the reductions of presolve, but not the auxiliary variables of the
   reformulation. These NLP problems have the suffix `-P` in the iteration
   output ([#528]).
+- The solution report gives the number of fixed-integer NLP problems solved for
+  each problem they were created from, i.e., the original, reformulated or
+  presolved problem, with the new primal solutions, the improvements of the
+  primal bound and the time. `fixedNLPStatistics` of `SolutionStatistics`, in
+  C++ and SHOTpy, gives them, and they are in `summary.json` of the debug
+  directory.
 
 ### Changed
 

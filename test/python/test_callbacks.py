@@ -594,6 +594,49 @@ class TestDispatch:
                 assert d["primalBound"] == math.inf
                 assert d["relativeGap"] == math.inf
 
+    def test_fixed_nlp_statistics(self, solver, env):
+        """The fixed-integer NLP problems are counted for each source problem."""
+        import SHOTpy
+
+        S = SHOTpy.PrimalNLPProblemSource
+        received = []
+
+        def callback(ctx):
+            statistics = ctx.solutionStatistics
+            received.append(
+                (
+                    statistics.numberOfProblemsFixedNLP,
+                    {
+                        source: (
+                            counts.numberOfProblems,
+                            counts.numberOfProblemsWithSolution,
+                            counts.numberOfPrimalSolutions,
+                            counts.numberOfPrimalImprovements,
+                            counts.time,
+                        )
+                        for source, counts in statistics.fixedNLPStatistics.items()
+                    },
+                )
+            )
+
+        solver.updateSetting("Output.Console.LogLevel", 6)
+        solver.updateSetting("Primal.FixedInteger.SourceProblem", int(S.Both))
+        solver.updateSetting("Primal.FixedInteger.CallStrategy", 0)
+        solver.setProblem(build_ex1223b(env))
+        solver.registerCallback(SHOTpy.CallbackLocation.TerminationCheck, callback)
+        solver.solveProblem()
+
+        assert received
+        total, sources = received[-1]
+        if total == 0:
+            pytest.skip("No fixed-integer NLP problem was solved, e.g., without an NLP solver")
+
+        assert set(sources) <= {S.OriginalProblem, S.ReformulatedProblem}
+        assert sum(counts[0] for counts in sources.values()) == total
+        for problems, with_solution, solutions, improvements, time in sources.values():
+            assert problems >= with_solution >= solutions >= improvements >= 0
+            assert time > 0.0
+
 
 class TestContextLifetime:
     """A context kept after its callback has returned raises instead of reading freed memory."""

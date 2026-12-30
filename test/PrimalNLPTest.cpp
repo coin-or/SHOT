@@ -12,8 +12,10 @@
 #include "../src/DualSolver.h"
 #include "../src/Iteration.h"
 #include "../src/PrimalSolver.h"
+#include "../src/Report.h"
 #include "../src/Results.h"
 #include "../src/Timing.h"
+#include "../src/Utilities.h"
 #include "../src/Model/Problem.h"
 #include "../src/Primal/FeasibilityRestarts.h"
 #include "../src/Primal/RINSNeighborhood.h"
@@ -1201,7 +1203,54 @@ bool presolvedSourceTest()
             return (std::nullopt);
         }
 
+        env->report->outputSolutionReport();
         env->output->flush();
+
+        // The NLP problems are counted for the problems they are created from, and only for these
+        auto& statistics = env->solutionStatistics.fixedNLPStatistics;
+        std::vector<ES_PrimalNLPProblemSource> expectedSources { source };
+
+        if(source == ES_PrimalNLPProblemSource::Both)
+            expectedSources
+                = { ES_PrimalNLPProblemSource::OriginalProblem, ES_PrimalNLPProblemSource::ReformulatedProblem };
+
+        int numberOfProblems = 0;
+        int numberOfPrimalSolutions = 0;
+        int numberOfPrimalImprovements = 0;
+
+        for(auto& [countedSource, counts] : statistics)
+        {
+            std::cout << Utilities::getProblemSourceDescription(countedSource) << ": " << counts.numberOfProblems
+                      << " NLP problems, " << counts.numberOfProblemsWithSolution << " with a solution, "
+                      << counts.numberOfPrimalSolutions << " new primal solutions, "
+                      << counts.numberOfPrimalImprovements << " improvements\n";
+
+            if(!(expect(counts.numberOfProblems > 0 && counts.time > 0.0, "no NLP problems or time of a source")
+                   && expect(counts.numberOfProblemsWithSolution <= counts.numberOfProblems
+                           && counts.numberOfPrimalSolutions <= counts.numberOfProblemsWithSolution
+                           && counts.numberOfPrimalImprovements <= counts.numberOfPrimalSolutions,
+                       "inconsistent numbers of NLP problems and solutions")
+                   && expect(log.str().find(" - " + Utilities::getProblemSourceDescription(countedSource) + " problem:")
+                           != std::string::npos,
+                       "the source is not in the solution report")))
+                return (std::nullopt);
+
+            numberOfProblems += counts.numberOfProblems;
+            numberOfPrimalSolutions += counts.numberOfPrimalSolutions;
+            numberOfPrimalImprovements += counts.numberOfPrimalImprovements;
+        }
+
+        if(!(expect(statistics.size() == expectedSources.size()
+                     && std::all_of(expectedSources.begin(), expectedSources.end(),
+                         [&](auto expected) { return (statistics.count(expected) == 1); }),
+                 "wrong source problems in the statistics")
+               && expect(numberOfProblems == env->solutionStatistics.numberOfProblemsFixedNLP,
+                   "the numbers of NLP problems of the sources do not add up")
+               && expect(numberOfPrimalImprovements > 0, "no NLP problem improved the primal bound")
+               && expect(numberOfPrimalSolutions
+                       == env->results->primalSolutionSourceStatistics[E_PrimalSolutionSource::NLPFixedIntegers],
+                   "the numbers of primal solutions of the sources do not add up")))
+            return (std::nullopt);
 
         bool isVariableEliminated
             = env->presolvedProblem->isEliminated(w->getIndex()) || env->presolvedProblem->isEliminated(y->getIndex());
@@ -1226,6 +1275,11 @@ bool presolvedSourceTest()
     auto reference = solve(ES_PrimalNLPProblemSource::OriginalProblem, ES_TreeStrategy::MultiTree, true, "O");
 
     if(!reference)
+        return (false);
+
+    auto both = solve(ES_PrimalNLPProblemSource::Both, ES_TreeStrategy::MultiTree, true, "R");
+
+    if(!both || !expect(std::abs(*both - *reference) < 1e-3, "wrong optimal value with two source problems"))
         return (false);
 
     for(auto treeStrategy : { ES_TreeStrategy::MultiTree, ES_TreeStrategy::SingleTree })

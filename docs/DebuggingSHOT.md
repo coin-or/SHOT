@@ -301,7 +301,10 @@ and `debug` are then `null`.
     constraint error of the incumbent with `Termination.ConstraintTolerance`,
     the time and iteration limits, and the counts of the solution process: the
     iterations, the primal solutions found and in the pool, the dual problems
-    of each type, the fixed-integer NLP problems, the explored and open nodes,
+    of each type, the fixed-integer NLP problems, in total and for each
+    problem they were created from (`fixed_nlp_sources`, with the numbers of
+    NLP problems, those with a solution, new primal solutions and improvements of
+    the primal bound, and the time in the NLP solver), the explored and open nodes,
     the hyperplanes from convex and nonconvex constraints and the integer cuts,
     the repairs, cut resets and reduction cuts, the iterations and time of the
     last bound updates and the stagnation counters, and the exhaustive search of
