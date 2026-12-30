@@ -2155,7 +2155,8 @@ bool presolveProportionalVariablesTest()
 
     // Each run can end with a primal solution that is worse than the optimal one by the relative gap tolerance
     double difference = std::abs(objectiveValues[0] - objectiveValues[1]);
-    std::cout << "  Difference between the objective values with and without the substitutions: " << difference << ".\n";
+    std::cout << "  Difference between the objective values with and without the substitutions: " << difference
+              << ".\n";
 
     if(difference > 1e-6 * std::max(1.0, std::abs(objectiveValues[1])))
     {
