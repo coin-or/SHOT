@@ -47,7 +47,9 @@
 #include <random>
 #include <set>
 #include <sstream>
+#include <string>
 #include <thread>
+#include <tuple>
 
 #ifdef HAS_STD_FILESYSTEM
 #include <filesystem>
@@ -111,6 +113,7 @@ bool ModelTestInverseOfUnboundedDenominator();
 bool ModelTestUndefinedConstraintValue();
 bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
+bool ModelTestQuadraticDecompositionOfMaximizedObjective();
 bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
@@ -586,6 +589,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 99:
         passed = ModelTestReadMalformedOSiL();
+        break;
+    case 100:
+        passed = ModelTestQuadraticDecompositionOfMaximizedObjective();
         break;
     default:
         passed = false;
@@ -15474,15 +15480,17 @@ bool ModelTestIntervalProductWithInfiniteBounds()
 // the MIP solver is given a weighted sum of squares of auxiliary variables; without it, the expanded terms. The
 // optimum is 3, e.g., at (-1/3, 1/3, 2/3). Adding x^2 + y^2 + z^2 makes the matrix well-conditioned with eigenvalues
 // 2, 8 and 8, so that the expanded terms are kept also with the decomposition; the optimum is then 3.5 at
-// (-1/4, 1/4, 1/2).
+// (-1/4, 1/4, 1/2). The same functions with all signs reversed are also maximized.
 bool ModelTestQuadraticObjectiveDecomposition()
 {
     bool passed = true;
 
-    for(auto [decompose, wellConditioned] : { std::pair { true, false }, { false, false }, { true, true } })
+    for(auto [decompose, wellConditioned, isMaximize] : { std::tuple { true, false, false }, { false, false, false },
+            { true, true, false }, { true, false, true }, { false, false, true }, { true, true, true } })
     {
-        double squareCoefficient = wellConditioned ? 3.0 : 2.0;
-        double optimum = wellConditioned ? 3.5 : 3.0;
+        double sign = isMaximize ? -1.0 : 1.0;
+        double squareCoefficient = sign * (wellConditioned ? 3.0 : 2.0);
+        double optimum = sign * (wellConditioned ? 3.5 : 3.0);
 
         auto solver = createTestSolver();
         auto env = solver->getEnvironment();
@@ -15499,14 +15507,15 @@ bool ModelTestQuadraticObjectiveDecomposition()
         auto z = std::make_shared<Variable>("z", E_VariableType::Real, -10.0, 10.0);
         problem->add(Variables { x, y, z });
 
-        auto objective = std::make_shared<QuadraticObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
-        objective->add(LinearTerms({ std::make_shared<LinearTerm>(2.0, x), std::make_shared<LinearTerm>(-2.0, y),
-            std::make_shared<LinearTerm>(-4.0, z) }));
+        auto objective = std::make_shared<QuadraticObjectiveFunction>(
+            isMaximize ? E_ObjectiveFunctionDirection::Maximize : E_ObjectiveFunctionDirection::Minimize);
+        objective->add(LinearTerms({ std::make_shared<LinearTerm>(sign * 2.0, x),
+            std::make_shared<LinearTerm>(sign * -2.0, y), std::make_shared<LinearTerm>(sign * -4.0, z) }));
         objective->add(QuadraticTerms({ std::make_shared<QuadraticTerm>(squareCoefficient, x, x),
             std::make_shared<QuadraticTerm>(squareCoefficient, y, y),
-            std::make_shared<QuadraticTerm>(squareCoefficient, z, z), std::make_shared<QuadraticTerm>(2.0, x, y),
-            std::make_shared<QuadraticTerm>(-2.0, x, z), std::make_shared<QuadraticTerm>(2.0, y, z) }));
-        objective->constant = 5.0;
+            std::make_shared<QuadraticTerm>(squareCoefficient, z, z), std::make_shared<QuadraticTerm>(sign * 2.0, x, y),
+            std::make_shared<QuadraticTerm>(sign * -2.0, x, z), std::make_shared<QuadraticTerm>(sign * 2.0, y, z) }));
+        objective->constant = sign * 5.0;
         problem->add(objective);
 
         auto constraint = std::make_shared<LinearConstraint>("sum", SHOT_DBL_MIN, 5.0);
@@ -15530,11 +15539,20 @@ bool ModelTestQuadraticObjectiveDecomposition()
             size_t bilinear = 0;
 
             for(auto& T : reformulatedObjective->quadraticTerms)
+            {
                 (T->firstVariable == T->secondVariable ? squares : bilinear)++;
 
+                if(T->firstVariable == T->secondVariable && sign * T->coefficient < 0.0)
+                {
+                    std::cout << "  FAILED: a square in the objective function has the wrong sign.\n";
+                    passed = false;
+                }
+            }
+
             std::cout << "  Decomposition " << (decompose ? "on" : "off")
-                      << (wellConditioned ? ", well-conditioned" : ", singular") << ": " << squares << " squares and "
-                      << bilinear << " bilinear terms in the objective function\n";
+                      << (wellConditioned ? ", well-conditioned" : ", singular")
+                      << (isMaximize ? ", maximized" : ", minimized") << ": " << squares << " squares and " << bilinear
+                      << " bilinear terms in the objective function\n";
 
             if(decompose && !wellConditioned && (bilinear > 0 || squares == 0))
             {
@@ -15560,6 +15578,99 @@ bool ModelTestQuadraticObjectiveDecomposition()
         if(std::abs(solver->getPrimalBound() - optimum) > 1e-4 || std::abs(dualBound - optimum) > 1e-4)
         {
             std::cout << "  FAILED: the problem is not solved to the optimum " << optimum << ".\n";
+            passed = false;
+        }
+    }
+
+    return passed;
+}
+
+// The convex quadratic part of a nonconvex objective function is decomposed into squares in the same way when the
+// function is minimized and when its negation is maximized. The quadratic terms of
+// x^6 - 3x^4 + y^6 - 3y^4 + 2z^2 + xz + yz + 0.5x^2 + 0.5y^2 share the variable z, and their matrix is positive
+// definite, so that the LDL factorization does not fail.
+bool ModelTestQuadraticDecompositionOfMaximizedObjective()
+{
+    bool passed = true;
+
+    for(auto method :
+        { ES_QuadraticDecomposition::EigenValueDecomposition, ES_QuadraticDecomposition::LDLDecomposition })
+    {
+        std::vector<std::string> reformulations;
+
+        for(bool isMaximize : { false, true })
+        {
+            double sign = isMaximize ? -1.0 : 1.0;
+
+            auto solver = createTestSolver();
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Error));
+            solver->updateSetting(
+                "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+            solver->updateSetting("Model.Reformulation.Quadratics.Decomposition.Method", static_cast<int>(method));
+
+            auto problem = std::make_shared<Problem>(env);
+            auto x = std::make_shared<Variable>("x", E_VariableType::Real, -5.0, 5.0);
+            auto y = std::make_shared<Variable>("y", E_VariableType::Real, -5.0, 5.0);
+            auto z = std::make_shared<Variable>("z", E_VariableType::Real, -5.0, 5.0);
+            problem->add(Variables { x, y, z });
+
+            auto objective = std::make_shared<NonlinearObjectiveFunction>(
+                isMaximize ? E_ObjectiveFunctionDirection::Maximize : E_ObjectiveFunctionDirection::Minimize);
+            objective->add(QuadraticTerms({ std::make_shared<QuadraticTerm>(sign * 2.0, z, z),
+                std::make_shared<QuadraticTerm>(sign * 1.0, x, z), std::make_shared<QuadraticTerm>(sign * 1.0, y, z),
+                std::make_shared<QuadraticTerm>(sign * 0.5, x, x),
+                std::make_shared<QuadraticTerm>(sign * 0.5, y, y) }));
+
+            for(auto& V : { x, y })
+            {
+                objective->add(std::make_shared<SignomialTerm>(
+                    sign * 1.0, SignomialElements { std::make_shared<SignomialElement>(V, 6.0) }));
+                objective->add(std::make_shared<SignomialTerm>(
+                    sign * -3.0, SignomialElements { std::make_shared<SignomialElement>(V, 4.0) }));
+            }
+
+            problem->add(objective);
+            problem->finalize();
+
+            if(!solver->setProblem(problem))
+            {
+                std::cout << "  FAILED: the problem could not be set.\n";
+                return (false);
+            }
+
+            int numberOfComponents = 0;
+            std::stringstream reformulation;
+
+            for(auto& V : env->reformulatedProblem->allVariables)
+            {
+                reformulation << V << '\n';
+
+                if(V->name.rfind("q_evd_", 0) == 0 || V->name.rfind("q_ldl_", 0) == 0)
+                    numberOfComponents++;
+            }
+
+            for(auto& C : env->reformulatedProblem->numericConstraints)
+                reformulation << C << '\n';
+
+            std::cout << "  Decomposition " << static_cast<int>(method)
+                      << (isMaximize ? ", maximized: " : ", minimized: ") << numberOfComponents << " components\n";
+
+            // A component with only one variable does not get a variable of its own
+            if(numberOfComponents < 2)
+            {
+                std::cout << "  FAILED: the quadratic terms are not decomposed.\n";
+                passed = false;
+            }
+
+            reformulations.push_back(reformulation.str());
+        }
+
+        if(reformulations[0] != reformulations[1])
+        {
+            std::cout << "  FAILED: the reformulated problems differ.\nMinimized:\n"
+                      << reformulations[0] << "\nMaximized:\n"
+                      << reformulations[1] << '\n';
             passed = false;
         }
     }
