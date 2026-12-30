@@ -788,10 +788,12 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
     }
 
     // The MILP presolver of SCIP 10.1 can end with a solution that is not optimal when the problem is unbounded, and
-    // SCIP then reports it as optimal, which would give an invalid dual bound
-    if(env->dualSolver->hasRemovedArtificialBounds
-        || (hasDualAuxiliaryObjectiveVariable()
-            && isVariableUnboundedInSolver(getDualAuxiliaryObjectiveVariableIndex())))
+    // SCIP then reports it as optimal, which would give an invalid dual bound. SCIP only has this presolver, and its
+    // parameters, if it has been built with PaPILO.
+    if(SCIPgetParam(scip, "presolving/milp/maxrounds") != nullptr
+        && (env->dualSolver->hasRemovedArtificialBounds
+            || (hasDualAuxiliaryObjectiveVariable()
+                && isVariableUnboundedInSolver(getDualAuxiliaryObjectiveVariableIndex()))))
         SCIP_CHECK(SCIPsetIntParam(scip, "presolving/milp/maxrounds", 0));
 
     switch(env->settings->getSetting<int>("Subsolver.SCIP.Heuristics"))
