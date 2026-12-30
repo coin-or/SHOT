@@ -64,6 +64,9 @@ bool TaskCreateMIPProblem::createProblem(MIPSolverPtr destination, ProblemPtr so
             bounds = MIPSolverBase::getAuxiliaryVariableBoundsForSolver(
                 bounds.first, bounds.second, destination->getUnboundedVariableBoundValue());
 
+        if(V->properties.type == E_VariableType::Real)
+            bounds = MIPSolverBase::widenNarrowInterval(bounds);
+
         variablesInitialized = variablesInitialized
             && destination->addVariable(V->name.c_str(), V->properties.type, bounds.first, bounds.second, V->semiBound);
     }

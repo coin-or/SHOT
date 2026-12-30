@@ -577,6 +577,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- HiGHS no longer reports some feasible dual problems as infeasible because bound
+  tightening has given a continuous variable a very narrow interval, e.g.,
+  `[0, 4e-11]`. This could keep SHOT from finding better solutions. Such
+  intervals are now slightly wider in the MIP solver.
 - With SCIP, problems with a nonlinear objective function whose dual problem is
   unbounded, e.g., convex problems with integer variables without bounds, no
   longer stop with an LP error and without a dual bound ([#537]).

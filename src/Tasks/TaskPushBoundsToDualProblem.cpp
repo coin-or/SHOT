@@ -106,8 +106,13 @@ void TaskPushBoundsToDualProblem::run()
         if(!isLowerTightened && !isUpperTightened)
             continue;
 
-        MIPSolver->updateVariableBound(V->getIndex(), isLowerTightened ? V->lowerBound : current.first,
-            isUpperTightened ? V->upperBound : current.second);
+        PairDouble bounds { isLowerTightened ? V->lowerBound : current.first,
+            isUpperTightened ? V->upperBound : current.second };
+
+        if(V->properties.type == E_VariableType::Real)
+            bounds = MIPSolverBase::widenNarrowInterval(bounds, current);
+
+        MIPSolver->updateVariableBound(V->getIndex(), bounds.first, bounds.second);
         numberOfUpdatedVariables++;
     }
 
