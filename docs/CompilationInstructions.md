@@ -142,7 +142,8 @@ then point CMake at them with `-DCBC_DIR=<SHOT>/ThirdParty/Cbc
 
 [Uno](https://github.com/cvanaret/Uno) is an alternative NLP solver for the
 fixed-integer primal heuristic. It is off by default and has to be built from
-source; there is no distribution package.
+source; there is no distribution package. SHOT requires Uno 3.0 or newer, whose
+C API differs from that of earlier versions.
 
 Building Uno requires a **Fortran compiler** and BLAS/LAPACK. Beyond that, Uno
 needs at least one subproblem solver to be compiled into it, or it cannot solve
@@ -165,7 +166,7 @@ A shared build is easiest, since a static `libuno.a` has to be linked together
 with BLAS/LAPACK and the Fortran runtime.
 
 ```bash
-git clone --branch v2.9.3 --depth 1 https://github.com/cvanaret/Uno
+git clone --branch v3.0.0 --depth 1 https://github.com/cvanaret/Uno
 cmake -S Uno -B Uno/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
     -DBUILD_STATIC_LIBS=OFF -DCMAKE_INSTALL_PREFIX=<SHOT>/ThirdParty/Uno
 cmake --build Uno/build -j && cmake --install Uno/build
@@ -205,7 +206,11 @@ such as the `-L` for `libgfortran` above. Uno's own symbols, including its
 `uno::MUMPSSolver`, stay exported, and `nm -gUj libuno.dylib | grep -c dmumps`
 should then print 0. On macOS, SHOT also links Ipopt's MUMPS libraries before
 `libuno` when it finds them next to Ipopt, which avoids the crash with a `libuno`
-built without these flags.
+built without these flags. On Linux, Uno can instead use the MUMPS of Ipopt, so
+that only one is loaded: when Ipopt was built with ThirdParty-Mumps, set
+`MUMPS_INCLUDE_DIR` to `<Ipopt>/include/coin-or/mumps`, and `MUMPS_LIBRARY`,
+`MUMPS_COMMON_LIBRARY`, `MUMPS_PORD_LIBRARY` and `MUMPS_MPISEQ_LIBRARY` all to
+`<Ipopt>/lib/libcoinmumps.so`.
 
 ### Windows (MSVC)
 
@@ -356,8 +361,8 @@ GAMS, CPLEX, Gurobi, CONOPT, and Uno are excluded from these wheels.
 
 #### Adding Uno
 
-Download the Windows x64 bundle from [Uno 2.9.3](https://github.com/cvanaret/Uno/releases/tag/v2.9.3):
-`Uno_binaries.v2.9.3.x86_64-w64-mingw32-cxx11.zip`. Extract it to, for example,
+Download the Windows x64 bundle from [Uno 3.0.0](https://github.com/cvanaret/Uno/releases/tag/v3.0.0):
+`Uno_binaries.v3.0.0.x86_64-w64-mingw32-cxx11.zip`. Extract it to, for example,
 `C:/solvers/uno`, preserving its `bin`, `deps`, `include`, and `lib` directories.
 Enable Uno in an existing MSVC build:
 

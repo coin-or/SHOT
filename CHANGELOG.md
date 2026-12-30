@@ -28,6 +28,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
   now `PresolvedProblem`. An options file or code that sets
   `Primal.FixedInteger.SourceProblem` to 2 for both problems uses 3 instead
   ([#528]).
+- SHOT built with Uno requires Uno 3.0 or newer instead of 2.9.3, since the C
+  API of Uno has changed. A feasible point is now also used when Uno stops
+  since it cannot make further progress.
 
 ### Added
 

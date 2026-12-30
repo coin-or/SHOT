@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+// The opaque handles of Uno's C API
+struct uno_model;
+struct uno_solver;
+
 namespace SHOT
 {
 
@@ -27,7 +31,7 @@ namespace SHOT
    Uno bundles several NLP algorithms (interior point and SQP) behind a common option set, so which method is
    actually run is decided by the Subsolver.Uno.Preset setting rather than by the class.
 
-   No Uno header is included here on purpose: the two handles below are kept opaque so that every Uno call stays
+   No Uno header is included here on purpose: the two handles below are only declared, so that every Uno call stays
    inside NLPSolverUno.cpp. Should Uno gain a supported C++ interface later, only that file needs to change.
 */
 class NLPSolverUno : public NLPSolverBase
@@ -35,8 +39,8 @@ class NLPSolverUno : public NLPSolverBase
 private:
     ProblemPtr sourceProblem;
 
-    void* unoModel = nullptr;
-    void* unoSolver = nullptr;
+    uno_model* unoModel = nullptr;
+    uno_solver* unoSolver = nullptr;
 
     VectorDouble lowerBounds;
     VectorDouble upperBounds;
@@ -83,6 +87,7 @@ private:
 
     double divergingIterativesTolerance = 1e20;
 
+    void releaseHandles();
     void createModel();
     void setInitialSettings();
     void pushBoundsToModel();
@@ -129,6 +134,7 @@ public:
         const double* x, double objectiveMultiplier, const double* multipliers, double* values);
     void writeLoggerOutput(const char* buffer, int length);
     void flushLoggerOutput();
+    void reportEvaluationError(const std::string& message);
 
 protected:
     E_NLPSolutionStatus solveProblemInstance() override;
