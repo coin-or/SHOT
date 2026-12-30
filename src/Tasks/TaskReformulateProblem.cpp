@@ -767,10 +767,11 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
 
         copyLinearTermsToObjectiveFunction(sourceObjective->linearTerms, destinationObjective);
 
-        // A convex quadratic objective function is given to the MIP solver as a weighted sum of squares of linear
-        // functions from its decomposition. Its matrix may otherwise be rank-deficient with a wide range of
-        // coefficients, e.g., for a sum of squares of linear functions that a modeling system has expanded, and
-        // round-off then makes it slightly indefinite, so that the MIP solver fails with numerical issues.
+        // A convex quadratic objective function, or a concave one that is maximized, is given to the MIP solver as a
+        // weighted sum of squares of linear functions from its decomposition. Its matrix may otherwise be
+        // rank-deficient with a wide range of coefficients, e.g., for a sum of squares of linear functions that a
+        // modeling system has expanded, and round-off then makes it slightly indefinite, so that the MIP solver fails
+        // with numerical issues.
         auto quadraticDecompositionMethod = static_cast<ES_QuadraticDecomposition>(
             env->settings->getSetting<int>("Model.Reformulation.Quadratics.Decomposition.Method"));
 
@@ -778,15 +779,20 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
         auto squareTerms = std::make_shared<QuadraticTerms>();
 
         if(env->settings->getSetting<bool>("Model.Reformulation.Quadratics.Decomposition.Objective")
-            && quadraticDecompositionMethod != ES_QuadraticDecomposition::None && objectiveProperties.isMinimize
-            && objectiveProperties.convexity == E_Convexity::Convex && !isFunctionConvexityUserSpecified
-            && !sourceObjective->quadraticTerms.allSquares)
+            && quadraticDecompositionMethod != ES_QuadraticDecomposition::None
+            && objectiveProperties.convexity != E_Convexity::Linear && isObjectiveConvex
+            && !isFunctionConvexityUserSpecified && !sourceObjective->quadraticTerms.allSquares)
         {
             // A well-conditioned matrix gives the MIP solver no numerical issues, and its decomposition has as many
             // components as variables, often with dense linear functions, which makes the MIP problem larger and
             // slower to solve. The condition is estimated by the ratio of the smallest and the largest pivot of the
             // LDL factorization, which fails for many singular matrices.
-            auto& quadraticTerms = sourceObjective->quadraticTerms;
+            QuadraticTerms negatedTerms;
+
+            if(objectiveProperties.isMaximize)
+                negatedTerms = createNegatedQuadraticTerms(sourceObjective->quadraticTerms);
+
+            auto& quadraticTerms = objectiveProperties.isMaximize ? negatedTerms : sourceObjective->quadraticTerms;
 
             quadraticTerms.performLDLFactorization(
                 env->settings->getSetting<double>("Model.Reformulation.Quadratics.Decomposition.LDLMaximumFill"));
@@ -815,6 +821,16 @@ void TaskReformulateProblem::reformulateObjectiveFunction()
                     decomposedTerms = doEigenvalueDecomposition(quadraticTerms, squareTerms);
                 else
                     decomposedTerms = doLDLDecomposition(quadraticTerms, squareTerms);
+            }
+
+            // The function that was decomposed had its signs reversed
+            if(decomposedTerms && objectiveProperties.isMaximize)
+            {
+                for(auto& T : *decomposedTerms)
+                    T->coefficient *= -1.0;
+
+                for(auto& T : *squareTerms)
+                    T->coefficient *= -1.0;
             }
         }
 
@@ -2875,18 +2891,26 @@ std::tuple<LinearTerms, QuadraticTerms, double> TaskReformulateProblem::reformul
     auto quadraticDecompositionMethod = (ES_QuadraticDecomposition)env->settings->getSetting<int>(
         "Model.Reformulation.Quadratics.Decomposition.Method");
 
-    // The decompositions do not reverse the signs of the terms, so they are only used when the signs are kept. If the
-    // decomposition cannot be calculated, the terms are treated as without a decomposition.
+    // If the decomposition cannot be calculated, the terms are treated as without a decomposition.
     std::optional<LinearTerms> decomposedTerms;
 
     if(quadraticDecompositionMethod != ES_QuadraticDecomposition::None
-        && partitionStrategy <= ES_PartitionNonlinearSums::IfConvex && quadraticSumConvex && !reversedSigns
+        && partitionStrategy <= ES_PartitionNonlinearSums::IfConvex
+        && (reversedSigns ? quadraticSumConcave : quadraticSumConvex)
         && !quadraticTerms.allSquares) // Use one of the quadratic decompositions
     {
+        // The decompositions do not reverse the signs of the terms, so they are given terms with reversed signs
+        QuadraticTerms negatedTerms;
+
+        if(reversedSigns)
+            negatedTerms = createNegatedQuadraticTerms(quadraticTerms);
+
+        auto& termsToDecompose = reversedSigns ? negatedTerms : quadraticTerms;
+
         if(quadraticDecompositionMethod == ES_QuadraticDecomposition::EigenValueDecomposition)
-            decomposedTerms = doEigenvalueDecomposition(quadraticTerms);
+            decomposedTerms = doEigenvalueDecomposition(termsToDecompose);
         else
-            decomposedTerms = doLDLDecomposition(quadraticTerms);
+            decomposedTerms = doLDLDecomposition(termsToDecompose);
     }
 
     if(decomposedTerms)
@@ -3935,6 +3959,24 @@ void TaskReformulateProblem::addDecompositionComponent(const LinearTerms& compon
 
     auxConstraint->add(std::make_shared<LinearTerm>(-1.0, auxQuadVariable));
     reformulatedProblem->add(std::move(auxConstraint));
+}
+
+QuadraticTerms TaskReformulateProblem::createNegatedQuadraticTerms(const QuadraticTerms& quadraticTerms)
+{
+    QuadraticTerms negatedTerms;
+    negatedTerms.reserve(quadraticTerms.size());
+
+    for(auto& T : quadraticTerms)
+        negatedTerms.push_back(std::make_shared<QuadraticTerm>(-T->coefficient, T->firstVariable, T->secondVariable));
+
+    // The variables can belong to either the original or the reformulated problem, as those of the source terms
+    if(negatedTerms.size() > 0)
+        negatedTerms.takeOwnership(negatedTerms[0]->firstVariable->ownerProblem.lock());
+
+    // Calculates the matrix that is decomposed
+    negatedTerms.getConvexity();
+
+    return (negatedTerms);
 }
 
 std::optional<LinearTerms> TaskReformulateProblem::doEigenvalueDecomposition(
