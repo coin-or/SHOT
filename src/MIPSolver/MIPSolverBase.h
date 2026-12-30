@@ -33,9 +33,6 @@ class MIPSolutionCheck;
 class MIPSolverBase
 {
 private:
-    VectorInteger fixedVariableIndexes;
-    std::vector<PairDouble> fixedVariableOriginalBounds;
-
     bool dualAuxiliaryObjectiveVariableDefined = false;
     int dualAuxiliaryObjectiveVariableIndex = -1;
     int constraintCounter = 0;
@@ -73,6 +70,10 @@ protected:
     bool isMinimizationProblem;
     bool isProblemDiscrete = false;
     std::vector<E_VariableType> variableTypes;
+
+    VectorInteger fixedVariableIndexes;
+    std::vector<PairDouble> fixedVariableOriginalBounds;
+
     VectorDouble variableLowerBounds;
     VectorDouble variableUpperBounds;
     VectorString variableNames;

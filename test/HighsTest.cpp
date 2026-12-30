@@ -165,6 +165,127 @@ bool HighsSmallCoefficientsTest()
     return (true);
 }
 
+// A small coefficient that HiGHS would remove is replaced so that the feasible points of the row are kept, also when
+// its variable is unbounded and the row is a cut in either direction or a constraint of the problem
+bool HighsReplacedSmallCoefficientsTest()
+{
+    // The rows are 2*x <= 1 + 8e-11*(u + v), with the signs changed for the greater-than rows. With u and v fixed to
+    // these values, x can be at most 0.9, but only 0.5 without the small terms.
+    const double valueOfUnbounded = 5.0e9;
+    const double feasibleValue = 0.9;
+
+    for(bool isCut : { false, true })
+    {
+        for(bool isGreaterThan : { false, true })
+        {
+            for(bool isUnboundedAbove : { false, true })
+            {
+                Solver solver;
+                applyTestMIPSolver(solver);
+                auto env = solver.getEnvironment();
+                env->reformulatedProblem = std::make_shared<Problem>(env);
+                env->results->createIteration();
+
+                // The variables u and v are at least 1e6, or at most -1e6 with the opposite signs in the rows
+                double sign = isUnboundedAbove ? 1.0 : -1.0;
+                double lower = isUnboundedAbove ? 1.0e6 : -1.0e20;
+                double upper = isUnboundedAbove ? 1.0e20 : -1.0e6;
+                double rowSign = isGreaterThan ? -1.0 : 1.0;
+
+                MIPSolverHighs mip(env);
+                mip.initializeProblem();
+                mip.addVariable("x", E_VariableType::Real, 0.0, 10.0, 0.0);
+                mip.addVariable("u", E_VariableType::Real, lower, upper, 0.0);
+                mip.addVariable("v", E_VariableType::Real, lower, upper, 0.0);
+                mip.addVariable("y", E_VariableType::Real, -100.0, 50.0, 0.0);
+                mip.addVariable("b", E_VariableType::Binary, 0.0, 1.0, 0.0);
+                mip.initializeObjective();
+                mip.addLinearTermToObjective(1.0, 0);
+                mip.addLinearTermToObjective(-1.0, 4);
+                mip.finalizeObjective(true);
+
+                std::map<int, double> terms
+                    = { { 0, rowSign * 2.0 }, { 1, -rowSign * sign * 8.0e-11 }, { 2, -rowSign * sign * 8.0e-11 } };
+
+                if(!isCut)
+                {
+                    mip.initializeConstraint();
+
+                    for(auto& [variableIndex, coefficient] : terms)
+                        mip.addLinearTermToConstraint(coefficient, variableIndex);
+
+                    mip.finalizeConstraint(
+                        "row", isGreaterThan ? -1.0 : SHOT_DBL_MIN, isGreaterThan ? SHOT_DBL_MAX : 1.0, 0.0);
+                }
+
+                mip.finalizeProblem();
+                mip.initializeSolverSettings();
+                mip.setSolutionLimit(2100000000);
+                mip.setTimeLimit(10.0);
+                mip.activateDiscreteVariables(true);
+
+                if(isCut)
+                    mip.addLinearConstraint(terms, -rowSign, "row", isGreaterThan, true);
+
+                // The coefficients of the unbounded variables are changed around their finite bound of 1e6
+                if(!isGreaterThan
+                    && std::abs(mip.getConstraintUpperBound(0) - (1.0 - 2.0e6 * (4.0e-9 - 8.0e-11))) > 1e-12)
+                {
+                    std::cout << "The small coefficients of the unbounded variables were not replaced.\n";
+                    return (false);
+                }
+
+                // The term of the bounded variable is removed, and the side is relaxed with its smallest value
+                int boundedRow = mip.addLinearConstraint({ { 0, 1.0 }, { 3, 1.0e-10 } }, -10.0, "bounded", false, true);
+
+                if(std::abs(mip.getConstraintUpperBound(boundedRow) - (10.0 + 1.0e-8)) > 1e-12)
+                {
+                    std::cout << "The side of the row with a bounded variable was not relaxed.\n";
+                    return (false);
+                }
+
+                // The term of the unbounded variable is removed, since it only makes the row harder to fulfill
+                int unboundedRow = mip.addLinearConstraint(
+                    { { 0, 1.0 }, { 1, sign * 1.0e-10 }, { 2, sign * 1.0e-10 } }, -10.0, "unbounded", false, true);
+
+                if(std::abs(mip.getConstraintUpperBound(unboundedRow) - (10.0 - 2.0e-4)) > 1e-12)
+                {
+                    std::cout << "The terms of the unbounded variables were not removed.\n";
+                    return (false);
+                }
+
+                mip.updateVariableBound(0, feasibleValue - 1e-3, 10.0);
+                mip.updateVariableBound(1, sign * valueOfUnbounded, sign * valueOfUnbounded);
+                mip.updateVariableBound(2, sign * valueOfUnbounded, sign * valueOfUnbounded);
+
+                auto status = mip.solveProblem();
+
+                if(status != E_ProblemSolutionStatus::Optimal
+                    || std::abs(mip.getObjectiveValue() - (feasibleValue - 1e-3 - 1.0)) > 1e-5)
+                {
+                    std::cout << "A feasible point was cut off (cut: " << isCut << ", greater than: " << isGreaterThan
+                              << ", unbounded above: " << isUnboundedAbove << ").\n";
+                    return (false);
+                }
+
+                // The row must still be of use for moderate values of the unbounded variables
+                mip.updateVariableBound(1, sign * 1.0e6, sign * 1.0e6);
+                mip.updateVariableBound(2, sign * 1.0e6, sign * 1.0e6);
+
+                if(mip.solveProblem() != E_ProblemSolutionStatus::Infeasible)
+                {
+                    std::cout << "An infeasible point was not cut off (cut: " << isCut
+                              << ", greater than: " << isGreaterThan << ", unbounded above: " << isUnboundedAbove
+                              << ").\n";
+                    return (false);
+                }
+            }
+        }
+    }
+
+    return (true);
+}
+
 // The infeasibility repair must work for maximization problems, and when the objective is unbounded with the
 // repairable cuts relaxed, with and without presolve
 bool HighsRepairInfeasibilityTest()
@@ -480,6 +601,10 @@ int HighsTest(int argc, char* argv[])
     case 18:
         std::cout << "Testing that HiGHS keeps small coefficients of variables with large bounds." << std::endl;
         passed = HighsSmallCoefficientsTest();
+        break;
+    case 19:
+        std::cout << "Testing that small coefficients are replaced without cutting off feasible points." << std::endl;
+        passed = HighsReplacedSmallCoefficientsTest();
         break;
     default:
         passed = false;
