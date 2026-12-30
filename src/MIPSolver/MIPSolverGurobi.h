@@ -214,6 +214,9 @@ public:
     // The variables of the linear terms of the constraint being created, reused between constraints
     std::vector<GRBVar> constraintTermVariables;
 
+    // The second constraints of the linear constraints with two finite sides, which are added as two in Gurobi
+    std::vector<GRBConstr> secondSideConstraints;
+
     // Gurobi can only tell whether a problem is infeasible or unbounded if dual reductions are not used in presolve,
     // so such a problem is solved again without them. An unbounded ray without a solution does not prove that the
     // problem is feasible, so such a problem is solved again without objective.
