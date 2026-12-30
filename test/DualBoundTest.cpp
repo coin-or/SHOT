@@ -2328,6 +2328,105 @@ bool testOptimumBeyondArtificialBounds(ES_MIPSolver mipSolver)
     return passed;
 }
 
+// The dual problem is unbounded when the artificial bounds of two integer variables that share a constraint have been
+// removed, and the problems solved to find a point for cuts must neither fail nor give an invalid dual bound
+bool testUnboundedDualProblemWithNonlinearObjective(ES_MIPSolver mipSolver)
+{
+    bool passed = true;
+
+    // The strategy is only used by the solvers that support both
+    for(auto strategy : { ES_TreeStrategy::SingleTree, ES_TreeStrategy::MultiTree })
+    {
+        for(double sign : { 1.0, -1.0 })
+        {
+            auto solver = std::shared_ptr<Solver>(createTestSolver());
+            auto env = solver->getEnvironment();
+            solver->updateSetting("Dual.MIP.Solver", static_cast<int>(mipSolver));
+            solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+            solver->updateSetting("Dual.TreeStrategy", static_cast<int>(strategy));
+            solver->updateSetting("Model.Reformulation.ObjectiveFunction.PartitionNonlinearTerms",
+                static_cast<int>(ES_PartitionNonlinearSums::Never));
+            solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
+            solver->updateSetting("Termination.TimeLimit", 5.0);
+
+            auto problem = std::make_shared<Problem>(env);
+            auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -1000.0, 1000.0);
+            auto z = std::make_shared<Variable>("z", E_VariableType::Integer, -1000.0, 1000.0);
+            auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
+
+            for(auto& V : { x, z })
+            {
+                V->properties.hasArtificialLowerBound = true;
+                V->properties.hasArtificialUpperBound = true;
+            }
+
+            problem->add({ x, z, w });
+
+            auto constraint = std::make_shared<LinearConstraint>("sum", -6000.0, SHOT_DBL_MAX);
+            constraint->add(std::make_shared<LinearTerm>(1.0, x));
+            constraint->add(std::make_shared<LinearTerm>(1.0, z));
+            constraint->add(std::make_shared<LinearTerm>(1.0, w));
+            problem->add(constraint);
+
+            // Minimize exp(-0.001x - 3) + 0.001x + exp(0.0005z) + exp(-0.001z - 3) + 0.001z + w, or maximize the
+            // negative of it
+            auto createExponential
+                = [&](const VariablePtr& variable, double coefficient, double constant) -> NonlinearExpressionPtr
+            {
+                return (std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(sign),
+                    std::make_shared<ExpressionExp>(std::make_shared<ExpressionSum>(
+                        std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(coefficient),
+                            std::make_shared<ExpressionVariable>(variable)),
+                        std::make_shared<ExpressionConstant>(constant)))));
+            };
+
+            auto objective = std::make_shared<NonlinearObjectiveFunction>(
+                sign > 0.0 ? E_ObjectiveFunctionDirection::Minimize : E_ObjectiveFunctionDirection::Maximize);
+            objective->add(std::make_shared<LinearTerm>(sign * 0.001, x));
+            objective->add(std::make_shared<LinearTerm>(sign * 0.001, z));
+            objective->add(std::make_shared<LinearTerm>(sign, w));
+            objective->add(std::make_shared<ExpressionSum>(createExponential(x, -0.001, -3.0),
+                std::make_shared<ExpressionSum>(
+                    createExponential(z, 0.0005, 0.0), createExponential(z, -0.001, -3.0))));
+            problem->add(objective);
+            problem->updateProperties();
+            problem->finalize();
+
+            // The constraint is active in the optimal solution, where w = 0
+            double optimum = SHOT_DBL_MAX;
+
+            for(int value = -4000; value <= -2000; value++)
+            {
+                double other = -6000.0 - value;
+                optimum = std::min(optimum,
+                    std::exp(-0.001 * value - 3.0) + 0.001 * value + std::exp(0.0005 * other)
+                        + std::exp(-0.001 * other - 3.0) + 0.001 * other);
+            }
+
+            bool isSolved = solver->setProblem(problem) && solver->solveProblem() && solver->hasPrimalSolution();
+            double dualBound = sign * solver->getGlobalDualBound();
+            double primalBound = sign * solver->getPrimalBound();
+
+            // CPLEX gives points where the exponential functions are not finite, so the cuts found do not bound the
+            // dual problem, and only the validity of the bounds is checked
+            bool canGapRemain = mipSolver == ES_MIPSolver::Cplex;
+            bool areBoundsValid = isSolved && dualBound < optimum + 1e-6 && primalBound > optimum - 1e-6;
+            bool isGapClosed = dualBound > optimum - 0.01 && primalBound < optimum + 0.01;
+
+            if(!areBoundsValid || (!isGapClosed && !canGapRemain))
+            {
+                std::cout << name(mipSolver) << (sign > 0.0 ? ", minimization" : ", maximization")
+                          << (strategy == ES_TreeStrategy::SingleTree ? ", single-tree" : ", multi-tree")
+                          << ": the bounds are " << dualBound << " and " << primalBound << " instead of " << optimum
+                          << '\n';
+                passed = false;
+            }
+        }
+    }
+
+    return passed;
+}
+
 int DualBoundTest(int argc, char* argv[])
 {
     int choice = 1;
@@ -2504,6 +2603,12 @@ int DualBoundTest(int argc, char* argv[])
         for(auto mipSolver : compiledSolvers())
             passed = testInterruptedSolveGivesValidBound(mipSolver) && passed;
         std::cout << "Finished test that the dual bounds of interrupted problems are valid.\n";
+        break;
+    case 28:
+        std::cout << "Starting test with an unbounded dual problem and a nonlinear objective:\n";
+        for(auto mipSolver : compiledSolvers())
+            passed = testUnboundedDualProblemWithNonlinearObjective(mipSolver) && passed;
+        std::cout << "Finished test with an unbounded dual problem and a nonlinear objective.\n";
         break;
     default:
         passed = false;

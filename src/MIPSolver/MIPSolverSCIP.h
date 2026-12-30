@@ -347,6 +347,10 @@ private:
     // Solves the current model with the instance and stores its solutions
     E_ProblemSolutionStatus solveInstance(bool allowDualReductions = true);
 
+    // Solves the problem with other bounds of a variable, e.g., to find a point of an unbounded dual problem, and
+    // restores the original bounds afterwards
+    E_ProblemSolutionStatus solveWithTemporaryBounds(int varIndex, const PairDouble& bounds);
+
     // Solves a problem that SCIP reports as infeasible again, first with numerics emphasis and then without presolving,
     // and returns the status of the last solve
     E_ProblemSolutionStatus solveInfeasibleAgain();

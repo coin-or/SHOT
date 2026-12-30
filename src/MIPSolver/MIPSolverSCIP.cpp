@@ -787,6 +787,13 @@ void MIPSolverSCIP::setParameters(SCIP* scip, bool allowDualReductions, bool isR
         break;
     }
 
+    // The MILP presolver of SCIP 10.1 can end with a solution that is not optimal when the problem is unbounded, and
+    // SCIP then reports it as optimal, which would give an invalid dual bound
+    if(env->dualSolver->hasRemovedArtificialBounds
+        || (hasDualAuxiliaryObjectiveVariable()
+            && isVariableUnboundedInSolver(getDualAuxiliaryObjectiveVariableIndex())))
+        SCIP_CHECK(SCIPsetIntParam(scip, "presolving/milp/maxrounds", 0));
+
     switch(env->settings->getSetting<int>("Subsolver.SCIP.Heuristics"))
     {
     case 0:
@@ -1344,6 +1351,37 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveInstance(bool allowDualReductions)
     return (getSolutionStatus());
 }
 
+E_ProblemSolutionStatus MIPSolverSCIP::solveWithTemporaryBounds(int varIndex, const PairDouble& bounds)
+{
+    auto originalBounds = getCurrentVariableBounds(varIndex);
+
+    auto setBounds = [&](const PairDouble& newBounds)
+    {
+        currentLowerBounds.at(varIndex) = newBounds.first;
+        currentUpperBounds.at(varIndex) = newBounds.second;
+    };
+
+    E_ProblemSolutionStatus status;
+    setBounds(bounds);
+
+    try
+    {
+        status = solveInstance();
+    }
+    catch(...)
+    {
+        setBounds(originalBounds);
+        throw;
+    }
+
+    // The instance is updated with the original bounds before the next solve
+    setBounds(originalBounds);
+    modelUpdated = true;
+
+    // The point is only feasible since the problem has been changed
+    return (status == E_ProblemSolutionStatus::Optimal ? E_ProblemSolutionStatus::Feasible : status);
+}
+
 E_ProblemSolutionStatus MIPSolverSCIP::solveInfeasibleAgain()
 {
     auto status = E_ProblemSolutionStatus::Infeasible;
@@ -1439,6 +1477,7 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
             && env->results->getNumberOfIterations() > 0)
         {
             bool problemUpdated = false;
+            std::optional<PairDouble> auxiliaryVariableBounds;
 
             auto objectiveClass = env->reformulatedProblem->objectiveFunction->properties.classification;
 
@@ -1465,16 +1504,22 @@ E_ProblemSolutionStatus MIPSolverSCIP::solveProblem()
             else if(objectiveClass >= E_ObjectiveFunctionClassification::QuadraticConsideredAsNonlinear
                 && hasDualAuxiliaryObjectiveVariable())
             {
-                // The auxiliary variable in the dual problem is unbounded
-                updateVariableBound(getDualAuxiliaryObjectiveVariableIndex(), -getUnboundedVariableBoundValue() / 1.1,
-                    getUnboundedVariableBoundValue() / 1.1);
+                // The auxiliary variable in the dual problem is unbounded. It is only bounded in this solve, and the
+                // bound is of moderate size, since SCIP's LP solver can fail with bounds from about 1e15.
+                auxiliaryVariableBounds = getTemporaryBoundsForAuxiliaryObjectiveVariable(1e12);
                 problemUpdated = true;
             }
 
             if(problemUpdated)
             {
                 isSearchingFeasiblePoint = true;
-                MIPSolutionStatus = solveInstance();
+
+                if(auxiliaryVariableBounds)
+                    MIPSolutionStatus
+                        = solveWithTemporaryBounds(getDualAuxiliaryObjectiveVariableIndex(), *auxiliaryVariableBounds);
+                else
+                    MIPSolutionStatus = solveInstance();
+
                 isSearchingFeasiblePoint = false;
 
                 // Might not have iterations if we are using the minimax solver

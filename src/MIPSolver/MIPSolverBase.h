@@ -132,8 +132,14 @@ protected:
     // problem, the point found in each iteration would improve the primal bound only by the distance, and the
     // objective reduction cut that follows would only make the dual problem infeasible when the reduction is larger
     // than the distance, e.g., after a thousand cuts for a reduction of 0.1 %. The bounds outside the center are at
-    // most 1e15 in magnitude, so that the reduction cut then makes the dual problem infeasible.
-    PairDouble getTemporaryBoundsForUnboundedVariable(double lowerBound, double upperBound, double center = 0.0);
+    // most maxBound in magnitude, so that the reduction cut then makes the dual problem infeasible.
+    PairDouble getTemporaryBoundsForUnboundedVariable(
+        double lowerBound, double upperBound, double center = 0.0, double maxBound = 1e15);
+
+    // The same for the auxiliary objective variable, with the best known objective value as the center. The variable is
+    // only bounded in the direction of improvement, since it can always have a worse value than the objective function,
+    // so the bounds do not make the dual problem infeasible.
+    PairDouble getTemporaryBoundsForAuxiliaryObjectiveVariable(double maxBound = 1e15);
 
 public:
     // The number of threads of this instance instead of Dual.MIP.NumberOfThreads, e.g., one for each of the instances
