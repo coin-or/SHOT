@@ -441,15 +441,22 @@ in this codebase — add to this list as you find more.
   confirmed without the argument `-cutoff`, since Clp's dual objective value is
   wrong if an objective coefficient is smaller than the dual tolerance, and
   SCIP's `numerics/epsilon` is smaller, since SCIP removes the coefficients
-  below it. HiGHS removes coefficients below `small_matrix_value`, which SHOT
-  sets to `1e-12`, the smallest value allowed. HiGHS compares it with the
-  coefficients after the row has been scaled so that the largest one is about
-  1, also without presolve, and does not consider the bounds of the variable.
-  With the default value `1e-9`, the term `0.002 y` was removed from a cut with
-  the coefficient `1.75e8` although `y` was about `1e10`, and HiGHS reported a
-  feasible problem as infeasible. The LP relaxation is not affected, so an
-  infeasible MIP problem with a feasible relaxation and coefficients of very
-  different magnitudes is a sign of this. HiGHS can also report a feasible
+  below it. HiGHS removes coefficients below `small_matrix_value`, `1e-9` by
+  default. It compares this value with the coefficients after the row has been
+  scaled so that the largest one is about 1, also without presolve, and does
+  not consider the bounds of the variable. The term `0.002 y` was therefore
+  removed from a cut with the coefficient `1.75e8` although `y` was about
+  `1e10`, and HiGHS reported a feasible problem as infeasible. The LP relaxation
+  is not affected, so an infeasible MIP problem with a feasible relaxation and
+  coefficients of very different magnitudes is a sign of this. The smallest
+  value allowed, `1e-12`, must not be used instead: HiGHS also uses it
+  as a tolerance in its MIP solver, and then reported solutions of
+  `sssd15-08persp`, `sssd25-04persp` and `sssd25-08persp` as optimal that were
+  not. `MIPSolverHighs::replaceSmallCoefficients()` therefore replaces the small
+  coefficients so that the row is only relaxed. Coefficients where this could
+  weaken the row too much, e.g., of a free variable or in an equality, are not
+  changed, so HiGHS can still remove them; the test `Highs_18` for this is
+  disabled until HiGHS handles it. HiGHS can also report a feasible
   problem with integer values of about `1e10` as infeasible, and this value
   does not help then.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether

@@ -273,6 +273,16 @@ private:
     // solved again without it
     E_ProblemSolutionStatus resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status);
 
+    // HiGHS removes the coefficients of a row that are small compared to the largest one, without considering the
+    // bounds of the variables, so that the row can cut off feasible solutions. Here they are instead replaced so that
+    // all points fulfilling the row still do so. Lower and upper are the sides of the row, which are relaxed for the
+    // coefficients that are removed. Coefficients that cannot be replaced without weakening the row are not
+    // changed, and can still be removed by HiGHS.
+    void replaceSmallCoefficients(std::map<int, double>& terms, double& lower, double& upper);
+
+    // The bounds that a variable is certain to have as long as the rows are in the problem
+    PairDouble getPermanentVariableBounds(int variableIndex);
+
 protected:
     std::vector<HighsVarType> variableTypesHighs;
 };
