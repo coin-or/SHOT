@@ -8,6 +8,7 @@
    Please see the README and LICENSE files for more information.
 */
 
+#include "../src/MIPSolver/MIPSolverBase.h"
 #include "../src/Solver.h"
 #include "../src/DualSolver.h"
 #include "../src/Environment.h"
@@ -114,6 +115,7 @@ bool ModelTestUndefinedConstraintValue();
 bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
 bool ModelTestQuadraticDecompositionOfMaximizedObjective();
+bool ModelTestWideningOfNarrowIntervals();
 bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
@@ -592,6 +594,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 100:
         passed = ModelTestQuadraticDecompositionOfMaximizedObjective();
+        break;
+    case 101:
+        passed = ModelTestWideningOfNarrowIntervals();
         break;
     default:
         passed = false;
@@ -17130,6 +17135,49 @@ bool ModelTestReadMalformedOSiL()
         {
             std::cout << "  FAILED (" << C.name << "): the problem does not have two variables, two constraints and "
                       << "an SOS.\n";
+            passed = false;
+        }
+    }
+
+    return (passed);
+}
+
+// The interval of a continuous variable is not narrower in the MIP solver than a multiple of its feasibility tolerance
+bool ModelTestWideningOfNarrowIntervals()
+{
+    struct Case
+    {
+        std::string description;
+        SHOT::PairDouble bounds;
+        SHOT::PairDouble outerBounds;
+        SHOT::PairDouble expected;
+    };
+
+    std::vector<Case> cases = {
+        { "close to a lower bound of zero", { 0.0, 4e-11 }, { 0.0, 10.0 }, { 0.0, 1e-5 } },
+        { "close to an upper bound of zero", { -4e-11, 0.0 }, { -10.0, 0.0 }, { -1e-5, 0.0 } },
+        { "positive values close to zero", { 1e-10, 2e-10 }, { -10.0, 10.0 }, { 0.0, 1e-5 } },
+        { "negative values close to zero", { -2e-10, -1e-10 }, { -10.0, 10.0 }, { -1e-5, 0.0 } },
+        { "both signs", { -1e-10, 1e-10 }, { -10.0, 10.0 }, { -5e-6, 5e-6 } },
+        { "inside the outer bounds", { 5.0 - 1e-9, 5.0 + 1e-9 }, { 0.0, 10.0 }, { 5.0 - 5e-6, 5.0 + 5e-6 } },
+        { "at the outer upper bound", { 10.0 - 1e-9, 10.0 }, { 0.0, 10.0 }, { 10.0 - 1e-5, 10.0 } },
+        { "at the outer lower bound", { 1.0, 1.0 + 1e-9 }, { 1.0, 10.0 }, { 1.0, 1.0 + 1e-5 } },
+        { "narrow outer bounds", { 1.0, 1.0 + 1e-9 }, { 1.0, 1.0 + 1e-7 }, { 1.0, 1.0 + 1e-7 } },
+        { "no outer bounds", { 5.0 - 1e-9, 5.0 + 1e-9 }, { SHOT_DBL_MIN, SHOT_DBL_MAX }, { 5.0 - 5e-6, 5.0 + 5e-6 } },
+        { "not narrow", { 0.0, 1e-4 }, { 0.0, 10.0 }, { 0.0, 1e-4 } },
+        { "fixed to zero", { 0.0, 0.0 }, { 0.0, 10.0 }, { 0.0, 0.0 } },
+        { "fixed to another value", { 3.0, 3.0 }, { 0.0, 10.0 }, { 3.0, 3.0 } },
+    };
+
+    bool passed = true;
+
+    for(auto& C : cases)
+    {
+        auto bounds = SHOT::MIPSolverBase::widenNarrowInterval(C.bounds, C.outerBounds);
+
+        if(std::abs(bounds.first - C.expected.first) > 1e-12 || std::abs(bounds.second - C.expected.second) > 1e-12)
+        {
+            std::cout << "Wrong bounds [" << bounds.first << ", " << bounds.second << "]: " << C.description << '\n';
             passed = false;
         }
     }

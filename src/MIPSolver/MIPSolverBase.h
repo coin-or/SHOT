@@ -161,6 +161,13 @@ public:
     // bounds in the solver model, retaining useful sign bounds, fixed values and the bounds stored in the problem.
     static PairDouble getAuxiliaryVariableBoundsForSolver(double lowerBound, double upperBound, double infinity);
 
+    static constexpr double smallestIntervalWidth = 1e-5;
+
+    // MIP solvers can report a problem as infeasible although it has a solution when the interval of a continuous
+    // variable is not much wider than their feasibility tolerance, e.g., [0, 1e-10] from bound tightening. Such an
+    // interval is widened within the outer bounds, but not with values of the other sign. Fixed values are kept.
+    static PairDouble widenNarrowInterval(PairDouble bounds, PairDouble outerBounds = { SHOT_DBL_MIN, SHOT_DBL_MAX });
+
     virtual ~MIPSolverBase();
 
     // Checks the solutions of the last solve against SHOT's copy of the MIP in debug mode: their bounds, rows,

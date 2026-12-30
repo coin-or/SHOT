@@ -36,6 +36,23 @@ PairDouble MIPSolverBase::getAuxiliaryVariableBoundsForSolver(double lowerBound,
         upperBound >= largeAuxiliaryBound ? infinity : upperBound };
 }
 
+PairDouble MIPSolverBase::widenNarrowInterval(PairDouble bounds, PairDouble outerBounds)
+{
+    auto [lowerBound, upperBound] = bounds;
+
+    if(lowerBound >= upperBound || upperBound - lowerBound >= smallestIntervalWidth)
+        return (bounds);
+
+    double smallestLowerBound = (lowerBound >= 0.0) ? std::max(outerBounds.first, 0.0) : outerBounds.first;
+    double largestUpperBound = (upperBound <= 0.0) ? std::min(outerBounds.second, 0.0) : outerBounds.second;
+    double center = lowerBound + 0.5 * (upperBound - lowerBound);
+
+    lowerBound = std::max(
+        smallestLowerBound, std::min(center - 0.5 * smallestIntervalWidth, largestUpperBound - smallestIntervalWidth));
+
+    return { lowerBound, std::min(largestUpperBound, lowerBound + smallestIntervalWidth) };
+}
+
 bool MIPSolverBase::isVariableUnboundedInSolver(int variableIndex)
 {
     auto bounds = getCurrentVariableBounds(variableIndex);

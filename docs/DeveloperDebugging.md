@@ -459,6 +459,15 @@ in this codebase — add to this list as you find more.
   disabled until HiGHS handles it. HiGHS can also report a feasible
   problem with integer values of about `1e10` as infeasible, and this value
   does not help then.
+- **A continuous variable with a very narrow interval, e.g., `[0, 4e-11]` from
+  bound tightening, can make HiGHS report a feasible problem as infeasible.**
+  With a MIP start, HiGHS instead returns the start as the optimal solution
+  without a dual bound, and SHOT can then stop with a wrong optimum. An interval
+  as narrow as the feasibility tolerance (1e-6) can have the same effect, also
+  without presolve. Such intervals are therefore widened to 1e-5 in the MIP
+  solver (`MIPSolverBase::widenNarrowInterval`). They are not widened in the
+  bound tightening itself, where this changed how rounding errors spread through
+  equality constraints, so that a feasible problem was reported as infeasible.
 - `REP-F-*` lines in the iteration table are failed repairs. To see whether
   the cuts or something else make the dual problem infeasible, take the
   infeasible `dualiter*_problem.lp` and solve it without the rows whose names
