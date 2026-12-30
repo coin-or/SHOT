@@ -30,7 +30,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
   ([#528]).
 - SHOT built with Uno requires Uno 3.0 or newer instead of 2.9.3, since the C
   API of Uno has changed. A feasible point is now also used when Uno stops
-  since it cannot make further progress.
+  since it cannot make further progress ([#534]).
 
 ### Added
 
@@ -1527,6 +1527,7 @@ Changes since SHOT 1.1.
 [#528]: https://github.com/coin-or/SHOT/pull/528
 [#529]: https://github.com/coin-or/SHOT/pull/529
 [#530]: https://github.com/coin-or/SHOT/pull/530
+[#534]: https://github.com/coin-or/SHOT/pull/534
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
