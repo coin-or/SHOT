@@ -184,4 +184,7 @@ std::string createTemporaryDirectory(std::string filePrefix, std::string folder 
 // The local time in the extended ISO 8601 format with milliseconds and the offset from UTC, e.g.,
 // 2026-12-19T16:02:03.712+02:00
 std::string getCurrentTimeISO8601();
+
+// The name of the source problem of the fixed-integer NLP problems in the output, e.g., original
+std::string getProblemSourceDescription(ES_PrimalNLPProblemSource source);
 } // namespace SHOT::Utilities

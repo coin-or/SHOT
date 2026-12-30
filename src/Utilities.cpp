@@ -998,4 +998,20 @@ std::string createTemporaryDirectory(std::string filePrefix, std::string folder)
     return (path.string());
 }
 
+std::string getProblemSourceDescription(ES_PrimalNLPProblemSource source)
+{
+    switch(source)
+    {
+    case ES_PrimalNLPProblemSource::OriginalProblem:
+        return ("original");
+    case ES_PrimalNLPProblemSource::ReformulatedProblem:
+        return ("reformulated");
+    case ES_PrimalNLPProblemSource::PresolvedProblem:
+        return ("presolved");
+    case ES_PrimalNLPProblemSource::Both:
+        break;
+    }
+
+    return ("both");
+}
 } // namespace SHOT::Utilities

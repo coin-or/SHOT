@@ -947,6 +947,8 @@ PYBIND11_MODULE(SHOTpy, m)
         "The primal, global dual and current dual bounds at a time one of them changed. A missing bound is inf or\n"
         "-inf, with the sign of a bound that excludes nothing");
     py::class_<SolutionStatistics> solutionStatisticsClass(m, "SolutionStatistics");
+    py::class_<FixedNLPStatistics> fixedNLPStatisticsClass(m, "FixedNLPStatistics",
+        "The NLP problems with fixed integer variables of one source problem, e.g., the original problem");
     py::enum_<E_BoundTighteningOutcome> boundTighteningOutcomeEnum(m, "BoundTighteningOutcome");
     py::enum_<E_WarningType> warningTypeEnum(m, "WarningType");
     py::class_<ReportedWarning> reportedWarningClass(
@@ -3727,6 +3729,17 @@ PYBIND11_MODULE(SHOTpy, m)
             "Whether the values of integer variables were rounded")
         .def_readwrite("displayed", &PrimalSolution::displayed, "Whether the solution has been shown in the log");
 
+    fixedNLPStatisticsClass
+        .def_readonly("numberOfProblems", &FixedNLPStatistics::numberOfProblems,
+            "The number of NLP problems solved, including those solved again, e.g., from another starting point")
+        .def_readonly("numberOfProblemsWithSolution", &FixedNLPStatistics::numberOfProblemsWithSolution,
+            "The number of NLP problems where the NLP solver returned a feasible or optimal solution")
+        .def_readonly("numberOfPrimalSolutions", &FixedNLPStatistics::numberOfPrimalSolutions,
+            "The number of new primal solutions found")
+        .def_readonly("numberOfPrimalImprovements", &FixedNLPStatistics::numberOfPrimalImprovements,
+            "The number of the primal solutions that improved the primal bound")
+        .def_readonly("time", &FixedNLPStatistics::time, "The time in seconds in the NLP solver");
+
     solutionStatisticsClass
         .def_readwrite("numberOfIterations", &SolutionStatistics::numberOfIterations, "The number of main iterations")
         .def_readwrite("numberOfProblemsLP", &SolutionStatistics::numberOfProblemsLP,
@@ -3757,6 +3770,9 @@ PYBIND11_MODULE(SHOTpy, m)
             "The number of LP problems solved in the search for an interior point")
         .def_readwrite("numberOfProblemsFixedNLP", &SolutionStatistics::numberOfProblemsFixedNLP,
             "The number of NLP problems with fixed integer variables solved to find primal solutions")
+        .def_readonly("fixedNLPStatistics", &SolutionStatistics::fixedNLPStatistics,
+            "The NLP problems with fixed integer variables of each source problem, as a dictionary from\n"
+            "PrimalNLPProblemSource to FixedNLPStatistics")
         .def_readwrite("presolveTime", &SolutionStatistics::presolveTime,
             "The time of presolve, of the original and the reformulated problem, before the solution process")
         .def_readwrite("hasFixedIntegerEnumerationBeenRun", &SolutionStatistics::hasFixedIntegerEnumerationBeenRun,

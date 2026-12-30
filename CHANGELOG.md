@@ -443,6 +443,12 @@ for how to add entries. Changes in versions before 2.0 are described in the
   then have the reductions of presolve, but not the auxiliary variables of the
   reformulation. These NLP problems have the suffix `-P` in the iteration
   output ([#528]).
+- The solution report gives the number of fixed-integer NLP problems solved for
+  each problem they were created from, i.e., the original, reformulated or
+  presolved problem, with the new primal solutions, the improvements of the
+  primal bound and the time. `fixedNLPStatistics` of `SolutionStatistics`, in
+  C++ and SHOTpy, gives them, and they are in `summary.json` of the debug
+  directory ([#529]).
 
 ### Changed
 
@@ -1515,6 +1521,7 @@ Changes since SHOT 1.1.
 [#525]: https://github.com/coin-or/SHOT/pull/525
 [#526]: https://github.com/coin-or/SHOT/pull/526
 [#528]: https://github.com/coin-or/SHOT/pull/528
+[#529]: https://github.com/coin-or/SHOT/pull/529
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

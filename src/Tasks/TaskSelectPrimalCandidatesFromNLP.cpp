@@ -262,7 +262,7 @@ TaskSelectPrimalCandidatesFromNLP::TaskSelectPrimalCandidatesFromNLP(
         {
             env->output->outputDebug(fmt::format(" No feasibility-directed restarts for the {} problem, since its "
                                                  "fixed-integer NLP problems are convex.",
-                getProblemDescription()));
+                Utilities::getProblemSourceDescription(problemSource)));
             feasibilityRestarts = nullptr;
         }
     }
@@ -360,19 +360,6 @@ void TaskSelectPrimalCandidatesFromNLP::updateFrequencies(bool isSuccessful)
 
     env->output->outputDebug(
         fmt::format("         Iteration frequency updated to {} and time frequency updated to {}", iterations, time));
-}
-
-std::string TaskSelectPrimalCandidatesFromNLP::getProblemDescription() const
-{
-    switch(problemSource)
-    {
-    case ES_PrimalNLPProblemSource::ReformulatedProblem:
-        return ("reformulated");
-    case ES_PrimalNLPProblemSource::PresolvedProblem:
-        return ("presolved");
-    default:
-        return ("original");
-    }
 }
 
 std::string TaskSelectPrimalCandidatesFromNLP::getType()
@@ -536,6 +523,13 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
             env->solutionStatistics.numberOfProblemsFixedNLP++;
 
+            auto& statistics = env->solutionStatistics.fixedNLPStatistics[problemSource];
+            statistics.numberOfProblems++;
+            statistics.time += elapsed.count();
+
+            if(status == E_NLPSolutionStatus::Optimal || status == E_NLPSolutionStatus::Feasible)
+                statistics.numberOfProblemsWithSolution++;
+
             if(!isCallRecorded)
                 return (status);
 
@@ -544,7 +538,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
             call.iteration = currIter->iterationNumber;
             call.candidate = counter + 1;
             call.numberOfCandidates = static_cast<int>(candidates.size());
-            call.problem = getProblemDescription();
+            call.problem = Utilities::getProblemSourceDescription(problemSource);
             call.solver = env->results->usedPrimalNLPSolverDescription;
             call.start = start;
             call.numberOfFixedVariables = static_cast<int>(fixedVariableIndexes.size());
@@ -739,7 +733,7 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
         env->output->outputDebug(fmt::format("        NLP solve #{} (SHOT iteration {}), start {}/{}: {} ({} problem).",
             env->solutionStatistics.numberOfProblemsFixedNLP, currIter->iterationNumber, counter + 1, candidates.size(),
-            candidateSource, getProblemDescription()));
+            candidateSource, Utilities::getProblemSourceDescription(problemSource)));
 
         switch(solvestatus)
         {
@@ -798,12 +792,20 @@ E_NLPSolutionStatus TaskSelectPrimalCandidatesFromNLP::solveFixedNLPCandidates(
 
             bool hadPrimalSolution = env->results->hasPrimalSolution();
             double previousPrimalBound = env->results->getPrimalBound();
+            int previousNumberOfPrimalSolutions = env->solutionStatistics.numberOfFoundPrimalSolutions;
 
             isAccepted = env->primalSolver->addPrimalSolutionCandidate(
                 variableSolution, primalSource, currIter->iterationNumber);
 
             isPrimalImprovement = isAccepted && env->results->hasPrimalSolution()
                 && (!hadPrimalSolution || env->results->getPrimalBound() != previousPrimalBound);
+
+            // An accepted solution that was already known is not a new primal solution
+            if(env->solutionStatistics.numberOfFoundPrimalSolutions > previousNumberOfPrimalSolutions)
+                env->solutionStatistics.fixedNLPStatistics[problemSource].numberOfPrimalSolutions++;
+
+            if(isPrimalImprovement)
+                env->solutionStatistics.fixedNLPStatistics[problemSource].numberOfPrimalImprovements++;
 
             if(!calls.empty())
             {
