@@ -574,6 +574,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The ESH method no longer adds the same cut repeatedly without improving the
+  dual bound when the interior point is on the boundary of a constraint. With
+  Cplex and the single-tree strategy, a small convex problem could then run
+  until the time limit.
 - Solutions of NLP problems are no longer rejected, or accepted with a slightly
   too good objective value, since Ipopt has relaxed the bounds of the fixed
   discrete variables. E.g., with `x <= 10000*b` and `b` fixed to zero, `x` could

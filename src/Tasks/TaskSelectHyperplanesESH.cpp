@@ -23,6 +23,9 @@
 #include "TaskSelectHyperplanesECP.h"
 #include "../RootsearchMethod/IRootsearchMethod.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace SHOT
 {
 
@@ -69,13 +72,20 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
     double valueInSolutionPoint
         = (signFactor < 0.0) ? constraintValue.normalizedLHSValue : constraintValue.normalizedRHSValue;
 
+    double largestCoefficient = 1.0;
+
     for(auto& G : nonlinearConstraint->calculateGradient(externalPoint, true))
     {
         valueInSolutionPoint
             += signFactor * G.second * (solutionPoint.at(G.first->getIndex()) - externalPoint.at(G.first->getIndex()));
+        largestCoefficient = std::max(largestCoefficient, std::abs(G.second));
     }
 
-    if(valueInSolutionPoint > 0.0)
+    // The MIP solver allows the hyperplane to be violated by its feasibility tolerance. A hyperplane violated by less,
+    // e.g., one that was already active in the solution point and is only violated by a rounding error, makes no
+    // progress either.
+    if(valueInSolutionPoint
+        > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint") * largestCoefficient)
         return (externalPoint);
 
     env->output->outputDebug("         Hyperplane in the point from the root search does not cut off the solution "

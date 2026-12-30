@@ -1791,10 +1791,6 @@ bool testConvexityDoesNotDependOnArtificialBounds(ES_MIPSolver mipSolver)
         solver->updateSetting("Output.Console.LogLevel", static_cast<int>(E_LogLevel::Off));
         solver->updateSetting("Termination.TimeLimit", isArtificial ? 3.0 : 30.0);
 
-        // The single-tree strategy with CPLEX does not close the gap of the convex problem
-        if(!isArtificial)
-            solver->updateSetting("Dual.TreeStrategy", static_cast<int>(ES_TreeStrategy::MultiTree));
-
         auto problem = std::make_shared<Problem>(env);
         auto x = std::make_shared<Variable>("x", E_VariableType::Integer, -100.0, 100.0);
         x->properties.hasArtificialLowerBound = isArtificial;
