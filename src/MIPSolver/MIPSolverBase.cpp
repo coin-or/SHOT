@@ -215,11 +215,11 @@ bool MIPSolverBase::getDiscreteVariableStatus()
     return (discreteVariablesActivated);
 }
 
-PairDouble MIPSolverBase::getTemporaryBoundsForUnboundedVariable(double lowerBound, double upperBound, double center)
+PairDouble MIPSolverBase::getTemporaryBoundsForUnboundedVariable(
+    double lowerBound, double upperBound, double center, double maxBound)
 {
     const double initialDistance = 1e4;
     const double growthFactor = 100.0;
-    const double maxBound = 1e15;
 
     // All variables bounded in the same iteration get the same distance
     int iteration = (env->results->iterations.size() > 0) ? env->results->getCurrentIteration()->iterationNumber : -1;
@@ -242,6 +242,27 @@ PairDouble MIPSolverBase::getTemporaryBoundsForUnboundedVariable(double lowerBou
     double upper = std::min(std::max(center, 0.0) + distance, std::max(center, maxBound));
 
     return (PairDouble(std::max(lowerBound, lower), std::min(upperBound, upper)));
+}
+
+PairDouble MIPSolverBase::getTemporaryBoundsForAuxiliaryObjectiveVariable(double maxBound)
+{
+    double center = 0.0;
+
+    // The primal bound is in the sense of the original problem, and the variable in that of the reformulated problem
+    if(env->results->hasPrimalSolution())
+    {
+        bool hasSameDirection
+            = env->reformulatedProblem->objectiveFunction->direction == env->problem->objectiveFunction->direction;
+        center = (hasSameDirection ? 1.0 : -1.0) * env->results->getPrimalBound();
+    }
+
+    auto originalBounds = getCurrentVariableBounds(getDualAuxiliaryObjectiveVariableIndex());
+    auto bounds = getTemporaryBoundsForUnboundedVariable(originalBounds.first, originalBounds.second, center, maxBound);
+
+    if(isMinimizationProblem)
+        return (PairDouble(bounds.first, originalBounds.second));
+
+    return (PairDouble(originalBounds.first, bounds.second));
 }
 
 bool MIPSolverBase::hasSemiVariables() const

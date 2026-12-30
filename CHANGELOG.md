@@ -577,6 +577,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With SCIP, problems with a nonlinear objective function whose dual problem is
+  unbounded, e.g., convex problems with integer variables without bounds, no
+  longer stop with an LP error and without a dual bound.
 - The dual bound is no longer invalid when Gurobi is stopped by, e.g., the time
   limit while it solves an LP problem. The value Gurobi reports can be on the
   wrong side of the optimal value if its presolve has replaced the problem by
