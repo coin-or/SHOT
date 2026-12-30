@@ -133,7 +133,7 @@
       }
     },
     "Uno": {
-      "release": "v2.9.3",
+      "release": "v3.0.0",
       "optional": true
     }
   },
