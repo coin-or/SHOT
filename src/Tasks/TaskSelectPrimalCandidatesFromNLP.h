@@ -28,8 +28,15 @@ class FeasibilitySubproblem;
 class TaskSelectPrimalCandidatesFromNLP : public TaskBase
 {
 public:
-    // isFinalPolish marks the instance added to the finalize sequence
-    TaskSelectPrimalCandidatesFromNLP(EnvironmentPtr envPtr, bool useReformulatedProblem, bool isFinalPolish = false);
+    // The problems selected with Primal.FixedInteger.SourceProblem, i.e., two for Both, each solved by its own task
+    static std::vector<ES_PrimalNLPProblemSource> getSelectedProblemSources(const EnvironmentPtr& env);
+
+    // The name used in the names of the tasks, e.g., Original
+    static std::string getProblemSourceName(ES_PrimalNLPProblemSource source);
+
+    // The source is one problem, i.e., not Both. isFinalPolish marks the instance added to the finalize sequence
+    TaskSelectPrimalCandidatesFromNLP(
+        EnvironmentPtr envPtr, ES_PrimalNLPProblemSource source, bool isFinalPolish = false);
     ~TaskSelectPrimalCandidatesFromNLP() override;
     void run() override;
     std::string getType() override;
@@ -38,7 +45,7 @@ public:
     bool hasNLPSolver() { return (NLPSolver != nullptr); }
 
     // Whether the NLP problems are created from the reformulated problem, which also depends on the NLP solver
-    bool usesReformulatedProblem() { return (sourceIsReformulatedProblem); }
+    bool usesReformulatedProblem() const { return (problemSource == ES_PrimalNLPProblemSource::ReformulatedProblem); }
 
     // Solves the NLP problems with the discrete variables fixed to their values in the candidates, and returns the
     // status of the last one. For the candidates of another primal strategy, i.e., the exhaustive search, the
@@ -128,6 +135,9 @@ private:
     std::shared_ptr<TaskBase> taskSelectHPPts;
 
     ProblemPtr sourceProblem;
-    bool sourceIsReformulatedProblem = false;
+    ES_PrimalNLPProblemSource problemSource;
+
+    // The problem in the output, e.g., original
+    std::string getProblemDescription() const;
 };
 } // namespace SHOT

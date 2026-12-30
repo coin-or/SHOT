@@ -279,10 +279,12 @@ integer model.
 
 These rows report primal searches with discrete variables fixed. Their labels
 describe the source of the starting candidate, rather than the NLP termination
-status. The final `-O` means **original problem**, and `-R` means **reformulated
-problem**; the `O` here has a different meaning from a dual row's optimal suffix.
+status. The final `-O` means **original problem**, `-R` means **reformulated
+problem** and `-P` means **presolved problem**, as selected with
+`Primal.FixedInteger.SourceProblem`; the `O` here has a different meaning from a
+dual row's optimal suffix.
 
-| Label before `-O` or `-R` | Candidate source |
+| Label before `-O`, `-R` or `-P` | Candidate source |
 | --- | --- |
 | `NLPSOLPT` | First MIP solution point. |
 | `NLPFEASP` | A feasible candidate from the dual solution pool. |

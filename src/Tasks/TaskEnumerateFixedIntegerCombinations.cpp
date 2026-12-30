@@ -223,16 +223,8 @@ void TaskEnumerateFixedIntegerCombinations::createNLPTasks()
     if(NLPTasks.size() > 0)
         return;
 
-    auto NLPProblemSource
-        = static_cast<ES_PrimalNLPProblemSource>(env->settings->getSetting<int>("Primal.FixedInteger.SourceProblem"));
-
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::OriginalProblem)
-        NLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, false));
-
-    if(NLPProblemSource == ES_PrimalNLPProblemSource::Both
-        || NLPProblemSource == ES_PrimalNLPProblemSource::ReformulatedProblem)
-        NLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, true));
+    for(auto source : TaskSelectPrimalCandidatesFromNLP::getSelectedProblemSources(env))
+        NLPTasks.push_back(std::make_shared<TaskSelectPrimalCandidatesFromNLP>(env, source));
 
     NLPTasks.erase(
         std::remove_if(NLPTasks.begin(), NLPTasks.end(), [](auto& T) { return (!T->hasNLPSolver()); }), NLPTasks.end());

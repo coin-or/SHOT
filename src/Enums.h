@@ -494,7 +494,8 @@ enum class ES_PrimalNLPProblemSource
 {
     OriginalProblem,
     ReformulatedProblem,
-    Both
+    PresolvedProblem, // The original problem after presolve, without the reformulations
+    Both // The original and the reformulated problem
 };
 
 enum class ES_FeasibilitySubproblemNorm

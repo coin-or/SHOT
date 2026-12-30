@@ -23,6 +23,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   and `Model.BoundTightening.InitialPOA.*` is `Presolve.InitialPOA.*`. An old
   name is rejected as an unknown setting, and the message names the new one
   ([#375], [#378]).
+- `ES_PrimalNLPProblemSource::Both`, and
+  `SHOTpy.PrimalNLPProblemSource.Both`, has the value 3 instead of 2, which is
+  now `PresolvedProblem`. An options file or code that sets
+  `Primal.FixedInteger.SourceProblem` to 2 for both problems uses 3 instead
+  ([#528]).
 
 ### Added
 
@@ -433,6 +438,11 @@ for how to add entries. Changes in versions before 2.0 are described in the
   second center with an objective target between that of the first one and
   the dual bound is tried first. It is called in both the multi-tree and the
   single-tree strategy, and is off by default ([#519]).
+- `Primal.FixedInteger.SourceProblem` has a new value for the presolved problem,
+  `ES_PrimalNLPProblemSource::PresolvedProblem`: the fixed-integer NLP problems
+  then have the reductions of presolve, but not the auxiliary variables of the
+  reformulation. These NLP problems have the suffix `-P` in the iteration
+  output ([#528]).
 
 ### Changed
 
@@ -1504,6 +1514,7 @@ Changes since SHOT 1.1.
 [#524]: https://github.com/coin-or/SHOT/pull/524
 [#525]: https://github.com/coin-or/SHOT/pull/525
 [#526]: https://github.com/coin-or/SHOT/pull/526
+[#528]: https://github.com/coin-or/SHOT/pull/528
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

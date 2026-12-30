@@ -1404,13 +1404,14 @@ bool EqualityConstraintTestBilinear(ES_MIPSolver mipSolver, ES_QuadraticProblemS
 bool EqualityConstraintTestNLPSources(ES_PrimalNLPSolver nlpSolver)
 {
     // The NLP problems with fixed integer variables are solved for the original problem, where the equality
-    // constraints are given as such, for the reformulated problem, where they are two constraints each, or for both.
+    // constraints are given as such, for the reformulated problem, where they are two constraints each, for the
+    // presolved problem, or for the original and the reformulated problem.
     // The integer variables are fixed to several different values during the solution.
 
     bool passed = true;
 
     for(auto source : { ES_PrimalNLPProblemSource::OriginalProblem, ES_PrimalNLPProblemSource::ReformulatedProblem,
-            ES_PrimalNLPProblemSource::Both })
+            ES_PrimalNLPProblemSource::PresolvedProblem, ES_PrimalNLPProblemSource::Both })
     {
         auto solver = createSolver();
         auto env = solver->getEnvironment();

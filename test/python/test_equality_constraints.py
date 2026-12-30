@@ -233,7 +233,7 @@ Solve m using MINLP minimizing objvar;
 
 
 PARTITIONING_STRATEGIES = {"Always": 0, "IfConvex": 1, "Never": 2}
-NLP_SOURCES = {"OriginalProblem": 0, "ReformulatedProblem": 1, "Both": 2}
+NLP_SOURCES = {"OriginalProblem": 0, "ReformulatedProblem": 1, "PresolvedProblem": 2, "Both": 3}
 
 
 class TestSolve:
