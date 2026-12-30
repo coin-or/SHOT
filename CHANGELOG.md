@@ -577,6 +577,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- The dual bound is no longer invalid when Gurobi is stopped by, e.g., the time
+  limit while it solves an LP problem. The value Gurobi reports can be on the
+  wrong side of the optimal value if its presolve has replaced the problem by
+  its dual, which it can do when there are many more constraints than variables.
 - The ESH method no longer adds the same cut repeatedly without improving the
   dual bound when the interior point is on the boundary of a constraint. With
   Cplex and the single-tree strategy, a small convex problem could then run

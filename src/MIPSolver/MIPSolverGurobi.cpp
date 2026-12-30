@@ -1843,16 +1843,16 @@ double MIPSolverGurobi::getDualObjectiveValue()
     double objVal = (isMinimizationProblem ? SHOT_DBL_MIN : SHOT_DBL_MAX);
 
     // Gurobi solves a continuous problem with nonconvex quadratic terms with branch and bound, which has a bound also
-    // when it is interrupted, and whose objective value is not a bound when the gap is not zero. Only then does
-    // ObjBound have a finite value for a continuous problem; for a convex problem with quadratic constraints, it is
-    // available but infinite, and the objective value of the optimal solution is then the bound.
+    // when it is interrupted, and IsMIP is then one as for a discrete problem. ObjBound cannot be used to detect this,
+    // since it can have a finite value for an interrupted LP problem as well. That value is not a bound if presolve has
+    // replaced the problem by its dual, which it can do when there are many more constraints than variables.
     bool isBranchAndBound = isMIP;
 
     if(!isMIP)
     {
         try
         {
-            isBranchAndBound = std::abs(gurobiModel->get(GRB_DoubleAttr_ObjBound)) < GRB_INFINITY;
+            isBranchAndBound = (gurobiModel->get(GRB_IntAttr_IsMIP) == 1);
         }
         catch(GRBException&)
         {
@@ -1864,8 +1864,23 @@ double MIPSolverGurobi::getDualObjectiveValue()
 
     try
     {
-        double bound
-            = isBranchAndBound ? gurobiModel->get(GRB_DoubleAttr_ObjBound) : gurobiModel->get(GRB_DoubleAttr_ObjVal);
+        double bound = GRB_INFINITY;
+
+        try
+        {
+            bound = gurobiModel->get(GRB_DoubleAttr_ObjBound);
+        }
+        catch(GRBException&)
+        {
+            // Not available for all continuous problems in all versions of Gurobi
+            if(isBranchAndBound)
+                throw;
+        }
+
+        // The objective value of the optimal solution of a continuous problem is the bound if there is no other, e.g.,
+        // for a convex problem with quadratic constraints, where the bound can be available but infinite
+        if(!isBranchAndBound && std::abs(bound) >= GRB_INFINITY)
+            bound = gurobiModel->get(GRB_DoubleAttr_ObjVal);
 
         // Gurobi gives a missing bound as GRB_INFINITY or -GRB_INFINITY, which is a finite value to SHOT
         if(std::abs(bound) < GRB_INFINITY)
