@@ -577,6 +577,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- With CPLEX, convex problems with a nonlinear objective function whose dual
+  problem is unbounded, e.g., with integer variables without bounds, no longer
+  progress in tiny steps without getting a dual bound. In the single-tree
+  strategy, this also applies to linear and quadratic objective functions.
 - The dual bound is no longer invalid when Gurobi is stopped by, e.g., the time
   limit while it solves an LP problem. The value Gurobi reports can be on the
   wrong side of the optimal value if its presolve has replaced the problem by
