@@ -129,27 +129,6 @@ namespace
         return ("expression");
     }
 
-    NonlinearExpressions getChildren(const NonlinearExpressionPtr& expression)
-    {
-        NonlinearExpressions children;
-
-        if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
-        {
-            children.add(unary->child);
-        }
-        else if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
-        {
-            children.add(binary->firstChild);
-            children.add(binary->secondChild);
-        }
-        else if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
-        {
-            children = general->children;
-        }
-
-        return (children);
-    }
-
     // E.g., "x (linear in [0, 5])"
     std::string describeChild(const NonlinearExpressionPtr& child)
     {

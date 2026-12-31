@@ -116,6 +116,7 @@ bool ModelTestIntervalProductWithInfiniteBounds();
 bool ModelTestQuadraticObjectiveDecomposition();
 bool ModelTestQuadraticDecompositionOfMaximizedObjective();
 bool ModelTestWideningOfNarrowIntervals();
+bool ModelTestHomogeneousFunctions();
 bool ModelTestSecondOrderConeReformulation();
 bool ModelTestBoundTighteningSkipsUnchangedConstraints();
 bool ModelTestQuadraticGroupBoundTightening();
@@ -597,6 +598,9 @@ int ModelTest(int argc, char* argv[])
         break;
     case 101:
         passed = ModelTestWideningOfNarrowIntervals();
+        break;
+    case 102:
+        passed = ModelTestHomogeneousFunctions();
         break;
     default:
         passed = false;
@@ -17181,6 +17185,149 @@ bool ModelTestWideningOfNarrowIntervals()
             passed = false;
         }
     }
+
+    return (passed);
+}
+
+bool ModelTestHomogeneousFunctions()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    auto problem = std::make_shared<SHOT::Problem>(solver->getEnvironment());
+    auto x = std::make_shared<SHOT::Variable>("x", SHOT::E_VariableType::Real, 0.5, 10.0);
+    auto y = std::make_shared<SHOT::Variable>("y", SHOT::E_VariableType::Real, 0.5, 10.0);
+    auto z = std::make_shared<SHOT::Variable>("z", SHOT::E_VariableType::Real, 0.5, 10.0);
+    problem->add({ x, y, z });
+
+    auto var = [](const SHOT::VariablePtr& variable) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionVariable>(variable)); };
+
+    auto number = [](double value) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionConstant>(value)); };
+
+    auto sum = [](const SHOT::NonlinearExpressionPtr& first,
+                   const SHOT::NonlinearExpressionPtr& second) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionSum>(first, second)); };
+
+    auto product = [](const SHOT::NonlinearExpressionPtr& first,
+                       const SHOT::NonlinearExpressionPtr& second) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionProduct>(first, second)); };
+
+    auto divide = [](const SHOT::NonlinearExpressionPtr& first,
+                      const SHOT::NonlinearExpressionPtr& second) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionDivide>(first, second)); };
+
+    auto square = [](const SHOT::NonlinearExpressionPtr& child) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionSquare>(child)); };
+
+    auto root = [](const SHOT::NonlinearExpressionPtr& child) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionSquareRoot>(child)); };
+
+    auto exponential = [](const SHOT::NonlinearExpressionPtr& child) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionExp>(child)); };
+
+    auto logarithm = [](const SHOT::NonlinearExpressionPtr& child) -> SHOT::NonlinearExpressionPtr
+    { return (std::make_shared<SHOT::ExpressionLog>(child)); };
+
+    struct Case
+    {
+        std::string name;
+        SHOT::NonlinearExpressionPtr expression;
+        std::optional<double> degree;
+    };
+
+    const std::vector<Case> cases = {
+        { "sqrt(x^2 + (y - z)^2)",
+            root(sum(square(var(x)), square(sum(var(y), std::make_shared<SHOT::ExpressionNegate>(var(z)))))), 1.0 },
+        { "x^2/y + z^2/y", sum(divide(square(var(x)), var(y)), divide(square(var(z)), var(y))), 1.0 },
+        { "x*log(x/y) + y*log(y/z)",
+            sum(product(var(x), logarithm(divide(var(x), var(y)))), product(var(y), logarithm(divide(var(y), var(z))))),
+            1.0 },
+        { "x*exp(y/x)", product(var(x), exponential(divide(var(y), var(x)))), 1.0 },
+        { "x^0.3*y^0.7",
+            product(std::make_shared<SHOT::ExpressionPower>(var(x), number(0.3)),
+                std::make_shared<SHOT::ExpressionPower>(var(y), number(0.7))),
+            1.0 },
+        { "1/(1/x + 1/y)",
+            std::make_shared<SHOT::ExpressionInvert>(sum(
+                std::make_shared<SHOT::ExpressionInvert>(var(x)), std::make_shared<SHOT::ExpressionInvert>(var(y)))),
+            1.0 },
+        { "|x*y|", std::make_shared<SHOT::ExpressionAbs>(product(var(x), var(y))), 2.0 },
+        { "exp(x/y)", exponential(divide(var(x), var(y))), 0.0 },
+        { "sqrt(x^2 + y^2 + 1)", root(sum(sum(square(var(x)), square(var(y))), number(1.0))), std::nullopt },
+        { "x^2 + y", sum(square(var(x)), var(y)), std::nullopt },
+        { "x*log(x) + y*log(y)", sum(product(var(x), logarithm(var(x))), product(var(y), logarithm(var(y)))),
+            std::nullopt },
+    };
+
+    for(auto& C : cases)
+    {
+        auto degree = SHOT::getHomogeneityDegree(C.expression);
+
+        if(degree.has_value() != C.degree.has_value() || (degree && std::abs(*degree - *C.degree) > 1e-12))
+        {
+            std::cout << "  FAILED: " << C.name << " has the degree " << (degree ? std::to_string(*degree) : "unknown")
+                      << ".\n";
+            passed = false;
+        }
+
+        // The definition f(t*x) = t^d * f(x)
+        const SHOT::VectorDouble point = { 1.3, 2.1, 0.7 };
+
+        for(double factor : { 0.5, 3.0 })
+        {
+            SHOT::VectorDouble scaledPoint = point;
+
+            for(auto& P : scaledPoint)
+                P *= factor;
+
+            double expected = degree ? std::pow(factor, *degree) * C.expression->calculate(point) : 0.0;
+
+            if(degree && std::abs(C.expression->calculate(scaledPoint) - expected) > 1e-12 * std::abs(expected))
+            {
+                std::cout << "  FAILED: the degree of " << C.name << " does not agree with its values.\n";
+                passed = false;
+            }
+        }
+    }
+
+    // The other parts of a constraint
+    auto checkConstraint = [&](const std::string& name, const SHOT::NonlinearConstraintPtr& constraint, bool expected)
+    {
+        if(constraint->isPositivelyHomogeneous() != expected)
+        {
+            std::cout << "  FAILED: the constraint " << name << " is " << (expected ? "not " : "")
+                      << "identified as homogeneous.\n";
+            passed = false;
+        }
+    };
+
+    auto createConstraint = [&]()
+    {
+        auto constraint = std::make_shared<SHOT::NonlinearConstraint>("c", cases[0].expression, SHOT_DBL_MIN, 0.0);
+        constraint->add(std::make_shared<SHOT::LinearTerm>(-2.0, x));
+        constraint->add(std::make_shared<SHOT::SignomialTerm>(1.0,
+            SHOT::SignomialElements {
+                std::make_shared<SHOT::SignomialElement>(x, 2.0), std::make_shared<SHOT::SignomialElement>(z, -1.0) }));
+        return (constraint);
+    };
+
+    checkConstraint("with a norm, a linear and a signomial term", createConstraint(), true);
+
+    auto withConstant = createConstraint();
+    withConstant->constant = 1.0;
+    checkConstraint("with a constant", withConstant, false);
+
+    auto withQuadraticTerm = createConstraint();
+    withQuadraticTerm->add(std::make_shared<SHOT::QuadraticTerm>(1.0, x, y));
+    checkConstraint("with a quadratic term", withQuadraticTerm, false);
+
+    auto withSignomialTerm = createConstraint();
+    withSignomialTerm->add(std::make_shared<SHOT::SignomialTerm>(1.0,
+        SHOT::SignomialElements {
+            std::make_shared<SHOT::SignomialElement>(x, 0.5), std::make_shared<SHOT::SignomialElement>(y, 0.3) }));
+    checkConstraint("with a signomial term of another degree", withSignomialTerm, false);
 
     return (passed);
 }

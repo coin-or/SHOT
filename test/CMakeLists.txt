@@ -146,6 +146,7 @@ set(Model_parts
     99
     100
     101
+    102
 ) # The different parts of each test (if any)
 
 # Polishing needs an NLP solver that refines the solution beyond the outer approximation of SHOT
@@ -474,6 +475,7 @@ set(Solver_parts
     95
     96
     97
+    99
 )
 # These need the solutions of nonconvex NLP problems, which SHOT itself does not find without an NLP solver
 if(HAS_IPOPT)
@@ -967,6 +969,7 @@ set(SHOT_TEST_MIP_SOLVER_TESTS
     Solver_93
     Solver_97
     Solver_98
+    Solver_99
     Solver_94
 )
 

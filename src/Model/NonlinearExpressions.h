@@ -206,6 +206,13 @@ std::optional<double> getInversePowerProductDegree(const NonlinearExpressionPtr&
 // the relative entropy, g = u/h or g = h/u with h affine.
 E_Convexity getAffineTimesLogConvexity(const NonlinearExpressionPtr& factor, const NonlinearExpressionPtr& logArgument);
 
+// The degree d for which f(t*x) = t^d * f(x) for all t > 0, if the form of the expression shows that there is one. It
+// is, e.g., 1 for sqrt(x^2 + y^2), x^2/y and x*log(x/y), and 0 for a constant.
+std::optional<double> getHomogeneityDegree(const NonlinearExpressionPtr& expression);
+
+// The tolerance for the rounding of exponents and their products and sums when such degrees are compared
+constexpr double homogeneityDegreeTolerance = 1e-12;
+
 // The expression as (coefficient, variable, constant) if it is a variable or a sum of a linear term and a constant,
 // e.g., the linear factor s of a perspective s * f(x / s), which can be an auxiliary variable for the sum
 std::optional<std::tuple<double, VariablePtr, double>> getAsLinearTermPlusConstant(
@@ -248,6 +255,9 @@ public:
             (*this).push_back(expressions[i]);
     };
 };
+
+// The operands of the expression, which are none for a variable or a constant
+NonlinearExpressions getChildren(const NonlinearExpressionPtr& expression);
 
 // The degree of the product of the factors, as for getConcavePowerProductDegree() of a product expression
 std::optional<double> getConcavePowerProductDegree(const NonlinearExpressions& factors);

@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
 namespace SHOT
@@ -627,10 +628,38 @@ bool MIPSolverBase::scaleHyperplaneTerms(std::pair<std::map<int, double>, double
     return (true);
 }
 
+// An estimate of the rounding error in the constant of the cut elements * x + constant <= 0 generated in the point, or
+// zero if it is too small to matter. A derivative that is almost zero, but calculated as a difference of larger values,
+// has an error proportional to these. In a point where the variable has a large value, the constant then has an error
+// that can make the cut invalid, e.g., 0 <= -1e-8 when the other variables are zero.
+static double getCutRoundingError(const std::map<int, double>& elements, const VectorDouble& point)
+{
+    // Relative to the largest coefficient. MIP solvers use such tolerances when they fix variables in presolve.
+    constexpr double smallestRelativeError = 1e-9;
+
+    double largestCoefficient = 0.0;
+    double sumOfValues = 0.0;
+
+    for(const auto& [variableIndex, coefficient] : elements)
+    {
+        // The objective variable of the dual problem is not in the point
+        if(variableIndex >= static_cast<int>(point.size()))
+            continue;
+
+        largestCoefficient = std::max(largestCoefficient, std::abs(coefficient));
+        sumOfValues += std::abs(point[variableIndex]);
+    }
+
+    double relativeError = std::numeric_limits<double>::epsilon() * sumOfValues;
+
+    return (relativeError > smallestRelativeError ? relativeError * largestCoefficient : 0.0);
+}
+
 std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyperplaneTerms(HyperplanePtr hyperplane)
 {
     std::map<int, double> elements;
     double constant = 0.0;
+    bool isConstantZero = false; // If so, the calculated constant is only a rounding error
     SparseVariableVector gradient;
     double signFactor = 1.0; // Will be -1.0 for greater than constraints
     isLastHyperplanePerspective = false;
@@ -695,16 +724,16 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
             constant = maxDev.normalizedRHSValue;
         }
 
-        gradient = std::dynamic_pointer_cast<NonlinearConstraint>(constraintHyperplane->sourceConstraint)
-                       ->calculateGradient(constraintHyperplane->generatedPoint, true);
+        auto nonlinearConstraint
+            = std::dynamic_pointer_cast<NonlinearConstraint>(constraintHyperplane->sourceConstraint);
+        gradient = nonlinearConstraint->calculateGradient(constraintHyperplane->generatedPoint, true);
 
         auto nonzeroes
             = std::count_if(gradient.begin(), gradient.end(), [](auto element) { return (element.second != 0.0); });
 
         if(nonzeroes == 0)
         {
-            gradient = std::dynamic_pointer_cast<NonlinearConstraint>(constraintHyperplane->sourceConstraint)
-                           ->calculateGradient(constraintHyperplane->generatedPoint, false);
+            gradient = nonlinearConstraint->calculateGradient(constraintHyperplane->generatedPoint, false);
 
             double eps = 0.000001;
 
@@ -715,6 +744,11 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
             }
 
             env->output->outputDebug("        All gradients nonzero, adding tolerance.");
+        }
+        else
+        {
+            double side = signFactor > 0.0 ? nonlinearConstraint->valueRHS : nonlinearConstraint->valueLHS;
+            isConstantZero = side == 0.0 && nonlinearConstraint->isPositivelyHomogeneous();
         }
 
         env->output->outputTrace("        HP point generated for constraint index "
@@ -778,6 +812,12 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createHyp
                 + std::to_string(numericHyperplane->generatedPoint.at(variableIndex)) + ": "
                 + std::to_string(coefficient));
         }
+
+        // The constant is kept if it is not finite, so that the cut is not used
+        if(isConstantZero && std::isfinite(constant))
+            constant = 0.0;
+        else
+            constant -= getCutRoundingError(elements, numericHyperplane->generatedPoint);
     }
 
     std::optional<std::pair<std::map<int, double>, double>> optional;
@@ -903,6 +943,8 @@ std::optional<std::pair<std::map<int, double>, double>> MIPSolverBase::createPer
 
     if(elements.empty())
         return (std::nullopt);
+
+    constant -= getCutRoundingError(elements, onPoint);
 
     env->output->outputTrace("        Perspective cut generated for "
         + (constraint ? "constraint " + constraint->name : std::string("the objective function"))

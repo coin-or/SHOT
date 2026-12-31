@@ -49,11 +49,16 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
         return (externalPoint);
 
     auto constraintValue = nonlinearConstraint->calculateNumericValue(externalPoint);
+    auto gradient = nonlinearConstraint->calculateGradient(externalPoint, true);
+
+    bool isExternalGradientFinite
+        = std::all_of(gradient.begin(), gradient.end(), [](const auto& G) { return (std::isfinite(G.second)); });
 
     // A convex constraint is infinite outside its domain, e.g. a perspective whose denominator is zero, and
-    // neither its value nor its gradient can be used for a hyperplane there. The point is then moved toward one
-    // where the constraint is finite, and the hyperplane generated there still cuts the point off.
-    if(!std::isfinite(constraintValue.normalizedValue))
+    // neither its value nor its gradient can be used for a hyperplane there. On the boundary of the domain, only the
+    // gradient can be infinite, e.g. of a square root in zero. The point is then moved toward one where the
+    // constraint is finite, and the hyperplane generated there still cuts the point off.
+    if(!std::isfinite(constraintValue.normalizedValue) || !isExternalGradientFinite)
     {
         if(auto point = env->dualSolver->getHyperplaneGenerationPoint(externalPoint, constraint))
         {
@@ -74,7 +79,7 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
 
     double largestCoefficient = 1.0;
 
-    for(auto& G : nonlinearConstraint->calculateGradient(externalPoint, true))
+    for(auto& G : gradient)
     {
         valueInSolutionPoint
             += signFactor * G.second * (solutionPoint.at(G.first->getIndex()) - externalPoint.at(G.first->getIndex()));
@@ -114,16 +119,11 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
                              "point, using the solution point instead.");
 
     // The solution point can be the one the constraint is not finite in, e.g. when the root search could not be
-    // performed and the solution point was used as the external point as well
-    if(auto value = nonlinearConstraint->calculateNumericValue(solutionPoint); !std::isfinite(value.normalizedValue))
-    {
-        if(auto point = env->dualSolver->getHyperplaneGenerationPoint(solutionPoint, constraint))
-            return (*point);
+    // performed and the solution point was used as the external point as well. The point is otherwise not moved.
+    if(auto point = env->dualSolver->getHyperplaneGenerationPoint(solutionPoint, constraint))
+        return (*point);
 
-        return (externalPoint);
-    }
-
-    return (solutionPoint);
+    return (externalPoint);
 }
 
 void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)

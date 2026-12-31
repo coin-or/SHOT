@@ -497,6 +497,10 @@ public:
 
     SparseVariableMatrix calculateHessianWithoutNonlinearExpression(const VectorDouble& point, bool eraseZeroes);
 
+    // Whether the function g of the constraint has no constant and fulfills g(t*x) = t*g(x) for all t > 0, e.g.,
+    // sqrt(x^2 + y^2) - z or x^2/y - z. Then g(x) is equal to the product of its gradient and x.
+    bool isPositivelyHomogeneous() const;
+
     // The nonlinear expression makes the Hessian depend on the point
     const SparseVariableMatrix* getConstantHessian() override { return (nullptr); }
 
