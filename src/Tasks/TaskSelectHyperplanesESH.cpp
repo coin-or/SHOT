@@ -48,26 +48,43 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
     if(!nonlinearConstraint)
         return (externalPoint);
 
-    auto constraintValue = nonlinearConstraint->calculateNumericValue(externalPoint);
-    auto gradient = nonlinearConstraint->calculateGradient(externalPoint, true);
+    // The solution point can be the one the constraint is not finite in, e.g. when the root search could not be
+    // performed and the solution point was used as the external point as well. The point is otherwise not moved.
+    auto selectSolutionPoint = [&]() -> VectorDouble
+    {
+        if(auto point = env->dualSolver->getHyperplaneGenerationPoint(solutionPoint, constraint))
+            return (*point);
 
-    bool isExternalGradientFinite
-        = std::all_of(gradient.begin(), gradient.end(), [](const auto& G) { return (std::isfinite(G.second)); });
+        return (externalPoint);
+    };
+
+    auto isFinite = [](const NumericConstraintValue& value, const SparseVariableVector& gradient)
+    {
+        return (std::isfinite(value.normalizedValue)
+            && std::all_of(gradient.begin(), gradient.end(), [](const auto& G) { return (std::isfinite(G.second)); }));
+    };
+
+    auto hyperplanePoint = externalPoint;
+    auto constraintValue = nonlinearConstraint->calculateNumericValue(hyperplanePoint);
+    auto gradient = nonlinearConstraint->calculateGradient(hyperplanePoint, true);
 
     // A convex constraint is infinite outside its domain, e.g. a perspective whose denominator is zero, and
     // neither its value nor its gradient can be used for a hyperplane there. On the boundary of the domain, only the
     // gradient can be infinite, e.g. of a square root in zero. The point is then moved toward one where the
-    // constraint is finite, and the hyperplane generated there still cuts the point off.
-    if(!std::isfinite(constraintValue.normalizedValue) || !isExternalGradientFinite)
+    // constraint is finite. There is no such point if the hyperplanes in all of them have already been added.
+    if(!isFinite(constraintValue, gradient))
     {
-        if(auto point = env->dualSolver->getHyperplaneGenerationPoint(externalPoint, constraint))
-        {
-            env->output->outputDebug("         The constraint is not finite in the point from the root search, "
-                                     "using a point where it is finite instead.");
-            return (*point);
-        }
+        auto point = env->dualSolver->getHyperplaneGenerationPoint(externalPoint, constraint);
 
-        return (externalPoint);
+        if(!point)
+            return (selectSolutionPoint());
+
+        env->output->outputDebug("         The constraint is not finite in the point from the root search, "
+                                 "using a point where it is finite instead.");
+
+        hyperplanePoint = *point;
+        constraintValue = nonlinearConstraint->calculateNumericValue(hyperplanePoint);
+        gradient = nonlinearConstraint->calculateGradient(hyperplanePoint, true);
     }
 
     // The hyperplane is generated for the side of the constraint that is violated, and it is the negated function
@@ -81,8 +98,8 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
 
     for(auto& G : gradient)
     {
-        valueInSolutionPoint
-            += signFactor * G.second * (solutionPoint.at(G.first->getIndex()) - externalPoint.at(G.first->getIndex()));
+        valueInSolutionPoint += signFactor * G.second
+            * (solutionPoint.at(G.first->getIndex()) - hyperplanePoint.at(G.first->getIndex()));
         largestCoefficient = std::max(largestCoefficient, std::abs(G.second));
     }
 
@@ -92,7 +109,7 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
     double scaledViolation = valueInSolutionPoint / largestCoefficient;
 
     if(scaledViolation > env->settings->getSetting<double>("Primal.Tolerance.LinearConstraint"))
-        return (externalPoint);
+        return (hyperplanePoint);
 
     // The hyperplane is still better than the one in the solution point if the latter is violated by even less in
     // relation to its coefficients, or cannot be generated, e.g., since the derivative of a square root is infinite in
@@ -112,18 +129,13 @@ VectorDouble TaskSelectHyperplanesESH::selectHyperplanePoint(
         }
 
         if(!isGradientFinite || solutionPointViolation / solutionPointLargestCoefficient <= scaledViolation)
-            return (externalPoint);
+            return (hyperplanePoint);
     }
 
     env->output->outputDebug("         Hyperplane in the point from the root search does not cut off the solution "
                              "point, using the solution point instead.");
 
-    // The solution point can be the one the constraint is not finite in, e.g. when the root search could not be
-    // performed and the solution point was used as the external point as well. The point is otherwise not moved.
-    if(auto point = env->dualSolver->getHyperplaneGenerationPoint(solutionPoint, constraint))
-        return (*point);
-
-    return (externalPoint);
+    return (selectSolutionPoint());
 }
 
 void TaskSelectHyperplanesESH::run(std::vector<SolutionPoint> solPoints)
