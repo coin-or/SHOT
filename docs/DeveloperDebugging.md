@@ -449,14 +449,15 @@ in this codebase — add to this list as you find more.
   `1e10`, and HiGHS reported a feasible problem as infeasible. The LP relaxation
   is not affected, so an infeasible MIP problem with a feasible relaxation and
   coefficients of very different magnitudes is a sign of this. The smallest
-  value allowed, `1e-12`, must not be used instead: HiGHS also uses it
-  as a tolerance in its MIP solver, and then reported solutions of
-  `sssd15-08persp`, `sssd25-04persp` and `sssd25-08persp` as optimal that were
-  not. `MIPSolverHighs::replaceSmallCoefficients()` therefore replaces the small
-  coefficients so that the row is only relaxed. Coefficients where this could
-  weaken the row too much, e.g., of a free variable or in an equality, are not
-  changed, so HiGHS can still remove them; the test `Highs_18` for this is
-  disabled until HiGHS handles it. HiGHS can also report a feasible
+  value allowed, `1e-12`, does not help in general: feasible problems can still
+  be reported as infeasible, and HiGHS also uses it as a tolerance in its MIP
+  solver, which makes it more sensitive to rounding errors in the cuts.
+  `MIPSolverHighs::replaceSmallCoefficients()` therefore
+  replaces the small coefficients so that the row is only relaxed. This is
+  always done for a variable with finite bounds, also if the row becomes much
+  weaker. The coefficients of a free variable, and in an equality those of a
+  variable without one of its bounds, are not changed, so HiGHS can still remove
+  them. HiGHS can also report a feasible
   problem with integer values of about `1e10` as infeasible, and this value
   does not help then.
 - **A continuous variable with a very narrow interval, e.g., `[0, 4e-11]` from
@@ -690,6 +691,20 @@ errors could make presolve in the MIP solver fix variables incorrectly.
   problem again with the MIP solver.
 - Different optimal values with different random seeds or MIP solvers are a sign
   of this, and not necessarily of an error in the MIP solver.
+
+### A feasible dual problem that is infeasible only in one MIP solver
+
+If the dual bound is wrong with one MIP solver but valid with another, and
+`Output.Debug.ReferenceSolution` reports only the dual bound, the error can be in
+how the MIP solver handles the problem, and not in a cut or bound from SHOT. One
+cause was HiGHS removing small coefficients without relaxing the rows.
+
+- Solve the exported `dualiter<N>_problem.mps` with another MIP solver, and with
+  the variables fixed to the reference, before looking for an invalid cut or
+  bound.
+- If the problem is valid, remove rows of one kind at a time, and then halves of
+  the remaining rows, as long as the result is still wrong. This takes seconds,
+  since a falsely infeasible problem is usually solved in the root node.
 
 ### Invalid single-tree bounds that are not caused by invalid cuts
 

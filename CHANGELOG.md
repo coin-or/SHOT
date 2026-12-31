@@ -620,6 +620,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   about 1e9 times smaller than the largest one, also if the variable has large
   bounds. SHOT now replaces such coefficients, if possible, so that the
   constraint is only relaxed ([#525], [#530]).
+- With HiGHS, a small coefficient of a variable with finite bounds is now always
+  removed by SHOT and the constraint relaxed accordingly. It was left to HiGHS
+  if the constraint became much weaker, and a feasible dual problem could then be
+  reported as infeasible, so that the dual bound and solution were wrong.
 - Problems with a nonlinear objective function are no longer reported as
   unbounded only because the dual problem, which is a relaxation, is unbounded.
   This happened mainly with Gurobi, where SHOT stopped in the first iteration
