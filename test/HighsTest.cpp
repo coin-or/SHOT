@@ -286,6 +286,91 @@ bool HighsReplacedSmallCoefficientsTest()
     return (true);
 }
 
+// The envelopes of two products w = y*z, where z is almost fixed to zero. The coefficients of y are then so small that
+// HiGHS would remove them, and the envelopes would contradict each other if they were not relaxed.
+bool HighsSmallCoefficientsInEnvelopesTest()
+{
+    const double yLower = 2.0e4;
+    const double yUpper = 1.3e5;
+    const double zUpper = 2.0e-6;
+
+    for(bool isEquality : { false, true })
+    {
+        Solver solver;
+        applyTestMIPSolver(solver);
+        auto env = solver.getEnvironment();
+        env->reformulatedProblem = std::make_shared<Problem>(env);
+        env->results->createIteration();
+
+        MIPSolverHighs mip(env);
+        mip.initializeProblem();
+        mip.addVariable("y", E_VariableType::Real, yLower, yUpper, 0.0);
+        mip.addVariable("z1", E_VariableType::Real, 0.0, 1.0e-5, 0.0);
+        mip.addVariable("z2", E_VariableType::Real, 0.0, 1.0e-5, 0.0);
+        mip.addVariable("w1", E_VariableType::Real, 0.0, 5.0e4, 0.0);
+        mip.addVariable("w2", E_VariableType::Real, 0.0, 5.0e4, 0.0);
+        mip.addVariable("b", E_VariableType::Binary, 0.0, 1.0, 0.0);
+        mip.initializeObjective();
+        mip.addLinearTermToObjective(-1.0, 1);
+        mip.addLinearTermToObjective(-1.0, 2);
+        mip.addLinearTermToObjective(-1.0, 5);
+        mip.finalizeObjective(true);
+
+        auto addRow = [&](const std::map<int, double>& terms, double lower, double upper)
+        {
+            mip.initializeConstraint();
+
+            for(auto& [variableIndex, coefficient] : terms)
+                mip.addLinearTermToConstraint(coefficient, variableIndex);
+
+            mip.finalizeConstraint("row", lower, upper, 0.0);
+        };
+
+        for(int i : { 1, 2 })
+        {
+            addRow({ { i + 2, 1.0 }, { i, -yLower } }, 0.0, SHOT_DBL_MAX);
+            addRow({ { 0, -zUpper }, { i, -yUpper }, { i + 2, 1.0 } }, -yUpper * zUpper, SHOT_DBL_MAX);
+            addRow({ { 0, -zUpper }, { i, -yLower }, { i + 2, 1.0 } }, SHOT_DBL_MIN, -yLower * zUpper);
+            addRow({ { i + 2, 1.0 }, { i, -yUpper } }, SHOT_DBL_MIN, 0.0);
+        }
+
+        // Both sides of a row must be relaxed: 1e5*z1 + 1e-6*y = 0.15 has the solution z1 = 1e-6, y = 5e4
+        if(isEquality)
+            addRow({ { 0, 1.0e-6 }, { 1, 1.0e5 } }, 0.15, 0.15);
+
+        mip.finalizeProblem();
+        mip.initializeSolverSettings();
+        mip.setSolutionLimit(2100000000);
+        mip.setTimeLimit(10.0);
+        mip.activateDiscreteVariables(true);
+
+        if(std::abs(mip.getConstraintUpperBound(2) - (yUpper - yLower) * zUpper) > 1e-12)
+        {
+            std::cout << "The envelope was not relaxed.\n";
+            return (false);
+        }
+
+        if(isEquality && std::abs(mip.getConstraintUpperBound(8) - (0.15 - 1.0e-6 * yLower)) > 1e-12)
+        {
+            std::cout << "The equality was not relaxed.\n";
+            return (false);
+        }
+
+        // The point y = 5e4, z1 = z2 = 1e-6, w1 = w2 = y*z1 fulfills all rows
+        for(auto [variableIndex, value] :
+            { std::pair { 0, 5.0e4 }, { 1, 1.0e-6 }, { 2, 1.0e-6 }, { 3, 0.05 }, { 4, 0.05 } })
+            mip.updateVariableBound(variableIndex, value, value);
+
+        if(auto status = mip.solveProblem(); status != E_ProblemSolutionStatus::Optimal)
+        {
+            std::cout << "A feasible point was cut off (with an equality: " << isEquality << ").\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // The infeasibility repair must work for maximization problems, and when the objective is unbounded with the
 // repairable cuts relaxed, with and without presolve
 bool HighsRepairInfeasibilityTest()
@@ -605,6 +690,11 @@ int HighsTest(int argc, char* argv[])
     case 19:
         std::cout << "Testing that small coefficients are replaced without cutting off feasible points." << std::endl;
         passed = HighsReplacedSmallCoefficientsTest();
+        break;
+    case 20:
+        std::cout << "Testing small coefficients in the envelopes of products with an almost fixed variable."
+                  << std::endl;
+        passed = HighsSmallCoefficientsInEnvelopesTest();
         break;
     default:
         passed = false;

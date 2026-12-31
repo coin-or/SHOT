@@ -233,6 +233,7 @@ if(HAS_HIGHS)
         17
         18
         19
+        20
     )
     set(cpptests ${cpptests} Highs)
 endif()
@@ -1064,11 +1065,6 @@ foreach(cpptest ${cpptests})
             endif()
 
             if(cpptest STREQUAL "FullInstance" AND NOT ENABLE_FULL_INSTANCE_TESTS)
-                set_tests_properties(${test_name} PROPERTIES DISABLED TRUE)
-            endif()
-
-            # HiGHS removes small coefficients of variables with large bounds, and then reports the problem as infeasible
-            if(test_name STREQUAL "Highs_18")
                 set_tests_properties(${test_name} PROPERTIES DISABLED TRUE)
             endif()
         endforeach()

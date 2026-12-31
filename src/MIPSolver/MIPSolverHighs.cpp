@@ -453,17 +453,10 @@ static double getSmallestKeptCoefficient(double largestContinuousCoefficient)
 
 void MIPSolverHighs::replaceSmallCoefficients(std::map<int, double>& terms, double& lower, double& upper)
 {
-    // The largest change of a row that is accepted, relative to its largest coefficient. This is the feasibility
-    // tolerance of HiGHS.
-    constexpr double largestRelativeChange = 1e-6;
-
-    double largestCoefficient = 0.0;
     double largestContinuousCoefficient = 0.0;
 
     for(const auto& [variableIndex, coefficient] : terms)
     {
-        largestCoefficient = std::max(largestCoefficient, std::abs(coefficient));
-
         if(variableTypes[variableIndex] != E_VariableType::Integer
             && variableTypes[variableIndex] != E_VariableType::Binary)
             largestContinuousCoefficient = std::max(largestContinuousCoefficient, std::abs(coefficient));
@@ -485,11 +478,12 @@ void MIPSolverHighs::replaceSmallCoefficients(std::map<int, double>& terms, doub
         }
 
         const auto [variableLower, variableUpper] = getPermanentVariableBounds(term->first);
-        const bool isBounded = variableLower > -SHOT_DBL_MAX && variableUpper < SHOT_DBL_MAX;
+        const bool hasLowerBound = variableLower > -SHOT_DBL_MAX;
+        const bool hasUpperBound = variableUpper < SHOT_DBL_MAX;
 
-        // The term is removed if its value hardly varies
-        if(isBounded
-            && std::abs(coefficient) * (variableUpper - variableLower) <= largestRelativeChange * largestCoefficient)
+        // The term of a bounded variable is removed, also if this weakens the row. HiGHS would otherwise remove it
+        // without relaxing the row, which can then cut off feasible solutions.
+        if(hasLowerBound && hasUpperBound)
         {
             const double valueAtLower = coefficient * variableLower;
             const double valueAtUpper = coefficient * variableUpper;
@@ -508,9 +502,6 @@ void MIPSolverHighs::replaceSmallCoefficients(std::map<int, double>& terms, doub
         // that the row is only relaxed. E.g., for x >= l and -c <= a <= 0, a*x = a*l + a*(x - l) >= a*l - c*(x - l). It
         // gets the smallest size that is kept if the variable can fulfill the row by becoming large, and is otherwise
         // removed.
-        const bool hasLowerBound = variableLower > -SHOT_DBL_MAX;
-        const bool hasUpperBound = variableUpper < SHOT_DBL_MAX;
-
         if(hasLower != hasUpper && hasLowerBound != hasUpperBound)
         {
             const bool isFulfilledByIncreasing = hasUpper == (coefficient < 0.0);
@@ -534,7 +525,7 @@ void MIPSolverHighs::replaceSmallCoefficients(std::map<int, double>& terms, doub
             continue;
         }
 
-        // The coefficient cannot be replaced without weakening the row, and may be removed by HiGHS
+        // The row cannot be relaxed for the whole domain of the variable, and HiGHS may remove the coefficient
         ++term;
     }
 }
