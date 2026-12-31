@@ -577,6 +577,13 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Cuts generated in points with very large values, e.g., `1e8`, no longer have
+  rounding errors in the right-hand side that can cut off feasible solutions.
+  SHOT could then report a wrong dual bound and solution as optimal, in
+  particular for problems with second-order cones ([#541]).
+- The ESH strategy generates a cut for a constraint that is finite in the
+  solution point but has an infinite derivative there, e.g., `sqrt(x)` for
+  `x = 0`. The dual bound could otherwise stop improving ([#541]).
 - HiGHS no longer reports some feasible dual problems as infeasible because bound
   tightening has given a continuous variable a very narrow interval, e.g.,
   `[0, 4e-11]`. This could keep SHOT from finding better solutions. Such
@@ -1566,6 +1573,7 @@ Changes since SHOT 1.1.
 [#536]: https://github.com/coin-or/SHOT/pull/536
 [#537]: https://github.com/coin-or/SHOT/pull/537
 [#539]: https://github.com/coin-or/SHOT/pull/539
+[#541]: https://github.com/coin-or/SHOT/pull/541
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e

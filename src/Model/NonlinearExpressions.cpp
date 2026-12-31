@@ -10,6 +10,8 @@
 
 #include "NonlinearExpressions.h"
 
+#include <cmath>
+#include <numeric>
 #include <unordered_set>
 
 namespace SHOT
@@ -399,6 +401,117 @@ std::optional<double> getConcavePowerProductDegree(const NonlinearExpressionPtr&
         return (1.0);
 
     return (std::nullopt);
+}
+
+NonlinearExpressions getChildren(const NonlinearExpressionPtr& expression)
+{
+    if(auto unary = std::dynamic_pointer_cast<ExpressionUnary>(expression))
+        return (NonlinearExpressions { unary->child });
+
+    if(auto binary = std::dynamic_pointer_cast<ExpressionBinary>(expression))
+        return (NonlinearExpressions { binary->firstChild, binary->secondChild });
+
+    if(auto general = std::dynamic_pointer_cast<ExpressionGeneral>(expression))
+        return (general->children);
+
+    return (NonlinearExpressions());
+}
+
+namespace
+{
+    std::optional<std::pair<NonlinearExpressionPtr, double>> getAsPowerWithConstantExponent(
+        const NonlinearExpressionPtr& expression)
+    {
+        switch(expression->getType())
+        {
+        case E_NonlinearExpressionTypes::Square:
+            return (std::make_pair(std::static_pointer_cast<ExpressionUnary>(expression)->child, 2.0));
+
+        case E_NonlinearExpressionTypes::SquareRoot:
+            return (std::make_pair(std::static_pointer_cast<ExpressionUnary>(expression)->child, 0.5));
+
+        case E_NonlinearExpressionTypes::Power:
+        {
+            auto power = std::static_pointer_cast<ExpressionBinary>(expression);
+
+            if(power->secondChild->getType() == E_NonlinearExpressionTypes::Constant)
+            {
+                return (std::make_pair(
+                    power->firstChild, std::static_pointer_cast<ExpressionConstant>(power->secondChild)->constant));
+            }
+
+            return (std::nullopt);
+        }
+
+        default:
+            return (std::nullopt);
+        }
+    }
+} // namespace
+
+std::optional<double> getHomogeneityDegree(const NonlinearExpressionPtr& expression)
+{
+    if(expression->getType() == E_NonlinearExpressionTypes::Constant)
+        return (0.0);
+
+    if(expression->getType() == E_NonlinearExpressionTypes::Variable)
+        return (1.0);
+
+    if(auto power = getAsPowerWithConstantExponent(expression))
+    {
+        auto degree = getHomogeneityDegree(power->first);
+        return (degree ? std::make_optional(power->second * *degree) : std::nullopt);
+    }
+
+    VectorDouble degrees;
+
+    for(auto& C : getChildren(expression))
+    {
+        auto degree = getHomogeneityDegree(C);
+
+        if(!degree)
+            return (std::nullopt);
+
+        degrees.push_back(*degree);
+    }
+
+    switch(expression->getType())
+    {
+    case E_NonlinearExpressionTypes::Negate:
+    case E_NonlinearExpressionTypes::Abs:
+        return (degrees[0]);
+
+    case E_NonlinearExpressionTypes::Invert:
+        return (-degrees[0]);
+
+    case E_NonlinearExpressionTypes::SignPower:
+        return (std::static_pointer_cast<ExpressionSignPower>(expression)->exponent * degrees[0]);
+
+    case E_NonlinearExpressionTypes::Divide:
+        return (degrees[0] - degrees[1]);
+
+    case E_NonlinearExpressionTypes::Product:
+        return (std::accumulate(degrees.begin(), degrees.end(), 0.0));
+
+    case E_NonlinearExpressionTypes::Sum:
+        for(double degree : degrees)
+        {
+            if(std::abs(degree - degrees[0]) > homogeneityDegreeTolerance)
+                return (std::nullopt);
+        }
+
+        return (degrees.empty() ? std::nullopt : std::make_optional(degrees[0]));
+
+    default:
+        // Any function of operands that do not change with t, e.g., log(x/y)
+        for(double degree : degrees)
+        {
+            if(std::abs(degree) > homogeneityDegreeTolerance)
+                return (std::nullopt);
+        }
+
+        return (0.0);
+    }
 }
 
 std::optional<double> getInversePowerProductDegree(const NonlinearExpressionPtr& expression)

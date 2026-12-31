@@ -586,6 +586,33 @@ void QuadraticConstraint::updateProperties()
     properties.monotonicity = Utilities::combineMonotonicity(properties.monotonicity, quadraticTerms.getMonotonicity());
 }
 
+bool NonlinearConstraint::isPositivelyHomogeneous() const
+{
+    auto isLinearDegree = [](double degree) { return (std::abs(degree - 1.0) <= homogeneityDegreeTolerance); };
+
+    // Quadratic and monomial terms are of a higher degree
+    if(constant != 0.0 || quadraticTerms.size() > 0 || monomialTerms.size() > 0)
+        return (false);
+
+    for(auto& T : signomialTerms)
+    {
+        double degree = 0.0;
+
+        for(auto& E : T->elements)
+            degree += E->power;
+
+        if(!isLinearDegree(degree))
+            return (false);
+    }
+
+    if(!nonlinearExpression)
+        return (true);
+
+    auto degree = getHomogeneityDegree(nonlinearExpression);
+
+    return (degree && isLinearDegree(*degree));
+}
+
 void NonlinearConstraint::add(const LinearTerms& terms) { LinearConstraint::add(terms); }
 
 void NonlinearConstraint::add(LinearTermPtr term) { LinearConstraint::add(term); }

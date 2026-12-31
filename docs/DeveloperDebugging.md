@@ -674,6 +674,23 @@ in this codebase — add to this list as you find more.
   constraints not yet implemented in HiGHS interface"). Add it through its
   own pointer type, or set the classification first.
 
+### Cuts that are invalid by a rounding error
+
+On small service system design problems with cones for `y >= x/(1 - x)`, where
+`y` has no upper bound, the dual bound was sometimes more than twice the optimal
+value. Some cuts had been generated in points where `y` was between `1e6` and
+`1e12`. The right-hand side of such a cut is a small difference of terms of that
+size, so it was between -1e-10 and -6e-5 instead of 0. The cut is then not
+fulfilled when its other variables are zero, and even the smallest of these
+errors could make presolve in the MIP solver fix variables incorrectly.
+
+- `Output.Debug.ReferenceSolution` does not report the smallest violations. If
+  only the dual bound is reported, look for cuts with very small negative
+  right-hand sides in `dualiter<N>_problem.lp`, set these to zero and solve the
+  problem again with the MIP solver.
+- Different optimal values with different random seeds or MIP solvers are a sign
+  of this, and not necessarily of an error in the MIP solver.
+
 ### Invalid single-tree bounds that are not caused by invalid cuts
 
 On sssd15-08 (convex), Gurobi single-tree with ESH and

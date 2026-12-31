@@ -10429,6 +10429,191 @@ bool TestUnboundedRelaxation()
     return (true);
 }
 
+// The derivative of a cone for a variable with a large value is almost zero, but has a rounding error, which must not
+// give a cut that is not fulfilled by feasible points
+bool TestCutsInPointsWithLargeValues()
+{
+    bool passed = true;
+
+    auto solver = createTestSolver();
+    auto env = solver->getEnvironment();
+    solver->updateSetting("Dual.MIP.NumberOfThreads", 1);
+    solver->updateSetting("Output.Console.Iteration.Detail", static_cast<int>(ES_IterationOutputDetail::Full));
+    solver->updateSetting("Termination.TimeLimit", 60.0);
+
+    auto problem = std::make_shared<Problem>(env);
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.0, 1e9);
+    auto b1 = std::make_shared<Variable>("b1", E_VariableType::Real, 0.0, 1.0);
+    auto b2 = std::make_shared<Variable>("b2", E_VariableType::Real, 0.0, 1.0);
+    auto y1 = std::make_shared<Variable>("y1", E_VariableType::Real, 0.0, 1.0);
+    auto y2 = std::make_shared<Variable>("y2", E_VariableType::Real, 0.0, 1.0);
+    auto w = std::make_shared<Variable>("w", E_VariableType::Real, 0.0, 1.0);
+    auto c = std::make_shared<Variable>("c", E_VariableType::Real, 0.0, 1.0);
+    auto i = std::make_shared<Variable>("i", E_VariableType::Integer, 0.0, 10.0);
+    problem->add({ x, b1, b2, y1, y2, w, c, i });
+
+    auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+    objective->add(std::make_shared<LinearTerm>(0.1, x));
+    objective->add(std::make_shared<LinearTerm>(-1.0, y1));
+    objective->add(std::make_shared<LinearTerm>(-1.2, y2));
+    objective->add(std::make_shared<LinearTerm>(-0.8, w));
+    objective->add(std::make_shared<LinearTerm>(0.05, i));
+    problem->add(objective);
+
+    auto sum = std::make_shared<LinearConstraint>("sum", SHOT_DBL_MIN, -1.0);
+    sum->add(std::make_shared<LinearTerm>(1.0, b1));
+    sum->add(std::make_shared<LinearTerm>(1.0, b2));
+    sum->add(std::make_shared<LinearTerm>(-1.0, c));
+    sum->add(std::make_shared<LinearTerm>(-0.4, i));
+    problem->add(sum);
+
+    // y <= x*(b + d)/(x + b + d) as the cone ||(2*y, b + d - x)|| <= b + d + x - 2*y, where the constant d is zero or
+    // one
+    auto addFlow = [&](const std::string& name, const VariablePtr& y, const VariablePtr& b, double sign, double d)
+    {
+        auto difference = std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionConstant>(sign), std::make_shared<ExpressionVariable>(b)),
+            std::make_shared<ExpressionNegate>(std::make_shared<ExpressionVariable>(x)));
+
+        if(d != 0.0)
+            difference->children.add(std::make_shared<ExpressionConstant>(d));
+
+        auto squares = std::make_shared<ExpressionSum>(
+            std::make_shared<ExpressionProduct>(std::make_shared<ExpressionConstant>(4.0),
+                std::make_shared<ExpressionSquare>(std::make_shared<ExpressionVariable>(y))),
+            std::make_shared<ExpressionSquare>(difference));
+
+        auto constraint = std::make_shared<NonlinearConstraint>(name, SHOT_DBL_MIN, d);
+        constraint->add(std::make_shared<LinearTerm>(2.0, y));
+        constraint->add(std::make_shared<LinearTerm>(-sign, b));
+        constraint->add(std::make_shared<LinearTerm>(-1.0, x));
+        constraint->add(std::make_shared<ExpressionSquareRoot>(squares));
+        problem->add(constraint);
+    };
+
+    addFlow("flow1", y1, b1, 1.0, 0.0);
+    addFlow("flow2", y2, b2, 1.0, 0.0);
+    addFlow("shifted", w, c, -1.0, 1.0);
+    problem->finalize();
+
+    if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution()
+        || env->results->getGlobalDualBound() > solver->getPrimalSolution().objValue + 1e-6
+        || env->results->getRelativeGlobalObjectiveGap() > 2e-3)
+    {
+        std::cout << "  FAILED: the problem is not solved.\n";
+        return (false);
+    }
+
+    int numberOfVariables = env->reformulatedProblem->properties.numberOfVariables;
+
+    auto createPoint = [&](double xValue, double b1Value, double b2Value, double flowFactor)
+    {
+        VectorDouble point(numberOfVariables, 0.0);
+        point[x->getIndex()] = xValue;
+        point[b1->getIndex()] = b1Value;
+        point[b2->getIndex()] = b2Value;
+        point[y1->getIndex()] = xValue > 0.0 ? flowFactor * xValue * b1Value / (xValue + b1Value) : 0.0;
+        point[y2->getIndex()] = xValue > 0.0 ? flowFactor * xValue * b2Value / (xValue + b2Value) : 0.0;
+        point[c->getIndex()] = 1.0 - b1Value;
+        point[w->getIndex()] = point[y1->getIndex()];
+
+        for(auto& V : env->reformulatedProblem->auxiliaryVariables)
+            point[V->getIndex()] = V->calculate(point);
+
+        return (point);
+    };
+
+    int numberOfCones = 0;
+
+    for(auto& C : env->reformulatedProblem->nonlinearConstraints)
+    {
+        bool isFlow = C->name == "flow1" || C->name == "flow2";
+
+        if(!isFlow && C->name != "shifted")
+            continue;
+
+        numberOfCones++;
+
+        for(double xValue : { 3.0, 2.5e3, 1.7e6, 99177535.93873122, 7.3e8 })
+        {
+            for(double bValue : { 0.03793504775142418, 0.2718281828, 0.9 })
+            {
+                // On the boundary and outside the cone
+                for(double flowFactor : { 1.0, 1.1 })
+                {
+                    auto hyperplane = std::make_shared<ConstraintHyperplane>();
+                    hyperplane->source = E_HyperplaneSource::MIPOptimalRootsearch;
+                    hyperplane->sourceConstraint = C;
+                    hyperplane->generatedPoint = createPoint(xValue, bValue, 0.7 * bValue, flowFactor);
+
+                    auto terms = env->dualSolver->MIPSolver->createHyperplaneTerms(hyperplane);
+
+                    if(!terms)
+                    {
+                        std::cout << "  FAILED: no cut was created for " << C->name << ".\n";
+                        passed = false;
+                        continue;
+                    }
+
+                    auto calculateCut = [&](const VectorDouble& point)
+                    {
+                        double value = terms->second;
+
+                        for(auto& E : terms->first)
+                            value += E.second * point.at(E.first);
+
+                        return (value);
+                    };
+
+                    std::string description = C->name + " in the point with x = " + std::to_string(xValue)
+                        + ", b = " + std::to_string(bValue) + " and factor " + std::to_string(flowFactor);
+
+                    if(isFlow && terms->second != 0.0)
+                    {
+                        std::cout << "  FAILED: the cut for " << description << " has the constant " << terms->second
+                                  << ".\n";
+                        passed = false;
+                    }
+
+                    // The cut is not weakened where the rounding errors are small
+                    if(flowFactor > 1.0 && xValue < 1e4 && calculateCut(hyperplane->generatedPoint) <= 1e-6)
+                    {
+                        std::cout << "  FAILED: the cut for " << description << " does not cut off the point.\n";
+                        passed = false;
+                    }
+
+                    // An error in the constant of up to 1e-9 relative to the largest coefficient is not corrected
+                    double tolerance = isFlow ? 1e-14 : 4e-9;
+
+                    for(double feasibleX : { 0.0, 0.5, 2.0, 40.0 })
+                    {
+                        for(double feasibleB : { 0.0, 0.03, 0.5, 1.0 })
+                        {
+                            auto point = createPoint(feasibleX, feasibleB, feasibleB, 1.0);
+
+                            if(double value = calculateCut(point); value > tolerance * (1.0 + feasibleX))
+                            {
+                                std::cout << "  FAILED: the cut for " << description << " cuts off a feasible point by "
+                                          << value << ".\n";
+                                passed = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if(numberOfCones != 3)
+    {
+        std::cout << "  FAILED: " << numberOfCones << " cones were found instead of 3.\n";
+        passed = false;
+    }
+
+    return (passed);
+}
+
 int SolverTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -10928,6 +11113,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for an unbounded relaxation" << std::endl;
         passed = TestUnboundedRelaxation();
         std::cout << "Finished test for an unbounded relaxation." << std::endl;
+        break;
+    case 99:
+        std::cout << "Starting test for cuts in points with large values" << std::endl;
+        passed = TestCutsInPointsWithLargeValues();
+        std::cout << "Finished test for cuts in points with large values." << std::endl;
         break;
     default:
         passed = false;
