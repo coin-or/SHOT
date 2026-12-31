@@ -577,6 +577,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Feasible solutions of problems with convex quadratic functions of integer
+  variables are no longer cut off when the functions are decomposed into
+  squares. The auxiliary variable of a square with a fractional coefficient was
+  an integer, and SHOT could then report a wrong solution as optimal.
 - Cuts generated in points with very large values, e.g., `1e8`, no longer have
   rounding errors in the right-hand side that can cut off feasible solutions.
   SHOT could then report a wrong dual bound and solution as optimal, in

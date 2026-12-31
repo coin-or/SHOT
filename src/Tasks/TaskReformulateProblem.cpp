@@ -5106,12 +5106,13 @@ std::pair<AuxiliaryVariablePtr, bool> TaskReformulateProblem::getSquareAuxiliary
 
     E_VariableType variableType;
 
-    if(variable->properties.type == E_VariableType::Binary)
+    if(variable->properties.type == E_VariableType::Binary && coefficient == 1.0)
     {
         variableType = E_VariableType::Binary;
     }
-    else if(variable->properties.type == E_VariableType::Integer
-        || variable->properties.type == E_VariableType::Semiinteger)
+    else if(Utilities::isInteger(coefficient)
+        && (variable->properties.type == E_VariableType::Binary || variable->properties.type == E_VariableType::Integer
+            || variable->properties.type == E_VariableType::Semiinteger))
     {
         // The defining relation determines the auxiliary's value, so its integrality is redundant. Very large
         // integer columns have implicit solver limits even when given infinite bounds, so keep these real.
@@ -5122,6 +5123,8 @@ std::pair<AuxiliaryVariablePtr, bool> TaskReformulateProblem::getSquareAuxiliary
     }
     else
     {
+        // The auxiliary variable is the square times the coefficient, so with a fractional coefficient, e.g., from a
+        // decomposition, its value is not an integer
         variableType = E_VariableType::Real;
     }
 
