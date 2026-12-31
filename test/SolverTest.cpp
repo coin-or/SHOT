@@ -10144,6 +10144,75 @@ bool TestDiscretizedIntegerFactors()
     return (true);
 }
 
+// The decomposition of a convex quadratic function gives squares of the integer variables with fractional coefficients.
+// The auxiliary variables of these are not integers, and the optimum is cut off if they are rounded up.
+bool TestScaledSquaresOfIntegers()
+{
+    for(auto formulation : { ES_QuadraticDecompositionFormulation::CoefficientReformulated,
+            ES_QuadraticDecompositionFormulation::CoefficientRemains })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        solver->updateSetting("Termination.TimeLimit", 60.0);
+        solver->updateSetting(
+            "Model.Reformulation.Quadratics.Strategy", static_cast<int>(ES_QuadraticProblemStrategy::Nonlinear));
+        solver->updateSetting(
+            "Model.Reformulation.Quadratics.Decomposition.Formulation", static_cast<int>(formulation));
+
+        auto problem = std::make_shared<Problem>(env);
+        auto x = std::make_shared<Variable>("x", E_VariableType::Integer, 0.0, 6.0);
+        auto y = std::make_shared<Variable>("y", E_VariableType::Integer, 0.0, 6.0);
+        auto z = std::make_shared<Variable>("z", E_VariableType::Integer, 0.0, 6.0);
+        problem->add({ x, y, z });
+
+        auto objective = std::make_shared<LinearObjectiveFunction>(E_ObjectiveFunctionDirection::Minimize);
+        objective->add(std::make_shared<LinearTerm>(-5.0, x));
+        objective->add(std::make_shared<LinearTerm>(-6.0, y));
+        objective->add(std::make_shared<LinearTerm>(-6.0, z));
+        problem->add(objective);
+
+        // 3x^2 + 4xz + 10y^2 + 5z^2 <= 16
+        auto first = std::make_shared<QuadraticConstraint>("first", SHOT_DBL_MIN, 16.0);
+        first->add(std::make_shared<QuadraticTerm>(3.0, x, x));
+        first->add(std::make_shared<QuadraticTerm>(4.0, x, z));
+        first->add(std::make_shared<QuadraticTerm>(10.0, y, y));
+        first->add(std::make_shared<QuadraticTerm>(5.0, z, z));
+        problem->add(first);
+
+        // 7x^2 - 16xy + 4xz + 15y^2 - 8yz + 15z^2 <= 52
+        auto second = std::make_shared<QuadraticConstraint>("second", SHOT_DBL_MIN, 52.0);
+        second->add(std::make_shared<QuadraticTerm>(7.0, x, x));
+        second->add(std::make_shared<QuadraticTerm>(-16.0, x, y));
+        second->add(std::make_shared<QuadraticTerm>(4.0, x, z));
+        second->add(std::make_shared<QuadraticTerm>(15.0, y, y));
+        second->add(std::make_shared<QuadraticTerm>(-8.0, y, z));
+        second->add(std::make_shared<QuadraticTerm>(15.0, z, z));
+        problem->add(second);
+
+        problem->updateProperties();
+        problem->finalize();
+
+        if(!solver->setProblem(problem) || !solver->solveProblem() || !solver->hasPrimalSolution())
+        {
+            std::cout << "No solution has been found\n";
+            return (false);
+        }
+
+        // The solution is in x = 0, y = 1 and z = 1
+        double optimum = -12.0;
+
+        if(std::abs(solver->getPrimalBound() - optimum) > 1e-3
+            || std::abs(solver->getGlobalDualBound() - optimum) > 0.02)
+        {
+            std::cout << "The bounds are " << solver->getPrimalBound() << " and " << solver->getGlobalDualBound()
+                      << " instead of " << optimum << '\n';
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // Powers of products with a negative constant are defined where the variable is negative, but the power of the constant
 // itself is not
 bool TestPowersOfNegativeProducts()
@@ -11118,6 +11187,11 @@ int SolverTest(int argc, char* argv[])
         std::cout << "Starting test for cuts in points with large values" << std::endl;
         passed = TestCutsInPointsWithLargeValues();
         std::cout << "Finished test for cuts in points with large values." << std::endl;
+        break;
+    case 100:
+        std::cout << "Starting test for scaled squares of integer variables" << std::endl;
+        passed = TestScaledSquaresOfIntegers();
+        std::cout << "Finished test for scaled squares of integer variables." << std::endl;
         break;
     default:
         passed = false;
