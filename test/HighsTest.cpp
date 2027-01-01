@@ -25,6 +25,7 @@
 #include "../src/Model/ObjectiveFunction.h"
 #include "TestSolverCommon.h"
 
+#include <array>
 #include <algorithm>
 #include <iostream>
 #include <random>
@@ -371,6 +372,139 @@ bool HighsSmallCoefficientsInEnvelopesTest()
     return (true);
 }
 
+// HiGHS reports a feasible MIP problem with continuous variables with very large bounds as infeasible. The solution and
+// the dual bound must not be scaled when the problem is solved again with scaled bounds. The problem also has variables
+// between zero and one, whose scaled intervals must not be smaller than the feasibility tolerance.
+bool HighsVeryLargeBoundsTest()
+{
+    // The coefficients of the variables in the two rows and their bounds
+    const std::vector<std::array<double, 4>> columns = { { 0.5953, 0.16833, -61978360599.494087, 23216.357587017985 },
+        { 0.60608, 0.39392, -50709567763.222435, 357437111554.31061 },
+        { 0.63876, 0.36124, -33806378508.81496, 353458853191.30774 },
+        { 0.60608, 0.39392, -5634396418.1358271, 161115424221.68176 },
+        { 0.78723, 0.21277, -22537585672.543308, 291690199600.84619 },
+        { 0.63876, 0.36124, -78881549853.901581, 308383681846.22119 },
+        { 0.63876, 0.36124, -11268792836.271654, 322230848443.36353 },
+        { 0.60608, 0.39392, -5634396418.1358271, 161115424221.68176 },
+        { 0.71728, 0.28272, -45075171345.086617, 299796481845.81561 },
+        { 0.1761, 0.8239, -191569478216.6181, 174276279497.83276 },
+        { 0.1761, 0.8239, -56343964181.358253, 309501793533.09265 } };
+
+    // The bounds are then up to 9e11
+    const double boundFactor = 2.5;
+
+    for(bool isFeasible : { true, false })
+    {
+        Solver solver;
+        applyTestMIPSolver(solver);
+        auto env = solver.getEnvironment();
+        env->reformulatedProblem = std::make_shared<Problem>(env);
+        env->results->createIteration();
+
+        MIPSolverHighs mip(env);
+        mip.initializeProblem();
+        mip.addVariable("w1", E_VariableType::Real, -148.71325555083737, 41633.000843997674, 0.0);
+        mip.addVariable("w2", E_VariableType::Real, -453947498.44961482, 830.02538082285491, 0.0);
+
+        for(size_t i = 0; i < columns.size(); i++)
+            mip.addVariable("x" + std::to_string(i), E_VariableType::Real, boundFactor * columns[i][2],
+                boundFactor * columns[i][3], 0.0);
+
+        const int integerIndex = 2 + static_cast<int>(columns.size());
+        mip.addVariable("i", E_VariableType::Integer, 0.0, 10.0, 0.0);
+
+        // The product of y with a piecewise linear function, with the weights l0, l1 and l2 of its breakpoints
+        const double largestY = 953.2135664285155;
+        const int yIndex = integerIndex + 1;
+        mip.addVariable("y", E_VariableType::Real, 44.89645752478159, largestY, 0.0);
+
+        for(int i : { 0, 1, 2 })
+            mip.addVariable("l" + std::to_string(i), E_VariableType::Real, 0.0, 1.0, 0.0);
+
+        for(int i : { 0, 1, 2 })
+            mip.addVariable("y" + std::to_string(i), E_VariableType::Real, 0.0, largestY, 0.0);
+
+        mip.initializeObjective();
+        mip.addLinearTermToObjective(1.0, integerIndex);
+        mip.finalizeObjective(true);
+
+        for(int row : { 0, 1 })
+        {
+            mip.initializeConstraint();
+            mip.addLinearTermToConstraint(1.0, row);
+
+            for(size_t i = 0; i < columns.size(); i++)
+                mip.addLinearTermToConstraint(-columns[i][row], 2 + static_cast<int>(i));
+
+            mip.finalizeConstraint("row", 0.0, 0.0, 0.0);
+        }
+
+        // l0 + l1 + l2 = 1, y = y0 + y1 + y2 and yi <= largestY*li
+        mip.initializeConstraint();
+
+        for(int i : { 0, 1, 2 })
+            mip.addLinearTermToConstraint(1.0, yIndex + 1 + i);
+
+        mip.finalizeConstraint("weights", 1.0, 1.0, 0.0);
+        mip.initializeConstraint();
+        mip.addLinearTermToConstraint(1.0, yIndex);
+
+        for(int i : { 0, 1, 2 })
+            mip.addLinearTermToConstraint(-1.0, yIndex + 4 + i);
+
+        mip.finalizeConstraint("parts", 0.0, 0.0, 0.0);
+
+        for(int i : { 0, 1, 2 })
+        {
+            mip.initializeConstraint();
+            mip.addLinearTermToConstraint(1.0, yIndex + 4 + i);
+            mip.addLinearTermToConstraint(-largestY, yIndex + 1 + i);
+            mip.finalizeConstraint("part", SHOT_DBL_MIN, 0.0, 0.0);
+        }
+
+        // 2i >= 5 has the solution i = 3, and 2i >= 21 has none
+        mip.initializeConstraint();
+        mip.addLinearTermToConstraint(2.0, integerIndex);
+        mip.finalizeConstraint("integer", isFeasible ? 5.0 : 21.0, SHOT_DBL_MAX, 0.0);
+
+        mip.finalizeProblem();
+        mip.initializeSolverSettings();
+        mip.setSolutionLimit(2100000000);
+        mip.setTimeLimit(10.0);
+        mip.activateDiscreteVariables(true);
+
+        auto status = mip.solveProblem();
+
+        if(!isFeasible)
+        {
+            if(status != E_ProblemSolutionStatus::Infeasible)
+            {
+                std::cout << "An infeasible problem was not reported as infeasible.\n";
+                return (false);
+            }
+
+            continue;
+        }
+
+        if(status != E_ProblemSolutionStatus::Optimal || mip.getNumberOfSolutions() == 0)
+        {
+            std::cout << "The feasible problem was not solved.\n";
+            return (false);
+        }
+
+        if(std::abs(mip.getObjectiveValue(0) - 3.0) > 1e-3 || std::abs(mip.getDualObjectiveValue() - 3.0) > 1e-2
+            || std::abs(mip.getVariableSolution(0).at(integerIndex) - 3.0) > 1e-3)
+        {
+            std::cout << "The objective value is " << mip.getObjectiveValue(0) << ", the dual bound "
+                      << mip.getDualObjectiveValue() << " and the integer variable "
+                      << mip.getVariableSolution(0).at(integerIndex) << " instead of 3.\n";
+            return (false);
+        }
+    }
+
+    return (true);
+}
+
 // The infeasibility repair must work for maximization problems, and when the objective is unbounded with the
 // repairable cuts relaxed, with and without presolve
 bool HighsRepairInfeasibilityTest()
@@ -695,6 +829,10 @@ int HighsTest(int argc, char* argv[])
         std::cout << "Testing small coefficients in the envelopes of products with an almost fixed variable."
                   << std::endl;
         passed = HighsSmallCoefficientsInEnvelopesTest();
+        break;
+    case 21:
+        std::cout << "Testing a feasible problem with very large bounds." << std::endl;
+        passed = HighsVeryLargeBoundsTest();
         break;
     default:
         passed = false;

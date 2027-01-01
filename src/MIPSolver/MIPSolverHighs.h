@@ -242,6 +242,10 @@ private:
 
     // Solves the problem, after making sure that the scheduler of HiGHS has the number of threads of this solver
     HighsStatus runSolver();
+
+    // Solves a MIP problem with very large variable bounds, which HiGHS has reported as infeasible, again with the
+    // bounds scaled, since the result can be wrong
+    void confirmInfeasibilityWithScaledBounds();
     std::unique_ptr<HighsTerminationHelper> terminationHelper;
 
     long int solutionLimit;

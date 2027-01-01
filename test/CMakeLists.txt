@@ -234,6 +234,7 @@ if(HAS_HIGHS)
         18
         19
         20
+        21
     )
     set(cpptests ${cpptests} Highs)
 endif()
