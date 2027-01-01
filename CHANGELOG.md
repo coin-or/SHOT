@@ -585,7 +585,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 - A feasible dual problem with very large variable bounds, e.g., `1e11`, that
   HiGHS reports as infeasible is now solved again with the bounds scaled, but
   not so much that small values are lost in the tolerances. SHOT could otherwise
-  report a feasible problem as infeasible.
+  report a feasible problem as infeasible ([#544]).
 - Cuts generated in points with very large values, e.g., `1e8`, no longer have
   rounding errors in the right-hand side that can cut off feasible solutions.
   SHOT could then report a wrong dual bound and solution as optimal, in
@@ -1590,6 +1590,7 @@ Changes since SHOT 1.1.
 [#541]: https://github.com/coin-or/SHOT/pull/541
 [#542]: https://github.com/coin-or/SHOT/pull/542
 [#543]: https://github.com/coin-or/SHOT/pull/543
+[#544]: https://github.com/coin-or/SHOT/pull/544
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
