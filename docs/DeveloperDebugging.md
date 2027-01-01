@@ -460,6 +460,15 @@ in this codebase — add to this list as you find more.
   them. HiGHS can also report a feasible
   problem with integer values of about `1e10` as infeasible, and this value
   does not help then.
+- **Very large finite bounds, e.g., `1e11`, can make HiGHS report a feasible MIP
+  problem as infeasible, also without small coefficients.** Two
+  equalities with coefficients between 0.17 and 1 and one unused binary variable
+  are enough. HiGHS solves the same problem as an LP problem, so test with the
+  discrete variables and not only the relaxation. `MIPSolverHighs` therefore
+  solves such a problem again with `user_bound_scale`. The values in the MIP
+  callbacks of HiGHS are then scaled, but not those of the final solution. The
+  scaling must not be too strong: when an interval of length one became smaller
+  than the feasibility tolerance, HiGHS reported the problem as infeasible again.
 - **A continuous variable with a very narrow interval, e.g., `[0, 4e-11]` from
   bound tightening, can make HiGHS report a feasible problem as infeasible.**
   With a MIP start, HiGHS instead returns the start as the optimal solution

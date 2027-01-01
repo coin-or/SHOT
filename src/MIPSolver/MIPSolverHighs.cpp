@@ -1075,6 +1075,9 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
         highsInstance.setOptionValue("presolve", presolve);
     }
 
+    if(highsInstance.getModelStatus() == HighsModelStatus::kInfeasible && highsInstance.getLp().isMip())
+        confirmInfeasibilityWithScaledBounds();
+
     MIPSolutionStatus = getSolutionStatus();
 
     partialMIPStartIndexes.clear();
@@ -1086,7 +1089,7 @@ E_ProblemSolutionStatus MIPSolverHighs::solveProblem()
     if(isProblemDiscrete && getDiscreteVariableStatus() && currentSolutions.empty()
         && (MIPSolutionStatus == E_ProblemSolutionStatus::Optimal
             || MIPSolutionStatus == E_ProblemSolutionStatus::Feasible)
-        && highsInstance.getInfo().primal_solution_status == kSolutionStatusFeasible)
+        && highsInstance.getSolution().value_valid)
     {
         SolutionPoint solution;
         solution.point = highsInstance.getSolution().col_value;
@@ -1233,6 +1236,67 @@ HighsStatus MIPSolverHighs::runSolver()
     auto status = highsInstance.run();
     highsInstance.setOptionValue("time_limit", originalLimit);
     return status;
+}
+
+void MIPSolverHighs::confirmInfeasibilityWithScaledBounds()
+{
+    // The rounding errors in a row with variables of this size are close to the feasibility tolerance
+    const double veryLargeBound = 1e9;
+    const double largestScaledBound = 1e6;
+
+    const auto& lp = highsInstance.getLp();
+    double largestBound = 0.0;
+
+    for(size_t i = 0; i < lp.integrality_.size(); i++)
+    {
+        // HiGHS does not scale the bounds of discrete variables
+        if(lp.integrality_[i] != HighsVarType::kContinuous)
+            continue;
+
+        for(double bound : { lp.col_lower_[i], lp.col_upper_[i] })
+        {
+            if(std::abs(bound) < kHighsInf)
+                largestBound = std::max(largestBound, std::abs(bound));
+        }
+    }
+
+    if(largestBound < veryLargeBound)
+        return;
+
+    double feasibilityTolerance;
+    highsInstance.getOptionValue("mip_feasibility_tolerance", feasibilityTolerance);
+
+    // HiGHS multiplies the bounds and the objective function with two to the power of the option. The interval of a
+    // variable between zero and one can then become smaller than the feasibility tolerance, and HiGHS can report a
+    // feasible problem as infeasible also for this reason, so a value of one is kept well above the tolerance.
+    const double smallestScale = std::min(1.0, 100.0 * feasibilityTolerance);
+    const int boundScale
+        = static_cast<int>(std::ceil(std::log2(std::max(largestScaledBound / largestBound, smallestScale))));
+
+    env->output->outputDebug(fmt::format("        The MIP solver reports infeasibility for a problem with bounds of up "
+                                         "to {:.1e}, solving again with the bounds scaled.",
+        largestBound));
+
+    double objectiveBound;
+    double absoluteGap;
+    highsInstance.getOptionValue("objective_bound", objectiveBound);
+    highsInstance.getOptionValue("mip_abs_gap", absoluteGap);
+
+    // HiGHS does not scale these options. The cutoff is not needed to confirm the infeasibility.
+    highsInstance.setOptionValue("objective_bound", kHighsInf);
+    highsInstance.setOptionValue("mip_abs_gap", std::ldexp(absoluteGap, boundScale));
+    highsInstance.setOptionValue("user_bound_scale", boundScale);
+
+    // The solutions given in the callback are scaled, but not the one HiGHS returns, which is used instead
+    highsInstance.stopCallback(kCallbackMipSolution);
+    currentSolutions.clear();
+    highsInstance.clearSolver();
+    highsReturnStatus = runSolver();
+    highsInstance.startCallback(kCallbackMipSolution);
+
+    highsInstance.setOptionValue("user_bound_scale", 0);
+    highsInstance.setOptionValue("mip_abs_gap", absoluteGap);
+    highsInstance.setOptionValue("objective_bound", objectiveBound);
 }
 
 E_ProblemSolutionStatus MIPSolverHighs::resolveInfeasibleOrUnbounded(E_ProblemSolutionStatus status)

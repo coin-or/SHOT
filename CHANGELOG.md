@@ -582,6 +582,10 @@ for how to add entries. Changes in versions before 2.0 are described in the
   squares. The auxiliary variable of a square with a fractional coefficient was
   an integer, and SHOT could then report a wrong solution as optimal
   ([#543]).
+- A feasible dual problem with very large variable bounds, e.g., `1e11`, that
+  HiGHS reports as infeasible is now solved again with the bounds scaled, but
+  not so much that small values are lost in the tolerances. SHOT could otherwise
+  report a feasible problem as infeasible.
 - Cuts generated in points with very large values, e.g., `1e8`, no longer have
   rounding errors in the right-hand side that can cut off feasible solutions.
   SHOT could then report a wrong dual bound and solution as optimal, in
