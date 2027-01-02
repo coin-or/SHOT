@@ -302,10 +302,14 @@ void NLPSolverUno::createModel()
 
     numberOfJacobianNonzeros = static_cast<int>(jacobianRows.size());
 
-    checkStatus(uno_set_constraints(unoModel, numberOfConstraints, constraintsCallback, constraintLowerBounds.data(),
-                    constraintUpperBounds.data(), numberOfJacobianNonzeros, jacobianRows.data(), jacobianColumns.data(),
-                    jacobianCallback),
-        "set the constraints");
+    // Uno does not accept an empty set of constraints. A model has no constraints if they are not set.
+    if(numberOfConstraints > 0)
+    {
+        checkStatus(uno_set_constraints(unoModel, numberOfConstraints, constraintsCallback,
+                        constraintLowerBounds.data(), constraintUpperBounds.data(), numberOfJacobianNonzeros,
+                        jacobianRows.data(), jacobianColumns.data(), jacobianCallback),
+            "set the constraints");
+    }
 
     std::vector<uno_int> hessianRows;
     std::vector<uno_int> hessianColumns;

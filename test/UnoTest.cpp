@@ -187,6 +187,45 @@ ProblemPtr createProblemWithSeveralNonlinearConstraints(EnvironmentPtr env)
     return (problem);
 }
 
+/* Builds
+ *
+ *     min  (x - 4y)^2 + (x - 2)^2
+ *     s.t. 0.1 <= x <= 3, 0.1 <= y <= 10
+ *
+ * or the maximization of its negative. The solution is x = 2, y = 0.5 with objective value 0. With x fixed to 1 it is
+ * y = 0.25 with the value 1, or -1 when maximized.
+ */
+ProblemPtr createProblemWithoutConstraints(EnvironmentPtr env, E_ObjectiveFunctionDirection direction)
+{
+    auto problem = std::make_shared<Problem>(env);
+
+    auto x = std::make_shared<Variable>("x", E_VariableType::Real, 0.1, 3.0);
+    auto y = std::make_shared<Variable>("y", E_VariableType::Real, 0.1, 10.0);
+    problem->add(Variables { x, y });
+
+    auto createSquare = [](NonlinearExpressionPtr first, NonlinearExpressionPtr second) -> NonlinearExpressionPtr
+    {
+        return (std::make_shared<ExpressionPower>(
+            std::make_shared<ExpressionSum>(first, second), std::make_shared<ExpressionConstant>(2.0)));
+    };
+
+    NonlinearExpressionPtr sum = std::make_shared<ExpressionSum>(
+        createSquare(std::make_shared<ExpressionVariable>(x),
+            std::make_shared<ExpressionProduct>(
+                std::make_shared<ExpressionConstant>(-4.0), std::make_shared<ExpressionVariable>(y))),
+        createSquare(std::make_shared<ExpressionVariable>(x), std::make_shared<ExpressionConstant>(-2.0)));
+
+    if(direction == E_ObjectiveFunctionDirection::Maximize)
+        sum = std::make_shared<ExpressionNegate>(sum);
+
+    auto objectiveFunction = std::make_shared<NonlinearObjectiveFunction>(direction);
+    objectiveFunction->add(sum);
+    problem->add(objectiveFunction);
+    problem->finalize();
+
+    return (problem);
+}
+
 bool isSolved(E_NLPSolutionStatus status)
 {
     return (status == E_NLPSolutionStatus::Optimal || status == E_NLPSolutionStatus::Feasible);
@@ -496,6 +535,50 @@ bool UnoTest4()
     return (passed);
 }
 
+// A problem with only variable bounds must be solved too, also with a fixed variable
+bool UnoTest5()
+{
+    for(auto direction : { E_ObjectiveFunctionDirection::Minimize, E_ObjectiveFunctionDirection::Maximize })
+    {
+        auto solver = createTestSolver();
+        auto env = solver->getEnvironment();
+        env->problem = createProblemWithoutConstraints(env, direction);
+
+        NLPSolverUno NLPSolver(env, env->problem);
+
+        for(bool isFixed : { false, true })
+        {
+            if(isFixed)
+                NLPSolver.fixVariables({ 0 }, { 1.0 });
+
+            NLPSolver.setStartingPoint({ 0, 1 }, { 1.0, 1.0 });
+
+            if(!isSolved(NLPSolver.solveProblem()))
+            {
+                std::cout << "FAILED: Uno did not solve the problem without constraints\n";
+                return (false);
+            }
+
+            auto solution = NLPSolver.getSolution();
+            Utilities::displayVector(solution);
+
+            VectorDouble expected = isFixed ? VectorDouble { 1.0, 0.25 } : VectorDouble { 2.0, 0.5 };
+            double value = !isFixed ? 0.0 : direction == E_ObjectiveFunctionDirection::Minimize ? 1.0 : -1.0;
+
+            if(solution.size() != 2 || std::abs(solution[0] - expected[0]) > 1e-4
+                || std::abs(solution[1] - expected[1]) > 1e-4 || std::abs(NLPSolver.getObjectiveValue() - value) > 1e-6)
+            {
+                std::cout << "FAILED: expected the solution (" << expected[0] << ", " << expected[1]
+                          << ") with the objective value " << value << ", got the value "
+                          << NLPSolver.getObjectiveValue() << '\n';
+                return (false);
+            }
+        }
+    }
+
+    return (true);
+}
+
 int UnoTest(int argc, char* argv[])
 {
     int defaultchoice = 1;
@@ -533,6 +616,11 @@ int UnoTest(int argc, char* argv[])
         std::cout << "Starting test of the derivatives of several nonlinear constraints using Uno:" << std::endl;
         passed = UnoTest4();
         std::cout << "Finished test of the derivatives of several nonlinear constraints using Uno." << std::endl;
+        break;
+    case 5:
+        std::cout << "Starting test to solve a problem without constraints using Uno:" << std::endl;
+        passed = UnoTest5();
+        std::cout << "Finished test to solve a problem without constraints using Uno." << std::endl;
         break;
     default:
         passed = false;
