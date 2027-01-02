@@ -579,7 +579,7 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 - Uno is also used as NLP solver for problems without constraints. Before, it
   could not be initialized for these, and the primal heuristic with fixed
-  integer variables was disabled.
+  integer variables was disabled ([#545]).
 - Feasible solutions of problems with convex quadratic functions of integer
   variables are no longer cut off when the functions are decomposed into
   squares. The auxiliary variable of a square with a fractional coefficient was
@@ -1594,6 +1594,7 @@ Changes since SHOT 1.1.
 [#542]: https://github.com/coin-or/SHOT/pull/542
 [#543]: https://github.com/coin-or/SHOT/pull/543
 [#544]: https://github.com/coin-or/SHOT/pull/544
+[#545]: https://github.com/coin-or/SHOT/pull/545
 [06f753cd]: https://github.com/coin-or/SHOT/commit/06f753cd
 [15695f16]: https://github.com/coin-or/SHOT/commit/15695f16
 [1b054e3e]: https://github.com/coin-or/SHOT/commit/1b054e3e
