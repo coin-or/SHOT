@@ -20,33 +20,13 @@
 #include "boost/cstdint.hpp"
 
 #include <cmath>
+#include <functional>
 
 namespace SHOT
 {
-std::vector<NumericConstraint*> activeConstraints;
-double lastActiveConstraintUpdateValue;
+void Test::setActiveConstraints(const std::vector<NumericConstraint*>& constraints) { activeConstraints = constraints; }
 
-Test::Test(EnvironmentPtr envPtr) : env(envPtr) { }
-
-Test::~Test()
-{
-    firstPt.clear();
-    secondPt.clear();
-}
-
-void Test::addActiveConstraint(NumericConstraint* constraint) { activeConstraints.push_back(constraint); }
-
-void Test::clearActiveConstraints() { activeConstraints.clear(); }
-
-void Test::setActiveConstraints(const std::vector<NumericConstraint*>& constraints)
-{
-    clearActiveConstraints();
-
-    for(auto& C : constraints)
-        addActiveConstraint(C);
-}
-
-std::vector<NumericConstraint*> Test::getActiveConstraints() { return (activeConstraints); }
+const std::vector<NumericConstraint*>& Test::getActiveConstraints() const { return (activeConstraints); }
 
 double Test::operator()(const double x)
 {
@@ -58,15 +38,13 @@ double Test::operator()(const double x)
         ptNew.at(i) = x * firstPt.at(i) + (1 - x) * secondPt.at(i);
     }
 
-    auto currentConstraints = getActiveConstraints();
-
     std::vector<NumericConstraint*> newActiveConstraints;
 
-    auto constraintValue = problem->getMaxNumericConstraintValue(ptNew, currentConstraints, newActiveConstraints);
+    auto constraintValue = problem->getMaxNumericConstraintValue(ptNew, activeConstraints, newActiveConstraints);
     double calculatedValue = constraintValue.normalizedValue;
 
     if(!constraintValue.isFulfilled && calculatedValue <= lastActiveConstraintUpdateValue
-        && newActiveConstraints.size() < currentConstraints.size())
+        && newActiveConstraints.size() < activeConstraints.size())
     {
         setActiveConstraints(newActiveConstraints);
         lastActiveConstraintUpdateValue = calculatedValue;
@@ -91,11 +69,8 @@ double TestObjective::operator()(const double x)
 
 RootsearchMethodBoost::RootsearchMethodBoost(EnvironmentPtr envPtr) : env(envPtr)
 {
-    test = std::make_unique<Test>(env);
     testObjective = std::make_unique<TestObjective>(env);
 }
-
-RootsearchMethodBoost::~RootsearchMethodBoost() { activeConstraints.clear(); }
 
 std::pair<VectorDouble, VectorDouble> RootsearchMethodBoost::findZero(const VectorDouble& ptA, const VectorDouble& ptB,
     int Nmax, double lambdaTol, const NonlinearConstraints constraints, bool addPrimalCandidate = true)
@@ -125,10 +100,9 @@ std::pair<VectorDouble, VectorDouble> RootsearchMethodBoost::findZero(const Vect
         env->output->outputError("        No constraints selected for root search");
     }
 
-    if(auto sharedProblem = constraints[0]->ownerProblem.lock())
-    {
-        test->problem = sharedProblem.get();
-    }
+    // Boost copies the function it is given, so it gets a reference to this object below
+    Test test;
+    test.problem = constraints[0]->ownerProblem.lock();
 
     auto length = ptA.size();
     VectorDouble ptNew(length);
@@ -136,25 +110,25 @@ std::pair<VectorDouble, VectorDouble> RootsearchMethodBoost::findZero(const Vect
 
     boost::uintmax_t max_iter = Nmax;
 
-    test->firstPt = ptA;
-    test->secondPt = ptB;
+    test.firstPt = ptA;
+    test.secondPt = ptB;
 
     std::vector<NumericConstraint*> firstActiveConstraints;
     std::vector<NumericConstraint*> secondActiveConstraints;
 
-    test->valFirstPt
-        = test->problem->getMaxNumericConstraintValue(ptA, constraints, firstActiveConstraints).normalizedValue;
-    test->valSecondPt
-        = test->problem->getMaxNumericConstraintValue(ptB, constraints, secondActiveConstraints).normalizedValue;
+    test.valFirstPt
+        = test.problem->getMaxNumericConstraintValue(ptA, constraints, firstActiveConstraints).normalizedValue;
+    test.valSecondPt
+        = test.problem->getMaxNumericConstraintValue(ptB, constraints, secondActiveConstraints).normalizedValue;
 
-    if(test->valFirstPt > 0)
-        test->setActiveConstraints(firstActiveConstraints);
+    if(test.valFirstPt > 0)
+        test.setActiveConstraints(firstActiveConstraints);
     else
-        test->setActiveConstraints(secondActiveConstraints);
+        test.setActiveConstraints(secondActiveConstraints);
 
-    if(test->getActiveConstraints().size() == 0) // All constraints are fulfilled.
+    if(test.getActiveConstraints().size() == 0) // All constraints are fulfilled.
     {
-        if(test->valFirstPt > test->valSecondPt)
+        if(test.valFirstPt > test.valSecondPt)
         {
             std::pair<VectorDouble, VectorDouble> tmpPair(ptB, ptA);
 
@@ -173,16 +147,16 @@ std::pair<VectorDouble, VectorDouble> RootsearchMethodBoost::findZero(const Vect
     // TOMS748 can lose the bracket when a nonlinear constraint evaluates to
     // infinity at an endpoint (for example, a perspective at zero denominator).
     // Bisection retains that endpoint and finds a finite point inside the box.
-    const bool infiniteEndpoint = std::isinf(test->valFirstPt) || std::isinf(test->valSecondPt);
+    const bool infiniteEndpoint = std::isinf(test.valFirstPt) || std::isinf(test.valSecondPt);
     if(static_cast<ES_RootsearchMethod>(env->settings->getSetting<int>("Subsolver.Rootsearch.Method"))
             == ES_RootsearchMethod::BoostTOMS748
         && !infiniteEndpoint)
     {
-        r1 = boost::math::tools::toms748_solve(*test, 0.0, 1.0, TerminationCondition(lambdaTol), max_iter);
+        r1 = boost::math::tools::toms748_solve(std::ref(test), 0.0, 1.0, TerminationCondition(lambdaTol), max_iter);
     }
     else
     {
-        r1 = boost::math::tools::bisect(*test, 0.0, 1.0, TerminationCondition(lambdaTol), max_iter);
+        r1 = boost::math::tools::bisect(std::ref(test), 0.0, 1.0, TerminationCondition(lambdaTol), max_iter);
     }
 
     int resFVals = env->solutionStatistics.numberOfFunctionEvaluations - tempFEvals;
@@ -203,7 +177,7 @@ std::pair<VectorDouble, VectorDouble> RootsearchMethodBoost::findZero(const Vect
         ptNew2.at(i) = r1.second * ptA.at(i) + (1 - r1.second) * ptB.at(i);
     }
 
-    auto validNewPt = test->problem->areNonlinearConstraintsFulfilled(ptNew, 0);
+    auto validNewPt = test.problem->areNonlinearConstraintsFulfilled(ptNew, 0);
 
     if(!validNewPt) // ptNew Outside feasible region
     {

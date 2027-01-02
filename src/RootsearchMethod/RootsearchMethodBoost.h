@@ -17,27 +17,26 @@
 
 namespace SHOT
 {
+// The largest value of the active constraints on the line between two points. An object belongs to a single root
+// search, since the active constraints can be changed during the search. They must not be shared with other root
+// searches, which can be run at the same time by other solvers in the process.
 class Test
 {
 private:
-    EnvironmentPtr env;
+    std::vector<NumericConstraint*> activeConstraints;
+    double lastActiveConstraintUpdateValue = 0.0;
 
 public:
-    Problem* problem;
+    ProblemPtr problem;
 
     VectorDouble firstPt;
     VectorDouble secondPt;
 
-    double valFirstPt;
-    double valSecondPt;
-
-    Test(EnvironmentPtr envPtr);
-    ~Test();
+    double valFirstPt = 0.0;
+    double valSecondPt = 0.0;
 
     void setActiveConstraints(const std::vector<NumericConstraint*>& constraints);
-    std::vector<NumericConstraint*> getActiveConstraints();
-    void clearActiveConstraints();
-    void addActiveConstraint(NumericConstraint* constraint);
+    const std::vector<NumericConstraint*>& getActiveConstraints() const;
 
     double operator()(const double x);
 };
@@ -83,7 +82,6 @@ class RootsearchMethodBoost : public IRootsearchMethod
 {
 public:
     RootsearchMethodBoost(EnvironmentPtr envPtr);
-    ~RootsearchMethodBoost() override;
 
     std::pair<VectorDouble, VectorDouble> findZero(const VectorDouble& ptA, const VectorDouble& ptB, int Nmax,
         double lambdaTol, const NonlinearConstraints constraints, bool addPrimalCandidate) override;
@@ -95,7 +93,6 @@ public:
         double lambdaTol, ObjectiveFunctionPtr objectiveFunction) override;
 
 private:
-    std::unique_ptr<Test> test;
     std::unique_ptr<TestObjective> testObjective;
     EnvironmentPtr env;
 };

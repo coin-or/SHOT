@@ -577,6 +577,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Root searches in one solver no longer use the constraints that another solver in
+  the same process has selected. Solvers running at the same time in different
+  threads could otherwise get different cuts in each run, or SHOT could crash.
 - Uno is also used as NLP solver for problems without constraints. Before, it
   could not be initialized for these, and the primal heuristic with fixed
   integer variables was disabled ([#545]).
