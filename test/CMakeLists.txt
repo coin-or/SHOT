@@ -610,7 +610,7 @@ endif()
 
 if(HAS_UNO)
     set(cpptests ${cpptests} Uno)
-    set(Uno_parts 1 2 3 4)
+    set(Uno_parts 1 2 3 4 5)
 endif()
 
 # Instance tests: one case per (MIP solver x NLP solver) combination

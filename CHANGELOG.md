@@ -577,6 +577,9 @@ for how to add entries. Changes in versions before 2.0 are described in the
 
 ### Fixed
 
+- Uno is also used as NLP solver for problems without constraints. Before, it
+  could not be initialized for these, and the primal heuristic with fixed
+  integer variables was disabled.
 - Feasible solutions of problems with convex quadratic functions of integer
   variables are no longer cut off when the functions are decomposed into
   squares. The auxiliary variable of a square with a fractional coefficient was
