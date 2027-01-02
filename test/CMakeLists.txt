@@ -393,6 +393,9 @@ set(cpptests ${cpptests} Presolve)
 set(Determinism_parts 1 2 3)
 set(cpptests ${cpptests} Determinism)
 
+set(Rootsearch_parts 1 2 3 4)
+set(cpptests ${cpptests} Rootsearch)
+
 set(Solver_parts
     1
     2
